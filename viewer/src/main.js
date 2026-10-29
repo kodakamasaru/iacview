@@ -1,0 +1,584 @@
+import cytoscape from 'cytoscape';
+import elk from 'cytoscape-elk';
+import { projectView, visibleOwner } from './graph.js';
+import { cyStyle, readTokens, legendSwatch, layerSwatch, diffSwatch } from './cyStyle.js';
+import { renderPanel } from './panel.js';
+import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, DEFAULT_LAYERS, CERTAINTY_LEGEND, DIFF_LEGEND } from './views.js';
+import { h } from './dom.js';
+import { createOverlay } from './overlay.js';
+import { gridLayout } from './gridLayout.js';
+import { fitViewport, centerViewport } from './viewport.js';
+import { edgeCurves } from './edgeRouting.js';
+import { GROUP_PADDING, GROUP_MIN_WIDTH, GROUP_MIN_HEIGHT } from './cyStyle.js';
+
+cytoscape.use(elk);
+
+const FIT_PADDING = 84;
+const SWITCH_FADE_MS = 160;
+// 検索で飛んだときのズーム（文字が読める大きさ）
+const FOCUS_ZOOM = 1;
+// 寄せるときの倍率の上限。小さい枠を開いても、これ以上は大きくしない（アイコンと文字がちょうど読める大きさ）
+const READABLE_ZOOM = 1;
+// 拡大・縮小ボタン（とキー）1回で変える倍率
+const ZOOM_STEP = 1.4;
+const ZOOM_MS = 180;
+const FOCUS_MS = 350;
+// この距離（px）以上動かしたらドラッグ（パン）とみなす
+const DRAG_THRESHOLD = 4;
+// 粒度を変えたあとに寄せる先: { kind: 'all' } / { kind: 'open', id }（開いた枠に寄る）/ { kind: 'close', id }（畳んだ枠を中央に）
+let pendingFit = null;
+// 詳細パネルの幅（CSS の --panel-width）。選択中は図の右側がこの幅だけ隠れる
+let panelWidth = 0;
+
+function layoutOptions(viewName, elements) {
+  if (VIEWS[viewName].layout.kind === 'grid') {
+    const positions = gridLayout(elements);
+    return { name: 'preset', fit: false, animate: false, positions: (node) => positions[node.id()] };
+  }
+  const { direction, layerGap, nodeGap } = VIEWS[viewName].layout;
+  return {
+    name: 'elk',
+    fit: false,
+    animate: false,
+    nodeDimensionsIncludeLabels: true,
+    elk: {
+      algorithm: 'layered',
+      'elk.direction': direction,
+      'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
+      'elk.layered.spacing.nodeNodeBetweenLayers': layerGap,
+      'elk.spacing.nodeNode': nodeGap,
+      'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
+    },
+    // 枠（Region / VPC / サブネット）の余白と最小幅を ELK にも伝えないと、Cytoscape 側の枠と重なる
+    nodeLayoutOptions: (node) =>
+      node.isParent()
+        ? {
+            'elk.padding': `[top=${GROUP_PADDING},left=${GROUP_PADDING},bottom=${GROUP_PADDING},right=${GROUP_PADDING}]`,
+            'elk.nodeSize.constraints': 'MINIMUM_SIZE',
+            'elk.nodeSize.minimum': `(${GROUP_MIN_WIDTH}, ${GROUP_MIN_HEIGHT})`,
+          }
+        : {},
+  };
+}
+
+// ---------- state（URL のハッシュにも保存して、リンクで同じ見え方を共有できるようにする） ----------
+
+function parseHash() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const view = VIEW_NAMES.includes(params.get('view')) ? params.get('view') : VIEW_NAMES[0];
+  const node = params.get('node');
+  const layers = params.has('layers') ? params.get('layers').split(',').filter((l) => LAYER_NAMES.includes(l)) : [...DEFAULT_LAYERS];
+  return { view, selection: node ? { type: 'node', id: node } : null, layers, diff: params.get('diff') !== '0' };
+}
+
+function writeHash(state) {
+  const params = new URLSearchParams({ view: state.view });
+  if (state.selection?.type === 'node') params.set('node', state.selection.id);
+  if (state.view === 'unified') params.set('layers', state.layers.join(','));
+  if (hasDiff() && !state.diff) params.set('diff', '0');
+  history.replaceState(null, '', `#${params}`);
+}
+
+let state = {
+  ...parseHash(),
+  collapsed: Object.fromEntries(VIEW_NAMES.map((v) => [v, new Set()])),
+  code: null,
+};
+
+// ---------- DOM ----------
+
+const els = {
+  body: document.body,
+  tabs: document.querySelector('.views'),
+  legend: document.getElementById('legend'),
+  canvas: document.getElementById('cy'),
+  panel: document.getElementById('panel'),
+  emptyNote: document.getElementById('empty-note'),
+  search: document.getElementById('search'),
+  zoomIn: document.getElementById('zoom-in'),
+  zoomOut: document.getElementById('zoom-out'),
+  zoomFit: document.getElementById('zoom-fit'),
+  searchList: document.getElementById('search-list'),
+};
+
+let pendingFocus = null;
+
+let model = null;
+let tokens = null;
+let cy = null;
+let overlay = null;
+let renderedGraphKey = null;
+let renderedFocus = null;
+
+// ---------- 粒度（サービス単位 / リソース単位） ----------
+// サービス単位 = 構成図のサービスの枠（svc:）をすべて畳んだ状態。線も枠どうしにまとまる
+
+function serviceFrames() {
+  return [...new Set(Object.values(model.views.unified?.parents ?? {}).filter((p) => p.startsWith('svc:')))];
+}
+
+function detailLevel() {
+  const collapsed = state.collapsed.unified;
+  return serviceFrames().every((f) => collapsed.has(f)) ? 'service' : 'resource';
+}
+
+/** 選んでいるノード（その線だけは往復を向きごとに分けて出す） */
+function focusId() {
+  return state.selection?.type === 'node' ? state.selection.id : null;
+}
+
+// ---------- 差分モード（model/cli.mjs diff で作った、2つの時点を比べたモデルのとき） ----------
+
+function hasDiff() {
+  return Boolean(model?.meta?.diff);
+}
+
+/** 差分モードで見ているか（色を「追加・削除・変更」に使い、ラベルに印を付ける） */
+function diffOn() {
+  return hasDiff() && state.diff;
+}
+
+function projectOptions() {
+  return { focus: focusId(), diff: diffOn() };
+}
+
+const actions = {
+  selectNode: (id) => setState({ selection: { type: 'node', id }, code: null }),
+  selectEdge: (ids) => setState({ selection: { type: 'edge', ids }, code: null }),
+  clear: () => setState({ selection: null, code: null }),
+  switchView: (view) => setState({ view, code: null, selection: state.selection?.type === 'node' ? state.selection : null }),
+  // 枠の開閉。開いたときは、その枠を選んで中が見える大きさまで寄る（1 つのサービスだけ中を見る操作）
+  toggleCollapse: (id) => {
+    const current = state.collapsed[state.view];
+    const opening = current.has(id);
+    const next = new Set(opening ? [...current].filter((x) => x !== id) : [...current, id]);
+    pendingFit = { kind: opening ? 'open' : 'close', id };
+    setState({ collapsed: { ...state.collapsed, [state.view]: next }, ...(opening ? { selection: { type: 'node', id }, code: null } : {}) });
+  },
+  showCode: (address) => setState({ code: address }),
+  // 検索から: 畳んだ枠の中にあれば開いて、選択してそこへ寄る
+  focusNode: (id) => {
+    const { parents } = model.views[state.view];
+    const ancestors = [];
+    for (let cur = parents[id]; cur; cur = parents[cur]) ancestors.push(cur);
+    const collapsed = new Set([...state.collapsed[state.view]].filter((g) => !ancestors.includes(g)));
+    pendingFocus = id;
+    setState({ selection: { type: 'node', id }, code: null, collapsed: { ...state.collapsed, [state.view]: collapsed } });
+  },
+  // + / - は全体の粒度を切り替える（1 つのサービスだけ見るときは、枠をダブルクリック）
+  setDetail: (level) => {
+    pendingFit = { kind: 'all' };
+    const frames = serviceFrames();
+    const current = state.collapsed.unified;
+    const next = level === 'service' ? new Set([...current, ...frames]) : new Set([...current].filter((g) => !frames.includes(g)));
+    setState({ collapsed: { ...state.collapsed, unified: next } });
+  },
+  toggleDiff: () => hasDiff() && setState({ diff: !state.diff }),
+  toggleLayer: (layer) =>
+    setState({ layers: state.layers.includes(layer) ? state.layers.filter((l) => l !== layer) : LAYER_NAMES.filter((l) => l === layer || state.layers.includes(l)) }),
+};
+
+function setState(patch) {
+  state = { ...state, ...patch };
+  render();
+}
+
+function renderTabs() {
+  els.tabs.replaceChildren(
+    ...VIEW_NAMES.map((v) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          role: 'tab',
+          class: 'view-tab',
+          style: { '--tab-color': `var(--view-${v})` },
+          'aria-selected': String(v === state.view),
+          onClick: () => actions.switchView(v),
+        },
+        [h('span', { class: 'num' }, VIEWS[v].key), h('span', { class: 'ja' }, VIEWS[v].ja)],
+      ),
+    ),
+  );
+}
+
+function renderChrome() {
+  els.body.dataset.view = state.view;
+  const empty = model.views[state.view].empty;
+  els.emptyNote.hidden = !empty;
+  els.emptyNote.textContent = empty ?? '';
+  renderTabs();
+  renderSearchList();
+  const legendItem = (item) => h('li', {}, [legendSwatch(item.kind, tokens), item.text]);
+  const byView = state.view === 'unified' ? layerToggles() : VIEWS[state.view].legend.map(legendItem);
+  els.legend.replaceChildren(...diffLegend(), ...byView, ...CERTAINTY_LEGEND.map(legendItem));
+}
+
+// ---------- 検索 ----------
+
+function searchableNodes() {
+  const view = model.views[state.view];
+  const groups = new Set(Object.values(view.parents));
+  return view.nodes.map((id) => model.nodes.find((n) => n.id === id)).filter((n) => n && !groups.has(n.id) && n.id !== 'internet');
+}
+
+function renderSearchList() {
+  els.searchList.replaceChildren(...searchableNodes().map((n) => h('option', { value: n.name, label: n.kind })));
+}
+
+/** 名前の完全一致を優先し、無ければ部分一致（大文字小文字は区別しない）の先頭 */
+function findNode(query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return null;
+  const nodes = searchableNodes();
+  return (nodes.find((n) => n.name.toLowerCase() === q) ?? nodes.find((n) => `${n.kind} ${n.name}`.toLowerCase().includes(q)))?.id ?? null;
+}
+
+function onSearch() {
+  const id = findNode(els.search.value);
+  els.search.setCustomValidity(id ? '' : '該当なし');
+  els.search.reportValidity();
+  if (id) actions.focusNode(id);
+}
+
+/** 粒度の切り替え（− でサービス単位、+ でリソース単位） */
+/** すべての枠の展開・圧縮（拡大・縮小とは別。拡大・縮小は図の右下のボタン） */
+function detailToggle() {
+  const level = detailLevel();
+  const step = (label, to, title) =>
+    h('button', { type: 'button', class: 'detail-step', title, 'aria-label': title, disabled: level === to ? true : null, onClick: () => actions.setDetail(to) }, label);
+  return h('li', { class: 'detail' }, [
+    step('すべて畳む', 'service', 'サービス単位（[）'),
+    step('すべて開く', 'resource', 'リソース単位（]）'),
+  ]);
+}
+
+/** 統合ビューでは凡例がレイヤーの切り替えボタンを兼ねる（Shift + 1〜3 でも切り替え） */
+/** 差分モードの切り替えボタンと、状態ごとの件数（差分のモデルのときだけ） */
+function diffLegend() {
+  if (!hasDiff()) return [];
+  const counts = model.meta.diff.edges;
+  const toggle = h('li', {}, [
+    h(
+      'button',
+      { type: 'button', class: 'layer-toggle', style: { '--layer-color': 'var(--diff-changed)' }, 'aria-pressed': String(state.diff), title: 'D', onClick: actions.toggleDiff },
+      ['差分'],
+    ),
+  ]);
+  if (!state.diff) return [toggle];
+  return [
+    toggle,
+    ...DIFF_LEGEND.map((item) =>
+      h('li', {}, [diffSwatch(item.status, tokens), item.text, item.status in counts ? h('span', { class: 'layer-note' }, `${counts[item.status]} 本`) : null]),
+    ),
+  ];
+}
+
+function layerToggles() {
+  return [detailToggle(), ...LAYER_NAMES.map((layer, i) =>
+    h('li', {}, [
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'layer-toggle',
+          style: { '--layer-color': `var(--view-${layer})` },
+          'aria-pressed': String(state.layers.includes(layer)),
+          title: `Shift + ${i + 1}`,
+          onClick: () => actions.toggleLayer(layer),
+        },
+        [layerSwatch(layer, tokens), LAYERS[layer].label, LAYERS[layer].note ? h('span', { class: 'layer-note' }, LAYERS[layer].note) : null],
+      ),
+    ]),
+  )];
+}
+
+// ---------- graph ----------
+
+function graphKey() {
+  return `${state.view}|${[...state.collapsed[state.view]].sort().join(',')}|${diffOn() ? 'diff' : ''}`;
+}
+
+async function renderGraph() {
+  const key = graphKey();
+  if (key === renderedGraphKey) return;
+  const viewChanged = renderedGraphKey?.split('|')[0] !== state.view;
+  renderedGraphKey = key;
+  // 視点を変えたときだけ全体に合わせる（枠の開閉や差分の切り替えでは、見ている場所を保つ）
+
+  if (viewChanged && cy) {
+    els.canvas.classList.add('is-switching');
+    await new Promise((r) => setTimeout(r, SWITCH_FADE_MS));
+  }
+  const elements = projectView(model, state.view, state.collapsed[state.view], projectOptions());
+  renderedFocus = focusId();
+  cy.batch(() => {
+    cy.elements().remove();
+    cy.add(elements);
+    cy.style(cyStyle(tokens, state.view, { diff: diffOn() }));
+  });
+  // 外向きの経路（サブネット → NAT → IGW）は、インターネットから入ってくる流れと逆向きの循環を作って
+  // 配置を崩すので、レイアウトの計算からは外す（線の表示は残す）
+  const layoutEles = cy.elements().not(cy.edges('.route').filter((e) => e.source().id() !== 'internet'));
+  const layout = layoutEles.layout(layoutOptions(state.view, elements));
+  const done = layout.promiseOn('layoutstop');
+  layout.run();
+  await done;
+  if (viewChanged) fitTo(cy.elements(), { animate: false });
+  overlay.build();
+  applySelection();
+  els.canvas.classList.remove('is-switching');
+}
+
+/** 選ぶノードが変わったら、線だけ引き直す（配置はそのまま。選んだノードの往復の線は向きごとに分ける） */
+function refreshEdges() {
+  if (renderedFocus === focusId()) return;
+  renderedFocus = focusId();
+  const edges = projectView(model, state.view, state.collapsed[state.view], projectOptions()).filter((e) => e.group === 'edges');
+  cy.batch(() => {
+    cy.edges().remove();
+    cy.add(edges);
+  });
+}
+
+/** 詳細パネルが右から開くので、選択した要素がパネルの下に隠れないようにずらす */
+function keepVisible(target) {
+  // パネルの幅は CSS の値を使う（毎回 DOM の大きさを測ると、そのたびにレイアウトの計算が走って重い）
+  const visibleRight = els.canvas.clientWidth - panelWidth - 24;
+  const bb = target.renderedBoundingBox();
+  if (bb.x2 > visibleRight) cy.animate({ panBy: { x: visibleRight - bb.x2, y: 0 } }, { duration: 250 });
+}
+
+// 線がほかのノード（アイコンとキャプション）の上を通る・重なるときに曲げる
+// （表示中の線の組み合わせが変わったときだけ計算し直す）
+let routedKey = null;
+
+function routeEdges() {
+  const visible = cy.edges().not('.layer-off');
+  const key = `${renderedGraphKey}|${renderedFocus}|${visible.map((e) => e.id()).join(',')}`;
+  if (key === routedKey) return;
+  routedKey = key;
+  const leaves = cy.nodes().filter((n) => !n.isParent());
+  const centers = Object.fromEntries(leaves.map((n) => [n.id(), n.position()]));
+  const boxes = Object.fromEntries(leaves.map((n) => [n.id(), n.boundingBox({ includeLabels: true, includeOverlays: false, includeUnderlays: false })]));
+  const curves = edgeCurves(centers, boxes, visible.map((e) => ({ id: e.id(), source: e.source().id(), target: e.target().id() })));
+  cy.batch(() => {
+    cy.edges().forEach((e) => {
+      if (curves[e.id()] != null) e.data('curve', curves[e.id()]).addClass('curved');
+      else e.removeClass('curved');
+    });
+  });
+}
+
+/** 非表示のレイヤーの線を隠す（配置はそのまま） */
+function applyLayers() {
+  cy.edges().removeClass('layer-off');
+  if (state.view !== 'unified') return;
+  LAYER_NAMES.filter((l) => !state.layers.includes(l)).forEach((l) => cy.edges(`.layer-${l}`).addClass('layer-off'));
+  // 依存の線を出しているときは、それに含まれる権限・ネットワークの線（同じ事実の言い換え）は描かない
+  if (state.layers.includes('data')) cy.edges('.covered').addClass('layer-off');
+}
+
+function applySelection() {
+  applyLayers();
+  routeEdges();
+  cy.elements().removeClass('faded selected neighbor');
+  const sel = state.selection;
+  if (!sel) return;
+  const { parents } = model.views[state.view];
+  const collapsed = state.collapsed[state.view];
+
+  const target =
+    sel.type === 'node'
+      ? cy.getElementById(visibleOwner(sel.id, parents, collapsed))
+      : cy.edges().filter((e) => e.data('edgeIds').some((id) => sel.ids.includes(id)));
+  if (target.empty()) return;
+
+  // 枠を選んだときは中のリソースも対象にする（+ で開いた枠の中身を薄くしない）
+  const scope = sel.type === 'node' ? target.union(target.descendants()) : target;
+  // 隠しているレイヤーの線でつながる相手は強調しない
+  const edges = scope.connectedEdges().not('.layer-off');
+  const focus = sel.type === 'node' ? scope.union(edges).union(edges.connectedNodes()) : target.union(target.connectedNodes());
+  const keep = focus.union(focus.ancestors());
+  cy.elements().not(keep).addClass('faded');
+  target.addClass('selected');
+  keepVisible(target);
+  if (sel.type === 'node') edges.addClass('neighbor');
+}
+
+function initCy() {
+  cy = cytoscape({
+    container: els.canvas,
+    wheelSensitivity: 0.25,
+    // 大きな構成でも全体を1画面に収められるように、下限を低くしておく
+    minZoom: 0.1,
+    maxZoom: 2.5,
+    boxSelectionEnabled: false,
+    // 編集はしないので、ノードは掴めないようにする（クリックで詳細、背景のドラッグでパンだけ）
+    autoungrabify: true,
+  });
+  // サービスの枠（svc:）は、右上の + / − でも開け閉めできる（ダブルクリックより見つけやすい）
+  overlay = createOverlay(els.canvas, cy, { isToggleable: (id) => id.startsWith('svc:'), onToggle: (id) => actions.toggleCollapse(id) });
+  // ノードや枠の上でドラッグしても、図全体を動かす（編集はしないので、掴む操作はパンにする）
+  // 押してから離すまでの手ぶれでクリックが効かなくならないように、少し動くまではパンしない
+  let drag = null;
+  cy.on('tapstart', 'node', (evt) => (drag = { start: evt.renderedPosition, last: evt.renderedPosition, moved: false }));
+  cy.on('tapdrag', (evt) => {
+    if (!drag) return;
+    const p = evt.renderedPosition;
+    const moved = drag.moved || Math.hypot(p.x - drag.start.x, p.y - drag.start.y) > DRAG_THRESHOLD;
+    if (moved) cy.panBy({ x: p.x - drag.last.x, y: p.y - drag.last.y });
+    drag = { ...drag, last: moved ? p : drag.last, moved };
+  });
+  cy.on('tapend', () => setTimeout(() => (drag = null)));
+  const notDragged = (fn) => (evt) => !drag?.moved && fn(evt);
+  cy.on('tap', 'node', notDragged((evt) => actions.selectNode(evt.target.id())));
+  cy.on('tap', 'edge', (evt) => actions.selectEdge(evt.target.data('edgeIds')));
+  cy.on('tap', (evt) => evt.target === cy && actions.clear());
+  cy.on('dbltap', 'node', (evt) => {
+    const id = evt.target.id();
+    const isGroup = Object.values(model.views[state.view].parents).includes(id);
+    if (isGroup) actions.toggleCollapse(id);
+  });
+  cy.on('mouseover', 'node, edge', () => (els.canvas.style.cursor = 'pointer'));
+  cy.on('mouseout', 'node, edge', () => (els.canvas.style.cursor = ''));
+  window.addEventListener('resize', () => fitTo(cy.elements(), { animate: false }));
+}
+
+// ---------- render ----------
+
+async function render() {
+  writeHash(state);
+  renderChrome();
+  els.panel.replaceChildren(renderPanel(model, state, actions));
+  els.body.classList.toggle('has-selection', Boolean(state.selection));
+  await renderGraph();
+  refreshEdges();
+  applySelection();
+  if (pendingFit) {
+    const fit = pendingFit;
+    pendingFit = null;
+    // 選択の表示で動いているパン（パネルに隠れないようにずらす動き）を止めてから寄せる
+    cy.stop(true);
+    const target = fit.id ? cy.getElementById(fit.id) : cy.collection();
+    if (fit.kind === 'open' && target.nonempty()) fitTo(target.union(target.descendants()));
+    else if (fit.kind === 'close' && target.nonempty()) centerOn(target);
+    else fitTo(cy.elements());
+  }
+  if (pendingFocus) {
+    const target = cy.getElementById(pendingFocus);
+    pendingFocus = null;
+    if (target.nonempty()) cy.animate({ center: { eles: target }, zoom: Math.max(cy.zoom(), FOCUS_ZOOM) }, { duration: FOCUS_MS });
+  }
+}
+
+// ---------- 寄せ方 ----------
+
+function viewport() {
+  return {
+    width: els.canvas.clientWidth,
+    height: els.canvas.clientHeight,
+    padding: FIT_PADDING,
+    minZoom: cy.minZoom(),
+    maxZoom: READABLE_ZOOM,
+    occludedRight: state.selection ? panelWidth : 0,
+  };
+}
+
+/** 要素がパネルに隠れない範囲にちょうど収まるように寄せる（読める大きさより大きくはしない） */
+function fitTo(eles, { animate = true } = {}) {
+  if (eles.empty()) return;
+  const { zoom, pan } = fitViewport(eles.boundingBox({ includeOverlays: false, includeUnderlays: false }), viewport());
+  if (animate) cy.animate({ zoom, pan }, { duration: FOCUS_MS });
+  else cy.viewport({ zoom, pan });
+}
+
+/** 見える範囲（パネルに隠れていないところ）の中心を基準に、拡大・縮小する */
+function zoomBy(factor) {
+  const vp = viewport();
+  const level = Math.min(cy.maxZoom(), Math.max(cy.minZoom(), cy.zoom() * factor));
+  cy.stop(true);
+  cy.animate({ zoom: { level, renderedPosition: { x: (vp.width - vp.occludedRight) / 2, y: vp.height / 2 } } }, { duration: ZOOM_MS });
+}
+
+/** 倍率はそのままで、要素を見える範囲の中央に持ってくる */
+function centerOn(ele) {
+  cy.animate({ pan: centerViewport(ele.position(), cy.zoom(), viewport()) }, { duration: FOCUS_MS });
+}
+
+function onKey(evt) {
+  if (evt.target.closest('input, textarea')) {
+    if (evt.key === 'Escape') evt.target.blur();
+    return;
+  }
+  if (state.view === 'unified' && (evt.key === '[' || evt.key === ']')) {
+    actions.setDetail(evt.key === '[' ? 'service' : 'resource');
+    return;
+  }
+  if (evt.key === '+' || evt.key === '=' || evt.key === '-') {
+    zoomBy(evt.key === '-' ? 1 / ZOOM_STEP : ZOOM_STEP);
+    return;
+  }
+  if (evt.key === '0') {
+    fitTo(cy.elements());
+    return;
+  }
+  if (evt.key === '/') {
+    evt.preventDefault();
+    els.search.focus();
+    return;
+  }
+  // Shift + 1〜3 は統合ビューのレイヤー切り替え（evt.code で数字キーを見る。Shift で記号になるため）
+  const digit = evt.code?.match(/^Digit(\d)$/)?.[1];
+  if (evt.shiftKey && digit && state.view === 'unified') {
+    const layer = LAYER_NAMES[Number(digit) - 1];
+    if (layer) actions.toggleLayer(layer);
+    return;
+  }
+  if (evt.key === 'd' || evt.key === 'D') {
+    actions.toggleDiff();
+    return;
+  }
+  const view = VIEW_NAMES.find((v) => VIEWS[v].key === evt.key);
+  if (view) actions.switchView(view);
+  if (evt.key === 'Escape') actions.clear();
+}
+
+async function main() {
+  try {
+    // ?model=samples/xxx.json で別のモデルを開ける（網羅率の確認用。パスは viewer/public 配下に限る）
+    const requested = new URLSearchParams(location.search).get('model');
+    const modelPath = requested && /^[\w./-]+\.json$/.test(requested) && !requested.includes('..') ? requested : 'model.json';
+    const res = await fetch(`${import.meta.env.BASE_URL}${modelPath}`);
+    if (!res.ok) throw new Error(`model.json 読み込み失敗（HTTP ${res.status}）`);
+    model = await res.json();
+  } catch (err) {
+    els.panel.replaceChildren(h('div', { class: 'panel-empty' }, [h('h2', {}, '読み込み失敗'), h('p', {}, err.message), h('p', {}, [h('code', {}, 'npm run model'), ' で生成'])]));
+    return;
+  }
+  // 統合ビューで「どの線にもつながらないもの」をまとめた枠は、最初は畳んでおく
+  // 最初はサービス単位（サービスの枠をすべて畳む）で見せる
+  state = { ...state, collapsed: { ...state.collapsed, unified: new Set([...(model.views.unified?.collapsed ?? []), ...serviceFrames()]) } };
+  await document.fonts.ready;
+  tokens = readTokens();
+  panelWidth = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--panel-width')) || 0;
+  initCy();
+  // 撮影・E2E 用（?e2e を付けたときだけ Cytoscape のインスタンスを公開して、ノードの座標を取れるようにする）
+  if (new URLSearchParams(location.search).has('e2e')) window.__infralens = { cy };
+  document.addEventListener('keydown', onKey);
+  els.zoomIn.addEventListener('click', () => zoomBy(ZOOM_STEP));
+  els.zoomOut.addEventListener('click', () => zoomBy(1 / ZOOM_STEP));
+  els.zoomFit.addEventListener('click', () => fitTo(cy.elements()));
+  els.search.addEventListener('change', onSearch);
+  els.search.addEventListener('input', () => els.search.setCustomValidity(''));
+  window.addEventListener('hashchange', () => {
+    const fromHash = parseHash();
+    const current = state.selection?.type === 'node' ? state.selection.id : null;
+    const next = fromHash.selection?.id ?? null;
+    const layersChanged = fromHash.layers.join() !== state.layers.join();
+    if (fromHash.view !== state.view || next !== current || layersChanged || fromHash.diff !== state.diff) setState({ ...fromHash, code: null });
+  });
+  await render();
+}
+
+main();

@@ -1,0 +1,108 @@
+// 差分: 2つの時点の正本（main と PR のブランチ など）を比べて、線とノードに「追加・削除・変更・変更なし」を付ける。
+// 差分はどちらかの正本の事実ではなく、2つを比べて初めて分かることなので、正本には入れずにここで導出する。
+//
+// 図の作り方:
+//   1. 前・後・前と後を合わせた正本、それぞれからモデルを導出する
+//   2. 配置は「合わせた正本」のモデルを使う（削除したノードや線も図に置けるようにする）
+//   3. 線とノードの中身と状態は、前と後のモデルにあるかどうかで決める。どちらにも無い線
+//      （前の事実と後の事実をつないでできてしまった推定の線など）は出さない
+import { deriveModel } from './model.mjs';
+
+export const DIFF_STATUS = Object.freeze({ added: 'added', removed: 'removed', changed: 'changed', unchanged: 'unchanged' });
+
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** id で突き合わせて、after にだけある → 追加、before にだけある → 削除、中身（signature）が違う → 変更 */
+function compareById(before, after, signature) {
+  const beforeById = new Map(before.map((x) => [x.id, x]));
+  const afterIds = new Set(after.map((x) => x.id));
+  const statusOf = (x) => {
+    const prev = beforeById.get(x.id);
+    if (!prev) return DIFF_STATUS.added;
+    return sameJson(signature(prev), signature(x)) ? DIFF_STATUS.unchanged : DIFF_STATUS.changed;
+  };
+  return new Map([...after.map((x) => [x.id, statusOf(x)]), ...before.filter((x) => !afterIds.has(x.id)).map((x) => [x.id, DIFF_STATUS.removed])]);
+}
+
+const relationSignature = (r) => ({ from: r.from, to: r.to, basis: r.basis, rule: r.rule, detail: r.detail });
+const resourceSignature = (r) => ({ type: r.type, values: r.values, summary: r.summary, settings: r.settings });
+
+/**
+ * 正本どうしの差分
+ * @returns {{ relations: Map<string, string>, resources: Map<string, string> }} id → 状態
+ */
+export function diffFacts(before, after) {
+  return {
+    relations: compareById(before.relations, after.relations, relationSignature),
+    resources: compareById(before.resources, after.resources, resourceSignature),
+  };
+}
+
+/** 前と後の事実をすべて持つ正本（同じ id は後の事実を使う） */
+function unionFacts(before, after) {
+  const resourceIds = new Set(after.resources.map((r) => r.id));
+  const relationIds = new Set(after.relations.map((r) => r.id));
+  return {
+    ...after,
+    resources: [...after.resources, ...before.resources.filter((r) => !resourceIds.has(r.id))],
+    relations: [...after.relations, ...before.relations.filter((r) => !relationIds.has(r.id))],
+    sources: { ...before.sources, ...after.sources },
+  };
+}
+
+const edgeSignature = (e) => ({ label: e.label, basis: e.basis, actions: [...(e.actions ?? [])].sort(), bidirectional: e.bidirectional });
+const nodeSignature = (n) => ({ kind: n.kind, name: n.name, summary: n.summary, settings: n.settings });
+
+/** 前と後の中身から、表示する中身（後があれば後）と状態を決める */
+function annotate(afterItem, beforeItem, signature) {
+  if (!beforeItem) return { ...afterItem, diff: DIFF_STATUS.added };
+  if (!afterItem) return { ...beforeItem, diff: DIFF_STATUS.removed };
+  return { ...afterItem, diff: sameJson(signature(beforeItem), signature(afterItem)) ? DIFF_STATUS.unchanged : DIFF_STATUS.changed };
+}
+
+/** 変わった線には、変わる前のラベルと確度を残す（「tcp/8080 → tcp/9090」のように見せるため） */
+function withBefore(edge, beforeEdge) {
+  if (edge.diff !== DIFF_STATUS.changed) return edge;
+  const changedKeys = ['label', 'basis'].filter((k) => edge[k] !== beforeEdge[k]);
+  return changedKeys.length ? { ...edge, before: Object.fromEntries(changedKeys.map((k) => [k, beforeEdge[k]])) } : edge;
+}
+
+function diffView(union, after, before) {
+  const afterEdges = new Map((after?.edges ?? []).map((e) => [e.id, e]));
+  const beforeEdges = new Map((before?.edges ?? []).map((e) => [e.id, e]));
+  const nodeIds = new Set([...(after?.nodes ?? []), ...(before?.nodes ?? [])]);
+  const edges = union.edges
+    .filter((e) => afterEdges.has(e.id) || beforeEdges.has(e.id))
+    .map((e) => withBefore(annotate(afterEdges.get(e.id), beforeEdges.get(e.id), edgeSignature), beforeEdges.get(e.id)));
+  return { ...union, nodes: union.nodes.filter((id) => nodeIds.has(id)), edges };
+}
+
+/** 状態ごとの件数（変更なしは数えない）。同じ線が複数の視点に出るので id で数える */
+function countByStatus(items) {
+  const unique = [...new Map(items.map((x) => [x.id, x.diff])).values()];
+  return Object.fromEntries([DIFF_STATUS.added, DIFF_STATUS.removed, DIFF_STATUS.changed].map((s) => [s, unique.filter((d) => d === s).length]));
+}
+
+/**
+ * 2つの時点の正本から、差分の状態（diff）を付けたモデルを作る
+ * @param {object} before 前の時点の正本
+ * @param {object} after 後の時点の正本
+ */
+export function deriveDiffModel(before, after) {
+  const [beforeModel, afterModel, unionModel] = [deriveModel(before), deriveModel(after), deriveModel(unionFacts(before, after))];
+  const afterNodes = new Map(afterModel.nodes.map((n) => [n.id, n]));
+  const beforeNodes = new Map(beforeModel.nodes.map((n) => [n.id, n]));
+  const nodes = unionModel.nodes
+    .filter((n) => afterNodes.has(n.id) || beforeNodes.has(n.id))
+    .map((n) => annotate(afterNodes.get(n.id), beforeNodes.get(n.id), nodeSignature));
+  const views = Object.fromEntries(
+    Object.entries(unionModel.views).map(([name, view]) => [name, diffView(view, afterModel.views[name], beforeModel.views[name])]),
+  );
+  const edges = Object.values(views).flatMap((v) => v.edges);
+  return {
+    ...afterModel,
+    meta: { ...afterModel.meta, diff: { edges: countByStatus(edges), nodes: countByStatus(nodes) } },
+    nodes,
+    views,
+  };
+}

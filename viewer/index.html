@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>infralens</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' fill='%23f6f2ea' stroke='%23202838' stroke-width='2'/%3E%3Crect x='6' y='6' width='10' height='10' fill='%235b4bdb'/%3E%3Crect x='17' y='17' width='10' height='10' fill='%23202838'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+JP:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <h1>infralens</h1>
+      </div>
+      <nav class="views" aria-label="視点" role="tablist"></nav>
+    </header>
+    <main class="workspace">
+      <section class="canvas-wrap" aria-label="構成図">
+        <div class="canvas-area">
+          <div id="cy" class="canvas"></div>
+          <label class="search">
+            <span class="visually-hidden">リソース検索</span>
+            <input id="search" type="search" list="search-list" placeholder="検索（/）" autocomplete="off" />
+            <datalist id="search-list"></datalist>
+          </label>
+          <p class="empty-note" id="empty-note" hidden></p>
+          <div class="zoom-controls" role="group" aria-label="拡大・縮小">
+            <button type="button" class="zoom-btn" id="zoom-in" title="拡大（+）" aria-label="拡大">+</button>
+            <button type="button" class="zoom-btn zoom-fit" id="zoom-fit" title="全体を表示（0）" aria-label="全体を表示">全体</button>
+            <button type="button" class="zoom-btn" id="zoom-out" title="縮小（-）" aria-label="縮小">−</button>
+          </div>
+        </div>
+        <footer class="canvas-foot">
+          <ul class="legend" id="legend" aria-label="凡例"></ul>
+          <p class="hint"><kbd>[</kbd><kbd>]</kbd> 畳む・開く ／ <kbd>-</kbd><kbd>+</kbd><kbd>0</kbd> 縮小・拡大・全体 ／ <kbd>1</kbd><kbd>2</kbd> 視点 ／ <kbd>/</kbd> 検索 ／ <kbd>D</kbd> 差分 ／ <kbd>Esc</kbd> 解除</p>
+        </footer>
+      </section>
+      <aside class="panel" id="panel" aria-live="polite"></aside>
+    </main>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

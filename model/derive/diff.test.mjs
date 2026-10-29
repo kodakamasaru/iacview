@@ -1,0 +1,100 @@
+// 差分: 2つの時点の正本を比べて、線とノードに「追加・削除・変更・変更なし」を付ける
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { extractFacts } from '../extract/facts.mjs';
+import { scanStack } from '../extract/source.mjs';
+import { deriveModel } from './model.mjs';
+import { deriveDiffModel, diffFacts } from './diff.mjs';
+
+const ROOT = new URL('../..', import.meta.url).pathname;
+
+function infraFacts() {
+  const { sources, ...scanned } = scanStack(join(ROOT, 'infra'));
+  return extractFacts(JSON.parse(readFileSync(join(ROOT, 'infra/plan.json'), 'utf8')), sources, scanned);
+}
+
+const REMOVED_ALLOW = (r) => r.type === 'allow' && r.from === 'aws_iam_role.api_task' && r.to === 'aws_s3_bucket.thumbnails';
+const CHANGED_RULE = 'aws_vpc_security_group_ingress_rule.api_from_alb';
+const DLQ = 'aws_sqs_queue.uploaded_dlq';
+const AUDIT = 'aws_sqs_queue.audit';
+
+/** before を書き換えた after: 許可を1つ削除、SG のポートを変更、キューを1つ追加（流れ付き）、DLQ を削除 */
+function changed(before) {
+  const dlq = before.resources.find((r) => r.id === DLQ);
+  const audit = { ...dlq, id: AUDIT, name: 'audit', displayName: 'photo-share-audit', summary: '保持 14日' };
+  const relations = before.relations
+    .filter((r) => !REMOVED_ALLOW(r))
+    .filter((r) => r.from !== DLQ && r.to !== DLQ)
+    .map((r) => (r.detail.rule === CHANGED_RULE ? { ...r, detail: { ...r.detail, ports: { protocol: 'tcp', from: 9090, to: 9090 } } } : r));
+  const flow = {
+    id: `flow:aws_lambda_function.thumbnail->${AUDIT}@aws_lambda_function.thumbnail`,
+    type: 'flow',
+    from: 'aws_lambda_function.thumbnail',
+    to: AUDIT,
+    basis: 'declared',
+    detail: { label: '監査ログ' },
+    evidence: [{ address: 'aws_lambda_function.thumbnail' }],
+  };
+  return { ...before, resources: [...before.resources.filter((r) => r.id !== DLQ), audit], relations: [...relations, flow] };
+}
+
+const edgeIn = (model, view, id) => model.views[view].edges.find((e) => e.id === id);
+const nodeIn = (model, id) => model.nodes.find((n) => n.id === id);
+
+test('正本の関係とリソースを id で比べる（削除・追加・変更）', () => {
+  const before = infraFacts();
+  const diff = diffFacts(before, changed(before));
+  assert.equal(diff.relations.get(before.relations.find(REMOVED_ALLOW).id), 'removed');
+  assert.equal(diff.relations.get(before.relations.find((r) => r.detail.rule === CHANGED_RULE).id), 'changed');
+  assert.equal(diff.resources.get(AUDIT), 'added');
+  assert.equal(diff.resources.get(DLQ), 'removed');
+  assert.equal(diff.resources.get('aws_lb.public'), 'unchanged');
+});
+
+test('消えた線とノードも、削除として図に残す', () => {
+  const before = infraFacts();
+  const model = deriveDiffModel(before, changed(before));
+  const allow = edgeIn(model, 'iam', 'allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails');
+  assert.equal(allow?.diff, 'removed');
+  assert.equal(edgeIn(model, 'unified', 'perm:aws_ecs_service.api->aws_s3_bucket.thumbnails')?.diff, 'removed');
+  // 許可から推定していたデータの流れも消える
+  assert.equal(edgeIn(model, 'data', 'flow:aws_ecs_service.api->aws_s3_bucket.thumbnails')?.diff, 'removed');
+  assert.equal(nodeIn(model, DLQ)?.diff, 'removed');
+  assert.ok(model.views.unified.nodes.includes(DLQ), '削除したノードが図から消えている');
+});
+
+test('追加した線とノードは追加、ラベルが変わった線は変更（前の値を残す）', () => {
+  const before = infraFacts();
+  const model = deriveDiffModel(before, changed(before));
+  assert.equal(nodeIn(model, AUDIT)?.diff, 'added');
+  assert.equal(edgeIn(model, 'data', `flow:aws_lambda_function.thumbnail->${AUDIT}`)?.diff, 'added');
+  const sg = edgeIn(model, 'network', 'sg:aws_lb.public->aws_ecs_service.api');
+  assert.equal(sg?.diff, 'changed');
+  assert.equal(sg.label, 'tcp/9090');
+  assert.deepEqual(sg.before, { label: 'tcp/8080' });
+  assert.equal(edgeIn(model, 'iam', 'assume:aws_ecs_service.api->aws_iam_role.api_task')?.diff, 'unchanged');
+});
+
+test('差分の件数を meta に持つ。同じ正本どうしなら、すべて変更なしでモデルは導出だけのものと同じ', () => {
+  const before = infraFacts();
+  const same = deriveDiffModel(before, before);
+  assert.deepEqual(same.meta.diff.edges, { added: 0, removed: 0, changed: 0 });
+  assert.deepEqual(same.meta.diff.nodes, { added: 0, removed: 0, changed: 0 });
+  const strip = (m) => JSON.parse(JSON.stringify(m, (k, v) => (k === 'diff' || k === 'before' ? undefined : v)));
+  assert.deepEqual(strip(same), strip(deriveModel(before)));
+  const model = deriveDiffModel(before, changed(before));
+  assert.ok(model.meta.diff.edges.removed > 0 && model.meta.diff.edges.added > 0 && model.meta.diff.edges.changed > 0);
+});
+
+test('前と後の事実を混ぜてしかできない線（どちらの時点にも無い線）は出さない', () => {
+  const before = infraFacts();
+  const after = changed(before);
+  const model = deriveDiffModel(before, after);
+  const [b, a] = [deriveModel(before), deriveModel(after)];
+  Object.entries(model.views).forEach(([view, v]) => {
+    const known = new Set([...b.views[view].edges, ...a.views[view].edges].map((e) => e.id));
+    v.edges.forEach((e) => assert.ok(known.has(e.id), `${view}: ${e.id} はどちらの時点にも無い`));
+  });
+});

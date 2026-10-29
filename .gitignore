@@ -1,0 +1,10 @@
+.terraform/
+plan.out
+node_modules/
+dist/
+test-results/
+samples/.work/
+infralens.plan
+infralens_override.tf
+viewer/public/samples/
+samples/*.local.json
