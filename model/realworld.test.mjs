@@ -334,6 +334,40 @@ test('値が未確定のポリシーは文ごとに読む（モジュールの�
   assert.deepEqual(actionsTo('aws_kinesis_stream.clicks'), ['kinesis:PutRecord']);
 });
 
+/** 値が未確定のポリシーの code から作った権限のうち、aws_s3_bucket.b への権限が推定かどうか */
+function bucketPermissionEstimated(statements) {
+  const code = ['resource "aws_iam_role_policy" "p" {', '  policy = jsonencode({ Statement = [', ...statements, '  ] })', '}'].join('\n');
+  const plan = makePlan({
+    root: {
+      resources: [
+        cfg('aws_s3_bucket.b', 'aws_s3_bucket'),
+        cfg('aws_iam_role.r', 'aws_iam_role'),
+        cfg('aws_iam_role_policy.p', 'aws_iam_role_policy', { role: refs('aws_iam_role.r.id', 'aws_iam_role.r'), policy: refs('aws_s3_bucket.b.arn', 'aws_s3_bucket.b') }),
+      ],
+    },
+    planned: [val('aws_s3_bucket.b', 'aws_s3_bucket', { bucket: 'b' }), val('aws_iam_role.r', 'aws_iam_role', { name: 'r' }), val('aws_iam_role_policy.p', 'aws_iam_role_policy')],
+    changes: [{ address: 'aws_iam_role_policy.p', change: { after_unknown: { policy: true } } }],
+  });
+  const index = indexPlan(plan);
+  const perms = rolePermissions(index, policyContext(index, { 'aws_iam_role_policy.p': { file: 'main.tf', line: 1, code } }));
+  return perms.find((p) => p.target === 'aws_s3_bucket.b').estimated;
+}
+
+test('値が未確定のポリシーでも、Resource が ARN そのものなら対象は確か', () => {
+  assert.equal(bucketPermissionEstimated(['{ Effect = "Allow", Action = ["s3:GetObject"], Resource = aws_s3_bucket.b.arn },']), false);
+  assert.equal(bucketPermissionEstimated(['{ Effect = "Allow", Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.b.arn}/*" },']), false);
+  assert.equal(bucketPermissionEstimated(['{ Effect = "Allow", Action = ["s3:GetObject"], Resource = [aws_s3_bucket.b.arn, "x"] },']), false);
+});
+
+test('値が未確定のポリシーで、対象が ARN そのものでなければ推定のまま', () => {
+  const inString = '{ Effect = "Allow", Action = ["ssm:GetParameter"], Resource = "arn:aws:ssm:*:*:parameter/${aws_s3_bucket.b.bucket}" },';
+  const inCondition = '{ Effect = "Allow", Action = ["sns:Publish"], Resource = "*", Condition = { ArnEquals = { "aws:SourceArn" = aws_s3_bucket.b.arn } } },';
+  const denied = '{ Effect = "Deny", Action = ["s3:GetObject"], Resource = aws_s3_bucket.b.arn },';
+  assert.equal(bucketPermissionEstimated([inString]), true);
+  assert.equal(bucketPermissionEstimated([inCondition]), true);
+  assert.equal(bucketPermissionEstimated([denied]), true);
+});
+
 test('ロールの設定欄のマネージドポリシーは、ARN が未確定の自作ポリシーを名前で出す', () => {
   const plan = makePlan({
     root: {

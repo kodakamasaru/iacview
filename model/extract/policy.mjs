@@ -12,8 +12,9 @@ import { attributeText } from './source.mjs';
 
 /**
  * @typedef {{ actions: string[], resources: string[], wildcard: boolean, principals: string[],
- *   sourceArns: string[], source: string, estimated?: boolean }} Statement
+ *   sourceArns: string[], source: string, estimated?: boolean, certain?: string[] }} Statement
  *   resources / sourceArns はノードのアドレス。source は「どこから読んだか」（根拠の表示用）
+ *   certain は estimated の文のうち、Resource にリソースの ARN そのものが書かれていて対象が確かなもの
  */
 
 const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
@@ -77,6 +78,20 @@ const ACTION_LITERAL = /"([a-z0-9-]+:[A-Za-z0-9*]+)"/g;
 const TEXT_REF = /\b(module\.[\w-]+\.[\w-]+|(?:data\.)?[a-z][a-z0-9_]*\.[\w-]+(?:\[(?:"[^"]*"|\d+)\])?)/g;
 const WILDCARD_RESOURCE = /"Resource"\s*:\s*"\*"|Resource\s*=\s*"\*"|resources\s*=\s*\[\s*"\*"\s*\]/;
 
+const RESOURCE_KEY = /\b(?:Resource|resources)\s*=/;
+const AFTER_RESOURCE_KEY = /\b(?:Condition|Principal|principals)\s*=/;
+// Resource の値が ARN そのもの（x.arn、"${x.arn}/*"）。文字列の途中の参照は、そのリソースを指すとは限らない
+const ARN_ITSELF = /(?:[=[,]\s*|"\$\{)(module\.[\w-]+\.[\w-]*arn\b|(?:data\.)?[a-z][a-z0-9_]*\.[\w-]+(?:\[[^\]]+\])?\.arn\b)/g;
+
+/** 文の Resource の部分に、ARN そのものとして書かれた参照 */
+function arnRefsInResource(segment) {
+  const start = segment.search(RESOURCE_KEY);
+  if (start < 0) return '';
+  const text = segment.slice(start);
+  const end = text.search(AFTER_RESOURCE_KEY);
+  return [...(end < 0 ? text : text.slice(0, end)).matchAll(ARN_ITSELF)].map((m) => m[1]).join(' ');
+}
+
 /** コードを「Action = / actions =」ごとに区切る（文の中は Action が Resource より前に書かれることが多い） */
 function statementSegments(text) {
   const starts = [...text.matchAll(ACTION_KEY)].map((m) => m.index);
@@ -118,15 +133,17 @@ function fromUnknownJson(owner, attr, ctx) {
   ];
   const segmented = texts.flatMap(({ text, prefix: p }) =>
     statementSegments(text)
-      .map((seg) => ({ actions: [...new Set([...seg.matchAll(ACTION_LITERAL)].map((m) => m[1]))].filter((a) => !a.startsWith('aws:')), seg, p }))
+      // Deny の文は Action の区切りより前に Effect があって文と結び付けられないので、どの対象も確かとは言わない
+      .map((seg) => ({ actions: [...new Set([...seg.matchAll(ACTION_LITERAL)].map((m) => m[1]))].filter((a) => !a.startsWith('aws:')), seg, p, denies: text.includes('"Deny"') }))
       .filter((st) => st.actions.length),
   );
   if (segmented.length) {
     // 信頼ポリシーのプリンシパル（lambda.amazonaws.com など）は文に関係なくコード全体から拾う
     const principals = [...new Set([...code.matchAll(/([a-z0-9-]+\.amazonaws\.com)/g)].map((m) => m[1]))];
-    return segmented.map(({ actions, seg, p }) => ({
+    return segmented.map(({ actions, seg, p, denies }) => ({
       actions,
       resources: matchTextRefs(seg, p, resolved),
+      certain: denies ? [] : matchTextRefs(arnRefsInResource(seg), p, resolved),
       wildcard: WILDCARD_RESOURCE.test(seg),
       principals,
       sourceArns: [],

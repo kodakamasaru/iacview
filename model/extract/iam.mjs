@@ -88,7 +88,7 @@ export function rolePermissions(index, ctx = policyContext(index)) {
         const evidence = [p.evidence, ...(st.source !== p.evidence.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])];
         const meaningfulWildcard = st.wildcard && st.actions.some((a) => !NOISE_ACTION.test(a));
         const targets = [...st.resources, ...(meaningfulWildcard ? ['any:*'] : [])];
-        return targets.map((target) => ({ role: role.address, target, actions: st.actions, evidence, estimated: st.estimated }));
+        return targets.map((target) => ({ role: role.address, target, actions: st.actions, evidence, estimated: st.estimated && !st.certain?.includes(target) }));
       });
     }),
   );
