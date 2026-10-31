@@ -45,7 +45,13 @@ export function roleBindings(index) {
   const scheduler = resourcesOfType(index, 'aws_scheduler_schedule').flatMap((s) =>
     refsOfType(s.expressions.target?.[0]?.role_arn, index, 'aws_iam_role').map((role) => ({ compute: s.address, role, as: 'サービスロール', evidence: s.address })),
   );
-  return [...direct, ...ecs, ...ec2, ...emr, ...scheduler];
+  // Redshift Serverless のロールは namespace に付く（図のノードは workgroup）
+  const redshiftServerless = resourcesOfType(index, 'aws_redshiftserverless_workgroup').flatMap((w) =>
+    refsOfType(w.expressions.namespace_name, index, 'aws_redshiftserverless_namespace').flatMap((ns) =>
+      refsOfType(index.get(ns).expressions.iam_roles, index, 'aws_iam_role').map((role) => ({ compute: w.address, role, as: ROLE_ATTRIBUTES.iam_roles, evidence: ns })),
+    ),
+  );
+  return [...direct, ...ecs, ...ec2, ...emr, ...scheduler, ...redshiftServerless];
 }
 
 /** ロールに付いているポリシーを、出どころ（根拠）付きで集める */

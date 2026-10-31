@@ -163,7 +163,7 @@ function diffSection(model, state, items) {
   );
 }
 
-/** 全リソース許可のうち、図に行き先を描けないもの（図に無いサービス、AWS 全体） */
+/** ノードが持つ全リソース許可のすべて（線が出ているサービスも含む） */
 function broadList(model, state, id) {
   const rows = model.views[state.view].broadAccess?.[id] ?? [];
   if (rows.length === 0) return null;

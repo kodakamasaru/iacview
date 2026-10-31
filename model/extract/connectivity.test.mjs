@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { indexPlan } from './plan.mjs';
 import { explicitFlows } from './wiring.mjs';
 import { CATALOG } from '../catalog.mjs';
-import { ROLE_ATTRIBUTES } from './iam.mjs';
+import { ROLE_ATTRIBUTES, roleBindings } from './iam.mjs';
 
 const ref = (address) => ({ references: [`${address}.id`, address] });
 const resource = (address, expressions = {}, values = {}) => {
@@ -101,4 +101,14 @@ test('追加したサービスがカタログに入っていて、VPC に置く�
 test('EKS のノードと Redshift のロールを、使う側の属性として読む', () => {
   assert.ok(ROLE_ATTRIBUTES.node_role_arn);
   assert.ok(ROLE_ATTRIBUTES.iam_roles);
+});
+
+test('Redshift Serverless のロールは namespace に付くので、workgroup が使う側になる', () => {
+  const plan = [
+    resource('aws_iam_role.r'),
+    resource('aws_redshiftserverless_namespace.n', { iam_roles: ref('aws_iam_role.r') }),
+    resource('aws_redshiftserverless_workgroup.w', { namespace_name: ref('aws_redshiftserverless_namespace.n') }),
+  ];
+  const index = indexPlan({ configuration: { root_module: { resources: plan.map((r) => r.cfg) } }, planned_values: { root_module: { resources: plan.map((r) => r.val) } } });
+  assert.ok(roleBindings(index).some((b) => b.compute === 'aws_redshiftserverless_workgroup.w' && b.role === 'aws_iam_role.r'));
 });
