@@ -10,12 +10,27 @@ export const CATALOG = Object.freeze({
   aws_vpc: { kind: 'VPC', category: 'network' },
   aws_internet_gateway: { kind: 'Internet Gateway', category: 'network' },
   aws_nat_gateway: { kind: 'NAT Gateway', category: 'network', placement: { subnets: ['subnet_id'] } },
+  aws_ec2_transit_gateway: { kind: 'Transit Gateway', category: 'network' },
+  aws_vpn_gateway: { kind: 'VPN Gateway', category: 'network' },
+  aws_customer_gateway: { kind: 'Customer Gateway', category: 'network' },
+  aws_dx_gateway: { kind: 'Direct Connect Gateway', category: 'network' },
+  aws_ec2_client_vpn_endpoint: { kind: 'Client VPN', category: 'network', placement: { attachments: ['aws_ec2_client_vpn_network_association', 'client_vpn_endpoint_id'] } },
+  aws_route53_zone: { kind: 'Route 53', category: 'network' },
+  aws_globalaccelerator_accelerator: { kind: 'Global Accelerator', category: 'network' },
   aws_vpc_endpoint: { kind: 'VPC Endpoint', category: 'network', placement: { subnets: ['subnet_ids'], sgs: ['security_group_ids'] } },
   aws_lb: { kind: 'ALB', category: 'network', placement: { subnets: ['subnets', 'subnet_mapping.subnet_id'], sgs: ['security_groups'] } },
   aws_cloudfront_distribution: { kind: 'CloudFront', category: 'network' },
   aws_instance: { kind: 'EC2', category: 'compute', placement: { subnets: ['subnet_id'], sgs: ['vpc_security_group_ids', 'security_groups'] } },
   aws_ecs_service: { kind: 'ECS Service', category: 'compute', placement: { subnets: ['network_configuration.0.subnets'], sgs: ['network_configuration.0.security_groups'] } },
   aws_lambda_function: { kind: 'Lambda', category: 'compute', placement: { subnets: ['vpc_config.0.subnet_ids'], sgs: ['vpc_config.0.security_group_ids'] } },
+  aws_eks_cluster: { kind: 'EKS', category: 'compute', placement: { subnets: ['vpc_config.0.subnet_ids'], sgs: ['vpc_config.0.security_group_ids'] } },
+  aws_eks_node_group: { kind: 'EKS ノードグループ', category: 'compute', placement: { subnets: ['subnet_ids'] } },
+  aws_emr_cluster: { kind: 'EMR', category: 'compute', placement: { subnets: ['ec2_attributes.0.subnet_id'], sgs: ['ec2_attributes.0.emr_managed_master_security_group'] } },
+  aws_mwaa_environment: { kind: 'MWAA', category: 'compute', placement: { subnets: ['network_configuration.0.subnet_ids'], sgs: ['network_configuration.0.security_group_ids'] } },
+  aws_glue_job: { kind: 'Glue ジョブ', category: 'compute' },
+  aws_glue_crawler: { kind: 'Glue クローラー', category: 'compute' },
+  aws_athena_workgroup: { kind: 'Athena', category: 'compute' },
+  aws_quicksight_data_source: { kind: 'QuickSight', category: 'compute' },
   aws_ecr_repository: { kind: 'ECR', category: 'compute' },
   // サービスが使うタスク定義はサービスの中身なので、単発で起動するものだけをノードにする（nodeIf）
   aws_ecs_task_definition: { kind: 'ECS タスク', category: 'compute', nodeIf: (r) => r.usedByService === false },
@@ -24,11 +39,15 @@ export const CATALOG = Object.freeze({
   aws_db_instance: { kind: 'RDS', category: 'database', placement: { subnetGroup: ['db_subnet_group_name', 'aws_db_subnet_group'], sgs: ['vpc_security_group_ids'] } },
   aws_rds_cluster: { kind: 'Aurora', category: 'database', placement: { subnetGroup: ['db_subnet_group_name', 'aws_db_subnet_group'], sgs: ['vpc_security_group_ids'] } },
   aws_db_proxy: { kind: 'RDS Proxy', category: 'database', placement: { subnets: ['vpc_subnet_ids'], sgs: ['vpc_security_group_ids'] } },
+  aws_redshift_cluster: { kind: 'Redshift', category: 'database', placement: { subnetGroup: ['cluster_subnet_group_name', 'aws_redshift_subnet_group'], sgs: ['vpc_security_group_ids'] } },
+  aws_redshiftserverless_workgroup: { kind: 'Redshift Serverless', category: 'database', placement: { subnets: ['subnet_ids'], sgs: ['security_group_ids'] } },
+  aws_opensearch_domain: { kind: 'OpenSearch', category: 'database', placement: { subnets: ['vpc_options.0.subnet_ids'], sgs: ['vpc_options.0.security_group_ids'] } },
   aws_dynamodb_table: { kind: 'DynamoDB', category: 'database' },
   aws_elasticache_replication_group: { kind: 'ElastiCache', category: 'database', placement: { subnetGroup: ['subnet_group_name', 'aws_elasticache_subnet_group'], sgs: ['security_group_ids'] } },
   aws_elasticache_cluster: { kind: 'ElastiCache', category: 'database', placement: { subnetGroup: ['subnet_group_name', 'aws_elasticache_subnet_group'], sgs: ['security_group_ids'] } },
   aws_s3_bucket: { kind: 'S3', category: 'storage' },
   aws_efs_file_system: { kind: 'EFS', category: 'storage', placement: { attachments: ['aws_efs_mount_target', 'file_system_id'] } },
+  aws_msk_cluster: { kind: 'MSK', category: 'messaging', placement: { subnets: ['broker_node_group_info.0.client_subnets'], sgs: ['broker_node_group_info.0.security_groups'] } },
   aws_sqs_queue: { kind: 'SQS', category: 'messaging' },
   aws_sns_topic: { kind: 'SNS', category: 'messaging' },
   aws_apigatewayv2_api: { kind: 'API Gateway', category: 'messaging' },
@@ -54,7 +73,7 @@ export const INTERNET_ID = 'internet';
 // Resource: "*" でも図に出す意味が薄い操作（ログ出力や ENI の作成など、どの関数にも付く基本の実行権限）
 export const NOISE_ACTION = /^(logs|xray|cloudwatch|ec2|sts):|^ecr:GetAuthorizationToken$/;
 
-const NAME_KEYS = ['name', 'bucket', 'function_name', 'identifier', 'family'];
+const NAME_KEYS = ['name', 'bucket', 'function_name', 'identifier', 'family', 'cluster_identifier', 'domain_name', 'cluster_name', 'node_group_name'];
 
 /** モジュールの中のリソースは名前が "this" などになりがちなので、モジュール名を補う */
 function fallbackName(resource) {

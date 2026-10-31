@@ -205,5 +205,134 @@
         "module.codepipeline.aws_codepipeline.aws_codepipeline -> module.ecr_client.aws_ecr_repository.ecr_repository"
       ]
     }
+  },
+  "serverless/.": {
+    "data": {
+      "edges": [
+        "aws_sqs_queue.work[\"email\"] -> aws_lambda_function.step[\"notify\"]",
+        "aws_sqs_queue.work[\"fulfilment\"] -> aws_lambda_function.step[\"ship\"]"
+      ],
+      "absent": [
+        "aws_sqs_queue.work[\"email\"] -> aws_lambda_function.step[\"charge\"]",
+        "aws_sqs_queue.work[\"fulfilment\"] -> aws_lambda_function.step[\"charge\"]",
+        "aws_sqs_queue.work[\"email\"] -> aws_lambda_function.step[\"ship\"]"
+      ]
+    }
+  },
+  "large/.": {
+    "data": {
+      "edges": [
+        "aws_sqs_queue.domain[\"domain07\"] -> aws_lambda_function.fn[\"domain07-worker\"]",
+        "aws_lambda_function.fn[\"domain07-api\"] -> aws_dynamodb_table.domain[\"domain07\"]"
+      ],
+      "absent": [
+        "aws_sqs_queue.domain[\"domain07\"] -> aws_lambda_function.fn[\"domain07-api\"]",
+        "aws_lambda_function.fn[\"domain07-api\"] -> aws_dynamodb_table.domain[\"domain08\"]"
+      ]
+    },
+    "iam": {
+      "edges": [
+        "aws_lambda_function.fn[\"domain07-api\"] -> aws_iam_role.fn[\"domain07-api\"]"
+      ],
+      "absent": [
+        "aws_lambda_function.fn[\"domain07-api\"] -> aws_iam_role.fn[\"domain08-api\"]"
+      ]
+    }
+  },
+  "shop/.": {
+    "data": {
+      "edges": [
+        "aws_sqs_queue.consumer[\"payment\"] -> module.fn_payment_worker.aws_lambda_function.this",
+        "aws_sqs_queue.consumer[\"inventory\"] -> module.fn_inventory_worker.aws_lambda_function.this",
+        "aws_sqs_queue.consumer[\"notification\"] -> module.fn_notification_worker.aws_lambda_function.this",
+        "aws_sqs_queue.consumer[\"analytics\"] -> module.fn_analytics_ingest.aws_lambda_function.this"
+      ],
+      "absent": [
+        "aws_sqs_queue.consumer[\"analytics\"] -> module.fn_payment_worker.aws_lambda_function.this",
+        "aws_sqs_queue.consumer[\"inventory\"] -> module.fn_payment_worker.aws_lambda_function.this"
+      ]
+    }
+  },
+  "multi-region/.": {
+    "data": {
+      "edges": [
+        "aws_s3_bucket.tokyo -> aws_s3_bucket.osaka",
+        "module.tokyo_vpc.aws_vpc.this -> module.osaka_vpc.aws_vpc.this",
+        "aws_route53_zone.main -> module.tokyo_app.aws_lb.this",
+        "aws_route53_zone.main -> module.osaka_app.aws_lb.this"
+      ]
+    }
+  },
+  "microservices/.": {
+    "data": {
+      "edges": [
+        "aws_lb.internal -> aws_ecs_service.service[\"gateway\"]",
+        "aws_apigatewayv2_api.main -> aws_lb.internal",
+        "aws_eks_cluster.main -> aws_eks_node_group.main[\"gpu\"]"
+      ],
+      "absent": [
+        "aws_lb.internal -> aws_ecs_service.service[\"users\"]",
+        "aws_lb.internal -> aws_ecs_service.service[\"catalog\"]",
+        "aws_lb.internal -> aws_ecs_service.service[\"orders\"]",
+        "aws_lb.internal -> aws_ecs_service.service[\"payments\"]",
+        "aws_lb.internal -> aws_ecs_service.service[\"search\"]"
+      ]
+    },
+    "network": {
+      "nodes": [
+        "aws_eks_cluster.main",
+        "aws_opensearch_domain.search"
+      ]
+    }
+  },
+  "multi-vpc/.": {
+    "data": {
+      "edges": [
+        "module.shared.aws_vpc.this -> aws_ec2_transit_gateway.main",
+        "module.prod.aws_vpc.this -> aws_ec2_transit_gateway.main",
+        "module.dev.aws_vpc.this -> aws_ec2_transit_gateway.main"
+      ]
+    }
+  },
+  "messy/.": {
+    "data": {
+      "edges": [
+        "module.main.aws_vpc.this -> module.partner.aws_vpc.this"
+      ]
+    }
+  },
+  "multi-account/.": {
+    "data": {
+      "edges": [
+        "module.egress.aws_vpc.this -> aws_ec2_transit_gateway.main",
+        "module.workload.aws_vpc.this -> aws_ec2_transit_gateway.main"
+      ]
+    }
+  },
+  "data-platform/.": {
+    "data": {
+      "edges": [
+        "aws_glue_crawler.raw -> aws_s3_bucket.zone[\"raw\"]",
+        "aws_athena_workgroup.bi -> aws_s3_bucket.zone[\"athena-results\"]",
+        "aws_glue_job.transform[\"curate\"] -> aws_s3_bucket.zone[\"airflow\"]"
+      ]
+    },
+    "network": {
+      "nodes": [
+        "aws_redshift_cluster.main",
+        "aws_emr_cluster.batch",
+        "aws_mwaa_environment.main"
+      ]
+    }
+  },
+  "edge-hybrid/.": {
+    "data": {
+      "edges": [
+        "aws_customer_gateway.office -> aws_vpn_gateway.main",
+        "aws_dx_gateway.main -> aws_vpn_gateway.main",
+        "aws_vpc_endpoint.internal_api -> aws_lb.internal_api",
+        "aws_globalaccelerator_accelerator.main -> module.app.aws_lb.this"
+      ]
+    }
   }
 }

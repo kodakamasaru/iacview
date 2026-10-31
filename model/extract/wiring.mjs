@@ -55,7 +55,9 @@ function apiGatewayFlows(index) {
     if (!api) return [];
     const routes = resourcesOfType(index, 'aws_apigatewayv2_route').filter((r) => refsOf(r.expressions.target, index).includes(integ.address));
     const label = routes.map((r) => r.values.route_key).filter(Boolean).join(', ') || integ.values.integration_type || '統合';
-    return nodeRefs(integ.expressions.integration_uri, index)
+    // VPC Link の統合は integration_uri が ALB / NLB のリスナーを指す
+    const viaListener = refsOfType(integ.expressions.integration_uri, index, 'aws_lb_listener').flatMap((l) => refsOfType(index.get(l).expressions.load_balancer_arn, index, 'aws_lb'));
+    return [...nodeRefs(integ.expressions.integration_uri, index), ...viaListener]
       .filter((t) => t !== api && index.get(t).type !== 'aws_iam_role')
       .map((t) => flow(api, t, label, [{ text: 'API の統合', address: integ.address }, ...routes.map((r) => ({ text: 'ルート', address: r.address }))]));
   });
@@ -89,13 +91,76 @@ function s3Notifications(index) {
   });
 }
 
+/** 2 つの属性の参照の組み合わせを線にする（付属リソースが両端を結んでいるときに使う） */
+function bridged(type, [fromAttr, fromType], [toAttr, toType], label) {
+  return (index) => resourcesOfType(index, type).flatMap((r) =>
+    refsOfType(r.expressions[fromAttr], index, fromType).flatMap((from) =>
+      refsOfType(r.expressions[toAttr], index, toType).map((to) => flow(from, to, label, [{ text: label, address: r.address }])),
+    ),
+  );
+}
+
+const CONNECTIONS = Object.freeze([
+  bridged('aws_ec2_transit_gateway_vpc_attachment', ['vpc_id', 'aws_vpc'], ['transit_gateway_id', 'aws_ec2_transit_gateway'], 'Transit Gateway アタッチメント'),
+  bridged('aws_vpc_peering_connection', ['vpc_id', 'aws_vpc'], ['peer_vpc_id', 'aws_vpc'], 'VPC ピアリング'),
+  bridged('aws_vpn_connection', ['customer_gateway_id', 'aws_customer_gateway'], ['vpn_gateway_id', 'aws_vpn_gateway'], 'Site-to-Site VPN'),
+  bridged('aws_dx_gateway_association', ['dx_gateway_id', 'aws_dx_gateway'], ['associated_gateway_id', 'aws_vpn_gateway'], 'Direct Connect'),
+]);
+
+/** 入口のサービスから向き先へ（DNS、Global Accelerator）と、VPC エンドポイントからサービスの提供側へ */
+function entryFlows(index) {
+  const dns = resourcesOfType(index, 'aws_route53_record').flatMap((rec) =>
+    refsOfType(rec.expressions.zone_id, index, 'aws_route53_zone').flatMap((zone) =>
+      [...allNodeRefs(rec.expressions.records, index), ...allNodeRefs(rec.expressions.alias, index)].map((to) => flow(zone, to, rec.values.name ?? 'DNS', [{ text: 'DNS レコード', address: rec.address }])),
+    ),
+  );
+  const zones = resourcesOfType(index, 'aws_route53_zone').filter((z) => z.expressions.vpc === undefined).map((z) => flow(INTERNET_ID, z.address, 'DNS', [{ text: 'ホストゾーン', address: z.address }]));
+  const accelerators = resourcesOfType(index, 'aws_globalaccelerator_accelerator').map((a) => flow(INTERNET_ID, a.address, 'Anycast', [{ text: 'アクセラレーター', address: a.address }]));
+  const acceleration = resourcesOfType(index, 'aws_globalaccelerator_endpoint_group').flatMap((group) =>
+    refsOfType(group.expressions.listener_arn, index, 'aws_globalaccelerator_listener').flatMap((l) =>
+      refsOfType(index.get(l).expressions.accelerator_arn, index, 'aws_globalaccelerator_accelerator').flatMap((a) =>
+        allNodeRefs(group.expressions.endpoint_configuration, index).map((to) => flow(a, to, 'エンドポイント', [{ text: 'エンドポイントグループ', address: group.address }])),
+      ),
+    ),
+  );
+  const privateLink = resourcesOfType(index, 'aws_vpc_endpoint').flatMap((e) =>
+    refsOfType(e.expressions.service_name, index, 'aws_vpc_endpoint_service').flatMap((s) =>
+      refsOfType(index.get(s).expressions.network_load_balancer_arns, index, 'aws_lb').map((lb) => flow(e.address, lb, 'PrivateLink', [{ text: 'エンドポイントサービス', address: s }])),
+    ),
+  );
+  return [...dns, ...zones, ...accelerators, ...acceleration, ...privateLink];
+}
+
+/** 分析系のサービスが設定で指している S3 と、EKS のクラスターとノードグループ */
+function platformFlows(index) {
+  const toBuckets = (type, attr, label) => resourcesOfType(index, type).flatMap((r) =>
+    allRefsOf(r.expressions[attr], index).filter((a) => index.get(a).type === 'aws_s3_bucket').map((to) => flow(r.address, to, label, [{ text: label, address: r.address }])),
+  );
+  const nodeGroups = resourcesOfType(index, 'aws_eks_node_group').flatMap((n) =>
+    refsOfType(n.expressions.cluster_name, index, 'aws_eks_cluster').map((c) => flow(c, n.address, 'ノードグループ', [{ text: 'ノードグループ', address: n.address }])),
+  );
+  return [...toBuckets('aws_glue_crawler', 's3_target', 'クロール'), ...toBuckets('aws_glue_job', 'command', 'スクリプト'), ...toBuckets('aws_athena_workgroup', 'configuration', 'クエリ結果'), ...nodeGroups];
+}
+
+/** S3 のレプリケーション（別のリージョンのバケットへ送るものが多い） */
+function replicationFlows(index) {
+  return resourcesOfType(index, 'aws_s3_bucket_replication_configuration').flatMap((c) =>
+    refsOfType(c.expressions.bucket, index, 'aws_s3_bucket').flatMap((from) =>
+      allRefsOf(c.expressions.rule, index)
+        .filter((to) => index.get(to).type === 'aws_s3_bucket' && to !== from)
+        .map((to) => flow(from, to, 'レプリケーション', [{ text: 'レプリケーション設定', address: c.address }])),
+    ),
+  );
+}
+
 function eventSourceMappings(index) {
   return resourcesOfType(index, 'aws_lambda_event_source_mapping').flatMap((m) => {
-    const source = refsOfType(m.expressions.event_source_arn, index, 'aws_sqs_queue', 'aws_kinesis_stream', 'aws_dynamodb_table', 'aws_msk_cluster')[0];
-    const fn = refsOfType(m.expressions.function_name, index, 'aws_lambda_function')[0];
-    if (!source || !fn) return [];
+    const sources = refsOfType(m.expressions.event_source_arn, index, 'aws_sqs_queue', 'aws_kinesis_stream', 'aws_dynamodb_table', 'aws_msk_cluster');
+    const fns = refsOfType(m.expressions.function_name, index, 'aws_lambda_function');
     const batch = m.values.batch_size ? ` (batch ${m.values.batch_size})` : '';
-    return [flow(source, fn, `poll${batch}`, [{ text: 'Event Source Mapping', address: m.address }])];
+    // 相手を1つに絞れないときは、どれかを選ばずに候補すべてを推定として出す
+    const toEdge = sources.length * fns.length === 1 ? flow : estimatedFlow;
+    return sources.flatMap((source) => fns.map((fn) => toEdge(source, fn, `poll${batch}`, [{ text: 'Event Source Mapping', address: m.address }])));
   });
 }
 
@@ -321,6 +386,10 @@ export function explicitFlows(index, sources = {}) {
     ...loadBalancerFlows(index),
     ...apiGatewayFlows(index),
     ...s3Notifications(index),
+    ...replicationFlows(index),
+    ...CONNECTIONS.flatMap((connect) => connect(index)),
+    ...entryFlows(index),
+    ...platformFlows(index),
     ...eventSourceMappings(index),
     ...eventBridgeFlows(index, sources),
     ...messagingFlows(index),

@@ -154,8 +154,9 @@ function serviceFrames(leaves, placement, byId, connected) {
 /**
  * @param {{ network: object, iam: object, data: object }} views 各視点
  * @param {object[]} nodes モデルのノード
- * @param {string} regionId Region の枠のノード ID
- * @param {{ sgs?: Record<string, string[]>, roles?: Record<string, string[]> }} [facets] ノードごとの SG とロールの名前
+ * @param {string} regionId 主リージョンの枠のノード ID
+ * @param {{ sgs?: Record<string, string[]>, roles?: Record<string, string[]>, regionOf?: (id: string) => string }} [facets]
+ *   ノードごとの SG とロールの名前、ノードが属するリージョンの枠
  */
 export function buildUnifiedView(views, nodes, regionId, facets = {}) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -170,12 +171,14 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
   const baseNodes = [...new Set([...views.network.nodes, ...edges.flatMap((e) => [e.source, e.target]), ...nodes.map((n) => n.id)])].filter(
     (id) => isKept(id) && !isScope(id),
   );
-  const outsideVpc = baseNodes.filter((id) => !(id in views.network.parents) && id !== regionId && id !== 'internet' && !groups.has(id));
-  const placement = { ...views.network.parents, ...Object.fromEntries(outsideVpc.map((id) => [id, regionId])) };
-  const withRegion = outsideVpc.length && !baseNodes.includes(regionId) ? [...baseNodes, regionId] : baseNodes;
+  const regionOf = facets.regionOf ?? (() => regionId);
+  const isRegion = (id) => id === regionId || id.startsWith('region:');
+  const outsideVpc = baseNodes.filter((id) => !(id in views.network.parents) && !isRegion(id) && id !== 'internet' && !groups.has(id));
+  const placement = { ...views.network.parents, ...Object.fromEntries(outsideVpc.map((id) => [id, regionOf(id)])) };
+  const withRegion = [...new Set([...baseNodes, ...outsideVpc.map(regionOf)])];
 
   const connected = new Set(edges.flatMap((e) => [e.source, e.target]));
-  const leaves = withRegion.filter((id) => id in placement && !groups.has(id) && id !== regionId);
+  const leaves = withRegion.filter((id) => id in placement && !groups.has(id) && !isRegion(id));
   const service = serviceFrames(leaves, placement, byId, connected);
 
   // 並び順のキー。塊に入らないもの（流れの無いもの）は後ろ

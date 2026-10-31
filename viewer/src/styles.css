@@ -8,6 +8,7 @@
   --warning: #d13212;
 
   /* AWS Architecture Icons のグループ配色 */
+  --aws-account: #e7157b;
   --aws-region: #00a4a6;
   --aws-vpc: #8c4fff;
   --aws-public: #7aa116;
@@ -294,6 +295,7 @@ kbd {
 .ov-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ov-toggle.is-faded { opacity: 0.25; }
 .ov-toggle[hidden] { display: none; }
+.ov-group.account .ov-group-kind { color: var(--aws-account); }
 .ov-group.region .ov-group-kind { color: var(--aws-region); }
 .ov-group.aws_vpc .ov-group-kind { color: var(--aws-vpc); }
 .ov-group.public-subnet .ov-group-kind { color: var(--aws-public); }

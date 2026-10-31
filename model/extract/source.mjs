@@ -113,6 +113,53 @@ export function parseDynamics(text, prefix = '') {
   );
 }
 
+const DYNAMIC_FOR_EACH = /^\s*for_each\s*=\s*(.+?)\s*\?\s*(.+?)\s*:\s*(.+?)\s*$/;
+const KEY_COMPARE = /^each\.key\s*(==|!=)\s*"([^"]+)"$/;
+const KEY_CONTAINS = /^contains\(\[([^\]]*)\],\s*each\.key\)$/;
+const EMPTY_COLLECTION = /^(\[\s*\]|\{\s*\})$/;
+
+/** 条件式を { keys, when } にする（自分のキーが keys に含まれるかが when と一致するときに真）。読み取れなければ null */
+function keyCondition(condition) {
+  const compare = condition.match(KEY_COMPARE);
+  if (compare) return { keys: [compare[2]], when: compare[1] === '==' };
+  const contains = condition.match(KEY_CONTAINS);
+  return contains ? { keys: [...contains[1].matchAll(STRING_LITERAL)].map((m) => m[1]), when: true } : null;
+}
+
+/** dynamic の for_each = <条件> ? [...] : [] から、ブロックが展開されるインスタンスの条件を読む */
+function dynamicGuard(line) {
+  const m = line.match(DYNAMIC_FOR_EACH);
+  const condition = m ? keyCondition(m[1]) : null;
+  if (!condition) return null;
+  const [thenEmpty, elseEmpty] = [EMPTY_COLLECTION.test(m[2]), EMPTY_COLLECTION.test(m[3])];
+  if (thenEmpty === elseEmpty) return null;
+  return thenEmpty ? { ...condition, when: !condition.when } : condition;
+}
+
+/**
+ * dynamic ブロックが、一部の for_each のインスタンスでしか展開されないときの条件。
+ *   dynamic "load_balancer" { for_each = each.key == "gateway" ? [1] : [] ... }
+ * @returns {Record<string, Record<string, { keys: string[], when: boolean }>>} ブロックのアドレス → dynamic の名前 → 条件
+ */
+export function parseDynamicGuards(text, prefix = '') {
+  const lines = text.split('\n');
+  return Object.fromEntries(
+    lines.flatMap((line, start) => {
+      const m = line.match(BLOCK_START);
+      if (!m) return [];
+      const [, mode, type, name] = m;
+      const end = blockEnd(lines, start);
+      const guards = {};
+      for (let i = start + 1; i < end; i += 1) {
+        const d = lines[i].match(DYNAMIC_START);
+        const guard = d ? lines.slice(i + 1, blockEnd(lines, i)).map(dynamicGuard).find(Boolean) : null;
+        if (guard) guards[d[1]] = guard;
+      }
+      return Object.keys(guards).length ? [[`${prefix}${mode === 'data' ? `data.${type}.${name}` : `${type}.${name}`}`, guards]] : [];
+    }),
+  );
+}
+
 const MODULE_START = /^module\s+"([\w-]+)"\s*\{/;
 const MAP_ARGUMENT = /^\s*([\w-]+)\s*=\s*\{\s*$/;
 // キー = { ... } のブロックも、キー = 式（複数行のリストを含む）の属性も、キーごとに参照を拾う
@@ -141,7 +188,7 @@ function childBlocks(lines, start, end, pattern) {
  * モジュール側は for_each = var.endpoints と each.value で使うので、インスタンスのキー（"rds"）ごとに参照を分けられる。
  * @returns {Record<string, Record<string, Record<string, string[]>>>} モジュール名 → 引数名 → キー → 参照
  */
-export function parseModuleMapArgs(text) {
+export function parseModuleMapArgs(text, extract = refsInText) {
   const lines = text.split('\n');
   return Object.fromEntries(
     lines.flatMap((line, start) => {
@@ -150,7 +197,7 @@ export function parseModuleMapArgs(text) {
       const end = blockEnd(lines, start);
       const args = childBlocks(lines, start, end, MAP_ARGUMENT).map((arg) => [
         arg.name,
-        Object.fromEntries(childBlocks(lines, arg.start, arg.end, MAP_ENTRY).map((e) => [e.name, refsInText(lines.slice(e.start, e.end + 1).join('\n').replace(MAP_ENTRY, ''))])),
+        Object.fromEntries(childBlocks(lines, arg.start, arg.end, MAP_ENTRY).map((e) => [e.name, extract(lines.slice(e.start, e.end + 1).join('\n').replace(MAP_ENTRY, ''))])),
       ]);
       return [[m[1], Object.fromEntries(args.filter(([, entries]) => Object.keys(entries).length))]];
     }),
@@ -166,28 +213,85 @@ const KEYED_ENTRY = /^\s*(?:"([^"]+)"|([\w.-]+))\s*=(?!=)/;
  * for_each = local.routes と each.value で使うと、インスタンスのキーごとに参照を分けられる
  * @returns {Record<string, Record<string, string[]>>} local の名前 → キー → 参照
  */
-export function parseLocalMaps(text) {
+export function parseLocalMaps(text, extract = refsInText) {
   const lines = text.split('\n');
   const result = {};
   lines.forEach((line, start) => {
     if (!LOCALS_START.test(line)) return;
     childBlocks(lines, start, blockEnd(lines, start), MAP_ARGUMENT).forEach((map) => {
-      const entries = [];
-      let depth = 0;
-      for (let i = map.start + 1; i < map.end; i += 1) {
-        const m = depth === 0 ? lines[i].match(KEYED_ENTRY) : null;
-        if (m) {
-          const end = blockEnd(lines, i);
-          entries.push([m[1] ?? m[2], refsInText(lines.slice(i, end + 1).join('\n').replace(KEYED_ENTRY, ''))]);
-          i = end;
-          continue;
-        }
-        depth += bracketDelta(lines[i]);
-      }
+      const entries = keyedEntries(lines, map, extract);
       if (entries.length) result[map.name] = Object.fromEntries(entries);
     });
   });
   return result;
+}
+
+/** map の範囲（childBlocks の1件）の [キー, extract の結果] */
+function keyedEntries(lines, map, extract) {
+  const entries = [];
+  let depth = 0;
+  for (let i = map.start + 1; i < map.end; i += 1) {
+    const m = depth === 0 ? lines[i].match(KEYED_ENTRY) : null;
+    if (m) {
+      const end = blockEnd(lines, i);
+      entries.push([m[1] ?? m[2], extract(lines.slice(i, end + 1).join('\n').replace(KEYED_ENTRY, ''))]);
+      i = end;
+      continue;
+    }
+    depth += bracketDelta(lines[i]);
+  }
+  return entries;
+}
+
+/**
+ * resource ブロックに直接書いた for_each = { key = 参照, ... } の、キーごとの参照
+ * （plan JSON の for_each_expression では全キーの参照がまとめて並ぶため）
+ * @returns {Record<string, Record<string, string[]>>} ブロックのアドレス → キー → 参照
+ */
+export function parseInlineForEach(text, prefix = '') {
+  const lines = text.split('\n');
+  return Object.fromEntries(
+    lines.flatMap((line, start) => {
+      const m = line.match(BLOCK_START);
+      if (!m) return [];
+      const [, mode, type, name] = m;
+      const map = childBlocks(lines, start, blockEnd(lines, start), MAP_ARGUMENT).find((c) => c.name === 'for_each');
+      const entries = map ? keyedEntries(lines, map, refsInText) : [];
+      return entries.length ? [[`${prefix}${mode === 'data' ? `data.${type}.${name}` : `${type}.${name}`}`, Object.fromEntries(entries)]] : [];
+    }),
+  );
+}
+
+/** 補間を含まない文字列リテラル（x[each.value.key] の key に書かれた値を読むため） */
+function literalsInText(text) {
+  return [...new Set([...text.matchAll(STRING_LITERAL)].map((m) => m[1]).filter((v) => !v.includes('${')))];
+}
+
+/** parseLocalMaps と同じ形で、キーごとの文字列リテラル */
+export const parseLocalMapLiterals = (text) => parseLocalMaps(text, literalsInText);
+
+/** parseModuleMapArgs と同じ形で、キーごとの文字列リテラル */
+export const parseModuleMapLiterals = (text) => parseModuleMapArgs(text, literalsInText);
+
+const INDEX_TEMPLATE = /\b((?:data\.)?[a-z][a-z0-9_]*\.[\w-]+)\["([^"\n]*\$\{each\.key\}[^"\n]*)"\]/g;
+
+/**
+ * resource ブロックの中の x["${each.key}-worker"] のような添字（plan JSON には x と each.key しか残らないため）
+ * @returns {Record<string, Record<string, string[]>>} ブロックのアドレス → 参照先のブロック → 添字のテンプレート
+ */
+export function parseIndexTemplates(text, prefix = '') {
+  const lines = text.split('\n');
+  return Object.fromEntries(
+    lines.flatMap((line, start) => {
+      const m = line.match(BLOCK_START);
+      if (!m) return [];
+      const [, mode, type, name] = m;
+      const code = lines.slice(start, blockEnd(lines, start) + 1).join('\n');
+      const templates = [...code.matchAll(INDEX_TEMPLATE)].reduce((acc, [, block, template]) => ({ ...acc, [block]: [...new Set([...(acc[block] ?? []), template])] }), {});
+      if (Object.keys(templates).length === 0) return [];
+      return [[`${prefix}${mode === 'data' ? `data.${type}.${name}` : `${type}.${name}`}`, templates]];
+    }),
+  );
 }
 
 /** locals { a = ..., b = ... } の各値に出てくる参照 */
@@ -239,20 +343,28 @@ export function scanStack(stackDir) {
       const sources = files.reduce((s, { f, text }) => ({ ...s, ...scanSource(label(f), text, prefix) }), {});
       const locals = files.reduce((l, { text }) => ({ ...l, ...parseLocals(text) }), {});
       const localMaps = files.reduce((l, { text }) => ({ ...l, ...parseLocalMaps(text) }), {});
+      const localMapLiterals = files.reduce((l, { text }) => ({ ...l, ...parseLocalMapLiterals(text) }), {});
       const dynamics = files.reduce((d, { text }) => ({ ...d, ...parseDynamics(text, prefix) }), {});
+      const dynamicGuards = files.reduce((d, { text }) => ({ ...d, ...parseDynamicGuards(text, prefix) }), {});
+      const indexTemplates = files.reduce((t, { text }) => ({ ...t, ...parseIndexTemplates(text, prefix) }), {});
+      const inlineForEach = files.reduce((t, { text }) => ({ ...t, ...parseInlineForEach(text, prefix) }), {});
       // 子モジュールのアドレス（module.a.module.b）をキーにする
-      const mapArgs = Object.fromEntries(
-        Object.entries(files.reduce((a, { text }) => ({ ...a, ...parseModuleMapArgs(text) }), {})).map(([name, args]) => [`${prefix}module.${name}`, args]),
-      );
+      const byChildModule = (parse) =>
+        Object.fromEntries(Object.entries(files.reduce((a, { text }) => ({ ...a, ...parse(text) }), {})).map(([name, args]) => [`${prefix}module.${name}`, args]));
       return {
         sources: { ...acc.sources, ...sources },
         locals: { ...acc.locals, [modulePath]: locals },
         localMaps: { ...acc.localMaps, [modulePath]: localMaps },
+        localMapLiterals: { ...acc.localMapLiterals, [modulePath]: localMapLiterals },
         dynamics: { ...acc.dynamics, ...dynamics },
-        moduleMapArgs: { ...acc.moduleMapArgs, ...mapArgs },
+        dynamicGuards: { ...acc.dynamicGuards, ...dynamicGuards },
+        indexTemplates: { ...acc.indexTemplates, ...indexTemplates },
+        inlineForEach: { ...acc.inlineForEach, ...inlineForEach },
+        moduleMapArgs: { ...acc.moduleMapArgs, ...byChildModule(parseModuleMapArgs) },
+        moduleMapLiterals: { ...acc.moduleMapLiterals, ...byChildModule(parseModuleMapLiterals) },
       };
     },
-    { sources: {}, locals: {}, localMaps: {}, dynamics: {}, moduleMapArgs: {} },
+    { sources: {}, locals: {}, localMaps: {}, localMapLiterals: {}, dynamics: {}, dynamicGuards: {}, indexTemplates: {}, inlineForEach: {}, moduleMapArgs: {}, moduleMapLiterals: {} },
   );
 }
 

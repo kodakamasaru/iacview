@@ -35,6 +35,7 @@ export function readTokens() {
     views: { network: color('--view-network'), iam: color('--view-iam'), data: color('--view-data'), unified: color('--view-unified') },
     diff: { added: color('--diff-added'), removed: color('--diff-removed'), changed: color('--diff-changed'), unchanged: color('--diff-unchanged') },
     aws: {
+      account: color('--aws-account'),
       region: color('--aws-region'),
       vpc: color('--aws-vpc'),
       publicLine: color('--aws-public'),
@@ -89,6 +90,7 @@ function nodeStyles(t) {
         'min-height': GROUP_MIN_HEIGHT - GROUP_PADDING * 2,
       },
     },
+    { selector: 'node.group.account', style: { 'border-color': t.aws.account } },
     { selector: 'node.group.region', style: { 'border-style': 'dashed', 'border-color': t.aws.region } },
     { selector: 'node.group.aws_vpc', style: { 'border-color': t.aws.vpc } },
     { selector: 'node.group.public-subnet', style: { 'border-width': 0, 'background-color': t.aws.publicFill, 'background-opacity': 1 } },

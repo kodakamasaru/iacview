@@ -58,7 +58,7 @@ const EMPTY_REASON = Object.freeze({
 
 /** ノードが枠（Region / VPC / サブネット）しかない視点は、空として理由を付ける */
 function withEmptyReason(name, view, groupIds) {
-  const hasContent = view.nodes.some((id) => !groupIds.has(id));
+  const hasContent = view.edges.length > 0 || view.nodes.some((id) => !groupIds.has(id));
   return hasContent ? view : { ...view, nodes: [], parents: {}, edges: [], empty: EMPTY_REASON[name] };
 }
 
@@ -70,22 +70,33 @@ function withNotes(node, notes, nameOf) {
   return { ...node, settings: [...node.settings, { label: 'インバウンド', value }] };
 }
 
+const REGION_PREFIX = 'region:';
+const ACCOUNT_PREFIX = 'account:';
+const DEFAULT_ACCOUNT = 'default';
+
+function accountNode(account, aliases) {
+  const alias = aliases[account];
+  const name = account === DEFAULT_ACCOUNT ? '既定のアカウント' : alias && alias !== account ? `${alias} (${account})` : account;
+  return { id: `${ACCOUNT_PREFIX}${account}`, type: 'account', kind: 'AWS Account', name, category: 'group', summary: '', settings: [], attrs: {}, related: [], address: null };
+}
+
 function regionNode(id, region) {
   return { id, type: 'region', kind: 'Region', name: region, category: 'group', summary: '', settings: [], attrs: {}, related: [], address: null };
 }
 
 /** データフロー視点では、VPC 内のリソースは VPC の枠に、それ以外の AWS リソースは Region の枠に入れる */
-function dataParents(view, network, regionId, nodeIds) {
+function dataParents(view, network, regionIdOf, primaryRegionId, nodeIds) {
   const vpcOf = (id) => {
     for (let cur = network.parents[id]; cur; cur = network.parents[cur]) if (cur.startsWith('aws_vpc.')) return cur;
     return null;
   };
-  const entries = view.nodes.filter((id) => nodeIds.has(id)).map((id) => [id, vpcOf(id) ?? regionId]);
-  const vpcs = [...new Set(entries.map(([, p]) => p).filter((p) => p !== regionId))];
+  const entries = view.nodes.filter((id) => nodeIds.has(id)).map((id) => [id, vpcOf(id) ?? regionIdOf(id)]);
+  const vpcs = [...new Set(entries.map(([, p]) => p).filter((p) => !p.startsWith(REGION_PREFIX)))];
+  const regions = entries.map(([, p]) => p).filter((p) => p.startsWith(REGION_PREFIX));
   return {
     ...view,
-    nodes: [...new Set([regionId, ...vpcs, ...view.nodes])],
-    parents: Object.fromEntries([...entries, ...vpcs.map((v) => [v, regionId])]),
+    nodes: [...new Set([primaryRegionId, ...regions, ...vpcs.map(regionIdOf), ...vpcs, ...view.nodes])],
+    parents: Object.fromEntries([...entries, ...vpcs.map((v) => [v, regionIdOf(v)])]),
   };
 }
 
@@ -112,22 +123,48 @@ export function deriveModel(facts) {
   const { region, prefix } = facts.meta;
   const nodeResources = facts.resources.filter((r) => r.node);
   const nodeIds = new Set(nodeResources.map((r) => r.id));
-  const regionId = `region:${region}`;
+  const accountOf = (r) => r?.account ?? DEFAULT_ACCOUNT;
+  const accounts = [...new Set(nodeResources.map(accountOf))];
+  const multiAccount = accounts.length > 1;
+  // アカウントが複数なら、同じリージョンでもアカウントごとに別の枠にする
+  const regionKey = (account, name) => (multiAccount ? `${REGION_PREFIX}${account}:${name}` : `${REGION_PREFIX}${name}`);
+  const primaryAccount = accounts.includes(DEFAULT_ACCOUNT) ? DEFAULT_ACCOUNT : accounts[0];
+  const regionId = regionKey(primaryAccount, region);
+  // リージョンの分からないリソースとグローバルなサービスは、主リージョンの枠に置く
+  const regionIdOf = (id) => {
+    const r = f.resource(id);
+    return r ? regionKey(accountOf(r), r.region ?? region) : regionId;
+  };
+  const regionFrames = [
+    { id: regionId, name: region, account: primaryAccount },
+    ...nodeResources.map((r) => ({ id: regionIdOf(r.id), name: r.region ?? region, account: accountOf(r) })),
+  ].filter((frame, i, all) => all.findIndex((x) => x.id === frame.id) === i);
+  const accountIdOfRegion = new Map(regionFrames.map((frame) => [frame.id, `${ACCOUNT_PREFIX}${frame.account}`]));
+  /** 枠の入れ子の一番外にアカウントを足す */
+  const withAccounts = (view) => {
+    if (!multiAccount) return view;
+    const regions = view.nodes.filter((id) => accountIdOfRegion.has(id));
+    return {
+      ...view,
+      nodes: [...new Set(regions.map((id) => accountIdOfRegion.get(id))), ...view.nodes],
+      parents: { ...view.parents, ...Object.fromEntries(regions.map((id) => [id, accountIdOfRegion.get(id)])) },
+    };
+  };
 
-  const { groupNodes, notes, view: network } = buildNetworkView(f, nodeIds, regionId);
+  const { groupNodes, notes, view: network } = buildNetworkView(f, nodeIds, regionIdOf, regionId);
   const iam = buildIamView(f, nodeIds);
-  const data = dataParents(buildDataView(f, nodeIds, network.edges), network, regionId, nodeIds);
+  const data = dataParents(buildDataView(f, nodeIds, network.edges), network, regionIdOf, regionId, nodeIds);
 
-  const groupIds = new Set([regionId, ...groupNodes.map((g) => g.id), ...[...nodeIds].filter((id) => f.typeOf(id) === 'aws_vpc')]);
+  const groupIds = new Set([...regionFrames.map((frame) => frame.id), ...groupNodes.map((g) => g.id), ...[...nodeIds].filter((id) => f.typeOf(id) === 'aws_vpc')]);
   const views = Object.fromEntries(Object.entries({ network, iam, data }).map(([name, v]) => [name, withEmptyReason(name, v, groupIds)]));
   const referenced = new Set(Object.values(views).flatMap((v) => v.nodes));
   const synthetic = [...referenced]
-    .filter((id) => !nodeIds.has(id) && !id.startsWith('tier:') && id !== regionId)
+    .filter((id) => !nodeIds.has(id) && !id.startsWith('tier:') && !id.startsWith(REGION_PREFIX))
     .map(syntheticNode)
     .filter(Boolean);
 
   const nodes = (() => {
-    const all = disambiguate([...nodeResources.map((r) => resourceNode(r, prefix)), regionNode(regionId, region), ...groupNodes, ...synthetic], f);
+    const all = disambiguate([...nodeResources.map((r) => resourceNode(r, prefix)), ...(multiAccount ? accounts.map((a) => accountNode(a, facts.meta.accounts ?? {})) : []), ...regionFrames.map((frame) => regionNode(frame.id, frame.name)), ...groupNodes, ...synthetic], f);
     const byId = new Map(all.map((n) => [n.id, n]));
     const nameOf = (id) => {
       const n = byId.get(id);
@@ -147,12 +184,13 @@ export function deriveModel(facts) {
     roles: f.relations('assume').reduce((acc, b) => ({ ...acc, [b.from]: [...new Set([...(acc[b.from] ?? []), nameOf(b.to)])] }), {}),
     // 全リソース許可の行き先を決めるのに使う、ノードごとの IAM のサービス名
     services: Object.fromEntries(nodeResources.filter((r) => r.iamService).map((r) => [r.id, r.iamService])),
+    regionOf: regionIdOf,
   };
-  const { extraNodes, ...unified } = buildUnifiedView(views, nodes, regionId, facets);
+  const { extraNodes, ...unified } = buildUnifiedView(views, nodes.filter((n) => n.type !== 'account'), regionId, facets);
   return {
     meta: { prefix, region, generatedFrom: facts.meta.generatedFrom, terraformVersion: facts.meta.terraformVersion },
     nodes: [...nodes, ...extraNodes],
     sources: facts.sources,
-    views: { ...views, unified },
+    views: Object.fromEntries(Object.entries({ ...views, unified }).map(([name, v]) => [name, withAccounts(v)])),
   };
 }

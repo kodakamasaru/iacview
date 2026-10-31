@@ -150,7 +150,7 @@ function placementOf(f, id, groupOfSubnet, groups) {
  * @param {ReturnType<import('./lookup.mjs').lookup>} f 正本の索引
  * @param {Set<string>} nodeIds 図に出すリソースのアドレス
  */
-export function buildNetworkView(f, nodeIds, regionId) {
+export function buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId) {
   const { groups, groupOfSubnet } = buildGroups(f);
   const igws = igwOfVpc(f);
   const groupById = new Map(groups.map((g) => [g.id, g]));
@@ -158,8 +158,8 @@ export function buildNetworkView(f, nodeIds, regionId) {
   const placed = [...nodeIds].map((id) => [id, placementOf(f, id, groupOfSubnet, groups)]).filter(([, parent]) => parent !== null);
 
   const vpcIds = [...nodeIds].filter((id) => f.typeOf(id) === 'aws_vpc');
-  const parents = Object.fromEntries([...placed, ...groups.map((g) => [g.id, g.vpc]), ...vpcIds.map((v) => [v, regionId])]);
-  const inView = new Set([regionId, ...vpcIds, ...groups.map((g) => g.id), ...placed.map(([id]) => id)]);
+  const parents = Object.fromEntries([...placed, ...groups.map((g) => [g.id, g.vpc]), ...vpcIds.map((v) => [v, regionIdOf(v)])]);
+  const inView = new Set([primaryRegionId, ...vpcIds.map(regionIdOf), ...vpcIds, ...groups.map((g) => g.id), ...placed.map(([id]) => id)]);
 
   const placedIn = new Map(placed);
   const entryOf = (target) => {

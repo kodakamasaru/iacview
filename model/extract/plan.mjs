@@ -10,7 +10,7 @@
 
 /**
  * @typedef {{ address: string, blockKey: string, modulePath: string, type: string, name: string, mode: string,
- *   expressions: object, values: object, unknown: object }} Resource
+ *   providerKey?: string, expressions: object, values: object, unknown: object }} Resource
  */
 
 const SENSITIVE = '(sensitive)';
@@ -166,9 +166,11 @@ function instanceKey(address) {
  * each.value が指すリソース。モジュールに「キーごとの設定を並べた map」が渡されていて、
  * そのキーの分の参照が分かれば、それだけを使う（分からなければ for_each の式全体の参照）。
  */
-function eachBlocksFor(cfg, scope, key, resolve, locals, moduleMapArgs, localMaps) {
+function eachBlocksFor(cfg, scope, key, resolve, locals, moduleMapArgs, localMaps, inlineEntries = {}) {
   const forEachRefs = referencesIn(cfg.for_each_expression);
   if (forEachRefs.length === 0) return [];
+  // for_each = { key = 参照 }: 自分のキーに書かれた参照だけ
+  if (key != null && inlineEntries[key]) return resolve(inlineEntries[key], scope);
   // for_each = local.map: locals の map のうち、自分のキーのエントリの参照だけ
   const maps = localMaps[scope.path] ?? {};
   const localEntryRefs = key == null ? [] : forEachRefs.filter((r) => r.startsWith('local.')).flatMap((r) => maps[r.split('.')[1]]?.[key] ?? []);
@@ -178,13 +180,23 @@ function eachBlocksFor(cfg, scope, key, resolve, locals, moduleMapArgs, localMap
   return entryRefs.length && scope.parent ? resolve(entryRefs, scope.parent) : resolve(forEachRefs, scope);
 }
 
+/** each.value として取りうる値。キーと、for_each に渡した map のそのキーのエントリに書かれた文字列 */
+function eachValuesFor(cfg, scope, key, locals, localMapLiterals, moduleMapLiterals) {
+  if (key == null) return [];
+  const forEachRefs = referencesIn(cfg.for_each_expression);
+  const fromLocals = forEachRefs.filter((r) => r.startsWith('local.')).flatMap((r) => localMapLiterals[scope.path]?.[r.split('.')[1]]?.[key] ?? []);
+  const fromVars = [...new Set(varNamesOf(forEachRefs, scope, locals))].flatMap((v) => moduleMapLiterals[scope.path]?.[v]?.[key] ?? []);
+  return [key, ...fromLocals, ...fromVars];
+}
+
 /**
  * @param {object} plan terraform show -json の出力
- * @param {{ locals?: Record<string, Record<string, string[]>>, dynamics?: Record<string, object>, moduleMapArgs?: object }} [options]
- *   scanStack() で読んだ locals、dynamic ブロックの参照、モジュールに渡した map のキーごとの参照
+ * @param {{ locals?: Record<string, Record<string, string[]>>, dynamics?: Record<string, object>, moduleMapArgs?: object, localMaps?: object,
+ *   localMapLiterals?: object, moduleMapLiterals?: object, indexTemplates?: object, inlineForEach?: object, dynamicGuards?: object }} [options]
+ *   scanStack() で読んだ locals、dynamic ブロックの参照、map のキーごとの参照と文字列、添字のテンプレート、インラインの for_each、dynamic の展開条件
  * @returns {Map<string, Resource>}
  */
-export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}, localMaps = {} } = {}) {
+export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}, localMaps = {}, localMapLiterals = {}, moduleMapLiterals = {}, indexTemplates = {}, inlineForEach = {}, dynamicGuards = {} } = {}) {
   const rootConfig = plan?.configuration?.root_module;
   if (!rootConfig || typeof rootConfig !== 'object') {
     throw new Error('configuration.root_module が見つかりません。terraform show -json の出力を渡してください');
@@ -215,10 +227,11 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
     const block = blocks.get(blockKey);
     if (!block) return null;
     const { cfg, scope } = block;
-    const eachBlocks = eachBlocksFor(cfg, scope, key, resolve, locals, moduleMapArgs, localMaps);
-    const expressions = withDynamics(cfg.expressions ?? {}, dynamics[blockKey]);
+    const eachBlocks = eachBlocksFor(cfg, scope, key, resolve, locals, moduleMapArgs, localMaps, inlineForEach[blockKey]);
+    const expressions = withDynamics(cfg.expressions ?? {}, dynamics[blockKey], dynamicGuards[blockKey], key);
     const prefix = scope.path ? `${scope.path}.` : '';
-    const result = { scope, expressions: withInstances(annotate(expressions, scope, resolve, eachBlocks), toInstances, prefix, key) };
+    const each = { prefix, key, values: eachValuesFor(cfg, scope, key, locals, localMapLiterals, moduleMapLiterals), templates: indexTemplates[blockKey] ?? {} };
+    const result = { scope, expressions: withInstances(annotate(expressions, scope, resolve, eachBlocks), toInstances, each) };
     annotatedCache.set(cacheKey, result);
     return result;
   };
@@ -239,6 +252,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
           type: TYPE_ALIASES[r.type] ?? r.type,
           name: r.name,
           mode: r.mode,
+          providerKey: blocks.get(blockKey)?.cfg.provider_config_key,
           expressions: block?.expressions ?? {},
           values: redact(r.values ?? {}, sensitiveMask),
           unknown: changes.get(r.address)?.change?.after_unknown ?? {},
@@ -267,10 +281,12 @@ function withServiceUsage(index) {
 /**
  * dynamic ブロックは configuration に中身が出ないので、ソースから読んだ参照を同じ名前のブロックとして足す。
  * 中の属性名までは分からないので { dynamic: { references } } の形で入れる（allRefsOf で拾える）。
+ * 展開の条件が読めていれば、条件に合うインスタンスにだけ足す。
  */
-function withDynamics(expressions, dynamicRefs = {}) {
+function withDynamics(expressions, dynamicRefs = {}, guards = {}, key = null) {
+  const expands = (name) => !guards[name] || key == null || guards[name].keys.includes(key) === guards[name].when;
   const extra = Object.entries(dynamicRefs)
-    .filter(([name, refs]) => refs.length && expressions[name] === undefined)
+    .filter(([name, refs]) => refs.length && expressions[name] === undefined && expands(name))
     .map(([name, refs]) => [name, [{ dynamic: { references: refs } }]]);
   return extra.length ? { ...expressions, ...Object.fromEntries(extra) } : expressions;
 }
@@ -279,31 +295,53 @@ function withDynamics(expressions, dynamicRefs = {}) {
 // 参照に書かれたインスタンスの指定（aws_s3_bucket.this["raw"]、aws_subnet.app[0]）
 const INDEXED_REF = /^((?:data\.)?[a-z][a-z0-9_]*\.[\w-]+)\[("[^"]*"|\d+)\]/;
 
-/**
- * ブロックの参照をインスタンスに絞る。
- *   x["k"] / x[0]          : そのインスタンスだけ
- *   x[each.key] / x[count.index] : 自分と同じキー・番号のインスタンス（あれば）
- * それ以外はブロックのすべてのインスタンス
- */
-function narrowInstances(addresses, refs, prefix, key) {
-  const literal = refs.map((r) => r.match(INDEXED_REF)).filter(Boolean).map((m) => ({ block: `${prefix}${m[1]}`, address: `${prefix}${m[1]}[${m[2]}]` }));
-  const bySelfKey = key != null && refs.some((r) => r === 'each.key' || r === 'count.index');
-  const blocksWithKey = new Set(addresses.filter((a) => instanceKey(a) === String(key)).map(stripIndex));
-  return addresses.filter((a) => {
-    const block = stripIndex(a);
-    const pinned = literal.filter((l) => l.block === block);
-    if (pinned.length) return pinned.some((l) => l.address === a);
-    if (bySelfKey && blocksWithKey.has(block)) return instanceKey(a) === String(key);
-    return true;
-  });
+/** key が、target を区切り（- _ . / :）で囲まれた部分として含むか（domain00-api は domain00 を含むが domain0 は含まない） */
+function hasToken(key, target) {
+  const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[-_./:])${escaped}($|[-_./:])`).test(key);
 }
 
-function withInstances(expr, toInstances, prefix = '', key = null) {
-  if (Array.isArray(expr)) return expr.map((e) => withInstances(e, toInstances, prefix, key));
+/**
+ * 1つのブロックのインスタンスのうち、each の使い方から決まるもの。決まらなければ null。
+ *   x["${each.key}-worker"]            : ソースのテンプレートを自分のキーで展開したもの
+ *   x[each.key] / x[count.index]       : 自分と同じキー・番号
+ *   x[each.value] / x[each.value.k]    : for_each の map に書かれた値（toset や for_each = aws_x.y ならキーそのもの）
+ *   map が生成されていて値が読めないとき : 自分のキーに区切りで含まれる名前が1つだけなら、それ（domain00-api → domain00）
+ */
+function eachInstances(block, instances, refs, { prefix, key, values, templates }) {
+  const withKeys = (keys) => instances.filter((a) => keys.includes(instanceKey(a)));
+  const expanded = withKeys((templates[block.slice(prefix.length)] ?? []).map((t) => t.replaceAll('${each.key}', key)));
+  if (expanded.length) return expanded;
+  if (refs.some((r) => r === 'each.key' || r === 'count.index') && withKeys([key]).length) return withKeys([key]);
+  if (!refs.some((r) => r === 'each.value' || r.startsWith('each.value.'))) return null;
+  if (withKeys(values).length) return withKeys(values);
+  const inOwnKey = instances.filter((a) => /\D/.test(instanceKey(a) ?? '') && hasToken(key, instanceKey(a)));
+  return inOwnKey.length === 1 ? inOwnKey : null;
+}
+
+/**
+ * ブロックの参照をインスタンスに絞る。
+ *   x["k"] / x[0] : そのインスタンスだけ
+ *   each を使う添字 : eachInstances
+ * それ以外はブロックのすべてのインスタンス
+ */
+function narrowInstances(addresses, refs, each) {
+  const literal = refs.map((r) => r.match(INDEXED_REF)).filter(Boolean).map((m) => ({ block: `${each.prefix}${m[1]}`, address: `${each.prefix}${m[1]}[${m[2]}]` }));
+  const kept = new Map([...new Set(addresses.map(stripIndex))].map((block) => {
+    const instances = addresses.filter((a) => stripIndex(a) === block);
+    const pinned = literal.filter((l) => l.block === block).map((l) => l.address);
+    if (pinned.length) return [block, new Set(instances.filter((a) => pinned.includes(a)))];
+    return [block, new Set((each.key != null ? eachInstances(block, instances, refs, each) : null) ?? instances)];
+  }));
+  return addresses.filter((a) => kept.get(stripIndex(a)).has(a));
+}
+
+function withInstances(expr, toInstances, each) {
+  if (Array.isArray(expr)) return expr.map((e) => withInstances(e, toInstances, each));
   if (expr == null || typeof expr !== 'object') return expr;
   const { resolvedBlocks, ...rest } = expr;
-  const mapped = Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, k === 'references' || k === 'constant_value' ? v : withInstances(v, toInstances, prefix, key)]));
-  return resolvedBlocks ? { ...mapped, resolved: narrowInstances(toInstances(resolvedBlocks), expr.references ?? [], prefix, key) } : mapped;
+  const mapped = Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, k === 'references' || k === 'constant_value' ? v : withInstances(v, toInstances, each)]));
+  return resolvedBlocks ? { ...mapped, resolved: narrowInstances(toInstances(resolvedBlocks), expr.references ?? [], each) } : mapped;
 }
 
 /** "a.0.b" のようなパスで expressions を辿る（ネストしたブロックは配列になっている） */

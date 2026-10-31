@@ -1,0 +1,271 @@
+// for_each のインスタンスが、別の for_each リソースのどのインスタンスを指すかの解決
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { allRefsOf, indexPlan, refsOf } from './plan.mjs';
+import { explicitFlows } from './wiring.mjs';
+import { parseDynamicGuards, parseIndexTemplates, parseInlineForEach, parseLocalMapLiterals, parseModuleMapLiterals } from './source.mjs';
+
+const refs = (...r) => ({ references: r });
+const cfg = (address, type, expressions = {}, extra = {}) => ({ address, type, name: address.split('.').at(-1), mode: 'managed', expressions, ...extra });
+const instance = (type, name, key, values = {}) => ({ address: `${type}.${name}["${key}"]`, type, name, mode: 'managed', values });
+
+/** target ブロックのインスタンスと、それを参照する source ブロックのインスタンスを持つ plan */
+function planOf({ sourceKeys, targetKeys, expression, forEach }) {
+  return {
+    configuration: {
+      root_module: {
+        resources: [
+          cfg('aws_lambda_function.fn', 'aws_lambda_function'),
+          cfg('aws_lambda_event_source_mapping.m', 'aws_lambda_event_source_mapping', { function_name: expression }, forEach ? { for_each_expression: forEach } : {}),
+        ],
+      },
+    },
+    planned_values: {
+      root_module: {
+        resources: [
+          ...targetKeys.map((k) => instance('aws_lambda_function', 'fn', k)),
+          ...sourceKeys.map((k) => instance('aws_lambda_event_source_mapping', 'm', k)),
+        ],
+      },
+    },
+  };
+}
+
+const FN = (key) => `aws_lambda_function.fn["${key}"]`;
+const MAPPING = (key) => `aws_lambda_event_source_mapping.m["${key}"]`;
+
+function targetsOf(plan, sourceKey, options) {
+  const index = indexPlan(plan, options);
+  return refsOf(index.get(MAPPING(sourceKey)).expressions.function_name, index);
+}
+
+test('x[each.value] は toset ならキーそのもののインスタンスを指す', () => {
+  const plan = planOf({ sourceKeys: ['a', 'b'], targetKeys: ['a', 'b', 'c'], expression: refs('aws_lambda_function.fn', 'each.value') });
+  assert.deepEqual(targetsOf(plan, 'b'), [FN('b')]);
+});
+
+test('x[each.value] は locals の map に書かれた値のインスタンスを指す', () => {
+  const plan = planOf({
+    sourceKeys: ['email', 'fulfilment'],
+    targetKeys: ['charge', 'notify', 'ship'],
+    expression: refs('aws_lambda_function.fn', 'each.value'),
+    forEach: refs('local.queues'),
+  });
+  const localMapLiterals = { '': parseLocalMapLiterals('locals {\n  queues = {\n    fulfilment = "ship"\n    email      = "notify"\n  }\n}\n') };
+  assert.deepEqual(targetsOf(plan, 'email', { localMapLiterals }), [FN('notify')]);
+  assert.deepEqual(targetsOf(plan, 'fulfilment', { localMapLiterals }), [FN('ship')]);
+});
+
+test('x[each.value.k] は map のエントリの中の値のインスタンスを指す', () => {
+  const plan = planOf({
+    sourceKeys: ['ex'],
+    targetKeys: ['http', 'https'],
+    expression: refs('aws_lambda_function.fn', 'each.value.listener_key', 'each.value'),
+    forEach: refs('local.rules'),
+  });
+  const localMapLiterals = { '': parseLocalMapLiterals('locals {\n  rules = {\n    ex = {\n      listener_key = "https"\n    }\n  }\n}\n') };
+  assert.deepEqual(targetsOf(plan, 'ex', { localMapLiterals }), [FN('https')]);
+});
+
+test('モジュールに渡した map の値でも指す先を絞る', () => {
+  const plan = {
+    configuration: {
+      root_module: {
+        module_calls: {
+          svc: {
+            expressions: {},
+            module: {
+              resources: [
+                cfg('aws_lambda_function.fn', 'aws_lambda_function'),
+                cfg('aws_lambda_event_source_mapping.m', 'aws_lambda_event_source_mapping', { function_name: refs('aws_lambda_function.fn', 'each.value.fn', 'each.value') }, { for_each_expression: refs('var.rules') }),
+              ],
+            },
+          },
+        },
+      },
+    },
+    planned_values: {
+      root_module: {
+        child_modules: [{
+          resources: [
+            { ...instance('aws_lambda_function', 'fn', 'a'), address: 'module.svc.aws_lambda_function.fn["a"]' },
+            { ...instance('aws_lambda_function', 'fn', 'b'), address: 'module.svc.aws_lambda_function.fn["b"]' },
+            { ...instance('aws_lambda_event_source_mapping', 'm', 'x'), address: 'module.svc.aws_lambda_event_source_mapping.m["x"]' },
+          ],
+        }],
+      },
+    },
+  };
+  const literals = parseModuleMapLiterals('module "svc" {\n  rules = {\n    x = {\n      fn = "b"\n    }\n  }\n}\n');
+  const index = indexPlan(plan, { moduleMapLiterals: { 'module.svc': literals.svc } });
+  assert.deepEqual(refsOf(index.get('module.svc.aws_lambda_event_source_mapping.m["x"]').expressions.function_name, index), ['module.svc.aws_lambda_function.fn["b"]']);
+});
+
+test('for_each = aws_x.y の each.value は同じキーのインスタンスを指す', () => {
+  const plan = planOf({
+    sourceKeys: ['a', 'b'],
+    targetKeys: ['a', 'b'],
+    expression: refs('each.value.arn', 'each.value'),
+    forEach: refs('aws_lambda_function.fn'),
+  });
+  assert.deepEqual(targetsOf(plan, 'a'), [FN('a')]);
+});
+
+test('x["${each.key}-worker"] はソースのテンプレートを展開したインスタンスを指す', () => {
+  const plan = planOf({ sourceKeys: ['d0', 'd1'], targetKeys: ['d0-api', 'd0-worker', 'd1-api', 'd1-worker'], expression: refs('aws_lambda_function.fn', 'each.key') });
+  const code = 'resource "aws_lambda_event_source_mapping" "m" {\n  function_name = aws_lambda_function.fn["${each.key}-worker"].arn\n}\n';
+  assert.deepEqual(targetsOf(plan, 'd1', { indexTemplates: parseIndexTemplates(code) }), [FN('d1-worker')]);
+});
+
+test('生成された map の each.value.k は、自分のキーに区切りで含まれるインスタンスが1つだけならそれを指す', () => {
+  const plan = planOf({
+    sourceKeys: ['domain01-api'],
+    targetKeys: ['domain00', 'domain01', 'domain010'],
+    expression: refs('aws_lambda_function.fn', 'each.value.domain', 'each.value'),
+    forEach: refs('local.functions'),
+  });
+  assert.deepEqual(targetsOf(plan, 'domain01-api'), [FN('domain01')]);
+});
+
+test('キーに含まれる候補が複数あるときは、絞らずに全インスタンスのままにする', () => {
+  const plan = planOf({
+    sourceKeys: ['a-b'],
+    targetKeys: ['a', 'b', 'c'],
+    expression: refs('aws_lambda_function.fn', 'each.value.k', 'each.value'),
+    forEach: refs('local.generated'),
+  });
+  assert.deepEqual(targetsOf(plan, 'a-b'), [FN('a'), FN('b'), FN('c')]);
+});
+
+test('for_each = { k = 参照 } の each.value は、そのキーに書かれた参照だけを指す', () => {
+  const plan = {
+    configuration: {
+      root_module: {
+        resources: [
+          cfg('aws_lambda_function.a', 'aws_lambda_function'),
+          cfg('aws_lambda_function.b', 'aws_lambda_function'),
+          cfg('aws_lambda_event_source_mapping.m', 'aws_lambda_event_source_mapping', { function_name: refs('each.value') }, {
+            for_each_expression: refs('aws_lambda_function.a.arn', 'aws_lambda_function.a', 'aws_lambda_function.b.arn', 'aws_lambda_function.b'),
+          }),
+        ],
+      },
+    },
+    planned_values: {
+      root_module: {
+        resources: [
+          { address: 'aws_lambda_function.a', type: 'aws_lambda_function', name: 'a', mode: 'managed', values: {} },
+          { address: 'aws_lambda_function.b', type: 'aws_lambda_function', name: 'b', mode: 'managed', values: {} },
+          instance('aws_lambda_event_source_mapping', 'm', 'one'),
+          instance('aws_lambda_event_source_mapping', 'm', 'two'),
+        ],
+      },
+    },
+  };
+  const code = 'resource "aws_lambda_event_source_mapping" "m" {\n  for_each = {\n    one = aws_lambda_function.a.arn\n    two = aws_lambda_function.b.arn\n  }\n}\n';
+  assert.deepEqual(targetsOf(plan, 'two', { inlineForEach: parseInlineForEach(code) }), ['aws_lambda_function.b']);
+});
+
+test('each を使わない参照は全インスタンスのままにする', () => {
+  const plan = planOf({ sourceKeys: ['a'], targetKeys: ['a', 'b'], expression: refs('aws_lambda_function.fn') });
+  assert.deepEqual(targetsOf(plan, 'a'), [FN('a'), FN('b')]);
+});
+
+function mappingPlan(functionName) {
+  return {
+    configuration: {
+      root_module: {
+        resources: [
+          cfg('aws_lambda_function.fn', 'aws_lambda_function'),
+          cfg('aws_sqs_queue.q', 'aws_sqs_queue'),
+          cfg('aws_lambda_event_source_mapping.m', 'aws_lambda_event_source_mapping', { event_source_arn: refs('aws_sqs_queue.q'), function_name: functionName }),
+        ],
+      },
+    },
+    planned_values: {
+      root_module: {
+        resources: [
+          instance('aws_lambda_function', 'fn', 'a'),
+          instance('aws_lambda_function', 'fn', 'b'),
+          { address: 'aws_sqs_queue.q', type: 'aws_sqs_queue', name: 'q', mode: 'managed', values: {} },
+          { address: 'aws_lambda_event_source_mapping.m', type: 'aws_lambda_event_source_mapping', name: 'm', mode: 'managed', values: {} },
+        ],
+      },
+    },
+  };
+}
+
+test('Event Source Mapping の関数が絞れないときは、先頭を選ばずに候補すべてへ推定の線を出す', () => {
+  const edges = explicitFlows(indexPlan(mappingPlan(refs('aws_lambda_function.fn'))), {}).filter((e) => e.source === 'aws_sqs_queue.q');
+  assert.deepEqual(edges.map((e) => e.target).sort(), [FN('a'), FN('b')]);
+  assert.ok(edges.every((e) => e.basis === 'inferred'));
+});
+
+test('Event Source Mapping の関数が1つに絞れたら、推定ではない線になる', () => {
+  const edges = explicitFlows(indexPlan(mappingPlan(refs('aws_lambda_function.fn["a"]', 'aws_lambda_function.fn'))), {}).filter((e) => e.source === 'aws_sqs_queue.q');
+  assert.deepEqual(edges.map((e) => e.target), [FN('a')]);
+  assert.notEqual(edges[0].basis, 'inferred');
+});
+
+function dynamicPlan() {
+  return {
+    configuration: {
+      root_module: {
+        resources: [
+          cfg('aws_lb_target_group.tg', 'aws_lb_target_group'),
+          cfg('aws_ecs_service.svc', 'aws_ecs_service', {}, { for_each_expression: refs('local.services') }),
+        ],
+      },
+    },
+    planned_values: {
+      root_module: {
+        resources: [
+          { address: 'aws_lb_target_group.tg', type: 'aws_lb_target_group', name: 'tg', mode: 'managed', values: {} },
+          instance('aws_ecs_service', 'svc', 'gateway'),
+          instance('aws_ecs_service', 'svc', 'users'),
+          instance('aws_ecs_service', 'svc', 'orders'),
+        ],
+      },
+    },
+  };
+}
+
+const serviceWith = (forEach) => `resource "aws_ecs_service" "svc" {
+  dynamic "load_balancer" {
+    for_each = ${forEach}
+    content {
+      target_group_arn = aws_lb_target_group.tg.arn
+    }
+  }
+}
+`;
+
+function dynamicTargets(forEach, key) {
+  const code = serviceWith(forEach);
+  const index = indexPlan(dynamicPlan(), {
+    dynamics: { 'aws_ecs_service.svc': { load_balancer: ['aws_lb_target_group.tg'] } },
+    dynamicGuards: parseDynamicGuards(code),
+  });
+  return allRefsOf(index.get(`aws_ecs_service.svc["${key}"]`).expressions.load_balancer, index);
+}
+
+const TG = ['aws_lb_target_group.tg'];
+
+test('dynamic の for_each が each.key == "x" なら、そのキーのインスタンスだけが参照を持つ', () => {
+  assert.deepEqual(dynamicTargets('each.key == "gateway" ? [1] : []', 'gateway'), TG);
+  assert.deepEqual(dynamicTargets('each.key == "gateway" ? [1] : []', 'users'), []);
+});
+
+test('dynamic の for_each の空の側が逆でも、条件を読み取る', () => {
+  assert.deepEqual(dynamicTargets('each.key == "gateway" ? [] : [1]', 'gateway'), []);
+  assert.deepEqual(dynamicTargets('each.key != "gateway" ? [1] : []', 'gateway'), []);
+  assert.deepEqual(dynamicTargets('each.key != "gateway" ? [1] : []', 'users'), TG);
+});
+
+test('dynamic の for_each が contains([...], each.key) なら、並んだキーのインスタンスだけが参照を持つ', () => {
+  assert.deepEqual(dynamicTargets('contains(["gateway", "orders"], each.key) ? [1] : []', 'orders'), TG);
+  assert.deepEqual(dynamicTargets('contains(["gateway", "orders"], each.key) ? [1] : []', 'users'), []);
+});
+
+test('読み取れない条件の dynamic は、全インスタンスが参照を持つままにする', () => {
+  assert.deepEqual(dynamicTargets('var.enabled ? [1] : []', 'users'), TG);
+});

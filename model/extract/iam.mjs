@@ -8,12 +8,14 @@ import { statementsOf, inlinePoliciesOf, managedPolicyName, policyContext } from
 import { resourcesForArn } from './arn.mjs';
 
 // ロールを使う側の属性。キーは属性名、値は詳細パネルでの呼び方
-const ROLE_ATTRIBUTES = Object.freeze({
+export const ROLE_ATTRIBUTES = Object.freeze({
   role: '実行ロール',
   role_arn: 'サービスロール',
   service_role: 'サービスロール',
   iam_role_arn: 'サービスロール',
   execution_role_arn: '実行ロール',
+  node_role_arn: 'ノードロール',
+  iam_roles: '関連付けたロール',
 });
 
 
@@ -33,16 +35,17 @@ export function roleBindings(index) {
       ];
     }),
   );
-  const ec2 = resourcesOfType(index, 'aws_instance').flatMap((inst) =>
-    refsOfType(inst.expressions.iam_instance_profile, index, 'aws_iam_instance_profile').flatMap((ip) =>
+  const viaProfile = (inst, expr) =>
+    refsOfType(expr, index, 'aws_iam_instance_profile').flatMap((ip) =>
       refsOfType(index.get(ip).expressions.role, index, 'aws_iam_role').map((role) => ({ compute: inst.address, role, as: 'インスタンスプロファイル', evidence: ip })),
-    ),
-  );
+    );
+  const ec2 = resourcesOfType(index, 'aws_instance').flatMap((inst) => viaProfile(inst, inst.expressions.iam_instance_profile));
+  const emr = resourcesOfType(index, 'aws_emr_cluster').flatMap((c) => viaProfile(c, c.expressions.ec2_attributes?.[0]?.instance_profile));
   // Scheduler はターゲットごとにロールを持つ（target.role_arn）
   const scheduler = resourcesOfType(index, 'aws_scheduler_schedule').flatMap((s) =>
     refsOfType(s.expressions.target?.[0]?.role_arn, index, 'aws_iam_role').map((role) => ({ compute: s.address, role, as: 'サービスロール', evidence: s.address })),
   );
-  return [...direct, ...ecs, ...ec2, ...scheduler];
+  return [...direct, ...ecs, ...ec2, ...emr, ...scheduler];
 }
 
 /** ロールに付いているポリシーを、出どころ（根拠）付きで集める */
