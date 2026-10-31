@@ -192,11 +192,11 @@ function eachValuesFor(cfg, scope, key, locals, localMapLiterals, moduleMapLiter
 /**
  * @param {object} plan terraform show -json の出力
  * @param {{ locals?: Record<string, Record<string, string[]>>, dynamics?: Record<string, object>, moduleMapArgs?: object, localMaps?: object,
- *   localMapLiterals?: object, moduleMapLiterals?: object, indexTemplates?: object, inlineForEach?: object, dynamicGuards?: object }} [options]
+ *   localMapLiterals?: object, moduleMapLiterals?: object, indexTemplates?: object, indirectIndexes?: object, inlineForEach?: object, dynamicGuards?: object }} [options]
  *   scanStack() で読んだ locals、dynamic ブロックの参照、map のキーごとの参照と文字列、添字のテンプレート、インラインの for_each、dynamic の展開条件
  * @returns {Map<string, Resource>}
  */
-export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}, localMaps = {}, localMapLiterals = {}, moduleMapLiterals = {}, indexTemplates = {}, inlineForEach = {}, dynamicGuards = {} } = {}) {
+export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}, localMaps = {}, localMapLiterals = {}, moduleMapLiterals = {}, indexTemplates = {}, indirectIndexes = {}, inlineForEach = {}, dynamicGuards = {} } = {}) {
   const rootConfig = plan?.configuration?.root_module;
   if (!rootConfig || typeof rootConfig !== 'object') {
     throw new Error('configuration.root_module が見つかりません。terraform show -json の出力を渡してください');
@@ -233,7 +233,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
     const eachBlocks = eachBlocksFor(cfg, scope, key, resolve, locals, moduleMapArgs, localMaps, inlineForEach[blockKey]);
     const expressions = withDynamics(cfg.expressions ?? {}, dynamics[blockKey], dynamicGuards[blockKey], key);
     const prefix = scope.path ? `${scope.path}.` : '';
-    const each = { prefix, key, values: eachValuesFor(cfg, scope, key, locals, localMapLiterals, moduleMapLiterals), templates: indexTemplates[blockKey] ?? {}, labelsOf };
+    const each = { prefix, key, values: eachValuesFor(cfg, scope, key, locals, localMapLiterals, moduleMapLiterals), templates: indexTemplates[blockKey] ?? {}, indirect: indirectIndexes[blockKey] ?? {}, localLiterals: localMapLiterals[scope.path] ?? {}, labelsOf };
     const result = { scope, expressions: withInstances(annotate(expressions, scope, resolve, eachBlocks), toInstances, each) };
     annotatedCache.set(cacheKey, result);
     return result;
@@ -308,11 +308,18 @@ function hasToken(key, target) {
  * 1つのブロックのインスタンスのうち、each の使い方から決まるもの。決まらなければ null。
  *   x["${each.key}-worker"]            : ソースのテンプレートを自分のキーで展開したもの
  *   x[each.key] / x[count.index]       : 自分と同じキー・番号
+ *   x[local.m[each.key]]               : locals の map に書かれた値
  *   x[each.value] / x[each.value.k]    : for_each の map に書かれた値（toset や for_each = aws_x.y ならキーそのもの）
  *   map が生成されていて値が読めないとき : 自分のキーに区切りで含まれる名前が1つだけなら、それ（domain00-api → domain00）
  */
-function eachInstances(block, instances, refs, { prefix, key, values, templates }) {
+function eachInstances(block, instances, refs, { prefix, key, values, templates, indirect, localLiterals }) {
   const withKeys = (keys) => instances.filter((a) => keys.includes(instanceKey(a)));
+  const viaLocals = indirect[block.slice(prefix.length)];
+  // x[local.m[each.key]] は自分と同じキーを指すわけではない。map に書かれた値が読めなければ決めない
+  if (viaLocals) {
+    const looked = withKeys(viaLocals.flatMap((name) => localLiterals[name]?.[key] ?? []));
+    return looked.length ? looked : null;
+  }
   const expanded = withKeys((templates[block.slice(prefix.length)] ?? []).map((t) => t.replaceAll('${each.key}', key)));
   if (expanded.length) return expanded;
   if (refs.some((r) => r === 'each.key' || r === 'count.index') && withKeys([key]).length) return withKeys([key]);

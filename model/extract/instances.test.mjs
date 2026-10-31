@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { allRefsOf, indexPlan, refsOf } from './plan.mjs';
 import { explicitFlows } from './wiring.mjs';
-import { parseDynamicGuards, parseIndexTemplates, parseInlineForEach, parseLocalMapLiterals, parseModuleMapLiterals } from './source.mjs';
+import { parseDynamicGuards, parseIndexTemplates, parseIndirectIndexes, parseInlineForEach, parseLocalMapLiterals, parseModuleMapLiterals } from './source.mjs';
 
 const refs = (...r) => ({ references: r });
 const cfg = (address, type, expressions = {}, extra = {}) => ({ address, type, name: address.split('.').at(-1), mode: 'managed', expressions, ...extra });
@@ -314,4 +314,17 @@ test('module の map の出力のキーが、どのインスタンスにも当�
 test('module の出力をキーで引かないときは全インスタンスのままにする', () => {
   const targets = subnetsOfInstance(refs('module.main.subnet_ids', 'module.main'));
   assert.equal(targets.length, 3);
+});
+
+test('x[local.m[each.key]] は自分と同じキーではなく、map に書かれた値のインスタンスを指す', () => {
+  const plan = planOf({ sourceKeys: ['a', 'b'], targetKeys: ['a', 'b'], expression: refs('aws_lambda_function.fn', 'local.next', 'each.key') });
+  const code = 'resource "aws_lambda_event_source_mapping" "m" {\n  function_name = aws_lambda_function.fn[local.next[each.key]].arn\n}\n';
+  const localMapLiterals = { '': parseLocalMapLiterals('locals {\n  next = {\n    a = "b"\n    b = "a"\n  }\n}\n') };
+  assert.deepEqual(targetsOf(plan, 'a', { indirectIndexes: parseIndirectIndexes(code), localMapLiterals }), [FN('b')]);
+});
+
+test('x[local.m[each.key]] の map が読めないときは、自分と同じキーと決めつけず全インスタンスのままにする', () => {
+  const plan = planOf({ sourceKeys: ['a'], targetKeys: ['a', 'b'], expression: refs('aws_lambda_function.fn', 'local.next', 'each.key') });
+  const code = 'resource "aws_lambda_event_source_mapping" "m" {\n  function_name = aws_lambda_function.fn[local.next[each.key]].arn\n}\n';
+  assert.deepEqual(targetsOf(plan, 'a', { indirectIndexes: parseIndirectIndexes(code) }), [FN('a'), FN('b')]);
 });

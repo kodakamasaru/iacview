@@ -56,7 +56,7 @@ function permissionEdges(iam, isKept) {
 /**
  * 全リソース許可: 「ロール → サービス全体」を「ロールを使う側 → そのサービスのリソース」に付け替える。
  * リソースは1本ずつではなく、種類の枠があれば枠にまとめる（線が集中しないように）。
- * サービスのリソースが図に無ければサービス全体のノードへ、Action も * なら AWS 全体のノードへ引く
+ * 図に無いサービスと AWS 全体は行き先が描けないので、線にせず broadAccess として許可を持つノードに付ける
  * @param {(scope: string) => string[]} targetsOf サービス全体のノード ID → 線の行き先
  */
 function broadEdges(iam, isKept, targetsOf, parents) {
@@ -201,14 +201,16 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
     return [...new Set(members.map((id) => (parents[id]?.startsWith('svc:') ? parents[id] : id)))];
   };
   const broad = broadEdges(views.iam, isKept, targetsOf, parents);
-  const scopes = [...new Set(broad.map((e) => e.target).filter(isScope))];
-
+  const broadAccess = broad
+    .filter((e) => isScope(e.target))
+    .reduce((acc, e) => ({ ...acc, [e.source]: [...(acc[e.source] ?? []), { service: e.target.slice('all:'.length), label: e.label, evidence: e.evidence }] }), {});
 
   // extraNodes（サービスの枠）は model.nodes に足す。nodes の順番が並び順（ELK に入力順を尊重させる）
   return {
-    nodes: [...ordered, ...scopes, ...service.extraNodes.map((n) => n.id)],
-    parents: { ...parents, ...Object.fromEntries(scopes.map((id) => [id, regionId])) },
-    edges: [...edges, ...broad],
+    nodes: [...ordered, ...service.extraNodes.map((n) => n.id)],
+    parents,
+    edges: [...edges, ...broad.filter((e) => !isScope(e.target))],
+    broadAccess,
     collapsed: service.collapsed,
     extraNodes: service.extraNodes,
   };

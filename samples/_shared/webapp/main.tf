@@ -1,5 +1,5 @@
 # 合成サンプルで共通に使う 3 層の Web アプリ（教科書どおりの置き方）
-# public: ALB / app: ECS / data: Aurora・Redis
+# public: ALB / app: ECS / data: Aurora・Redis。アプリは S3・SQS・DynamoDB・Secrets Manager・KMS を使う
 terraform {
   required_providers {
     aws = {
@@ -28,6 +28,8 @@ variable "data_subnets" {
   type = list(string)
 }
 
+data "aws_region" "current" {}
+
 locals {
   ecs_assume = jsonencode({
     Version   = "2012-10-17"
@@ -39,8 +41,8 @@ resource "aws_security_group" "alb" {
   name   = "${var.name}-alb"
   vpc_id = var.vpc_id
   ingress {
-    from_port   = 443
-    to_port     = 443
+    from_port   = 80
+    to_port     = 80
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
@@ -56,8 +58,8 @@ resource "aws_security_group" "app" {
   name   = "${var.name}-app"
   vpc_id = var.vpc_id
   ingress {
-    from_port       = 8080
-    to_port         = 8080
+    from_port       = 80
+    to_port         = 80
     protocol        = "tcp"
     security_groups = [aws_security_group.alb.id]
   }
@@ -100,7 +102,7 @@ resource "aws_lb" "this" {
 
 resource "aws_lb_target_group" "this" {
   name        = "${var.name}-app"
-  port        = 8080
+  port        = 80
   protocol    = "HTTP"
   target_type = "ip"
   vpc_id      = var.vpc_id
@@ -116,8 +118,49 @@ resource "aws_lb_listener" "this" {
   }
 }
 
+resource "aws_kms_key" "app" {
+  description = "${var.name} application data"
+}
+
 resource "aws_s3_bucket" "assets" {
   bucket = "${var.name}-assets"
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "assets" {
+  bucket = aws_s3_bucket.assets.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = aws_kms_key.app.arn
+    }
+  }
+}
+
+resource "aws_cloudwatch_log_group" "app" {
+  name              = "/ecs/${var.name}"
+  retention_in_days = 30
+}
+
+resource "aws_sqs_queue" "jobs_dlq" {
+  name = "${var.name}-jobs-dlq"
+}
+
+resource "aws_sqs_queue" "jobs" {
+  name = "${var.name}-jobs"
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.jobs_dlq.arn
+    maxReceiveCount     = 5
+  })
+}
+
+resource "aws_dynamodb_table" "sessions" {
+  name         = "${var.name}-sessions"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "id"
+  attribute {
+    name = "id"
+    type = "S"
+  }
 }
 
 resource "aws_secretsmanager_secret" "db" {
@@ -153,6 +196,10 @@ resource "aws_iam_role_policy" "task" {
     Version = "2012-10-17"
     Statement = [
       { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = "${aws_s3_bucket.assets.arn}/*" },
+      { Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = aws_kms_key.app.arn },
+      { Effect = "Allow", Action = ["sqs:SendMessage", "sqs:ReceiveMessage", "sqs:DeleteMessage"], Resource = aws_sqs_queue.jobs.arn },
+      { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem"], Resource = aws_dynamodb_table.sessions.arn },
+      { Effect = "Allow", Action = ["rds-db:connect"], Resource = "arn:aws:rds-db:*:*:dbuser:${aws_rds_cluster.this.cluster_resource_id}/app" },
     ]
   })
 }
@@ -170,10 +217,21 @@ resource "aws_ecs_task_definition" "this" {
   execution_role_arn       = aws_iam_role.execution.arn
   task_role_arn            = aws_iam_role.task.arn
   container_definitions = jsonencode([{
-    name  = "app"
-    image = "public.ecr.aws/nginx/nginx:stable"
+    name         = "app"
+    image        = "public.ecr.aws/nginx/nginx:stable"
+    portMappings = [{ containerPort = 80 }]
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        "awslogs-group"         = aws_cloudwatch_log_group.app.name
+        "awslogs-region"        = data.aws_region.current.name
+        "awslogs-stream-prefix" = "app"
+      }
+    }
     environment = [
       { name = "BUCKET", value = aws_s3_bucket.assets.bucket },
+      { name = "QUEUE_URL", value = aws_sqs_queue.jobs.url },
+      { name = "SESSION_TABLE", value = aws_dynamodb_table.sessions.name },
       { name = "DB_HOST", value = aws_rds_cluster.this.endpoint },
       { name = "REDIS_HOST", value = aws_elasticache_replication_group.this.primary_endpoint_address },
     ]
@@ -194,7 +252,7 @@ resource "aws_ecs_service" "this" {
   load_balancer {
     target_group_arn = aws_lb_target_group.this.arn
     container_name   = "app"
-    container_port   = 8080
+    container_port   = 80
   }
 }
 

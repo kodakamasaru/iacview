@@ -203,7 +203,7 @@ test('データの流れの線が、同じ2点間の権限・ネットワーク�
   assert.ok(edges.filter((x) => x.layer === 'data').every((x) => x.coveredBy === undefined));
 });
 
-test('全リソース許可は「使う側 → サービス全体」の線にする。枠があれば枠へ、1つだけならそのリソースへ、無ければサービス全体のノードへ。Action も * なら AWS 全体へ', () => {
+test('全リソース許可は、枠があれば枠へ、1つだけならそのリソースへ線を引く。図に無いサービスと AWS 全体はノードにせず、許可を持つノードの情報にする', () => {
   const { nodes, views } = fixture();
   const broad = (target, label) => e('allow-broad', 'role', target, { label, layer: undefined });
   const withBroad = {
@@ -221,11 +221,13 @@ test('全リソース許可は「使う側 → サービス全体」の線にす
   assert.ok(broadEdges.every((x) => x.layer === 'iam'), 'IAM 許可と同じレイヤー');
   const ecrFrame = u.parents.repo;
   assert.ok(ecrFrame.startsWith('svc:'), 'ECR は2つあるので種類の枠に入る');
-  assert.deepEqual(broadEdges.map((x) => `${x.source} -> ${x.target}`).sort(), [`fn -> ${ecrFrame}`, 'fn -> all:*', 'fn -> all:ses', 'fn -> bucket'].sort());
+  assert.deepEqual(broadEdges.map((x) => `${x.source} -> ${x.target}`).sort(), [`fn -> ${ecrFrame}`, 'fn -> bucket'].sort());
   const toBucket = broadEdges.find((x) => x.target === 'bucket');
   assert.equal(toBucket.kind, 'allow-broad');
   assert.deepEqual(toBucket.via, ['assume:fn->role', 'allow-broad:role->all:s3']);
-  // サービス全体のノードは、リソースがあるサービスには出さない
-  assert.ok(!u.nodes.includes('all:s3') && !u.nodes.includes('all:ecr'));
-  assert.ok(u.nodes.includes('all:ses') && u.nodes.includes('all:*'));
+  // サービス全体のノードは出さない。図に無いサービスと AWS 全体は broadAccess に入れる
+  assert.deepEqual(u.nodes.filter((id) => id.startsWith('all:')), []);
+  assert.deepEqual(Object.values(u.parents).filter((id) => id.startsWith('all:')), []);
+  assert.deepEqual(u.broadAccess.fn.map((g) => g.service).sort(), ['*', 'ses']);
+  assert.equal(u.broadAccess.fn.find((g) => g.service === 'ses').label, 'ses:SendEmail');
 });

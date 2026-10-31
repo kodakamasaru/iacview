@@ -100,6 +100,16 @@ resource "aws_iam_role_policy" "notify_receipts" {
   })
 }
 
+# キューを処理する関数の受信権限
+resource "aws_iam_role_policy" "consume" {
+  for_each = local.queues
+  role     = aws_iam_role.fn[each.value].id
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"], Resource = aws_sqs_queue.work[each.key].arn }]
+  })
+}
+
 resource "aws_iam_role_policy" "stream_publish" {
   role = aws_iam_role.fn["stream"].id
   policy = jsonencode({
@@ -116,7 +126,7 @@ resource "aws_lambda_function" "api" {
   role          = aws_iam_role.fn["api"].arn
   runtime       = "nodejs20.x"
   handler       = "api.handler"
-  filename      = "${path.module}/lambda.zip"
+  filename      = "${path.module}/../_shared/lambda.zip"
   environment {
     variables = {
       TABLE         = aws_dynamodb_table.orders.name
@@ -131,7 +141,7 @@ resource "aws_lambda_function" "step" {
   role          = aws_iam_role.fn[each.key].arn
   runtime       = "nodejs20.x"
   handler       = "${each.key}.handler"
-  filename      = "${path.module}/lambda.zip"
+  filename      = "${path.module}/../_shared/lambda.zip"
   environment {
     variables = { TABLE = aws_dynamodb_table.orders.name }
   }
@@ -142,7 +152,7 @@ resource "aws_lambda_function" "stream" {
   role          = aws_iam_role.fn["stream"].arn
   runtime       = "nodejs20.x"
   handler       = "stream.handler"
-  filename      = "${path.module}/lambda.zip"
+  filename      = "${path.module}/../_shared/lambda.zip"
   environment {
     variables = { BUS = aws_cloudwatch_event_bus.orders.name }
   }
@@ -250,6 +260,14 @@ resource "aws_sns_topic" "created" {
   name = "${local.name}-created"
 }
 
+resource "aws_sns_topic_policy" "created" {
+  arn = aws_sns_topic.created.arn
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Principal = { Service = "events.amazonaws.com" }, Action = "sns:Publish", Resource = aws_sns_topic.created.arn }]
+  })
+}
+
 resource "aws_sqs_queue" "dlq_final" {
   name = "${local.name}-final-dlq"
 }
@@ -269,6 +287,21 @@ resource "aws_sqs_queue" "work" {
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.dlq[each.key].arn
     maxReceiveCount     = 3
+  })
+}
+
+resource "aws_sqs_queue_policy" "work" {
+  for_each  = local.queues
+  queue_url = aws_sqs_queue.work[each.key].url
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "sns.amazonaws.com" }
+      Action    = "sqs:SendMessage"
+      Resource  = aws_sqs_queue.work[each.key].arn
+      Condition = { ArnEquals = { "aws:SourceArn" = aws_sns_topic.created.arn } }
+    }]
   })
 }
 
@@ -292,6 +325,14 @@ resource "aws_iam_role" "scheduler" {
   assume_role_policy = jsonencode({
     Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "scheduler.amazonaws.com" }, Action = "sts:AssumeRole" }]
+  })
+}
+
+resource "aws_iam_role_policy" "scheduler" {
+  role = aws_iam_role.scheduler.id
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Action = ["states:StartExecution"], Resource = aws_sfn_state_machine.order.arn }]
   })
 }
 

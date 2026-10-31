@@ -106,8 +106,8 @@ resource "aws_security_group" "link" {
   name   = "${local.name}-link"
   vpc_id = module.vpc.vpc_id
   egress {
-    from_port   = 443
-    to_port     = 443
+    from_port   = 80
+    to_port     = 80
     protocol    = "tcp"
     cidr_blocks = ["10.30.0.0/16"]
   }
@@ -117,14 +117,14 @@ resource "aws_security_group" "alb" {
   name   = "${local.name}-alb"
   vpc_id = module.vpc.vpc_id
   ingress {
-    from_port       = 443
-    to_port         = 443
+    from_port       = 80
+    to_port         = 80
     protocol        = "tcp"
     security_groups = [aws_security_group.link.id]
   }
   egress {
-    from_port   = 8080
-    to_port     = 8080
+    from_port   = 80
+    to_port     = 80
     protocol    = "tcp"
     cidr_blocks = ["10.30.0.0/16"]
   }
@@ -139,7 +139,7 @@ resource "aws_lb" "internal" {
 
 resource "aws_lb_target_group" "gateway" {
   name        = "${local.name}-gateway"
-  port        = 8080
+  port        = 80
   protocol    = "HTTP"
   target_type = "ip"
   vpc_id      = module.vpc.vpc_id
@@ -209,8 +209,8 @@ resource "aws_security_group" "service" {
 resource "aws_vpc_security_group_ingress_rule" "alb_gateway" {
   security_group_id            = aws_security_group.service["gateway"].id
   referenced_security_group_id = aws_security_group.alb.id
-  from_port                    = 8080
-  to_port                      = 8080
+  from_port                    = 80
+  to_port                      = 80
   ip_protocol                  = "tcp"
 }
 
@@ -221,8 +221,8 @@ resource "aws_vpc_security_group_ingress_rule" "mesh" {
   ]...)
   security_group_id            = aws_security_group.service[each.value.callee].id
   referenced_security_group_id = aws_security_group.service[each.value.caller].id
-  from_port                    = 8080
-  to_port                      = 8080
+  from_port                    = 80
+  to_port                      = 80
   ip_protocol                  = "tcp"
 }
 
@@ -295,7 +295,7 @@ resource "aws_ecs_task_definition" "service" {
   container_definitions = jsonencode([{
     name         = each.key
     image        = "public.ecr.aws/nginx/nginx:stable"
-    portMappings = [{ name = "http", containerPort = 8080 }]
+    portMappings = [{ name = "http", containerPort = 80 }]
   }])
 }
 
@@ -316,7 +316,7 @@ resource "aws_ecs_service" "service" {
     service {
       port_name = "http"
       client_alias {
-        port = 8080
+        port = 80
       }
     }
   }
@@ -325,7 +325,7 @@ resource "aws_ecs_service" "service" {
     content {
       target_group_arn = aws_lb_target_group.gateway.arn
       container_name   = each.key
-      container_port   = 8080
+      container_port   = 80
     }
   }
 }
@@ -346,6 +346,43 @@ resource "aws_sns_topic_subscription" "subscriber" {
   topic_arn = aws_sns_topic.orders.arn
   protocol  = "sqs"
   endpoint  = each.value.arn
+}
+
+# 購読側のキューの受信権限と、決済サービスの API キー
+resource "aws_iam_role_policy" "subscriber" {
+  for_each = aws_sqs_queue.subscriber
+  role     = aws_iam_role.task[each.key].id
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage"], Resource = each.value.arn }]
+  })
+}
+
+resource "aws_sqs_queue_policy" "subscriber" {
+  for_each  = aws_sqs_queue.subscriber
+  queue_url = each.value.url
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "sns.amazonaws.com" }
+      Action    = "sqs:SendMessage"
+      Resource  = each.value.arn
+      Condition = { ArnEquals = { "aws:SourceArn" = aws_sns_topic.orders.arn } }
+    }]
+  })
+}
+
+resource "aws_secretsmanager_secret" "payment_key" {
+  name = "${local.name}/payment-key"
+}
+
+resource "aws_iam_role_policy" "payment_key" {
+  role = aws_iam_role.task["payments"].id
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = aws_secretsmanager_secret.payment_key.arn }]
+  })
 }
 
 resource "aws_iam_role_policy" "orders_publish" {

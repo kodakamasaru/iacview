@@ -299,6 +299,15 @@
       "edges": [
         "module.main.aws_vpc.this -> module.partner.aws_vpc.this"
       ]
+    },
+    "iam": {
+      "edges": [
+        "aws_iam_role.chain[\"orders\"] -> aws_lambda_function.fn[\"billing\"]",
+        "aws_iam_role.chain[\"sync\"] -> aws_lambda_function.fn[\"orders\"]"
+      ],
+      "absent": [
+        "aws_iam_role.chain[\"orders\"] -> aws_lambda_function.fn[\"orders\"]"
+      ]
     }
   },
   "multi-account/.": {

@@ -160,3 +160,32 @@ test('データの流れの線に含まれる線（coveredBy）には covered �
   assert.match(byIds(edges, 'perm').classes, /\bcovered\b/);
   assert.doesNotMatch(byIds(edges, 'sg1', 'sg2').classes, /\bcovered\b/);
 });
+
+const broadModel = {
+  nodes: [
+    { id: 'region', type: 'region', kind: 'Region', name: 'r', category: 'group' },
+    { id: 'svc', type: 'aws_lambda_function', kind: 'Lambda', name: 'Lambda', category: 'compute' },
+    { id: 'a', type: 'aws_lambda_function', kind: 'Lambda', name: 'a', category: 'compute' },
+    { id: 'b', type: 'aws_lambda_function', kind: 'Lambda', name: 'b', category: 'compute' },
+  ],
+  views: {
+    unified: {
+      nodes: ['region', 'svc', 'a', 'b'],
+      parents: { svc: 'region', a: 'svc', b: 'svc' },
+      edges: [],
+      broadAccess: { a: [{ service: 'ses', label: 'ses:SendEmail' }], b: [{ service: '*', label: '*:*' }, { service: 'ses', label: 'ses:*' }] },
+    },
+  },
+};
+const dataOf = (els, id) => els.find((e) => e.data.id === id).data;
+
+test('全リソース許可は、許可を持つノードの表示にサービス名で出す。すべてのサービスなら AWS 全体', () => {
+  const els = projectView(broadModel, 'unified');
+  assert.equal(dataOf(els, 'a').broad, '⚠ 全リソース許可: ses');
+  assert.equal(dataOf(els, 'b').broad, '⚠ 全リソース許可: AWS 全体, ses');
+});
+
+test('畳んだ枠には、中のノードの全リソース許可をまとめて出す', () => {
+  const els = projectView(broadModel, 'unified', new Set(['svc']));
+  assert.equal(dataOf(els, 'svc').broad, '⚠ 全リソース許可: ses, AWS 全体');
+});

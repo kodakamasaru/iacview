@@ -121,7 +121,7 @@ resource "aws_lambda_function" "edge_auth" {
   role          = aws_iam_role.edge.arn
   runtime       = "nodejs20.x"
   handler       = "auth.handler"
-  filename      = "${path.module}/lambda.zip"
+  filename      = "${path.module}/../_shared/lambda.zip"
   publish       = true
 }
 
@@ -150,6 +150,25 @@ resource "aws_cloudfront_origin_access_control" "static" {
   signing_protocol                  = "sigv4"
 }
 
+resource "aws_s3_bucket_policy" "static" {
+  bucket = aws_s3_bucket.static.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "cloudfront.amazonaws.com" }
+      Action    = "s3:GetObject"
+      Resource  = "${aws_s3_bucket.static.arn}/*"
+      Condition = { StringEquals = { "AWS:SourceArn" = aws_cloudfront_distribution.main.arn } }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "edge" {
+  role       = aws_iam_role.edge.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
 resource "aws_cloudfront_distribution" "main" {
   enabled    = true
   web_acl_id = aws_wafv2_web_acl.edge.arn
@@ -164,7 +183,7 @@ resource "aws_cloudfront_distribution" "main" {
     custom_origin_config {
       http_port              = 80
       https_port             = 443
-      origin_protocol_policy = "https-only"
+      origin_protocol_policy = "http-only"
       origin_ssl_protocols   = ["TLSv1.2"]
     }
   }

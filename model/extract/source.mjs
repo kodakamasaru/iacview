@@ -294,6 +294,27 @@ export function parseIndexTemplates(text, prefix = '') {
   );
 }
 
+const INDIRECT_INDEX = /\b((?:data\.)?[a-z][a-z0-9_]*\.[\w-]+)\[\s*local\.([\w-]+)\[each\.key\][^\]\n]*\]/g;
+
+/**
+ * resource ブロックの中の x[local.m[each.key]] のような添字（plan JSON には x と local.m と each.key しか残らず、x[each.key] と区別できないため）
+ * @returns {Record<string, Record<string, string[]>>} ブロックのアドレス → 参照先のブロック → local の名前
+ */
+export function parseIndirectIndexes(text, prefix = '') {
+  const lines = text.split('\n');
+  return Object.fromEntries(
+    lines.flatMap((line, start) => {
+      const m = line.match(BLOCK_START);
+      if (!m) return [];
+      const [, mode, type, name] = m;
+      const code = lines.slice(start, blockEnd(lines, start) + 1).join('\n');
+      const found = [...code.matchAll(INDIRECT_INDEX)].reduce((acc, [, block, local]) => ({ ...acc, [block]: [...new Set([...(acc[block] ?? []), local])] }), {});
+      if (Object.keys(found).length === 0) return [];
+      return [[`${prefix}${mode === 'data' ? `data.${type}.${name}` : `${type}.${name}`}`, found]];
+    }),
+  );
+}
+
 /** locals { a = ..., b = ... } の各値に出てくる参照 */
 export function parseLocals(text) {
   const lines = text.split('\n');
@@ -347,6 +368,7 @@ export function scanStack(stackDir) {
       const dynamics = files.reduce((d, { text }) => ({ ...d, ...parseDynamics(text, prefix) }), {});
       const dynamicGuards = files.reduce((d, { text }) => ({ ...d, ...parseDynamicGuards(text, prefix) }), {});
       const indexTemplates = files.reduce((t, { text }) => ({ ...t, ...parseIndexTemplates(text, prefix) }), {});
+      const indirectIndexes = files.reduce((t, { text }) => ({ ...t, ...parseIndirectIndexes(text, prefix) }), {});
       const inlineForEach = files.reduce((t, { text }) => ({ ...t, ...parseInlineForEach(text, prefix) }), {});
       // 子モジュールのアドレス（module.a.module.b）をキーにする
       const byChildModule = (parse) =>
@@ -359,12 +381,13 @@ export function scanStack(stackDir) {
         dynamics: { ...acc.dynamics, ...dynamics },
         dynamicGuards: { ...acc.dynamicGuards, ...dynamicGuards },
         indexTemplates: { ...acc.indexTemplates, ...indexTemplates },
+        indirectIndexes: { ...acc.indirectIndexes, ...indirectIndexes },
         inlineForEach: { ...acc.inlineForEach, ...inlineForEach },
         moduleMapArgs: { ...acc.moduleMapArgs, ...byChildModule(parseModuleMapArgs) },
         moduleMapLiterals: { ...acc.moduleMapLiterals, ...byChildModule(parseModuleMapLiterals) },
       };
     },
-    { sources: {}, locals: {}, localMaps: {}, localMapLiterals: {}, dynamics: {}, dynamicGuards: {}, indexTemplates: {}, inlineForEach: {}, moduleMapArgs: {}, moduleMapLiterals: {} },
+    { sources: {}, locals: {}, localMaps: {}, localMapLiterals: {}, dynamics: {}, dynamicGuards: {}, indexTemplates: {}, indirectIndexes: {}, inlineForEach: {}, moduleMapArgs: {}, moduleMapLiterals: {} },
   );
 }
 

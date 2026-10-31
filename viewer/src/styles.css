@@ -9,7 +9,7 @@
 
   /* AWS Architecture Icons のグループ配色 */
   --aws-account: #e7157b;
-  --aws-region: #00a4a6;
+    --aws-region: #00a4a6;
   --aws-vpc: #8c4fff;
   --aws-public: #7aa116;
   --aws-public-fill: #f2f6e8;
@@ -270,6 +270,7 @@ kbd {
 .ov-kind { font-size: 10px; letter-spacing: 0.02em; color: var(--ink-faint); }
 .ov-name { font-size: 13px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
 .ov-summary { font-size: 10.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.ov-broad { font-size: 10.5px; font-weight: 700; color: var(--warning); overflow-wrap: anywhere; }
 .ov-caption.is-selected .ov-name { color: var(--accent); }
 
 .ov-group { display: flex; align-items: flex-start; gap: 8px; white-space: nowrap; }

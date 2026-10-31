@@ -5,11 +5,12 @@ import { h } from './dom.js';
 import { NODE_BOX } from './cyStyle.js';
 
 function caption(node) {
-  const { kind, name, summary } = node.data();
+  const { kind, name, summary, broad } = node.data();
   return h('div', { class: 'ov-caption', 'aria-hidden': 'true' }, [
     h('span', { class: 'ov-kind' }, kind),
     h('span', { class: 'ov-name' }, name),
     summary ? h('span', { class: 'ov-summary' }, summary) : null,
+    broad ? h('span', { class: 'ov-broad' }, broad) : null,
   ]);
 }
 

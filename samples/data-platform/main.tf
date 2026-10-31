@@ -255,6 +255,11 @@ resource "aws_iam_role" "emr_ec2" {
   assume_role_policy = local.assume["ec2"]
 }
 
+resource "aws_iam_role_policy_attachment" "emr" {
+  role       = aws_iam_role.emr.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonEMRServicePolicy_v2"
+}
+
 resource "aws_iam_role_policy" "emr_ec2" {
   role = aws_iam_role.emr_ec2.id
   policy = jsonencode({
@@ -309,6 +314,14 @@ resource "aws_iam_role_policy" "mwaa" {
       { Effect = "Allow", Action = ["redshift-data:ExecuteStatement"], Resource = aws_redshift_cluster.main.arn },
     ]
   })
+}
+
+# MWAA の DAG 置き場はバージョニングが必須
+resource "aws_s3_bucket_versioning" "airflow" {
+  bucket = aws_s3_bucket.zone["airflow"].id
+  versioning_configuration {
+    status = "Enabled"
+  }
 }
 
 resource "aws_mwaa_environment" "main" {

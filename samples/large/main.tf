@@ -132,7 +132,7 @@ resource "aws_lambda_function" "fn" {
   role          = aws_iam_role.fn[each.key].arn
   runtime       = "python3.12"
   handler       = "${each.value.role}.handler"
-  filename      = "${path.module}/lambda.zip"
+  filename      = "${path.module}/../_shared/lambda.zip"
   vpc_config {
     subnet_ids         = module.vpc_app.ids
     security_group_ids = [aws_security_group.fn.id]

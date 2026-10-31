@@ -31,7 +31,13 @@ locals {
     Statement = [{ Effect = "Allow", Principal = { Service = "lambda.amazonaws.com" }, Action = "sts:AssumeRole" }]
   })
   functions = ["orders", "billing", "notify", "report", "sync"]
-  next_fn   = { for i, f in local.functions : f => local.functions[(i + 1) % length(local.functions)] }
+  next_fn = {
+    orders  = "billing"
+    billing = "notify"
+    notify  = "report"
+    report  = "sync"
+    sync    = "orders"
+  }
 }
 
 module "main" {
@@ -130,6 +136,7 @@ resource "aws_instance" "app_public" {
   count                  = 2
   ami                    = "ami-0123456789abcdef0"
   instance_type          = "m5.large"
+  iam_instance_profile   = aws_iam_instance_profile.ec2.name
   subnet_id              = module.main_public.ids[count.index]
   vpc_security_group_ids = [aws_security_group.wide_open.id]
   tags                   = { Name = "${local.name}-app-public-${count.index}" }
@@ -139,6 +146,7 @@ resource "aws_instance" "app_private" {
   count                  = 2
   ami                    = "ami-0123456789abcdef0"
   instance_type          = "m5.large"
+  iam_instance_profile   = aws_iam_instance_profile.ec2.name
   subnet_id              = module.main_private.ids[count.index]
   vpc_security_group_ids = [aws_security_group.wide_open.id]
   tags                   = { Name = "${local.name}-app-private-${count.index}" }
@@ -216,33 +224,13 @@ resource "aws_db_instance" "partner" {
 
 # ---------- Lambda: public サブネットに置き、全員が全部の権限を持ち、循環して呼び合う ----------
 
-resource "aws_iam_role" "lambda" {
-  name               = "${local.name}-lambda"
-  assume_role_policy = local.lambda_assume
-}
-
-resource "aws_iam_role_policy_attachment" "lambda_admin" {
-  role       = aws_iam_role.lambda.name
-  policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
-}
-
-resource "aws_iam_role_policy" "lambda_star" {
-  role = aws_iam_role.lambda.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      { Effect = "Allow", Action = "*", Resource = "*" },
-    ]
-  })
-}
-
 resource "aws_lambda_function" "fn" {
   for_each      = toset(local.functions)
   function_name = "${local.name}-${each.key}"
   role          = aws_iam_role.chain[each.key].arn
   runtime       = "python3.12"
   handler       = "app.handler"
-  filename      = "${path.module}/lambda.zip"
+  filename      = "${path.module}/../_shared/lambda.zip"
   vpc_config {
     subnet_ids         = module.main_public.ids
     security_group_ids = [aws_security_group.wide_open.id]
@@ -257,7 +245,7 @@ resource "aws_lambda_function" "fn" {
   }
 }
 
-# 各関数のロールに、次の関数を呼ぶ権限を付ける（orders → billing → notify → report → sync → orders と循環する）
+# 関数ごとのロールに、次の関数を呼ぶ権限を付ける（orders → billing → notify → report → sync → orders と循環する）
 resource "aws_iam_role" "chain" {
   for_each           = toset(local.functions)
   name               = "${local.name}-${each.key}-chain"
@@ -274,6 +262,22 @@ resource "aws_iam_role_policy" "chain" {
       Action   = ["lambda:InvokeFunction"]
       Resource = aws_lambda_function.fn[local.next_fn[each.key]].arn
     }]
+  })
+}
+
+# 手っ取り早く動かすために、全員に管理者権限も付けてしまっている
+resource "aws_iam_role_policy_attachment" "admin" {
+  for_each   = toset(local.functions)
+  role       = aws_iam_role.chain[each.key].name
+  policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
+}
+
+resource "aws_iam_role_policy" "star" {
+  for_each = toset(local.functions)
+  role     = aws_iam_role.chain[each.key].id
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Action = "*", Resource = "*" }]
   })
 }
 
@@ -297,6 +301,11 @@ resource "aws_iam_role" "ec2" {
     Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "ec2.amazonaws.com" }, Action = "sts:AssumeRole" }]
   })
+}
+
+resource "aws_iam_instance_profile" "ec2" {
+  name = "${local.name}-ec2"
+  role = aws_iam_role.ec2.name
 }
 
 resource "aws_iam_role_policy" "ec2_hardcoded" {

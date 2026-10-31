@@ -280,7 +280,7 @@ function regionOf(plan, index) {
 /**
  * @param {object} plan terraform show -json の出力
  * @param {Record<string, object>} [rawSources] scanStack() のコード片（キーはブロックのアドレス）
- * @param {{ locals?: object, dynamics?: object, moduleMapArgs?: object, localMaps?: object, localMapLiterals?: object, moduleMapLiterals?: object, indexTemplates?: object, inlineForEach?: object, dynamicGuards?: object }} [scanned] scanStack() の残り（参照を辿るのに使う）
+ * @param {{ locals?: object, dynamics?: object, moduleMapArgs?: object, localMaps?: object, localMapLiterals?: object, moduleMapLiterals?: object, indexTemplates?: object, indirectIndexes?: object, inlineForEach?: object, dynamicGuards?: object }} [scanned] scanStack() の残り（参照を辿るのに使う）
  */
 export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const secrets = sensitiveStrings(plan);

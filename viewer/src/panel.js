@@ -119,6 +119,7 @@ function nodeDetail(model, state, actions, id) {
     connections ? section('つながり', connections) : null,
     settingsList(node),
     unresolvedList(model, actions, node),
+    broadList(model, state, id),
     isGroup ? groupDetail(node, state, actions) : null,
     section('視点', viewJump(model, state, actions, id)),
     node.related?.length
@@ -159,6 +160,18 @@ function diffSection(model, state, items) {
     '差分',
     h('p', {}, statuses.map((st) => h('span', { class: 'chip', style: { color: `var(--diff-${st})`, 'margin-right': '6px' } }, DIFF_TEXT[st].label))),
     changes.length ? h('ul', { class: 'conn' }, changes.map((c) => h('li', { class: 'address' }, c))) : null,
+  );
+}
+
+/** 全リソース許可のうち、図に行き先を描けないもの（図に無いサービス、AWS 全体） */
+function broadList(model, state, id) {
+  const rows = model.views[state.view].broadAccess?.[id] ?? [];
+  if (rows.length === 0) return null;
+  return section(
+    `全リソース許可（${rows.length} 件）`,
+    h('ul', { class: 'conn' }, rows.map((row) =>
+      h('li', {}, [h('span', { class: 'dir' }, '!'), h('span', {}, [h('span', { class: 'who' }, row.service === '*' ? 'AWS 全体' : row.service), h('span', { class: 'what' }, row.label)])]),
+    )),
   );
 }
 

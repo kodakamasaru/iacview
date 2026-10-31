@@ -177,6 +177,15 @@ resource "aws_ec2_transit_gateway_vpc_attachment" "workload" {
   subnet_ids         = module.workload_app.ids
 }
 
+# app 層の外向きの通信は、network アカウントの出口 VPC を通す
+resource "aws_route" "workload_to_tgw" {
+  provider               = aws.workload
+  count                  = length(local.azs)
+  route_table_id         = module.workload_app.route_table_ids[count.index]
+  destination_cidr_block = "0.0.0.0/0"
+  transit_gateway_id     = aws_ec2_transit_gateway.main.id
+}
+
 module "app" {
   source         = "../_shared/webapp"
   providers      = { aws = aws.workload }

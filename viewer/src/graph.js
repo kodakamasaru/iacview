@@ -17,6 +17,12 @@ export function childCounts(parents) {
 // 差分の状態ごとのラベルの頭（変更は「前 → 後」にする）
 const DIFF_MARK = Object.freeze({ added: '+ ', removed: '− ' });
 
+/** 全リソース許可の表示。id の中身（畳んだ枠なら中のノードすべて）の許可をサービス名で並べる */
+function broadText(ids, broadAccess = {}) {
+  const services = [...new Set(ids.flatMap((id) => broadAccess[id] ?? []).map((g) => (g.service === '*' ? 'AWS 全体' : g.service)))];
+  return services.length ? `⚠ 全リソース許可: ${services.join(', ')}` : undefined;
+}
+
 /** 状態の違う線を1本にまとめたら「変更」とみなす */
 function mergeDiff(a, b) {
   return a === b ? a : 'changed';
@@ -65,6 +71,7 @@ export function projectView(model, viewName, collapsed = new Set(), { focus = nu
     const role = isGroup(id) ? (isCollapsed ? 'collapsed' : 'group') : 'leaf';
     const parent = parents[id];
     const status = diff ? nodeDiff(id, role, view, nodeById) : undefined;
+    const inside = role === 'collapsed' ? view.nodes.filter((x) => visibleOwner(x, parents, new Set([id])) === id) : [id];
     return {
       group: 'nodes',
       data: {
@@ -76,6 +83,7 @@ export function projectView(model, viewName, collapsed = new Set(), { focus = nu
         type: n.type,
         category: n.category,
         summary: isCollapsed ? `${counts[id]} 個を折りたたみ中` : n.summary ?? '',
+        broad: role === 'group' ? undefined : broadText(inside, view.broadAccess),
         role,
       },
       classes: [`cat-${n.category}`, role, n.type?.replaceAll('.', '-'), status ? `diff-${status}` : '']
