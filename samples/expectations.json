@@ -279,6 +279,15 @@
       ]
     },
     "network": {
+      "edges": [
+        "aws_ecs_service.service[\"gateway\"] -> aws_ecs_service.service[\"orders\"]",
+        "aws_ecs_service.service[\"orders\"] -> aws_ecs_service.service[\"payments\"]",
+        "aws_ecs_service.service[\"catalog\"] -> aws_ecs_service.service[\"search\"]"
+      ],
+      "absent": [
+        "aws_ecs_service.service[\"payments\"] -> aws_ecs_service.service[\"catalog\"]",
+        "aws_ecs_service.service[\"users\"] -> aws_ecs_service.service[\"catalog\"]"
+      ],
       "nodes": [
         "aws_eks_cluster.main",
         "aws_opensearch_domain.search"

@@ -41,6 +41,7 @@ const STRUCTURAL_TYPES = new Set(['aws_vpc', 'aws_subnet', 'aws_internet_gateway
 export const EXTRACT_RULES = Object.freeze({
   policyInSource: 'policy-in-source', // ポリシーの Resource をソースの文字列から読んだ
   targetInSource: 'target-in-source', // 呼び出し先（Scheduler の input、Step Functions の定義）をソースの文字列から読んだ
+  keyNameInAddress: 'key-name-in-address', // 値で決まらず、参照先のインスタンスをキー名の一致で絞った
 });
 
 function relation({ type, from, to, basis = 'declared', rule = null, detail = {}, evidence = [], key = '' }) {
@@ -55,6 +56,12 @@ function uniqueIds(relations) {
     seen.set(r.id, n);
     return n === 1 ? r : { ...r, id: `${r.id}~${n}` };
   });
+}
+
+/** キー名の一致で絞った参照から作った関係は、書かれた事実ではなく推定として記録する */
+export function withKeyNameBasis(relations, index) {
+  const viaKeyName = (r) => [r.from, ...r.evidence.map((e) => e.address)].some((a) => index.get(a)?.keyNamed.has(r.to));
+  return relations.map((r) => (r.basis !== 'inferred' && viaKeyName(r) ? { ...r, basis: 'inferred', rule: EXTRACT_RULES.keyNameInAddress } : r));
 }
 
 // ---------- 置き場所・経路・SG ----------
@@ -292,13 +299,18 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const prefix = commonPrefix(nodeResources.map(displayName));
   const ctx = policyContext(index, sources);
 
-  const relations = uniqueIds([
-    ...placementRelations(index, nodeResources),
-    ...routeRelations(index),
-    ...sgRelations(index),
-    ...iamRelations(index, ctx),
-    ...dataRelations(index, ctx),
-  ]);
+  const relations = uniqueIds(
+    withKeyNameBasis(
+      [
+        ...placementRelations(index, nodeResources),
+        ...routeRelations(index),
+        ...sgRelations(index),
+        ...iamRelations(index, ctx),
+        ...dataRelations(index, ctx),
+      ],
+      index,
+    ),
+  );
 
   // ノードと、関係の端点・置き場所として出てくるリソース（サブネット、SG、ルートテーブルなど）を正本に残す
   const mentioned = new Set(relations.flatMap((r) => [r.from, r.to]));

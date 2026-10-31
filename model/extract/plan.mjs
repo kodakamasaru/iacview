@@ -251,8 +251,13 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
 
   // 式の解決はブロック単位。ただし for_each のインスタンスはキーごとに each.value の指す先が違うので分ける
   const annotatedCache = new Map();
-  const annotatedFor = (blockKey, key) => {
-    const cacheKey = `${blockKey}|${key ?? ''}`;
+  const identifiersOf = (address) => {
+    const values = instances.get(address)?.values ?? {};
+    return IDENTIFIER_ATTRS.map((attr) => values[attr]).filter((v) => typeof v === 'string' && v.length >= MIN_IDENTIFIER_LENGTH);
+  };
+  const annotatedFor = (address, blockKey, key) => {
+    // 自分の値で絞るので、結果はインスタンスごとに違う
+    const cacheKey = address;
     if (annotatedCache.has(cacheKey)) return annotatedCache.get(cacheKey);
     const block = blocks.get(blockKey);
     if (!block) return null;
@@ -260,8 +265,25 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
     const eachBlocks = eachBlocksFor(cfg, scope, key, resolve, locals, moduleMapArgs, localMaps, inlineForEach[blockKey]);
     const expressions = withDynamics(cfg.expressions ?? {}, dynamics[blockKey], dynamicGuards[blockKey], key);
     const prefix = scope.path ? `${scope.path}.` : '';
-    const each = { prefix, key, values: eachValuesFor(cfg, scope, key, locals, localMapLiterals, moduleMapLiterals), templates: indexTemplates[blockKey] ?? {}, indirect: indirectIndexes[blockKey] ?? {}, localLiterals: localMapLiterals[scope.path] ?? {}, labelsOf };
-    const result = { scope, expressions: withInstances(annotate(expressions, scope, resolve, eachBlocks), toInstances, each) };
+    const keyNamedTargets = new Set();
+    const each = {
+      prefix,
+      key,
+      values: eachValuesFor(cfg, scope, key, locals, localMapLiterals, moduleMapLiterals),
+      templates: indexTemplates[blockKey] ?? {},
+      indirect: indirectIndexes[blockKey] ?? {},
+      localLiterals: localMapLiterals[scope.path] ?? {},
+      labelsOf,
+      identifiersOf,
+      keyNamed: keyNamedTargets,
+    };
+    // 値の照合は属性ごと（SG のルールの security_group_id と referenced_security_group_id は別のインスタンスを指す）
+    const ownValues = instances.get(address)?.values ?? {};
+    const annotated = Object.entries(annotate(expressions, scope, resolve, eachBlocks)).map(([attr, expr]) => [
+      attr,
+      withInstances(expr, toInstances, { ...each, ownText: JSON.stringify(ownValues[attr] ?? null) }),
+    ]);
+    const result = { scope, expressions: Object.fromEntries(annotated), keyNamed: keyNamedTargets };
     annotatedCache.set(cacheKey, result);
     return result;
   };
@@ -271,7 +293,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
       const blockKey = stripIndex(r.address);
       // for_each / count のインスタンスは、キー・番号ごとに参照の指す先が違うことがあるので分けて解決する
       // （for_each = toset(["a", "b"]) のように参照の無い式は plan JSON に for_each_expression が出ないので、アドレスで見る）
-      const block = annotatedFor(blockKey, instanceKey(r.address));
+      const block = annotatedFor(r.address, blockKey, instanceKey(r.address));
       return [
         r.address,
         Object.freeze({
@@ -285,6 +307,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
           expressions: block?.expressions ?? {},
           values: (masks.get(r.address) ?? []).reduce(redact, r.values ?? {}),
           unknown: changes.get(r.address)?.change?.after_unknown ?? {},
+          keyNamed: block?.keyNamed ?? new Set(),
         }),
       ];
     }),
@@ -330,15 +353,39 @@ function hasToken(key, target) {
   return new RegExp(`(^|[-_./:])${escaped}($|[-_./:])`).test(key);
 }
 
+// 値の突き合わせに使う属性
+const IDENTIFIER_ATTRS = Object.freeze(['arn', 'id', 'name', 'bucket', 'function_name', 'url']);
+const MIN_IDENTIFIER_LENGTH = 3;
+
+/** text の中に id が 1 語として現れるか（domain01 は domain010 や domain01-api には合わない） */
+function mentions(text, id) {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^\\w-])${escaped}($|[^\\w-])`).test(text);
+}
+
+/** 同じ属性の値（環境変数、ポリシーの JSON など）に名前や ARN が書かれているインスタンス。無ければ null */
+function instancesInOwnValues(instances, { ownText, identifiersOf }) {
+  const found = instances.filter((a) => identifiersOf(a).some((id) => mentions(ownText, id)));
+  return found.length ? found : null;
+}
+
+/** キー名の一致で絞った結果を、推定として覚えておく */
+function keyNamed(instances, each) {
+  instances.forEach((a) => each.keyNamed.add(a));
+  return instances;
+}
+
 /**
  * 1つのブロックのインスタンスのうち、each の使い方から決まるもの。決まらなければ null。
  *   x["${each.key}-worker"]            : ソースのテンプレートを自分のキーで展開したもの
  *   x[each.key] / x[count.index]       : 自分と同じキー・番号
  *   x[local.m[each.key]]               : locals の map に書かれた値
  *   x[each.value] / x[each.value.k]    : for_each の map に書かれた値（toset や for_each = aws_x.y ならキーそのもの）
- *   map が生成されていて値が読めないとき : 自分のキーに区切りで含まれる名前が1つだけなら、それ（domain00-api → domain00）
+ *   map が生成されていて値が読めないとき : 自分の値に書かれた名前・ARN で決める
+ *   それも読めないとき                    : 自分のキーに区切りで含まれる名前が1つだけなら、それ（domain00-api → domain00）。推定として記録する
  */
-function eachInstances(block, instances, refs, { prefix, key, values, templates, indirect, localLiterals }) {
+function eachInstances(block, instances, refs, each) {
+  const { prefix, key, values, templates, indirect, localLiterals } = each;
   const withKeys = (keys) => instances.filter((a) => keys.includes(instanceKey(a)));
   const viaLocals = indirect[block.slice(prefix.length)];
   // x[local.m[each.key]] は自分と同じキーを指すわけではない。map に書かれた値が読めなければ決めない
@@ -351,8 +398,10 @@ function eachInstances(block, instances, refs, { prefix, key, values, templates,
   if (refs.some((r) => r === 'each.key' || r === 'count.index') && withKeys([key]).length) return withKeys([key]);
   if (!refs.some((r) => r === 'each.value' || r.startsWith('each.value.'))) return null;
   if (withKeys(values).length) return withKeys(values);
+  const byValue = instancesInOwnValues(instances, each);
+  if (byValue) return byValue;
   const inOwnKey = instances.filter((a) => /\D/.test(instanceKey(a) ?? '') && hasToken(key, instanceKey(a)));
-  return inOwnKey.length === 1 ? inOwnKey : null;
+  return inOwnKey.length === 1 ? keyNamed(inOwnKey, each) : null;
 }
 
 // module の map の出力をキーで引く参照（module.vpc.subnet_ids["public"]）
@@ -360,12 +409,16 @@ const MODULE_OUTPUT_KEY = /^module\.[\w-]+\.[\w-]+\["([^"]+)"\]/;
 
 /**
  * module の出力が { for ... } で作った map のとき、plan JSON からは中身が分からず、全インスタンスに解決される。
- * 参照のキーと添字・タグを突き合わせて絞る（public → aws_subnet.this["public-0"] や Tier = "public"）。当てはまるものが無ければ null
+ * 自分の値に書かれた ID や ARN で決める。値で決まらなければ、参照のキーと添字・タグを突き合わせて絞り
+ * （public → aws_subnet.this["public-0"] や Tier = "public"）、推定として記録する。当てはまるものが無ければ null
  */
-function outputKeyInstances(instances, refs, labelsOf) {
+function outputKeyInstances(instances, refs, each) {
   const keys = refs.map((r) => r.match(MODULE_OUTPUT_KEY)?.[1]).filter(Boolean);
-  const matched = instances.filter((a) => keys.some((k) => labelsOf(a).some((label) => hasToken(label, k))));
-  return matched.length ? matched : null;
+  if (!keys.length) return null;
+  const byValue = instancesInOwnValues(instances, each);
+  if (byValue) return byValue;
+  const matched = instances.filter((a) => keys.some((k) => each.labelsOf(a).some((label) => hasToken(label, k))));
+  return matched.length ? keyNamed(matched, each) : null;
 }
 
 /**
@@ -382,7 +435,7 @@ function narrowInstances(addresses, refs, each) {
     const pinned = literal.filter((l) => l.block === block).map((l) => l.address);
     if (pinned.length) return [block, new Set(instances.filter((a) => pinned.includes(a)))];
     const byEach = each.key != null ? eachInstances(block, instances, refs, each) : null;
-    return [block, new Set(byEach ?? outputKeyInstances(instances, refs, each.labelsOf) ?? instances)];
+    return [block, new Set(byEach ?? outputKeyInstances(instances, refs, each) ?? instances)];
   }));
   return addresses.filter((a) => kept.get(stripIndex(a)).has(a));
 }

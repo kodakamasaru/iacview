@@ -255,6 +255,7 @@ function actionsOf(edges) {
 const INFERENCE_NOTE = Object.freeze({
   'target-in-source': 'plan で未確定 → ソースの名前・ARN から呼び出し先を推定',
   'policy-in-source': 'plan でポリシー未確定 → ソースの文字列から対象を推定',
+  'key-name-in-address': '値で決まらない → 参照先のインスタンスをキー名の一致で推定',
 });
 
 function inferenceNote(edges) {

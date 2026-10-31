@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { allRefsOf, indexPlan, refsOf, sensitiveStrings } from './plan.mjs';
 import { explicitFlows } from './wiring.mjs';
+import { withKeyNameBasis } from './facts.mjs';
 import { parseDynamicGuards, parseIndexTemplates, parseIndirectIndexes, parseInlineForEach, parseLocalMapLiterals, parseModuleMapLiterals } from './source.mjs';
 
 const refs = (...r) => ({ references: r });
@@ -125,6 +126,47 @@ test('生成された map の each.value.k は、自分のキーに区切りで�
     forEach: refs('local.functions'),
   });
   assert.deepEqual(targetsOf(plan, 'domain01-api'), [FN('domain01')]);
+});
+
+const GENERATED = { expression: refs('aws_lambda_function.fn', 'each.value.domain', 'each.value'), forEach: refs('local.functions') };
+
+/** 指定のインスタンスに values を足した plan */
+function withValues(plan, valuesOf) {
+  const resources = plan.planned_values.root_module.resources.map((r) => ({ ...r, values: { ...r.values, ...valuesOf[r.address] } }));
+  return { ...plan, planned_values: { root_module: { resources } } };
+}
+
+test('キー名の一致より、自分の値に書かれた名前を優先し、推定にしない', () => {
+  const plan = withValues(planOf({ sourceKeys: ['domain00-api'], targetKeys: ['domain00', 'domain01'], ...GENERATED }), {
+    [FN('domain00')]: { function_name: 'fn-a', arn: 'arn:aws:lambda:us-east-1:1:function:fn-a' },
+    [FN('domain01')]: { function_name: 'fn-b', arn: 'arn:aws:lambda:us-east-1:1:function:fn-b' },
+    [MAPPING('domain00-api')]: { function_name: 'arn:aws:lambda:us-east-1:1:function:fn-b' },
+  });
+  assert.deepEqual(targetsOf(plan, 'domain00-api'), [FN('domain01')]);
+  assert.deepEqual([...indexPlan(plan).get(MAPPING('domain00-api')).keyNamed], []);
+});
+
+test('自分の値の照合は 1 語として見る（fn-a は fn-a-2 に合わない）', () => {
+  const plan = withValues(planOf({ sourceKeys: ['x'], targetKeys: ['a', 'b'], ...GENERATED }), {
+    [FN('a')]: { function_name: 'fn-a', arn: 'arn:aws:lambda:us-east-1:1:function:fn-a' },
+    [FN('b')]: { function_name: 'fn-a-2', arn: 'arn:aws:lambda:us-east-1:1:function:fn-a-2' },
+    [MAPPING('x')]: { function_name: 'fn-a-2' },
+  });
+  assert.deepEqual(targetsOf(plan, 'x'), [FN('b')]);
+});
+
+test('値の照合は同じ属性の中だけで行う', () => {
+  const plan = withValues(planOf({ sourceKeys: ['x'], targetKeys: ['a', 'b'], ...GENERATED }), {
+    [FN('a')]: { function_name: 'fn-a' },
+    [FN('b')]: { function_name: 'fn-b' },
+    [MAPPING('x')]: { function_name: 'fn-a', description: 'fn-b' },
+  });
+  assert.deepEqual(targetsOf(plan, 'x'), [FN('a')]);
+});
+
+test('値で決まらずキー名で絞ったインスタンスは、推定として記録する', () => {
+  const plan = planOf({ sourceKeys: ['domain01-api'], targetKeys: ['domain00', 'domain01'], ...GENERATED });
+  assert.deepEqual([...indexPlan(plan).get(MAPPING('domain01-api')).keyNamed], [FN('domain01')]);
 });
 
 test('キーに含まれる候補が複数あるときは、絞らずに全インスタンスのままにする', () => {
@@ -339,4 +381,13 @@ test('更新の plan で planned_values のマスクから外れた機密値も�
   };
   assert.equal(indexPlan(plan).get(resource.address).values.master_password, '(sensitive)');
   assert.deepEqual(sensitiveStrings(plan), ['hunter22']);
+});
+
+test('キー名で絞った参照から作った関係は、正本で inferred になる', () => {
+  const index = new Map([['aws_iam_role_policy.p', { keyNamed: new Set(['aws_sqs_queue.q["a"]']) }]]);
+  const relation = (to, basis = 'declared') => ({ from: 'aws_iam_role.r', to, basis, evidence: [{ address: 'aws_iam_role_policy.p' }] });
+  const [named, other] = withKeyNameBasis([relation('aws_sqs_queue.q["a"]'), relation('aws_sqs_queue.q["b"]')], index);
+  assert.equal(named.basis, 'inferred');
+  assert.equal(named.rule, 'key-name-in-address');
+  assert.equal(other.basis, 'declared');
 });
