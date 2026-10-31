@@ -83,13 +83,34 @@ const AFTER_RESOURCE_KEY = /\b(?:Condition|Principal|principals)"?\s*[=:]/;
 // Resource の値が ARN そのもの（x.arn、"${x.arn}/*"）。文字列の途中の参照は、そのリソースを指すとは限らない
 const ARN_ITSELF = /(?:[=[,]\s*|"\$\{)(module\.[\w-]+\.[\w-]*arn\b|(?:data\.)?[a-z][a-z0-9_]*\.[\w-]+(?:\[[^\]]+\])?\.arn\b)/g;
 
-/** 文の Resource の部分に、ARN そのものとして書かれた参照 */
-function arnRefsInResource(segment) {
+// [for x in 式 : 値.arn]。if で絞る for は当てはまらない
+const FOR_ARN = /\[\s*for\s+(?:\w+\s*,\s*)?(\w+)\s+in\s+([^:\]]+?)\s*:\s*(\S+)\.arn\s*\]/g;
+
+/** for 式の中身が、ブロックのインスタンスを全部指すなら、そのブロック。決められなければ null */
+function blockOfWholeLoop([, loopVar, iterable, value], forEachOf) {
+  if (value === loopVar) return iterable;
+  const indexed = value.match(/^(.+)\[(\w+)\]$/);
+  // x[s] は、x の for_each と同じ式を回しているときだけ全インスタンスになる
+  return indexed?.[2] === loopVar && forEachOf(indexed[1]) === iterable ? indexed[1] : null;
+}
+
+/** 文の Resource の部分に、ARN そのものとして書かれた参照（全インスタンスを回す for 式を含む） */
+function arnRefsInResource(segment, forEachOf) {
   const start = segment.search(RESOURCE_KEY);
   if (start < 0) return '';
-  const text = segment.slice(start);
-  const end = text.search(AFTER_RESOURCE_KEY);
-  return [...(end < 0 ? text : text.slice(0, end)).matchAll(ARN_ITSELF)].map((m) => m[1]).join(' ');
+  const rest = segment.slice(start);
+  const end = rest.search(AFTER_RESOURCE_KEY);
+  const text = end < 0 ? rest : rest.slice(0, end);
+  const direct = [...text.matchAll(ARN_ITSELF)].map((m) => m[1]);
+  const looped = [...text.matchAll(FOR_ARN)].map((m) => blockOfWholeLoop(m, forEachOf)).filter(Boolean);
+  return [...direct, ...looped].join(' ');
+}
+
+const FOR_EACH = /^\s*for_each\s*=\s*(?:toset\(\s*)?(.+?)(?:\s*\))?\s*$/m;
+
+/** ブロックの for_each の式（toset は除く）。ソースが無ければ null */
+function forEachOfBlock(block, sources) {
+  return sources[block]?.code.match(FOR_EACH)?.[1] ?? null;
 }
 
 /** コードを「Action = / actions =」ごとに区切る（文の中は Action が Resource より前に書かれることが多い） */
@@ -162,7 +183,7 @@ function fromUnknownJson(owner, attr, ctx) {
     return segmented.map(({ actions, seg, p, denies }) => ({
       actions,
       resources: refsIn(seg, p),
-      certain: denies ? [] : matchTextRefs(arnRefsInResource(seg), p, resolved),
+      certain: denies ? [] : matchTextRefs(arnRefsInResource(seg, (block) => forEachOfBlock(`${p}${block}`, ctx.sources)), p, resolved),
       wildcard: WILDCARD_RESOURCE.test(seg),
       principals,
       sourceArns: denies ? [] : refsIn([...seg.matchAll(SOURCE_ARN_VALUE)].map((m) => m[1]).join('\n'), p),

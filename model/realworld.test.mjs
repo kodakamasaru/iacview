@@ -388,6 +388,38 @@ test('値が未確定のポリシーの var.x.field は、モジュールの呼�
   assert.equal(policy.estimated, false);
 });
 
+/** for_each のバケットへの、値が未確定のポリシーの権限が推定かどうか */
+function loopPermissionEstimated(resource, bucketForEach) {
+  const code = ['resource "aws_iam_role_policy" "p" {', `  policy = jsonencode({ Statement = [{ Effect = "Allow", Action = ["s3:GetObject"], Resource = ${resource} }] })`, '}'].join('\n');
+  const bucketCode = ['resource "aws_s3_bucket" "b" {', `  for_each = ${bucketForEach}`, '}'].join('\n');
+  const plan = makePlan({
+    root: {
+      resources: [
+        cfg('aws_s3_bucket.b', 'aws_s3_bucket'),
+        cfg('aws_iam_role.r', 'aws_iam_role'),
+        cfg('aws_iam_role_policy.p', 'aws_iam_role_policy', { role: refs('aws_iam_role.r.id', 'aws_iam_role.r'), policy: refs('aws_s3_bucket.b', 'local.names') }),
+      ],
+    },
+    planned: [val('aws_s3_bucket.b["x"]', 'aws_s3_bucket', { bucket: 'x' }), val('aws_iam_role.r', 'aws_iam_role', { name: 'r' }), val('aws_iam_role_policy.p', 'aws_iam_role_policy')],
+    changes: [{ address: 'aws_iam_role_policy.p', change: { after_unknown: { policy: true } } }],
+  });
+  const index = indexPlan(plan);
+  const sources = { 'aws_iam_role_policy.p': { file: 'main.tf', line: 1, code }, 'aws_s3_bucket.b': { file: 'main.tf', line: 1, code: bucketCode } };
+  return rolePermissions(index, policyContext(index, sources)).find((p) => p.target === 'aws_s3_bucket.b["x"]').estimated;
+}
+
+test('Resource の for 式は、全インスタンスを回すときだけ対象が確か', () => {
+  assert.equal(loopPermissionEstimated('[for b in aws_s3_bucket.b : b.arn]', 'local.names'), false);
+  assert.equal(loopPermissionEstimated('concat(["x"], [for k, b in aws_s3_bucket.b : b.arn])', 'local.names'), false);
+  assert.equal(loopPermissionEstimated('[for n in local.names : aws_s3_bucket.b[n].arn]', 'local.names'), false);
+  assert.equal(loopPermissionEstimated('[for n in local.names : aws_s3_bucket.b[n].arn]', 'toset(local.names)'), false);
+});
+
+test('Resource の for 式で、一部のインスタンスかもしれないときは推定のまま', () => {
+  assert.equal(loopPermissionEstimated('[for n in local.names : aws_s3_bucket.b[n].arn]', 'local.others'), true);
+  assert.equal(loopPermissionEstimated('[for b in aws_s3_bucket.b : b.arn if b.bucket != "y"]', 'local.names'), true);
+});
+
 /** 値が未確定のキューポリシーの code から読んだ、リソースベースポリシー */
 function queuePolicyOf(statement) {
   const code = ['resource "aws_sqs_queue_policy" "p" {', '  queue_url = aws_sqs_queue.q.id', '  policy = jsonencode({ Statement = [', statement, '  ] })', '}'].join('\n');
