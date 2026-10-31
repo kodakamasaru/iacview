@@ -6,5 +6,8 @@ test-results/
 samples/.work/
 infralens.plan
 infralens_override.tf
+terraform.tfstate
+terraform.tfstate.backup
+.terraform.tfstate.lock.info
 viewer/public/samples/
 samples/*.local.json

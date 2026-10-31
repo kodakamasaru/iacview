@@ -200,7 +200,7 @@ function planStack(sample, stack, terraform) {
   // init はプロバイダやモジュールのダウンロードがあるので、外部への通信を許可する
   // 毎回まっさらな状態から plan する（moto は再起動やリセットで中身が消えるので、前回の state が残っていると
   // 存在しないリソースの読み直しで詰まる）。apply するスタックもここで作り直す
-  ['terraform.tfstate', 'terraform.tfstate.backup'].forEach((f) => rmSync(join(dir, f), { force: true }));
+  ['terraform.tfstate', 'terraform.tfstate.backup', '.terraform.tfstate.lock.info'].forEach((f) => rmSync(join(dir, f), { force: true }));
   const init = step(['init', '-input=false', '-no-color', '-upgrade'], env);
   if (!init.ok) return finish(false, 'init');
   const plan = step(['plan', '-input=false', '-no-color', '-out', 'infralens.plan', ...varArgs]);
@@ -212,7 +212,21 @@ function planStack(sample, stack, terraform) {
     const apply = step(['apply', '-input=false', '-no-color', '-auto-approve', 'infralens.plan']);
     if (!apply.ok) return finish(false, 'apply');
   }
+  if (stack.settle) return settle();
   return finish(true, stack.apply ? 'planned+applied' : 'planned');
+
+  // 適用済みの環境での plan を取り直す。ID や ARN が prior_state の実際の値になる。
+  // moto が未対応のリソースで apply が途中で失敗しても、state に入った分は値が分かるので plan は取り直す。
+  // 再 plan まで失敗したら、1 回目の plan が残っていることを phase で示す
+  function settle() {
+    const apply = step(['apply', '-input=false', '-no-color', '-auto-approve', 'infralens.plan']);
+    const replan = step(['plan', '-input=false', '-no-color', '-refresh=false', '-out', 'infralens.plan', ...varArgs]);
+    if (!replan.ok) return finish(true, 'settle失敗（未適用の plan のまま）');
+    const reshow = run(terraform, ['show', '-json', 'infralens.plan'], { cwd: dir, env: isolated });
+    if (!reshow.ok) return finish(false, 'show');
+    writeFileSync(join(out, `${slug}.plan.json`), reshow.out);
+    return finish(true, apply.ok ? 'settled' : 'settled（apply は途中まで）');
+  }
 
   function finish(ok, phase) {
     writeFileSync(join(out, `${slug}.log`), log.join('\n\n'));

@@ -1,5 +1,5 @@
 {
-  "$comment": "網羅率を測るための公開サンプル。コードはこのリポジトリに含めず、scripts/samples.mjs が ref を固定して .work/ に取得する。stacks は先頭から順に処理し、apply: true のスタックは moto に apply してから次へ進む（後続スタックのデータソース検索のため）。 include は追加で取得するディレクトリ（ローカルモジュール）。providerVersion はサンプルの AWS プロバイダ指定が古く moto や新しいランタイムに対応しない場合に、override ファイルで上書きするバージョン。 vars はスタックに渡す変数（別スタックの出力を手で渡す作りのサンプル用のダミー値）。seed は plan の前に moto へ投入するデータ（boto3 の呼び出し）。 override はスタックの override ファイルに足す HCL（moto に無いデータの参照先を差し替える用途。サンプルのコードは書き換えない）。",
+  "$comment": "網羅率を測るための公開サンプル。コードはこのリポジトリに含めず、scripts/samples.mjs が ref を固定して .work/ に取得する。stacks は先頭から順に処理し、apply: true のスタックは moto に apply してから次へ進む（後続スタックのデータソース検索のため）。 settle: true のスタックは moto に apply してから plan を取り直す（値が prior_state の実際の値になり、適用済みの環境の図になる）。serverless に付けないのは、値が確定すると provider が moto 未対応の ValidateStateMachineDefinition を呼び続けて再 plan が終わらないため。 include は追加で取得するディレクトリ（ローカルモジュール）。providerVersion はサンプルの AWS プロバイダ指定が古く moto や新しいランタイムに対応しない場合に、override ファイルで上書きするバージョン。 vars はスタックに渡す変数（別スタックの出力を手で渡す作りのサンプル用のダミー値）。seed は plan の前に moto へ投入するデータ（boto3 の呼び出し）。 override はスタックの override ファイルに足す HCL（moto に無いデータの参照先を差し替える用途。サンプルのコードは書き換えない）。",
   "samples": [
     {
       "id": "photo-share",
@@ -168,7 +168,8 @@
       "local": "samples/shop",
       "stacks": [
         {
-          "dir": "."
+          "dir": ".",
+          "settle": true
         }
       ]
     },
@@ -178,7 +179,8 @@
       "local": "samples/multi-vpc",
       "stacks": [
         {
-          "dir": "."
+          "dir": ".",
+          "settle": true
         }
       ]
     },
@@ -188,7 +190,8 @@
       "local": "samples/messy",
       "stacks": [
         {
-          "dir": "."
+          "dir": ".",
+          "settle": true
         }
       ]
     },
@@ -198,7 +201,8 @@
       "local": "samples/multi-region",
       "stacks": [
         {
-          "dir": "."
+          "dir": ".",
+          "settle": true
         }
       ]
     },
@@ -208,7 +212,8 @@
       "local": "samples/multi-account",
       "stacks": [
         {
-          "dir": "."
+          "dir": ".",
+          "settle": true
         }
       ]
     },
@@ -228,7 +233,8 @@
       "local": "samples/microservices",
       "stacks": [
         {
-          "dir": "."
+          "dir": ".",
+          "settle": true
         }
       ]
     },
@@ -238,7 +244,8 @@
       "local": "samples/data-platform",
       "stacks": [
         {
-          "dir": "."
+          "dir": ".",
+          "settle": true
         }
       ]
     },
@@ -248,7 +255,8 @@
       "local": "samples/edge-hybrid",
       "stacks": [
         {
-          "dir": "."
+          "dir": ".",
+          "settle": true
         }
       ]
     },
@@ -258,7 +266,8 @@
       "local": "samples/large",
       "stacks": [
         {
-          "dir": "."
+          "dir": ".",
+          "settle": true
         }
       ]
     },
@@ -268,7 +277,8 @@
       "local": "samples/minimal",
       "stacks": [
         {
-          "dir": "."
+          "dir": ".",
+          "settle": true
         }
       ]
     }
