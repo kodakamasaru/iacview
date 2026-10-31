@@ -17,10 +17,10 @@ export function childCounts(parents) {
 // 差分の状態ごとのラベルの頭（変更は「前 → 後」にする）
 const DIFF_MARK = Object.freeze({ added: '+ ', removed: '− ' });
 
-/** 全リソース許可の表示。id の中身（畳んだ枠なら中のノードすべて）の許可をサービス名で並べる */
-function broadText(ids, broadAccess = {}) {
-  const services = [...new Set(ids.flatMap((id) => broadAccess[id] ?? []).map((g) => (g.service === '*' ? 'AWS 全体' : g.service)))];
-  return services.length ? `⚠ 全リソース許可: ${services.join(', ')}` : undefined;
+/** 指摘の件数（error / warning）。評価器の結果を数えるだけで、判定はしない */
+function findingCounts(ids, findings = []) {
+  const inside = findings.filter((x) => ids.includes(x.target));
+  return { errors: inside.filter((x) => x.severity === 'error').length, warnings: inside.filter((x) => x.severity === 'warning').length };
 }
 
 /** 状態の違う線を1本にまとめたら「変更」とみなす */
@@ -83,7 +83,7 @@ export function projectView(model, viewName, collapsed = new Set(), { focus = nu
         type: n.type,
         category: n.category,
         summary: isCollapsed ? `${counts[id]} 個を折りたたみ中` : n.summary ?? '',
-        broad: role === 'group' ? undefined : broadText(inside, view.broadAccess),
+        ...(role === 'group' ? {} : findingCounts(inside, model.findings)),
         role,
       },
       classes: [`cat-${n.category}`, role, n.type?.replaceAll('.', '-'), status ? `diff-${status}` : '']

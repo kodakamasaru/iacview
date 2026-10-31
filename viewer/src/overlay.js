@@ -5,12 +5,11 @@ import { h } from './dom.js';
 import { NODE_BOX } from './cyStyle.js';
 
 function caption(node) {
-  const { kind, name, summary, broad } = node.data();
+  const { kind, name, summary } = node.data();
   return h('div', { class: 'ov-caption', 'aria-hidden': 'true' }, [
     h('span', { class: 'ov-kind' }, kind),
     h('span', { class: 'ov-name' }, name),
     summary ? h('span', { class: 'ov-summary' }, summary) : null,
-    broad ? h('span', { class: 'ov-broad' }, broad) : null,
   ]);
 }
 
@@ -32,6 +31,18 @@ const TOGGLE_INSET = 6;
 // 枠がこの大きさ（px）より小さく描かれているときはボタンを出さない（全体を見ているときに、ボタンだけが目立つのを防ぐ）
 const TOGGLE_MIN_FRAME = { width: 72, height: 48 };
 
+// 指摘のマークとアイコンの間（px）
+const MARK_GAP = 2;
+
+/** リンターのような指摘のマーク（✕ error / ▲ warning と件数）。クリックは下のノードに通す */
+function findingMarks(node) {
+  const { errors, warnings } = node.data();
+  return h('div', { class: 'ov-marks', 'aria-hidden': 'true' }, [
+    errors ? h('span', { class: 'ov-mark ov-mark-error' }, `✕ ${errors}`) : null,
+    warnings ? h('span', { class: 'ov-mark ov-mark-warning' }, `▲ ${warnings}`) : null,
+  ]);
+}
+
 /** 枠の右上の開閉ボタン（開いている枠は −、畳んだ枠は +） */
 function toggleButton(node, onToggle) {
   const open = node.data('role') === 'group';
@@ -49,6 +60,7 @@ export function createOverlay(host, cy, { isToggleable = () => false, onToggle =
   host.append(layer);
   let items = [];
   let toggles = [];
+  let marks = [];
   let frame = 0;
 
   function position() {
@@ -60,6 +72,12 @@ export function createOverlay(host, cy, { isToggleable = () => false, onToggle =
       el.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
       el.classList.toggle('is-faded', node.hasClass('faded'));
       el.classList.toggle('is-selected', node.hasClass('selected'));
+    });
+    marks.forEach(({ node, el }) => {
+      const bb = node.renderedBoundingBox({ includeLabels: false, includeOverlays: false, includeUnderlays: false });
+      // アイコンと右上の開閉ボタンに重ならないよう、左上の外側に置く
+      el.style.transform = `translate(${bb.x1 - MARK_GAP}px, ${bb.y1}px) translate(-100%, -50%)`;
+      el.classList.toggle('is-faded', node.hasClass('faded'));
     });
     toggles.forEach(({ node, el, isOpen }) => {
       const bb = node.renderedBoundingBox({ includeLabels: false, includeOverlays: false, includeUnderlays: false });
@@ -90,7 +108,11 @@ export function createOverlay(host, cy, { isToggleable = () => false, onToggle =
       .nodes()
       .filter((node) => node.data('role') !== 'leaf' && isToggleable(node.id()))
       .map((node) => ({ node, isOpen: node.data('role') === 'group', el: toggleButton(node, onToggle) }));
-    layer.replaceChildren(...items.map((i) => i.el), ...toggles.map((t) => t.el));
+    marks = cy
+      .nodes()
+      .filter((node) => node.data('errors') || node.data('warnings'))
+      .map((node) => ({ node, el: findingMarks(node) }));
+    layer.replaceChildren(...items.map((i) => i.el), ...marks.map((m) => m.el), ...toggles.map((t) => t.el));
     position();
   }
 

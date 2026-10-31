@@ -56,7 +56,7 @@ function permissionEdges(iam, isKept) {
 /**
  * 全リソース許可: 「ロール → サービス全体」を「ロールを使う側 → そのサービスのリソース」に付け替える。
  * リソースは1本ずつではなく、種類の枠があれば枠にまとめる（線が集中しないように）。
- * 図に無いサービスと AWS 全体は行き先が描けないので線にしない（許可そのものは broadAccessOf が集める）
+ * 図に無いサービスと AWS 全体は行き先が描けないので線にしない（許可の指摘は評価器が出す）
  * @param {(scope: string) => string[]} targetsOf サービス全体のノード ID → 線の行き先
  */
 function broadEdges(iam, isKept, targetsOf, parents) {
@@ -93,27 +93,6 @@ function broadEdges(iam, isKept, targetsOf, parents) {
     return new Map(acc).set(e.id, next);
   }, new Map());
   return [...merged.values()];
-}
-
-/**
- * ノードごとの全リソース許可。線を引けたかどうかに関係なく、持っている許可をすべてサービス単位で集める
- * （自分が入っている枠のサービスへの許可は線にならないので、線からは集められない）
- * @returns {Record<string, Array<{ service: string, label: string, evidence: object[] }>>}
- */
-function broadAccessOf(iam, isKept) {
-  const usersOf = Map.groupBy(
-    iam.edges.filter((e) => e.kind === 'assume' && isKept(e.source)),
-    (e) => e.target,
-  );
-  const entries = iam.edges
-    .filter((e) => e.kind === 'allow-broad')
-    .flatMap((grant) => (usersOf.get(grant.source) ?? []).map((assume) => ({ source: assume.source, service: grant.target.slice('all:'.length), label: grant.label, evidence: [...assume.evidence, ...grant.evidence] })));
-  const merged = Map.groupBy(entries, (e) => `${e.source}|${e.service}`);
-  return [...merged.values()].reduce((acc, group) => {
-    const { source, service } = group[0];
-    const access = { service, label: [...new Set(group.map((e) => e.label))].join(', '), evidence: group.flatMap((e) => e.evidence) };
-    return { ...acc, [source]: [...(acc[source] ?? []), access] };
-  }, {});
 }
 
 /**
@@ -222,14 +201,11 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
     return [...new Set(members.map((id) => (parents[id]?.startsWith('svc:') ? parents[id] : id)))];
   };
   const broad = broadEdges(views.iam, isKept, targetsOf, parents);
-  const broadAccess = broadAccessOf(views.iam, isKept);
-
   // extraNodes（サービスの枠）は model.nodes に足す。nodes の順番が並び順（ELK に入力順を尊重させる）
   return {
     nodes: [...ordered, ...service.extraNodes.map((n) => n.id)],
     parents,
     edges: [...edges, ...broad.filter((e) => !isScope(e.target))],
-    broadAccess,
     collapsed: service.collapsed,
     extraNodes: service.extraNodes,
   };

@@ -1,4 +1,4 @@
-// 抽出（plan → 正本）と導出（正本 → モデル）の境界
+// IaC → 抽出器 → 正本 → 評価器 → 表示器 の境界
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -17,16 +17,38 @@ function infraFacts() {
 
 const allEdges = (model) => Object.values(model.views).flatMap((v) => v.edges);
 
-test('導出器は plan を読まない（抽出器や plan の解析モジュールを import しない）', () => {
-  const dir = new URL('./derive/', import.meta.url).pathname;
+/** その層のファイルが import している、自分の層の外のモジュールのうち、許可されていないもの */
+function forbiddenImports(layer, allowed) {
+  const dir = new URL(`./${layer}/`, import.meta.url).pathname;
   const sources = readdirSync(dir).filter((name) => name.endsWith('.mjs') && !name.endsWith('.test.mjs'));
-  const forbidden = sources.flatMap((name) =>
+  return sources.flatMap((name) =>
     [...readFileSync(join(dir, name), 'utf8').matchAll(/^import .* from '([^']+)';$/gm)]
       .map((m) => m[1])
-      .filter((spec) => !spec.startsWith('./') && spec !== '../catalog.mjs')
+      .filter((spec) => !spec.startsWith('./') && !spec.startsWith('node:') && !allowed.some((a) => spec.startsWith(a)))
       .map((spec) => `${name}: ${spec}`),
   );
-  assert.deepEqual(forbidden, []);
+}
+
+test('正本の問い合わせは、どの層にも依存しない', () => {
+  assert.deepEqual(forbiddenImports('facts', ['../catalog.mjs']), []);
+});
+
+test('抽出器は、評価器と表示器を知らない', () => {
+  assert.deepEqual(forbiddenImports('extract', ['../catalog.mjs']), []);
+});
+
+test('評価器は正本だけを読み、抽出器と表示器を知らない', () => {
+  assert.deepEqual(forbiddenImports('evaluate', ['../catalog.mjs', '../facts/']), []);
+});
+
+test('表示器は plan と評価のルールを読まない（抽出器と評価器を import しない）', () => {
+  assert.deepEqual(forbiddenImports('derive', ['../catalog.mjs', '../facts/']), []);
+});
+
+test('表示器は指摘を判定せず、受け取ったままモデルに載せる', () => {
+  const findings = [{ rule: 'x', severity: 'error', target: 'y', message: 'z', evidence: [] }];
+  assert.deepEqual(deriveModel(infraFacts(), findings).findings, findings);
+  assert.deepEqual(deriveModel(infraFacts()).findings, []);
 });
 
 test('正本は JSON にしても同じモデルになる（ファイルに書き出して導出だけやり直せる）', () => {

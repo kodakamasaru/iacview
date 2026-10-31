@@ -161,31 +161,35 @@ test('データの流れの線に含まれる線（coveredBy）には covered �
   assert.doesNotMatch(byIds(edges, 'sg1', 'sg2').classes, /\bcovered\b/);
 });
 
-const broadModel = {
+const findingsModel = {
   nodes: [
     { id: 'region', type: 'region', kind: 'Region', name: 'r', category: 'group' },
     { id: 'svc', type: 'aws_lambda_function', kind: 'Lambda', name: 'Lambda', category: 'compute' },
     { id: 'a', type: 'aws_lambda_function', kind: 'Lambda', name: 'a', category: 'compute' },
     { id: 'b', type: 'aws_lambda_function', kind: 'Lambda', name: 'b', category: 'compute' },
   ],
-  views: {
-    unified: {
-      nodes: ['region', 'svc', 'a', 'b'],
-      parents: { svc: 'region', a: 'svc', b: 'svc' },
-      edges: [],
-      broadAccess: { a: [{ service: 'ses', label: 'ses:SendEmail' }], b: [{ service: '*', label: '*:*' }, { service: 'ses', label: 'ses:*' }] },
-    },
-  },
+  findings: [
+    { severity: 'warning', target: 'a' },
+    { severity: 'error', target: 'b' },
+    { severity: 'warning', target: 'b' },
+  ],
+  views: { unified: { nodes: ['region', 'svc', 'a', 'b'], parents: { svc: 'region', a: 'svc', b: 'svc' }, edges: [] } },
 };
 const dataOf = (els, id) => els.find((e) => e.data.id === id).data;
 
-test('全リソース許可は、許可を持つノードの表示にサービス名で出す。すべてのサービスなら AWS 全体', () => {
-  const els = projectView(broadModel, 'unified');
-  assert.equal(dataOf(els, 'a').broad, '⚠ 全リソース許可: ses');
-  assert.equal(dataOf(els, 'b').broad, '⚠ 全リソース許可: AWS 全体, ses');
+test('ノードには、自分への指摘の件数を error と warning に分けて付ける', () => {
+  const els = projectView(findingsModel, 'unified');
+  assert.deepEqual([dataOf(els, 'a').errors, dataOf(els, 'a').warnings], [0, 1]);
+  assert.deepEqual([dataOf(els, 'b').errors, dataOf(els, 'b').warnings], [1, 1]);
 });
 
-test('畳んだ枠には、中のノードの全リソース許可をまとめて出す', () => {
-  const els = projectView(broadModel, 'unified', new Set(['svc']));
-  assert.equal(dataOf(els, 'svc').broad, '⚠ 全リソース許可: ses, AWS 全体');
+test('畳んだ枠には、中のノードへの指摘の件数をまとめて付ける。開いた枠には付けない', () => {
+  const closed = projectView(findingsModel, 'unified', new Set(['svc']));
+  assert.deepEqual([dataOf(closed, 'svc').errors, dataOf(closed, 'svc').warnings], [1, 2]);
+  assert.equal(dataOf(projectView(findingsModel, 'unified'), 'svc').errors, undefined);
+});
+
+test('評価しなかったモデルには、指摘の件数は 0 になる', () => {
+  const { findings, ...withoutFindings } = findingsModel;
+  assert.equal(dataOf(projectView(withoutFindings, 'unified'), 'a').errors, 0);
 });

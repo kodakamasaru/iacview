@@ -3,6 +3,7 @@
 //   - 通信   : SG ルールの「参照元 SG → 対象 SG」を、それぞれの SG を持つリソース同士の矢印にする
 //   - 経路   : ルートテーブルの route を「サブネット層 → IGW / NAT」の矢印にする
 import { INTERNET_ID, edge, mergeEdges } from '../catalog.mjs';
+import { publicSubnets } from '../facts/subnets.mjs';
 
 // サブネットの名前の末尾の AZ（private_1a、public-c、app_az1 など）。同じ役割の AZ 違いを1つの層にまとめるのに使う
 const AZ_SUFFIX = /[_-](?:\d?[a-f]|az\d+)$/i;
@@ -18,12 +19,6 @@ function subnetGroupId(subnet, f) {
   const vpc = vpcOf(f, subnet.id) ?? 'novpc';
   const tier = subnet.values.tags?.Tier ?? subnet.name.replace(AZ_SUFFIX, '');
   return { id: `tier:${vpc}:${tier}`, vpc, tier };
-}
-
-/** IGW へのルートを持つルートテーブルを使うサブネット = パブリックサブネット */
-function publicSubnets(f) {
-  const routesToIgw = (table) => f.out('route', table).some((route) => f.typeOf(route.to) === 'aws_internet_gateway');
-  return new Set(f.relations('route-table').filter((rt) => routesToIgw(rt.to)).map((rt) => rt.from));
 }
 
 function buildGroups(f) {
@@ -147,7 +142,7 @@ function placementOf(f, id, groupOfSubnet, groups) {
 }
 
 /**
- * @param {ReturnType<import('./lookup.mjs').lookup>} f 正本の索引
+ * @param {ReturnType<import('../facts/lookup.mjs').lookup>} f 正本の索引
  * @param {Set<string>} nodeIds 図に出すリソースのアドレス
  */
 export function buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId) {

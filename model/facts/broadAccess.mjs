@@ -72,6 +72,7 @@ function wildcardGrants(f) {
     return {
       role,
       service,
+      access: 'all',
       label: service === '*' ? scopeLabel({ service, access: 'all' }) : actionLabel(actions),
       actions,
       ...basisOf(relations),
@@ -87,13 +88,13 @@ function managedGrants(f) {
     const name = r.to.replace(/^managed:/, '');
     const scope = MANAGED_SCOPE[name];
     if (!scope) return [];
-    return [{ role: r.from, service: scope.service, label: `${scopeLabel(scope)}（${name}）`, actions: [], ...basisOf([r]), via: [r.id], evidence: r.evidence }];
+    return [{ role: r.from, service: scope.service, access: scope.access, label: `${scopeLabel(scope)}（${name}）`, actions: [], ...basisOf([r]), via: [r.id], evidence: r.evidence }];
   });
 }
 
 /**
  * @param {ReturnType<import('./lookup.mjs').lookup>} f 正本の索引
- * @returns {Array<{ role: string, service: string, label: string, actions: string[], basis: string, rule?: string, via: string[], evidence: object[] }>}
+ * @returns {Array<{ role: string, service: string, access: string, label: string, actions: string[], basis: string, rule?: string, via: string[], evidence: object[] }>}
  *   service: IAM のサービス名（s3 など）。'*' はすべてのサービス
  */
 export function broadGrants(f) {

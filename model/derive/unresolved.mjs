@@ -1,7 +1,7 @@
 // 参照しているが、依存の線にならなかった相手（Terraform で参照しているのに、その相手への個別の許可が見つからない）。
 // 図に線として足すと増えすぎるので、参照元のノードの詳細に理由付きで残す。
 // 理由は正本の事実から決める（全リソース許可・範囲の分からない AWS 管理ポリシー・SG 許可なし・許可なし など）。
-import { broadGrants, isKnownManagedPolicy } from './broadAccess.mjs';
+import { broadGrants, isKnownManagedPolicy } from '../facts/broadAccess.mjs';
 
 // IAM ではなく、ネットワークで届くかどうかで使える相手（SG の許可が無ければ届かない）
 const NETWORK_ONLY = new Set(['aws_db_instance', 'aws_rds_cluster', 'aws_db_proxy', 'aws_elasticache_replication_group', 'aws_elasticache_cluster', 'aws_lb']);
@@ -32,7 +32,7 @@ function reasonOf(f, compute, target, grantsOf) {
 }
 
 /**
- * @param {ReturnType<import('./lookup.mjs').lookup>} f 正本の索引
+ * @param {ReturnType<import('../facts/lookup.mjs').lookup>} f 正本の索引
  * @param {Set<string>} nodeIds 図に出すリソース
  * @param {object[]} dependencyEdges 依存の線（すでに線になっている組は除く）
  * @returns {Map<string, Array<{ target: string, reason: string, text: string, detail?: string }>>} 参照元 → 相手と理由

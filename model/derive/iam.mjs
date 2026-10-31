@@ -1,11 +1,11 @@
 // 導出（IAM 視点）: 「誰が（どのロールで）何に対して何をできるか」を、正本の IAM の関係から描く
 import { edge, mergeEdges, actionLabel } from '../catalog.mjs';
-import { broadGrants, scopeNodeId } from './broadAccess.mjs';
+import { broadGrants, scopeNodeId } from '../facts/broadAccess.mjs';
 
 const fromRelation = (r) => ({ source: r.from, target: r.to, basis: r.basis, rule: r.rule, via: [r.id], evidence: r.evidence });
 
 /**
- * @param {ReturnType<import('./lookup.mjs').lookup>} f 正本の索引
+ * @param {ReturnType<import('../facts/lookup.mjs').lookup>} f 正本の索引
  * @param {Set<string>} nodeIds 図に出すリソースのアドレス
  */
 export function buildIamView(f, nodeIds) {

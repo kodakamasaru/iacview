@@ -91,6 +91,7 @@ const els = {
   body: document.body,
   tabs: document.querySelector('.views'),
   legend: document.getElementById('legend'),
+  findingCount: document.getElementById('finding-count'),
   canvas: document.getElementById('cy'),
   panel: document.getElementById('panel'),
   emptyNote: document.getElementById('empty-note'),
@@ -202,6 +203,20 @@ function renderTabs() {
   );
 }
 
+/** エディタのステータスバーのような指摘の合計。押すと選択を解除して、詳細パネルに一覧を出す */
+function findingCount() {
+  const findings = model.findings ?? [];
+  if (findings.length === 0) return [];
+  const count = (severity) => findings.filter((x) => x.severity === severity).length;
+  const label = `問題の一覧を表示（エラー ${count('error')} 件、警告 ${count('warning')} 件）`;
+  return [
+    h('button', { type: 'button', class: 'finding-count', 'aria-label': label, title: label, onClick: () => actions.clear() }, [
+      h('span', { class: 'finding-error' }, `✕ ${count('error')}`),
+      h('span', { class: 'finding-warning' }, `▲ ${count('warning')}`),
+    ]),
+  ];
+}
+
 function renderChrome() {
   els.body.dataset.view = state.view;
   const empty = model.views[state.view].empty;
@@ -211,6 +226,7 @@ function renderChrome() {
   renderSearchList();
   const legendItem = (item) => h('li', {}, [legendSwatch(item.kind, tokens), item.text]);
   const byView = state.view === 'unified' ? layerToggles() : VIEWS[state.view].legend.map(legendItem);
+  els.findingCount.replaceChildren(...findingCount());
   els.legend.replaceChildren(...diffLegend(), ...byView, ...CERTAINTY_LEGEND.map(legendItem));
 }
 

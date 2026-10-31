@@ -9,6 +9,8 @@
 
   /* AWS Architecture Icons のグループ配色 */
   --aws-account: #e7157b;
+  --finding-error: #d1242f;
+  --finding-warning: #f0b429;
     --aws-region: #00a4a6;
   --aws-vpc: #8c4fff;
   --aws-public: #7aa116;
@@ -270,7 +272,15 @@ kbd {
 .ov-kind { font-size: 10px; letter-spacing: 0.02em; color: var(--ink-faint); }
 .ov-name { font-size: 13px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
 .ov-summary { font-size: 10.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
-.ov-broad { font-size: 10.5px; font-weight: 700; color: var(--warning); overflow-wrap: anywhere; }
+.ov-marks { position: absolute; left: 0; top: 0; display: flex; gap: 2px; pointer-events: none; }
+.ov-mark { padding: 1px 5px; border-radius: 9px; font-size: 11px; font-weight: 700; line-height: 16px; color: #fff; white-space: nowrap; box-shadow: 0 0 0 1.5px var(--surface, #fff); }
+.ov-mark-error { background: var(--finding-error); }
+.ov-mark-warning { background: var(--finding-warning); color: #1f1600; }
+.ov-marks.is-faded { opacity: 0.25; }
+.finding-dock { position: absolute; left: var(--space-4, 16px); bottom: var(--space-4, 16px); z-index: 5; }
+.finding-count { display: inline-flex; gap: var(--space-2); padding: 4px 10px; border: 1px solid var(--ink-soft); border-radius: 12px; background: var(--paper, #fff); font: inherit; cursor: pointer; }
+.finding-error, .conn .dir.finding-error { color: var(--finding-error); font-weight: 700; }
+.finding-warning, .conn .dir.finding-warning { color: #9a6700; font-weight: 700; }
 .ov-caption.is-selected .ov-name { color: var(--accent); }
 
 .ov-group { display: flex; align-items: flex-start; gap: 8px; white-space: nowrap; }

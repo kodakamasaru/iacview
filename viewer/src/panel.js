@@ -115,11 +115,11 @@ function nodeDetail(model, state, actions, id) {
     heading(node),
     node.summary ? h('p', { class: 'panel-summary' }, node.summary) : null,
     h('p', { class: 'address' }, [node.fullName && node.fullName !== node.name ? `${node.fullName} · ` : '', node.address ?? node.id]),
+    findingList(model, state, actions, id),
     diffSection(model, state, [node]),
     connections ? section('つながり', connections) : null,
     settingsList(node),
     unresolvedList(model, actions, node),
-    broadList(model, state, id),
     isGroup ? groupDetail(node, state, actions) : null,
     section('視点', viewJump(model, state, actions, id)),
     node.related?.length
@@ -163,16 +163,35 @@ function diffSection(model, state, items) {
   );
 }
 
-/** ノードが持つ全リソース許可のすべて（線が出ているサービスも含む） */
-function broadList(model, state, id) {
-  const rows = model.views[state.view].broadAccess?.[id] ?? [];
+const SEVERITY_MARK = Object.freeze({ error: '✕', warning: '▲' });
+const bySeverity = (a, b) => (a.severity === b.severity ? 0 : a.severity === 'error' ? -1 : 1);
+
+/** 指摘 1 件（マーク、内容、根拠のコード） */
+function findingRow(finding, onClick, subject) {
+  return h('li', {}, h('button', { type: 'button', class: 'linkish', onClick }, [
+    h('span', { class: `dir finding-${finding.severity}` }, SEVERITY_MARK[finding.severity]),
+    h('span', {}, [subject ? h('span', { class: 'who' }, subject) : null, h('span', { class: 'what' }, `${finding.message}（${finding.rule}）`)]),
+  ]));
+}
+
+/** ノードへの指摘（枠なら中のノードへの指摘も含む） */
+function findingList(model, state, actions, id) {
+  const { parents } = model.views[state.view];
+  const isInside = (target) => {
+    for (let cur = target; cur; cur = parents[cur]) if (cur === id) return true;
+    return false;
+  };
+  const rows = (model.findings ?? []).filter((x) => isInside(x.target)).toSorted(bySeverity);
   if (rows.length === 0) return null;
-  return section(
-    `全リソース許可（${rows.length} 件）`,
-    h('ul', { class: 'conn' }, rows.map((row) =>
-      h('li', {}, [h('span', { class: 'dir' }, '!'), h('span', {}, [h('span', { class: 'who' }, row.service === '*' ? 'AWS 全体' : row.service), h('span', { class: 'what' }, row.label)])]),
-    )),
-  );
+  const show = (x) => () => (x.target === id ? actions.showCode(x.evidence?.[0]?.address ?? x.target) : actions.selectNode(x.target));
+  return section(`問題（${rows.length} 件）`, h('ul', { class: 'conn' }, rows.map((x) => findingRow(x, show(x), x.target === id ? null : nameOf(model, x.target)))));
+}
+
+/** 何も選んでいないときは、図全体の指摘の一覧（エディタの「問題」パネルに当たる） */
+function problemList(model, actions) {
+  const rows = (model.findings ?? []).toSorted(bySeverity);
+  if (rows.length === 0) return emptyState();
+  return h('div', {}, section(`問題（${rows.length} 件）`, h('ul', { class: 'conn' }, rows.map((x) => findingRow(x, () => actions.selectNode(x.target), nameOf(model, x.target))))));
 }
 
 /** Terraform で参照しているが、個別の許可が見つからない相手（図には線を引かず、理由付きでここに出す） */
@@ -266,5 +285,5 @@ function emptyState() {
 export function renderPanel(model, state, actions) {
   if (state.selection?.type === 'node') return nodeDetail(model, state, actions, state.selection.id);
   if (state.selection?.type === 'edge') return edgeDetail(model, state, actions, state.selection.ids);
-  return emptyState();
+  return problemList(model, actions);
 }

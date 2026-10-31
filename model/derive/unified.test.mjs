@@ -203,7 +203,7 @@ test('データの流れの線が、同じ2点間の権限・ネットワーク�
   assert.ok(edges.filter((x) => x.layer === 'data').every((x) => x.coveredBy === undefined));
 });
 
-test('全リソース許可は、枠があれば枠へ、1つだけならそのリソースへ線を引く。図に無いサービスと AWS 全体はノードにしない。線の有無にかかわらず、許可はすべてノードの情報にする', () => {
+test('全リソース許可は、枠があれば枠へ、1つだけならそのリソースへ線を引く。図に無いサービスと AWS 全体はノードにも線にもしない', () => {
   const { nodes, views } = fixture();
   const broad = (target, label) => e('allow-broad', 'role', target, { label, layer: undefined });
   const withBroad = {
@@ -225,26 +225,7 @@ test('全リソース許可は、枠があれば枠へ、1つだけならその�
   const toBucket = broadEdges.find((x) => x.target === 'bucket');
   assert.equal(toBucket.kind, 'allow-broad');
   assert.deepEqual(toBucket.via, ['assume:fn->role', 'allow-broad:role->all:s3']);
-  // サービス全体のノードは出さない。線を引いたサービスも含めて、許可はすべて broadAccess に入れる
+  // サービス全体のノードは出さない（許可の指摘は評価器が出す）
   assert.deepEqual(u.nodes.filter((id) => id.startsWith('all:')), []);
   assert.deepEqual(Object.values(u.parents).filter((id) => id.startsWith('all:')), []);
-  assert.deepEqual(u.broadAccess.fn.map((g) => g.service).sort(), ['*', 'ecr', 's3', 'ses']);
-  assert.equal(u.broadAccess.fn.find((g) => g.service === 'ses').label, 'ses:SendEmail');
-});
-
-test('自分が入っている枠のサービスへの全リソース許可は、線にならなくてもノードの情報に残る', () => {
-  const { nodes, views } = fixture();
-  const grant = (target, label) => e('allow-broad', 'role', target, { label, layer: undefined });
-  const twoFunctions = [...nodes, node('fn2', 'aws_lambda_function', { kind: 'Lambda', category: 'compute' }), node('all:lambda', 'all-scope')];
-  const withBroad = { ...views, iam: { ...views.iam, nodes: [...views.iam.nodes, 'all:lambda'], edges: [...views.iam.edges, grant('all:lambda', 'lambda:*')] } };
-  const u = buildUnifiedView(withBroad, twoFunctions, REGION, { services: { fn: 'lambda', fn2: 'lambda' } });
-  assert.deepEqual(u.broadAccess.fn?.map((g) => g.service), ['lambda']);
-});
-
-test('同じサービスの全リソース許可は1件にまとめる', () => {
-  const { nodes, views } = fixture();
-  const grant = (id, label) => ({ ...e('allow-broad', 'role', 'all:ses', { label, layer: undefined }), id });
-  const withBroad = { ...views, iam: { ...views.iam, nodes: [...views.iam.nodes, 'all:ses'], edges: [...views.iam.edges, grant('g1', 'ses:SendEmail'), grant('g2', 'ses:SendRawEmail')] } };
-  const u = buildUnifiedView(withBroad, [...nodes, node('all:ses', 'all-scope')], REGION, {});
-  assert.deepEqual(u.broadAccess.fn.map((g) => [g.service, g.label]), [['ses', 'ses:SendEmail, ses:SendRawEmail']]);
 });

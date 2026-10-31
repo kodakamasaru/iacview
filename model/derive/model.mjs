@@ -2,7 +2,7 @@
 // モデルは「ノードの一覧」と「視点ごとの見え方（どのノードを出すか・親子関係・エッジ）」に分かれている。
 // 同じノードがどの視点にも同じ ID で出てくるので、視点を切り替えても選択中のノードを追いかけられる。
 import { CATALOG, INTERNET_ID } from '../catalog.mjs';
-import { lookup } from './lookup.mjs';
+import { lookup } from '../facts/lookup.mjs';
 import { buildNetworkView } from './network.mjs';
 import { buildIamView } from './iam.mjs';
 import { buildDataView } from './dataflow.mjs';
@@ -117,8 +117,9 @@ function syntheticNode(id) {
 
 /**
  * @param {object} facts extract/facts.mjs の extractFacts() が作る正本
+ * @param {object[]} [findings] evaluate/evaluate.mjs の evaluate() の指摘（評価は任意）。判定はせず、そのままビューアに渡す
  */
-export function deriveModel(facts) {
+export function deriveModel(facts, findings = []) {
   const f = lookup(facts);
   const { region, prefix } = facts.meta;
   const nodeResources = facts.resources.filter((r) => r.node);
@@ -191,6 +192,7 @@ export function deriveModel(facts) {
     meta: { prefix, region, generatedFrom: facts.meta.generatedFrom, terraformVersion: facts.meta.terraformVersion },
     nodes: [...nodes, ...extraNodes],
     sources: facts.sources,
+    findings,
     views: Object.fromEntries(Object.entries({ ...views, unified }).map(([name, v]) => [name, withAccounts(v)])),
   };
 }

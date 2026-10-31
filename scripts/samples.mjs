@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { extractFacts } from '../model/extract/facts.mjs';
+import { evaluate } from '../model/evaluate/evaluate.mjs';
 import { deriveModel } from '../model/derive/model.mjs';
 import { scanStack } from '../model/extract/source.mjs';
 import { coverageOf, recallOf } from './coverage.mjs';
@@ -259,7 +260,7 @@ function modelSample(sample) {
       // 正本（facts）も残しておく。plan を取り直さずに導出だけやり直したり、2つの時点を比べたりできる
       const facts = extractFacts(planJson, sources, scanned);
       writeFileSync(join(outDir(sample), `${slug}.facts.json`), JSON.stringify(facts));
-      const model = deriveModel(facts);
+      const model = deriveModel(facts, evaluate(facts));
       const text = JSON.stringify(model);
       writeFileSync(join(outDir(sample), `${slug}.model.json`), text);
       writeFileSync(join(viewerDir, `${sample.id}--${slug}.json`), text);

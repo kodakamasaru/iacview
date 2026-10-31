@@ -232,6 +232,7 @@ resource "aws_redshift_subnet_group" "main" {
 
 resource "aws_redshift_cluster" "main" {
   cluster_identifier        = local.name
+  publicly_accessible       = false
   node_type                 = "ra3.xlplus"
   cluster_type              = "multi-node"
   number_of_nodes           = 2

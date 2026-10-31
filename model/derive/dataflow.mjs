@@ -141,7 +141,7 @@ function networkDependencies(networkEdges, known, explicitPairs) {
 }
 
 /**
- * @param {ReturnType<import('./lookup.mjs').lookup>} f 正本の索引
+ * @param {ReturnType<import('../facts/lookup.mjs').lookup>} f 正本の索引
  * @param {Set<string>} nodeIds 図に出すリソースのアドレス
  * @param {object[]} networkEdges NW 視点の線（SG で通信が許可されているか）
  */

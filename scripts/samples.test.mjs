@@ -14,6 +14,8 @@ const ROOT = resolve(new URL('..', import.meta.url).pathname);
 const MANIFEST = JSON.parse(readFileSync(join(ROOT, 'samples/samples.json'), 'utf8'));
 const EXPECTATIONS = JSON.parse(readFileSync(join(ROOT, 'samples/expectations.json'), 'utf8'));
 const WORK = join(ROOT, 'samples/.work');
+// 教科書どおりに作った合成サンプル。評価器の error が出たら、ルールの誤検知かサンプルの不備
+const CLEAN_SAMPLES = new Set(['multi-vpc', 'multi-region', 'multi-account', 'edge-hybrid', 'data-platform', 'serverless', 'microservices', 'large', 'minimal', 'shop']);
 
 function srcDirOf(sample) {
   if (sample.local) return join(ROOT, sample.local);
@@ -35,5 +37,7 @@ for (const { sample, stack, plan, key } of stacks) {
     const missing = recallOf(model, EXPECTATIONS[key]).flatMap((r) => r.missing.map((m) => `${r.view}: ${m}`));
     assert.deepEqual(missing, []);
     assert.deepEqual(coverageOf(planJson, model).leaks, []);
+    if (CLEAN_SAMPLES.has(sample.id)) assert.deepEqual(model.findings.filter((x) => x.severity === 'error'), []);
+    if (sample.id === 'messy') assert.deepEqual([...new Set(model.findings.filter((x) => x.severity === 'error').map((x) => x.rule))].sort(), ['admin-access', 'public-database']);
   });
 }

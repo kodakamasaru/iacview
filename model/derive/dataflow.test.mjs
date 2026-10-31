@@ -1,7 +1,7 @@
 // 依存: 参照と許可（IAM・リソースベースポリシー）を組み合わせた線と、線にならなかった参照の理由
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lookup } from './lookup.mjs';
+import { lookup } from '../facts/lookup.mjs';
 import { buildDataView } from './dataflow.mjs';
 import { unresolvedReferences } from './unresolved.mjs';
 
