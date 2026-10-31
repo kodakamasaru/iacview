@@ -1,7 +1,7 @@
 // for_each のインスタンスが、別の for_each リソースのどのインスタンスを指すかの解決
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allRefsOf, indexPlan, refsOf } from './plan.mjs';
+import { allRefsOf, indexPlan, refsOf, sensitiveStrings } from './plan.mjs';
 import { explicitFlows } from './wiring.mjs';
 import { parseDynamicGuards, parseIndexTemplates, parseIndirectIndexes, parseInlineForEach, parseLocalMapLiterals, parseModuleMapLiterals } from './source.mjs';
 
@@ -327,4 +327,16 @@ test('x[local.m[each.key]] の map が読めないときは、自分と同じキ
   const plan = planOf({ sourceKeys: ['a'], targetKeys: ['a', 'b'], expression: refs('aws_lambda_function.fn', 'local.next', 'each.key') });
   const code = 'resource "aws_lambda_event_source_mapping" "m" {\n  function_name = aws_lambda_function.fn[local.next[each.key]].arn\n}\n';
   assert.deepEqual(targetsOf(plan, 'a', { indirectIndexes: parseIndirectIndexes(code) }), [FN('a'), FN('b')]);
+});
+
+test('更新の plan で planned_values のマスクから外れた機密値も、after_sensitive を見て伏せる', () => {
+  const resource = { address: 'aws_rds_cluster.db', type: 'aws_rds_cluster', name: 'db', mode: 'managed' };
+  const plan = {
+    configuration: { root_module: { resources: [cfg(resource.address, resource.type)] } },
+    prior_state: { values: { root_module: { resources: [{ ...resource, values: { master_password: 'hunter22' }, sensitive_values: { master_password: true } }] } } },
+    planned_values: { root_module: { resources: [{ ...resource, values: { master_password: 'hunter22' }, sensitive_values: {} }] } },
+    resource_changes: [{ ...resource, change: { actions: ['update'], after: { master_password: 'hunter22' }, after_sensitive: { master_password: true } } }],
+  };
+  assert.equal(indexPlan(plan).get(resource.address).values.master_password, '(sensitive)');
+  assert.deepEqual(sensitiveStrings(plan), ['hunter22']);
 });

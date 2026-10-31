@@ -43,9 +43,14 @@ function walkResources(mod) {
 
 /** plan で sensitive になっている文字列（コード片に直書きされていたら伏せるため） */
 export function sensitiveStrings(plan) {
-  const fromPlanned = walkResources(plan.planned_values?.root_module).flatMap((r) => sensitiveLeaves(r.values, r.sensitive_values));
-  const fromChanges = (plan.resource_changes ?? []).flatMap((c) => sensitiveLeaves(c.change?.after, c.change?.after_sensitive));
-  return [...new Set([...fromPlanned, ...fromChanges])].filter(Boolean);
+  const masks = masksOf(plan);
+  const fromValues = [plan.prior_state?.values, plan.planned_values]
+    .flatMap((state) => walkResources(state?.root_module))
+    .flatMap((r) => (masks.get(r.address) ?? []).flatMap((mask) => sensitiveLeaves(r.values, mask)));
+  const fromChanges = (plan.resource_changes ?? []).flatMap((c) =>
+    (masks.get(c.address) ?? []).flatMap((mask) => [...sensitiveLeaves(c.change?.before, mask), ...sensitiveLeaves(c.change?.after, mask)]),
+  );
+  return [...new Set([...fromValues, ...fromChanges])].filter(Boolean);
 }
 
 /** sensitive_values / after_sensitive で true になっている値を伏せる */
@@ -60,6 +65,26 @@ function* walkModule(module) {
   if (!module) return;
   yield* module.resources ?? [];
   for (const child of module.child_modules ?? []) yield* walkModule(child);
+}
+
+/**
+ * アドレスごとの sensitive のマスクをすべて集める。
+ * 適用済みのリソースを更新する plan では、planned_values の sensitive_values に無い属性が
+ * after_sensitive や prior_state にだけ true になっていることがあるので、1 つだけを見ると値が漏れる
+ */
+function masksOf(plan) {
+  const masks = new Map();
+  const add = (address, mask) => {
+    if (mask) masks.set(address, [...(masks.get(address) ?? []), mask]);
+  };
+  [plan.prior_state?.values, plan.planned_values].forEach((state) => {
+    walkResources(state?.root_module).forEach((r) => add(r.address, r.sensitive_values));
+  });
+  (plan.resource_changes ?? []).forEach((c) => {
+    add(c.address, c.change?.before_sensitive);
+    add(c.address, c.change?.after_sensitive);
+  });
+  return masks;
 }
 
 /** 式の中の references をすべて集める（ネストしたブロックを含む） */
@@ -208,6 +233,8 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
   // 同じアドレスは planned_values を優先する（後勝ち）。plan で読めたデータソースは prior_state にだけある
   const instances = new Map([...fromChanges, ...fromValues].filter((r) => r.address && r.type).map((r) => [r.address, r]));
 
+  const masks = masksOf(plan);
+
   const scopes = buildScopes(rootConfig);
   const blocks = new Map(
     scopes.flatMap((scope) => (scope.config.resources ?? []).map((cfg) => [scope.path ? `${scope.path}.${cfg.address}` : cfg.address, { cfg, scope }])),
@@ -245,7 +272,6 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
       // for_each / count のインスタンスは、キー・番号ごとに参照の指す先が違うことがあるので分けて解決する
       // （for_each = toset(["a", "b"]) のように参照の無い式は plan JSON に for_each_expression が出ないので、アドレスで見る）
       const block = annotatedFor(blockKey, instanceKey(r.address));
-      const sensitiveMask = r.sensitive_values ?? changes.get(r.address)?.change?.after_sensitive;
       return [
         r.address,
         Object.freeze({
@@ -257,7 +283,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
           mode: r.mode,
           providerKey: blocks.get(blockKey)?.cfg.provider_config_key,
           expressions: block?.expressions ?? {},
-          values: redact(r.values ?? {}, sensitiveMask),
+          values: (masks.get(r.address) ?? []).reduce(redact, r.values ?? {}),
           unknown: changes.get(r.address)?.change?.after_unknown ?? {},
         }),
       ];

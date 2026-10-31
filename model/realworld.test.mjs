@@ -203,6 +203,10 @@ test('ARN の文字列（ワイルドカード可）を、名前でリソース�
   assert.ok(arnMatches('arn:aws:secretsmanager:us-east-1:123456789012:secret:db-*', res('s', 'aws_secretsmanager_secret', { name: 'db' })));
   assert.ok(!arnMatches('arn:aws:dynamodb:*:*:table/Other', res('t', 'aws_dynamodb_table', { name: 'Movies' })));
   assert.ok(!arnMatches('arn:aws:sqs:*:*:Movies', res('t', 'aws_dynamodb_table', { name: 'Movies' })));
+  assert.ok(arnMatches('arn:aws:rds-db:*:*:dbuser:cluster-ABC/app', res('c', 'aws_rds_cluster', { cluster_resource_id: 'cluster-ABC' })));
+  assert.ok(arnMatches('arn:aws:rds-db:*:*:dbuser:db-ABC/app', res('d', 'aws_db_instance', { resource_id: 'db-ABC' })));
+  assert.ok(!arnMatches('arn:aws:rds-db:*:*:dbuser:cluster-ABC/app', res('c', 'aws_rds_cluster', { cluster_resource_id: 'cluster-OTHER' })));
+  assert.ok(!arnMatches('arn:aws:rds-db:*:*:dbuser:cluster-ABC/app', res('t', 'aws_dynamodb_table', { name: 'Movies' })));
 });
 
 test('環境変数の値（名前・キューの URL）からリソースを探す', () => {

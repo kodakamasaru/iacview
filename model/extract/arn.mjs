@@ -22,8 +22,8 @@ const IDENTITY = Object.freeze({
   aws_cloudwatch_event_rule: (v) => ({ service: 'events', parts: [v.name && `rule/${v.name}`] }),
   aws_ecr_repository: (v) => ({ service: 'ecr', parts: [v.name && `repository/${v.name}`] }),
   aws_codebuild_project: (v) => ({ service: 'codebuild', parts: [v.name && `project/${v.name}`] }),
-  aws_db_instance: (v) => ({ service: 'rds', parts: [v.identifier && `db:${v.identifier}`] }),
-  aws_rds_cluster: (v) => ({ service: 'rds', parts: [v.cluster_identifier && `cluster:${v.cluster_identifier}`] }),
+  aws_db_instance: (v) => ({ service: 'rds', parts: [v.identifier && `db:${v.identifier}`], connectId: v.resource_id }),
+  aws_rds_cluster: (v) => ({ service: 'rds', parts: [v.cluster_identifier && `cluster:${v.cluster_identifier}`], connectId: v.cluster_resource_id }),
   aws_ecs_service: (v) => ({ service: 'ecs', parts: [v.name && `service/*/${v.name}`] }),
   // リビジョン付き（task-definition/x:3）も同じタスク定義
   aws_ecs_task_definition: (v) => ({ service: 'ecs', parts: [v.family && `task-definition/${v.family}`, v.family && `task-definition/${v.family}:*`] }),
@@ -48,13 +48,22 @@ export function parseArn(arn) {
   return { service: parts[2], resource: parts[2] === 'lambda' ? resource.replace(/^(function:[^:]+):.*$/, '$1') : resource };
 }
 
+/** rds-db:connect の ARN（dbuser:<リソース ID>/<ユーザー>）は、ARN ではなくリソース ID でデータベースを指す */
+function connectsTo(resourcePart, identity) {
+  const id = str(identity.connectId);
+  const pattern = resourcePart.match(/^dbuser:([^/]+)\//)?.[1];
+  return Boolean(id && id !== UNKNOWN && pattern) && globToRegExp(pattern).test(id);
+}
+
 /** ARN の文字列（ワイルドカード可）がリソースを指しているか */
 export function arnMatches(arnPattern, resource) {
   const known = str(valueAt(resource, 'arn'));
   if (known && known !== UNKNOWN && globToRegExp(arnPattern).test(known)) return true;
   const parsed = parseArn(arnPattern);
   const identity = IDENTITY[resource.type]?.(resource.values ?? {});
-  if (!parsed || !identity || parsed.service !== identity.service) return false;
+  if (!parsed || !identity) return false;
+  if (parsed.service === 'rds-db') return connectsTo(parsed.resource, identity);
+  if (parsed.service !== identity.service) return false;
   const pattern = globToRegExp(parsed.resource);
   // ワイルドカードを含む候補（secret の -xxxxxx、ECS のクラスター名 * など）は、候補側も正規表現にして比べる
   return identity.parts.filter(Boolean).some((part) => pattern.test(part) || globToRegExp(part.replace(/x{6}$/, '*')).test(parsed.resource));
