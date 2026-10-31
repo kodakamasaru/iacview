@@ -334,6 +334,59 @@ test('値が未確定のポリシーは文ごとに読む（モジュールの�
   assert.deepEqual(actionsTo('aws_kinesis_stream.clicks'), ['kinesis:PutRecord']);
 });
 
+test('値が未確定のポリシーの var.x.field は、モジュールの呼び出し側の引数までたどる', () => {
+  const policyCode = [
+    'resource "aws_s3_bucket_policy" "this" {',
+    '  bucket = aws_s3_bucket.this.id',
+    '  policy = jsonencode({ Statement = [{',
+    '    Effect = "Allow"',
+    '    Principal = { Service = "cloudfront.amazonaws.com" }',
+    '    Action = "s3:GetObject"',
+    '    Resource = "${aws_s3_bucket.this.arn}/*"',
+    '    Condition = { StringEquals = { "AWS:SourceArn" : var.cdn.distribution_arn } }',
+    '  }] })',
+    '}',
+  ].join('\n');
+  const callCode = [
+    'module "s3" {',
+    '  source = "./modules/s3"',
+    '  cdn = {',
+    '    distribution_arn = aws_cloudfront_distribution.main.arn',
+    '    log_bucket_arn   = aws_cloudfront_distribution.other.arn',
+    '  }',
+    '}',
+  ].join('\n');
+  const plan = makePlan({
+    root: {
+      resources: [cfg('aws_cloudfront_distribution.main', 'aws_cloudfront_distribution'), cfg('aws_cloudfront_distribution.other', 'aws_cloudfront_distribution')],
+      module_calls: {
+        s3: {
+          expressions: { cdn: refs('aws_cloudfront_distribution.main.arn', 'aws_cloudfront_distribution.main', 'aws_cloudfront_distribution.other.arn', 'aws_cloudfront_distribution.other') },
+          module: {
+            resources: [
+              cfg('aws_s3_bucket.this', 'aws_s3_bucket'),
+              cfg('aws_s3_bucket_policy.this', 'aws_s3_bucket_policy', { bucket: refs('aws_s3_bucket.this.id', 'aws_s3_bucket.this'), policy: refs('aws_s3_bucket.this.arn', 'aws_s3_bucket.this', 'var.cdn.distribution_arn', 'var.cdn') }),
+            ],
+            variables: { cdn: {} },
+          },
+        },
+      },
+    },
+    planned: [
+      val('aws_cloudfront_distribution.main', 'aws_cloudfront_distribution'),
+      val('aws_cloudfront_distribution.other', 'aws_cloudfront_distribution'),
+      val('module.s3.aws_s3_bucket.this', 'aws_s3_bucket', { bucket: 'b' }),
+      val('module.s3.aws_s3_bucket_policy.this', 'aws_s3_bucket_policy'),
+    ],
+    changes: [{ address: 'module.s3.aws_s3_bucket_policy.this', change: { after_unknown: { policy: true } } }],
+  });
+  const sources = { 'module.s3.aws_s3_bucket_policy.this': { file: 'modules/s3/main.tf', line: 1, code: policyCode }, 'module.s3': { file: 'main.tf', line: 1, code: callCode } };
+  const index = indexPlan(plan);
+  const [policy] = resourcePolicies(index, policyContext(index, sources));
+  assert.equal(policy.owner, 'module.s3.aws_s3_bucket.this');
+  assert.deepEqual(policy.callers, ['aws_cloudfront_distribution.main']);
+});
+
 /** 値が未確定のポリシーの code から作った権限のうち、aws_s3_bucket.b への権限が推定かどうか */
 function bucketPermissionEstimated(statements) {
   const code = ['resource "aws_iam_role_policy" "p" {', '  policy = jsonencode({ Statement = [', ...statements, '  ] })', '}'].join('\n');

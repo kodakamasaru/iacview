@@ -111,6 +111,20 @@ function matchTextRefs(segment, prefix, resolved) {
   }))];
 }
 
+const VAR_REF = /\bvar\.([\w-]+)(?:\.([\w-]+))?/g;
+
+/** 文の中の var.x / var.x.field を、モジュールを呼び出す側に書かれた引数のコードに置き換えたもの */
+function callArgsOf(segment, callCode) {
+  return [...segment.matchAll(VAR_REF)]
+    .map(([, name, field]) => {
+      const arg = attributeText(callCode, name);
+      return (field && attributeText(arg, field)) || arg;
+    })
+    // 引数そのものが文の一覧（var.statements など）なら、文の単位で別に読んでいる
+    .filter((arg) => arg.search(ACTION_KEY) < 0)
+    .join('\n');
+}
+
 function parentPrefix(modulePath) {
   const parts = modulePath.split('.');
   return parts.length > 2 ? `${parts.slice(0, -2).join('.')}.` : '';
@@ -142,7 +156,7 @@ function fromUnknownJson(owner, attr, ctx) {
     const principals = [...new Set([...code.matchAll(/([a-z0-9-]+\.amazonaws\.com)/g)].map((m) => m[1]))];
     return segmented.map(({ actions, seg, p, denies }) => ({
       actions,
-      resources: matchTextRefs(seg, p, resolved),
+      resources: [...new Set([...matchTextRefs(seg, p, resolved), ...(p === prefix ? matchTextRefs(callArgsOf(seg, callCode), parentPrefix(owner.modulePath), resolved) : [])])],
       certain: denies ? [] : matchTextRefs(arnRefsInResource(seg), p, resolved),
       wildcard: WILDCARD_RESOURCE.test(seg),
       principals,
