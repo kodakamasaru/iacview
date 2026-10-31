@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { extractFacts, FACTS_SCHEMA } from './extract/facts.mjs';
 import { deriveModel } from './derive/model.mjs';
+import { DEFAULT_RULES } from './evaluate/rules.mjs';
 import { scanStack } from './extract/source.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -43,6 +44,27 @@ test('評価器は正本だけを読み、抽出器と表示器を知らない',
 
 test('表示器は plan と評価のルールを読まない（抽出器と評価器を import しない）', () => {
   assert.deepEqual(forbiddenImports('derive', ['../catalog.mjs', '../facts/']), []);
+});
+
+// 判定の語彙。表示器に現れたら、評価器に置くべき判定が表示器に入っている
+const JUDGEMENT_IN_DISPLAY = [/⚠/, /危険/, /category: 'warning'/, /cat-warning/, /publicly_accessible/, /AdministratorAccess/];
+
+function sourcesIn(dir) {
+  const root = new URL(dir, import.meta.url).pathname;
+  return readdirSync(root).filter((name) => /\.m?js$/.test(name) && !name.includes('.test.')).map((name) => ({ name: `${dir}${name}`, text: readFileSync(join(root, name), 'utf8') }));
+}
+
+test('表示器のコードに、判定の語彙とルールの ID が現れない', () => {
+  const ruleIds = DEFAULT_RULES.map((rule) => new RegExp(`'${rule.id}'`));
+  const found = [...sourcesIn('./derive/'), ...sourcesIn('../viewer/src/')].flatMap(({ name, text }) =>
+    [...JUDGEMENT_IN_DISPLAY, ...ruleIds].filter((pattern) => pattern.test(text)).map((pattern) => `${name}: ${pattern}`),
+  );
+  assert.deepEqual(found, []);
+});
+
+test('重大度を決められるのは評価器だけ（抽出器と表示器は severity を定義しない）', () => {
+  const found = [...sourcesIn('./extract/'), ...sourcesIn('./facts/'), ...sourcesIn('./derive/')].filter(({ text }) => /\bseverity\b/.test(text)).map(({ name }) => name);
+  assert.deepEqual(found, []);
 });
 
 test('表示器は指摘を判定せず、受け取ったままモデルに載せる', () => {

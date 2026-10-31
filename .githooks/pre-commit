@@ -1,0 +1,3 @@
+#!/bin/sh
+# 層の境界（model/pipeline.test.mjs）を含むテストが落ちたらコミットしない
+exec npm test --silent

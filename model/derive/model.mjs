@@ -104,7 +104,7 @@ function dataParents(view, network, regionIdOf, primaryRegionId, nodeIds) {
 function syntheticNode(id) {
   const base = { summary: '', settings: [], attrs: {}, related: [], category: 'external' };
   if (id === INTERNET_ID) return { ...base, id, type: 'internet', kind: 'Internet', name: 'Internet' };
-  if (id === 'any:*') return { ...base, id, type: 'wildcard', kind: 'Wildcard', name: 'Resource: *', category: 'warning' };
+  if (id === 'any:*') return { ...base, id, type: 'wildcard', kind: 'Wildcard', name: 'Resource: *', category: 'security' };
   if (id.startsWith('principal:')) return { ...base, id, type: 'principal', kind: 'Service Principal', name: id.slice('principal:'.length) };
   if (id.startsWith('cidr:')) return { ...base, id, type: 'cidr', kind: 'CIDR', name: id.slice('cidr:'.length) };
   if (id.startsWith('all:')) {

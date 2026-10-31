@@ -187,7 +187,7 @@ function findingList(model, state, actions, id) {
   return section(`問題（${rows.length} 件）`, h('ul', { class: 'conn' }, rows.map((x) => findingRow(x, show(x), x.target === id ? null : nameOf(model, x.target)))));
 }
 
-/** 何も選んでいないときは、図全体の指摘の一覧（エディタの「問題」パネルに当たる） */
+/** 図全体の指摘の一覧（エディタの「問題」パネルに当たる） */
 function problemList(model, actions) {
   const rows = (model.findings ?? []).toSorted(bySeverity);
   if (rows.length === 0) return emptyState();
@@ -285,5 +285,6 @@ function emptyState() {
 export function renderPanel(model, state, actions) {
   if (state.selection?.type === 'node') return nodeDetail(model, state, actions, state.selection.id);
   if (state.selection?.type === 'edge') return edgeDetail(model, state, actions, state.selection.ids);
-  return problemList(model, actions);
+  if (state.selection?.type === 'problems') return problemList(model, actions);
+  return emptyState();
 }

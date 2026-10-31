@@ -147,7 +147,8 @@ const actions = {
   selectNode: (id) => setState({ selection: { type: 'node', id }, code: null }),
   selectEdge: (ids) => setState({ selection: { type: 'edge', ids }, code: null }),
   clear: () => setState({ selection: null, code: null }),
-  switchView: (view) => setState({ view, code: null, selection: state.selection?.type === 'node' ? state.selection : null }),
+  toggleProblems: () => setState({ selection: state.selection?.type === 'problems' ? null : { type: 'problems' }, code: null }),
+  switchView: (view) => setState({ view, code: null, selection: ['node', 'problems'].includes(state.selection?.type) ? state.selection : null }),
   // 枠の開閉。開いたときは、その枠を選んで中が見える大きさまで寄る（1 つのサービスだけ中を見る操作）
   toggleCollapse: (id) => {
     const current = state.collapsed[state.view];
@@ -203,14 +204,14 @@ function renderTabs() {
   );
 }
 
-/** エディタのステータスバーのような指摘の合計。押すと選択を解除して、詳細パネルに一覧を出す */
+/** エディタのステータスバーのような指摘の合計。押すと詳細パネルに一覧を開閉する */
 function findingCount() {
   const findings = model.findings ?? [];
   if (findings.length === 0) return [];
   const count = (severity) => findings.filter((x) => x.severity === severity).length;
   const label = `問題の一覧を表示（エラー ${count('error')} 件、警告 ${count('warning')} 件）`;
   return [
-    h('button', { type: 'button', class: 'finding-count', 'aria-label': label, title: label, onClick: () => actions.clear() }, [
+    h('button', { type: 'button', class: 'finding-count', 'aria-label': label, 'aria-expanded': String(state.selection?.type === 'problems'), title: label, onClick: () => actions.toggleProblems() }, [
       h('span', { class: 'finding-error' }, `✕ ${count('error')}`),
       h('span', { class: 'finding-warning' }, `▲ ${count('warning')}`),
     ]),
@@ -400,7 +401,7 @@ function applySelection() {
   routeEdges();
   cy.elements().removeClass('faded selected neighbor');
   const sel = state.selection;
-  if (!sel) return;
+  if (!sel || sel.type === 'problems') return;
   const { parents } = model.views[state.view];
   const collapsed = state.collapsed[state.view];
 

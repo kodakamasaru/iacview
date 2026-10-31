@@ -59,11 +59,28 @@ test('public サブネットの DB と、外部公開の設定の DB は error �
   assert.deepEqual(summary(evaluate(facts)), ['error public-database aws_db_instance.flag', 'error public-database aws_db_instance.pub']);
 });
 
-test('SG が 80 / 443 以外をインターネットに開いていたら、SG を使うリソースへ warning にする', () => {
-  const ingress = (port) => relation('sg-ingress', 'cidr:0.0.0.0/0', 'aws_security_group.s', { detail: { ports: { protocol: 'tcp', from: port, to: port } } });
-  const facts = (port) => ({ resources: [resource('aws_instance.a', 'aws_instance')], relations: [relation('has-sg', 'aws_instance.a', 'aws_security_group.s'), ingress(port)] });
-  assert.deepEqual(summary(evaluate(facts(22))), ['warning open-ingress aws_instance.a']);
-  assert.deepEqual(evaluate(facts(443)), []);
+function openSgFacts(type, ports) {
+  const id = `${type}.x`;
+  return {
+    resources: [resource(id, type)],
+    relations: [relation('has-sg', id, 'aws_security_group.s'), relation('sg-ingress', 'cidr:0.0.0.0/0', 'aws_security_group.s', { detail: { ports } })],
+  };
+}
+const port = (n) => ({ protocol: 'tcp', from: n, to: n });
+
+test('インターネット全体に開いた SG は、ポートに関係なく warning にする', () => {
+  assert.deepEqual(summary(evaluate(openSgFacts('aws_instance', port(22)))), ['warning open-ingress aws_instance.x']);
+  assert.deepEqual(summary(evaluate(openSgFacts('aws_instance', port(443)))), ['warning open-ingress aws_instance.x']);
+});
+
+test('公開が役割のロードバランサーが 1 ポートだけ開いているのは指摘しない', () => {
+  assert.deepEqual(evaluate(openSgFacts('aws_lb', port(443))), []);
+  assert.deepEqual(evaluate(openSgFacts('aws_lb', port(8443))), []);
+});
+
+test('ロードバランサーでも、ポートの範囲や全ポートを開いていたら warning にする', () => {
+  assert.deepEqual(summary(evaluate(openSgFacts('aws_lb', { protocol: 'tcp', from: 0, to: 65535 }))), ['warning open-ingress aws_lb.x']);
+  assert.deepEqual(summary(evaluate(openSgFacts('aws_lb', { protocol: '-1', from: 0, to: 0 }))), ['warning open-ingress aws_lb.x']);
 });
 
 test('ルールは差し替えられる', () => {

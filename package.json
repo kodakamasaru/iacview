@@ -10,6 +10,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "prepare": "git config core.hooksPath .githooks",
+    "check": "npm test && npm run build",
     "test": "node --test 'model/**/*.test.mjs' 'viewer/src/*.test.js' 'scripts/*.test.mjs'",
     "record": "node scripts/record-demo.mjs",
     "icons": "node scripts/copy-icons.mjs",

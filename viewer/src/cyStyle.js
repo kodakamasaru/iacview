@@ -73,7 +73,6 @@ function nodeStyles(t) {
       },
     },
     { selector: 'node[!icon]', style: { 'background-image': 'none' } },
-    { selector: 'node.cat-warning', style: { 'underlay-color': t.aws.warning, 'underlay-opacity': 0.15, 'underlay-padding': 4 } },
     {
       // AWS のグループ表記: 角は丸めない、左上にアイコン（アイコンと名前は overlay で描く）
       selector: 'node.group',

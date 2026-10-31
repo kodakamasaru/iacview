@@ -5,8 +5,8 @@ import { broadGrants } from '../facts/broadAccess.mjs';
 import { publicSubnets } from '../facts/subnets.mjs';
 
 const EVERYWHERE = new Set(['cidr:0.0.0.0/0', 'cidr:::/0']);
-// インターネットに開くのが普通のポート
-const WEB_PORTS = new Set([80, 443]);
+// インターネットから受けるのが役割のリソース
+const PUBLIC_ENTRY_TYPES = new Set(['aws_lb']);
 const DATABASE_TYPES = new Set([
   'aws_db_instance',
   'aws_rds_cluster',
@@ -67,7 +67,7 @@ function portText({ protocol, from, to }) {
   return from === to ? `${protocol}/${from}` : `${protocol}/${from}-${to}`;
 }
 
-const isWebPort = ({ protocol, from, to }) => protocol !== '-1' && protocol !== 'all' && from === to && WEB_PORTS.has(from);
+const isSinglePort = ({ protocol, from, to }) => protocol !== '-1' && protocol !== 'all' && from === to;
 
 export const openIngress = Object.freeze({
   id: 'open-ingress',
@@ -76,8 +76,13 @@ export const openIngress = Object.freeze({
     const usersOfSg = Map.groupBy(f.relations('has-sg'), (r) => r.to);
     return f
       .relations('sg-ingress')
-      .filter((r) => EVERYWHERE.has(r.from) && !isWebPort(r.detail.ports))
-      .flatMap((r) => (usersOfSg.get(r.to) ?? []).map((user) => ({ target: user.from, message: `${portText(r.detail.ports)} がインターネット全体に開いています`, evidence: r.evidence })));
+      .filter((r) => EVERYWHERE.has(r.from))
+      .flatMap((r) =>
+        (usersOfSg.get(r.to) ?? [])
+          // 公開が役割のリソースが、待ち受ける 1 ポートだけを開くのは正常。それ以外はポートに関係なく指摘する
+          .filter((user) => !(PUBLIC_ENTRY_TYPES.has(f.typeOf(user.from)) && isSinglePort(r.detail.ports)))
+          .map((user) => ({ target: user.from, message: `${portText(r.detail.ports)} がインターネット全体に開いています`, evidence: r.evidence })),
+      );
   },
 });
 
