@@ -171,6 +171,106 @@
           "dir": "."
         }
       ]
+    },
+    {
+      "id": "multi-vpc",
+      "title": "合成サンプル: 綺麗な構成の基準（VPC 3 つ + Transit Gateway、3 層 × 3 AZ）",
+      "local": "samples/multi-vpc",
+      "stacks": [
+        {
+          "dir": "."
+        }
+      ]
+    },
+    {
+      "id": "messy",
+      "title": "合成サンプル: 汚い構成（変な置き方・全開放 SG・汚い IAM・循環・孤立）",
+      "local": "samples/messy",
+      "stacks": [
+        {
+          "dir": "."
+        }
+      ]
+    },
+    {
+      "id": "multi-region",
+      "title": "合成サンプル: マルチリージョン（東京 + 大阪、レプリケーション、フェイルオーバー）",
+      "local": "samples/multi-region",
+      "stacks": [
+        {
+          "dir": "."
+        }
+      ]
+    },
+    {
+      "id": "multi-account",
+      "title": "合成サンプル: マルチアカウント（network / workload / security を assume_role で分割）",
+      "local": "samples/multi-account",
+      "stacks": [
+        {
+          "dir": "."
+        }
+      ]
+    },
+    {
+      "id": "serverless",
+      "title": "合成サンプル: VPC なしのサーバーレス（Step Functions、イベント連鎖、DLQ）",
+      "local": "samples/serverless",
+      "stacks": [
+        {
+          "dir": "."
+        }
+      ]
+    },
+    {
+      "id": "microservices",
+      "title": "合成サンプル: マイクロサービス（ECS Service Connect + EKS、VPC Link）",
+      "local": "samples/microservices",
+      "stacks": [
+        {
+          "dir": "."
+        }
+      ]
+    },
+    {
+      "id": "data-platform",
+      "title": "合成サンプル: BI・データ基盤（Kinesis、Glue、Athena、Redshift、EMR、MWAA）",
+      "local": "samples/data-platform",
+      "stacks": [
+        {
+          "dir": "."
+        }
+      ]
+    },
+    {
+      "id": "edge-hybrid",
+      "title": "合成サンプル: エッジとハイブリッド接続（CloudFront、Global Accelerator、VPN、Direct Connect、PrivateLink）",
+      "local": "samples/edge-hybrid",
+      "stacks": [
+        {
+          "dir": "."
+        }
+      ]
+    },
+    {
+      "id": "large",
+      "title": "合成サンプル: 大規模（Lambda 120 個）",
+      "local": "samples/large",
+      "stacks": [
+        {
+          "dir": "."
+        }
+      ]
+    },
+    {
+      "id": "minimal",
+      "title": "合成サンプル: 最小（S3 1 つ）",
+      "local": "samples/minimal",
+      "stacks": [
+        {
+          "dir": "."
+        }
+      ]
     }
   ]
 }
