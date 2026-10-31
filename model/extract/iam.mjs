@@ -96,7 +96,7 @@ export function rolePermissions(index, ctx = policyContext(index)) {
 
 /**
  * リソースベースポリシー: 誰（caller）が、どのリソース（owner）を呼んでよいか
- * @returns {Array<{ owner: string, callers: string[], actions: string[], principals: string[], evidence: object[] }>}
+ * @returns {Array<{ owner: string, callers: string[], actions: string[], principals: string[], evidence: object[], estimated?: boolean }>}
  */
 export function resourcePolicies(index, ctx = policyContext(index)) {
   const lambdaPermissions = resourcesOfType(index, 'aws_lambda_permission').flatMap((perm) => {
@@ -117,14 +117,18 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
     resourcesOfType(index, type).flatMap((p) => {
       const owner = refsOfType(p.expressions[ownerAttr], index, ownerType)[0];
       if (!owner) return [];
-      return statementsOf(p, 'policy', ctx).map((st) => ({
-        owner,
-        // 値が確定しない JSON の場合は、ポリシーが参照している自分以外のリソースを呼び出し元とみなす
-        callers: st.sourceArns.length ? st.sourceArns : st.estimated ? st.resources.filter((a) => a !== owner) : [],
-        actions: st.actions,
-        principals: st.principals,
-        evidence: [{ text: 'リソースベースポリシー', address: p.address }, ...(st.source !== p.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])],
-      }));
+      return statementsOf(p, 'policy', ctx).map((st) => {
+        // 値が確定しない JSON の場合は、ポリシーが参照している自分以外のリソースを呼び出し元とみなす（推定）
+        const assumed = st.estimated && !st.sourceArns.length ? st.resources.filter((a) => a !== owner) : [];
+        return {
+          owner,
+          callers: st.sourceArns.length ? st.sourceArns : assumed,
+          estimated: assumed.length > 0,
+          actions: st.actions,
+          principals: st.principals,
+          evidence: [{ text: 'リソースベースポリシー', address: p.address }, ...(st.source !== p.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])],
+        };
+      });
     }),
   );
   return [...lambdaPermissions, ...policyResources];

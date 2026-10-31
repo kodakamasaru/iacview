@@ -385,6 +385,48 @@ test('値が未確定のポリシーの var.x.field は、モジュールの呼�
   const [policy] = resourcePolicies(index, policyContext(index, sources));
   assert.equal(policy.owner, 'module.s3.aws_s3_bucket.this');
   assert.deepEqual(policy.callers, ['aws_cloudfront_distribution.main']);
+  assert.equal(policy.estimated, false);
+});
+
+/** 値が未確定のキューポリシーの code から読んだ、リソースベースポリシー */
+function queuePolicyOf(statement) {
+  const code = ['resource "aws_sqs_queue_policy" "p" {', '  queue_url = aws_sqs_queue.q.id', '  policy = jsonencode({ Statement = [', statement, '  ] })', '}'].join('\n');
+  const plan = makePlan({
+    root: {
+      resources: [
+        cfg('aws_sqs_queue.q', 'aws_sqs_queue'),
+        cfg('aws_sns_topic.t', 'aws_sns_topic'),
+        cfg('aws_sqs_queue_policy.p', 'aws_sqs_queue_policy', { queue_url: refs('aws_sqs_queue.q.id', 'aws_sqs_queue.q'), policy: refs('aws_sqs_queue.q.arn', 'aws_sqs_queue.q', 'aws_sns_topic.t.arn', 'aws_sns_topic.t') }),
+      ],
+    },
+    planned: [val('aws_sqs_queue.q', 'aws_sqs_queue', { name: 'q' }), val('aws_sns_topic.t', 'aws_sns_topic', { name: 't' }), val('aws_sqs_queue_policy.p', 'aws_sqs_queue_policy')],
+    changes: [{ address: 'aws_sqs_queue_policy.p', change: { after_unknown: { policy: true } } }],
+  });
+  const index = indexPlan(plan);
+  return resourcePolicies(index, policyContext(index, { 'aws_sqs_queue_policy.p': { file: 'main.tf', line: 1, code } }))[0];
+}
+
+test('リソースポリシーの呼び出し元は、aws:SourceArn に書かれていれば確か', () => {
+  const single = queuePolicyOf('{ Effect = "Allow", Action = "sqs:SendMessage", Resource = aws_sqs_queue.q.arn, Condition = { ArnEquals = { "aws:SourceArn" = aws_sns_topic.t.arn } } },');
+  const list = queuePolicyOf('{ Effect = "Allow", Action = "sqs:SendMessage", Resource = aws_sqs_queue.q.arn, Condition = { ArnEquals = { "aws:SourceArn" = [aws_sns_topic.t.arn] } } },');
+  [single, list].forEach((policy) => {
+    assert.deepEqual(policy.callers, ['aws_sns_topic.t']);
+    assert.equal(policy.estimated, false);
+  });
+});
+
+test('heredoc の JSON でも、HCL と同じように読む', () => {
+  const statement = '{ "Effect": "Allow", "Action": "sqs:SendMessage", "Resource": "${aws_sqs_queue.q.arn}", "Condition": { "ArnEquals": { "aws:SourceArn": "${aws_sns_topic.t.arn}" } } }';
+  const policy = queuePolicyOf(statement);
+  assert.deepEqual(policy.callers, ['aws_sns_topic.t']);
+  assert.equal(policy.estimated, false);
+  assert.equal(bucketPermissionEstimated(['{ "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": "${aws_s3_bucket.b.arn}/*" }']), false);
+});
+
+test('リソースポリシーの呼び出し元を参照からみなしたときは、推定にする', () => {
+  const policy = queuePolicyOf('{ Effect = "Allow", Action = "sqs:SendMessage", Resource = [aws_sqs_queue.q.arn, aws_sns_topic.t.arn] },');
+  assert.deepEqual(policy.callers, ['aws_sns_topic.t']);
+  assert.equal(policy.estimated, true);
 });
 
 /** 値が未確定のポリシーの code から作った権限のうち、aws_s3_bucket.b への権限が推定かどうか */

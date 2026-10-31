@@ -72,14 +72,14 @@ function fromPolicyDocument(doc, ctx) {
   return [...configStatements, ...fromValues];
 }
 
-// 文の区切り（Action = / actions =）と、コードに書かれた操作・参照
-const ACTION_KEY = /\b(?:Action|actions)\s*=/g;
+// 文の区切り（HCL の Action = / actions =、JSON の "Action":）と、コードに書かれた操作・参照
+const ACTION_KEY = /\b(?:Action|actions)"?\s*[=:]/g;
 const ACTION_LITERAL = /"([a-z0-9-]+:[A-Za-z0-9*]+)"/g;
 const TEXT_REF = /\b(module\.[\w-]+\.[\w-]+|(?:data\.)?[a-z][a-z0-9_]*\.[\w-]+(?:\[(?:"[^"]*"|\d+)\])?)/g;
 const WILDCARD_RESOURCE = /"Resource"\s*:\s*"\*"|Resource\s*=\s*"\*"|resources\s*=\s*\[\s*"\*"\s*\]/;
 
-const RESOURCE_KEY = /\b(?:Resource|resources)\s*=/;
-const AFTER_RESOURCE_KEY = /\b(?:Condition|Principal|principals)\s*=/;
+const RESOURCE_KEY = /\b(?:Resource|resources)"?\s*[=:]/;
+const AFTER_RESOURCE_KEY = /\b(?:Condition|Principal|principals)"?\s*[=:]/;
 // Resource の値が ARN そのもの（x.arn、"${x.arn}/*"）。文字列の途中の参照は、そのリソースを指すとは限らない
 const ARN_ITSELF = /(?:[=[,]\s*|"\$\{)(module\.[\w-]+\.[\w-]*arn\b|(?:data\.)?[a-z][a-z0-9_]*\.[\w-]+(?:\[[^\]]+\])?\.arn\b)/g;
 
@@ -110,6 +110,9 @@ function matchTextRefs(segment, prefix, resolved) {
     return resolved.filter((a) => a === full || (!/\]$/.test(full) && a.startsWith(`${full}[`)));
   }))];
 }
+
+// Condition の aws:SourceArn の値（文字列 1 つ、または配列）
+const SOURCE_ARN_VALUE = /"?aws:sourcearn"?\s*[:=]\s*(\[[^\]]*\]|[^\n}]+)/gi;
 
 const VAR_REF = /\bvar\.([\w-]+)(?:\.([\w-]+))?/g;
 
@@ -154,13 +157,15 @@ function fromUnknownJson(owner, attr, ctx) {
   if (segmented.length) {
     // 信頼ポリシーのプリンシパル（lambda.amazonaws.com など）は文に関係なくコード全体から拾う
     const principals = [...new Set([...code.matchAll(/([a-z0-9-]+\.amazonaws\.com)/g)].map((m) => m[1]))];
+    /** コード片に書かれた参照を、var も呼び出し側までたどって、ポリシーの式が指しているリソースに当てる */
+    const refsIn = (text, p) => [...new Set([...matchTextRefs(text, p, resolved), ...(p === prefix ? matchTextRefs(callArgsOf(text, callCode), parentPrefix(owner.modulePath), resolved) : [])])];
     return segmented.map(({ actions, seg, p, denies }) => ({
       actions,
-      resources: [...new Set([...matchTextRefs(seg, p, resolved), ...(p === prefix ? matchTextRefs(callArgsOf(seg, callCode), parentPrefix(owner.modulePath), resolved) : [])])],
+      resources: refsIn(seg, p),
       certain: denies ? [] : matchTextRefs(arnRefsInResource(seg), p, resolved),
       wildcard: WILDCARD_RESOURCE.test(seg),
       principals,
-      sourceArns: [],
+      sourceArns: denies ? [] : refsIn([...seg.matchAll(SOURCE_ARN_VALUE)].map((m) => m[1]).join('\n'), p),
       source: owner.address,
       estimated: true,
     }));
