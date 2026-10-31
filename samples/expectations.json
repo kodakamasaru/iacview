@@ -352,5 +352,16 @@
         "aws_globalaccelerator_accelerator.main -> module.app.aws_lb.this"
       ]
     }
+  },
+  "module-output/.": {
+    "iam": {
+      "edges": ["aws_sns_topic.events -> aws_sqs_queue.jobs", "aws_sqs_queue.extra -> aws_sqs_queue.audit"]
+    }
+  },
+  "module-output-applied/.": {
+    "iam": {
+      "edges": ["aws_sns_topic.events -> aws_sqs_queue.jobs"],
+      "absent": ["aws_sqs_queue.extra -> aws_sqs_queue.audit"]
+    }
   }
 }

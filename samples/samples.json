@@ -272,6 +272,27 @@
       ]
     },
     {
+      "id": "module-output",
+      "title": "合成サンプル: module の map の出力をキーで引く参照と、呼び出し元をみなすリソースポリシー（未適用）",
+      "local": "samples/module-output",
+      "stacks": [
+        {
+          "dir": "."
+        }
+      ]
+    },
+    {
+      "id": "module-output-applied",
+      "title": "合成サンプル: module-output を moto に適用したもの",
+      "local": "samples/module-output",
+      "stacks": [
+        {
+          "dir": ".",
+          "settle": true
+        }
+      ]
+    },
+    {
       "id": "minimal",
       "title": "合成サンプル: 最小（S3 1 つ）",
       "local": "samples/minimal",
