@@ -29,8 +29,8 @@ IaC → 抽出器 → 正本 → 評価器 → 表示器
 
 ## 確認の仕方
 
-- `npm run check`（テストとビルド）。コミット時にも pre-commit が `npm test` を実行する
-- 層の境界は `model/pipeline.test.mjs` が検査する。落ちたらテストを緩めず、コードを正しい層に移す
-- テストを緩めるのは、層の定義そのものを変えるとユーザーが決めたときだけ
+- `npm run check`（lint、テスト、ビルド）。コミット時にも pre-commit が lint とテストを実行する
+- 層の依存は `biome.json` の `noRestrictedImports`、判定の語彙は `biome/*.grit` が検査する。落ちたらルールを緩めず、コードを正しい層に移す
+- ルールを緩めるのは、層の定義そのものを変えるとユーザーが決めたときだけ
 - 見た目の主張は、スクリーンショットと描画された座標で確かめる。DOM にテキストがあるだけでは「見える」とは言わない
 - `samples/` の期待値は `samples/expectations.json`。plan が無いと skip になるので、skip は検証済みではない

@@ -11,7 +11,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "prepare": "git config core.hooksPath .githooks",
-    "check": "npm test && npm run build",
+    "lint": "biome lint",
+    "check": "npm run lint && npm test && npm run build",
     "test": "node --test 'model/**/*.test.mjs' 'viewer/src/*.test.js' 'scripts/*.test.mjs'",
     "record": "node scripts/record-demo.mjs",
     "icons": "node scripts/copy-icons.mjs",
@@ -23,6 +24,7 @@
     "elkjs": "^0.12.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.4",
     "@playwright/test": "^1.64.1",
     "aws-icons": "^3.3.0",
     "vite": "^6.4.4"

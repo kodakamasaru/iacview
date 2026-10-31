@@ -1,0 +1,8 @@
+language js
+
+// 動的 import は noRestrictedImports の対象外なので、層の境界をすり抜けないように禁止する
+JsImportCallExpression() as $hit where {
+  $filename <: r".*/(?:model|viewer/src)/.*",
+  $filename <: not r".*\.test\..*",
+    register_diagnostic(span=$hit, message="層の境界を検査できないので、動的 import は使わない")
+}
