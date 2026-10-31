@@ -3,15 +3,15 @@
 // plan 時点で値が決まらないもの（jsonencode の中で ARN を参照しているコンテナ定義など）は、ソースの HCL から拾う。
 import { refsOf, refsOfType, referencing, valueAt, UNKNOWN, resourcesOfType, stripIndex, withManagedTwins } from './plan.mjs';
 
-const PENDING = 'apply 時に決定';
+const PENDING = '未確定';
 
-/** @typedef {{ label: string, value: string, pending?: boolean }} Setting */
+/** @typedef {{ label: string, value: string, items?: string[], pending?: boolean }} Setting */
 
 function fmt(value, suffix = '') {
   if (value === UNKNOWN) return { value: PENDING, pending: true };
   if (value == null || value === '') return null;
   if (typeof value === 'boolean') return { value: value ? '有効' : '無効' };
-  if (Array.isArray(value)) return value.length ? { value: value.join(', ') } : null;
+  if (Array.isArray(value)) return value.length ? { value: value.join(', '), items: value } : null;
   return { value: `${value}${suffix}` };
 }
 
@@ -53,6 +53,8 @@ export function envFromSource(code) {
   return [...code.matchAll(re)].map(([, name, kind, ref]) => ({ name, ref, secret: kind === 'valueFrom' }));
 }
 
+const envText = (e) => `${e.name} = ${e.ref}`;
+
 function firstMatch(code, re) {
   return code.match(re)?.[1];
 }
@@ -73,7 +75,7 @@ function natGateway(r, ctx) {
       ['配置サブネット', stripPrefix(sv.tags?.Name, ctx.prefix)],
       ['AZ', sv.availability_zone],
       ['接続タイプ', valueAt(r, 'connectivity_type')],
-      ['冗長性', allNat.length === 1 ? 'NAT Gateway は 1 つだけ（AZ 障害時は外向き通信が止まる）' : `${allNat.length} 個`],
+      ['冗長性', allNat.length === 1 ? '単一 AZ' : `${allNat.length} 個`],
     ]),
   };
 }
@@ -142,8 +144,8 @@ function ecsService(r, ctx) {
       ['CPU / メモリ', vcpu != null ? `${vcpu} vCPU / ${memGb} GB${arch ? `（${arch}）` : ''}` : null],
       ['イメージ', firstMatch(code, /image\s*=\s*"([^"]+)"/) ?? UNKNOWN],
       ['コンテナポート', firstMatch(code, /containerPort\s*=\s*(\d+)/)],
-      ['環境変数', env.filter((e) => !e.secret).map((e) => e.name)],
-      ['シークレット', env.filter((e) => e.secret).map((e) => e.name)],
+      ['環境変数', env.filter((e) => !e.secret).map(envText)],
+      ['シークレット', env.filter((e) => e.secret).map(envText)],
       ['ヘルスチェック', healthCheckText(tg)],
       ['猶予期間', valueAt(r, 'health_check_grace_period_seconds'), '秒'],
       ['パブリック IP', r.values.network_configuration?.[0]?.assign_public_ip],
@@ -157,7 +159,7 @@ function ecsService(r, ctx) {
 function lambdaFunction(r, ctx) {
   const v = r.values;
   const esm = referencing(ctx.index, r.address, 'aws_lambda_event_source_mapping')[0];
-  const envNames = Object.keys(v.environment?.[0]?.variables ?? {});
+  const envPairs = Object.entries(v.environment?.[0]?.variables ?? {}).map(([name, value]) => `${name} = ${value}`);
   const envFallback = [...codeOf(ctx.sources, r.address).matchAll(/^\s*([A-Z0-9_]+)\s*=/gm)].map((m) => m[1]);
   const arch = v.architectures?.[0];
   return {
@@ -168,7 +170,7 @@ function lambdaFunction(r, ctx) {
       ['メモリ', valueAt(r, 'memory_size'), ' MB'],
       ['タイムアウト', valueAt(r, 'timeout'), '秒'],
       ['X-Ray', v.tracing_config?.[0]?.mode === 'Active' ? '有効' : null],
-      ['環境変数', envNames.length ? envNames : envFallback],
+      ['環境変数', envPairs.length ? envPairs : envFallback],
       ['トリガー', esm ? `SQS（バッチ ${esm.values.batch_size}件 / 最大 ${esm.values.maximum_batching_window_in_seconds ?? 0}秒待ち）` : null],
       ['同時実行の上限', esm?.values.scaling_config?.[0]?.maximum_concurrency],
       ['部分失敗の報告', esm?.values.function_response_types?.includes('ReportBatchItemFailures') ? '有効' : null],
@@ -221,11 +223,11 @@ function s3Bucket(r, ctx) {
   const notify = referencing(index, r.address, 'aws_s3_bucket_notification')[0]?.values;
   const sseLabel = { 'aws:kms': 'SSE-KMS', AES256: 'SSE-S3' }[sse] ?? sse ?? 'SSE-S3（既定）';
   return {
-    summary: [sseLabel, versioning === 'Enabled' ? 'バージョニング' : null, allBlocked ? '公開ブロック' : '⚠ 公開ブロックなし'].filter(Boolean).join(' · '),
+    summary: [sseLabel, versioning === 'Enabled' ? 'バージョニング' : null, allBlocked ? '公開ブロック' : '公開ブロックなし'].filter(Boolean).join(' · '),
     settings: rows([
       ['暗号化', sseLabel],
       ['バージョニング', versioning === 'Enabled' ? '有効' : '無効'],
-      ['パブリックアクセス', allBlocked ? 'すべてブロック' : 'ブロック設定なし（要確認）'],
+      ['パブリックアクセス', allBlocked ? 'すべてブロック' : 'ブロックなし'],
       ['ライフサイクル', lifecycle.map((l) => l.id)],
       ['イベント通知', (notify?.queue ?? []).map((q) => `${q.events.join(', ')}${q.filter_prefix ? `（${q.filter_prefix}）` : ''} → SQS`)],
     ]),

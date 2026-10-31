@@ -38,14 +38,14 @@ const isAdmin = (grant) => grant.service === '*' && grant.access !== 'read';
 export const adminAccess = Object.freeze({
   id: 'admin-access',
   severity: 'error',
-  check: (f) => grantFindings(f, broadGrants(f).filter(isAdmin), (g) => `AWS 全体を操作できる権限があります（${g.label}）`),
+  check: (f) => grantFindings(f, broadGrants(f).filter(isAdmin), (g) => `AWS 全体への権限（${g.label}）`),
 });
 
 export const broadAccess = Object.freeze({
   id: 'broad-access',
   severity: 'warning',
   check: (f) =>
-    grantFindings(f, broadGrants(f).filter((g) => !isAdmin(g)), (g) => `${g.service === '*' ? 'AWS 全体' : g.service} の全リソースに許可があります（${g.label}）`),
+    grantFindings(f, broadGrants(f).filter((g) => !isAdmin(g)), (g) => `${g.service === '*' ? 'AWS 全体' : g.service} の全リソース許可（${g.label}）`),
 });
 
 export const publicDatabase = Object.freeze({
@@ -56,8 +56,8 @@ export const publicDatabase = Object.freeze({
     return [...DATABASE_TYPES].flatMap((type) => f.resourcesOfType(type)).flatMap((r) => {
       const inPublicSubnet = f.out('in-subnet', r.id).some((s) => isPublic.has(s.to));
       if (!inPublicSubnet && r.attrs?.publicly_accessible !== true) return [];
-      const reason = inPublicSubnet ? 'public サブネットに置かれています' : '外部公開の設定になっています';
-      return [{ target: r.id, message: `データベースが${reason}`, evidence: [{ text: 'データベース', address: r.id }] }];
+      const reason = inPublicSubnet ? 'public サブネットの DB' : '外部公開の DB';
+      return [{ target: r.id, message: reason, evidence: [{ text: 'データベース', address: r.id }] }];
     });
   },
 });
@@ -81,7 +81,7 @@ export const openIngress = Object.freeze({
         (usersOfSg.get(r.to) ?? [])
           // 公開が役割のリソースが、待ち受ける 1 ポートだけを開くのは正常。それ以外はポートに関係なく指摘する
           .filter((user) => !(PUBLIC_ENTRY_TYPES.has(f.typeOf(user.from)) && isSinglePort(r.detail.ports)))
-          .map((user) => ({ target: user.from, message: `${portText(r.detail.ports)} がインターネット全体に開いています`, evidence: r.evidence })),
+          .map((user) => ({ target: user.from, message: `${portText(r.detail.ports)} インターネット公開`, evidence: r.evidence })),
       );
   },
 });

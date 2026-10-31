@@ -24,6 +24,7 @@ function resourceNode(r, prefix) {
     category,
     attrs: r.attrs,
     related: r.related,
+    uses: r.uses,
   };
 }
 
@@ -51,7 +52,7 @@ function disambiguate(nodes, f) {
 }
 
 const EMPTY_REASON = Object.freeze({
-  network: 'VPC 内のリソースなし（VPC は別スタックの可能性）',
+  network: 'VPC 内のリソースなし',
   iam: 'IAM ロール・リソースベースポリシーなし',
   data: '依存なし',
 });
@@ -192,6 +193,7 @@ export function deriveModel(facts, findings = []) {
     meta: { prefix, region, generatedFrom: facts.meta.generatedFrom, terraformVersion: facts.meta.terraformVersion },
     nodes: [...nodes, ...extraNodes],
     sources: facts.sources,
+    configs: facts.configs ?? {},
     findings,
     views: Object.fromEntries(Object.entries({ ...views, unified }).map(([name, v]) => [name, withAccounts(v)])),
   };

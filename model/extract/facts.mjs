@@ -6,7 +6,7 @@
 // facts = {
 //   schema: 'infralens.facts/1',
 //   meta:      { region, accounts, prefix, generatedFrom, terraformVersion },
-//   resources: [{ id, type, mode, name, modulePath, node, displayName, values, iamService, region?, account?, summary?, settings?, attrs?, related? }],
+//   resources: [{ id, type, mode, name, modulePath, node, displayName, values, iamService, region?, account?, summary?, settings?, attrs?, related?, uses? }],
 //   relations: [{ id, type, from, to, basis, detail, evidence }],
 //   sources:   { [address]: { file, code } },
 // }
@@ -23,6 +23,7 @@ import { indexPlan, allRefsOf, refsOfType, resourcesOfType, sensitiveStrings } f
 import { maskLiterals } from './source.mjs';
 import { displayName, isNodeResource, commonPrefix } from '../catalog.mjs';
 import { settingsOf } from './settings.mjs';
+import { configOf, maskText } from './config.mjs';
 import { policyContext } from './policy.mjs';
 import { iamServiceOf } from './arn.mjs';
 import { explicitFlows } from './wiring.mjs';
@@ -120,7 +121,7 @@ function sgRelations(index) {
 
 function iamRelations(index, ctx) {
   const assume = roleBindings(index).map((b) =>
-    relation({ type: 'assume', from: b.compute, to: b.role, detail: { as: b.as }, evidence: [{ text: `${b.as}として指定`, address: b.evidence }] }),
+    relation({ type: 'assume', from: b.compute, to: b.role, detail: { as: b.as }, evidence: [{ text: b.as, address: b.evidence }] }),
   );
   const permissions = rolePermissions(index, ctx).map((p) =>
     relation({
@@ -193,7 +194,7 @@ function relatedResources(address, index) {
   const others = [...index.values()].filter((r) => r.address !== address && !isNodeResource(r));
   const referencing = others.filter((r) => allRefsOf(r.expressions, index).includes(address));
   const referenced = allRefsOf(index.get(address).expressions, index).filter((a) => !isNodeResource(index.get(a)));
-  return [...new Set([...referenced, ...referencing.map((r) => r.address)])];
+  return { uses: [...new Set(referenced)], related: [...new Set([...referenced, ...referencing.map((r) => r.address)])] };
 }
 
 /** 導出で使う値だけを残す（名前・CIDR・AZ・Tier タグ・LB の種類・NAT として使う EC2 か） */
@@ -210,7 +211,13 @@ function factValues(v) {
   return Object.fromEntries(Object.entries(picked).filter(([, x]) => x !== undefined));
 }
 
-function resourceFact(r, { index, ctx, sources, prefix, isNode, plan }) {
+/** 主要な設定には環境変数の値も入るので、別のリソースで sensitive になっている文字列を伏せる */
+function maskSetting(setting, secrets) {
+  const value = maskText(setting.value, secrets);
+  return { ...setting, value, ...(setting.items ? { items: setting.items.map((item) => maskText(item, secrets)) } : {}) };
+}
+
+function resourceFact(r, { index, ctx, sources, prefix, isNode, plan, secrets }) {
   const region = resourceRegion(r, plan);
   const account = providerAccount(plan, r.providerKey);
   const base = {
@@ -229,7 +236,7 @@ function resourceFact(r, { index, ctx, sources, prefix, isNode, plan }) {
   if (!isNode) return base;
   const extra = r.type === 'aws_iam_role' ? { trustedBy: trustedBy(r, index, ctx) } : {};
   const { summary, settings } = settingsOf(r, { index, sources, prefix, ...extra });
-  return { ...base, summary, settings, attrs: { ...primitiveAttrs(r.values), ...extra }, related: relatedResources(r.address, index) };
+  return { ...base, summary, settings: settings.map((s) => maskSetting(s, secrets)), attrs: { ...primitiveAttrs(r.values), ...extra }, ...relatedResources(r.address, index) };
 }
 
 /** provider の region。定数ならそれ、変数ならその値 */
@@ -317,7 +324,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const mentioned = new Set(relations.flatMap((r) => [r.from, r.to]));
   const resources = [...index.values()]
     .filter((r) => nodeIds.has(r.address) || mentioned.has(r.address) || (r.mode === 'managed' && STRUCTURAL_TYPES.has(r.type)))
-    .map((r) => resourceFact(r, { index, ctx, sources, prefix, isNode: nodeIds.has(r.address), plan }));
+    .map((r) => resourceFact(r, { index, ctx, sources, prefix, isNode: nodeIds.has(r.address), plan, secrets }));
 
   return {
     schema: FACTS_SCHEMA,
@@ -325,5 +332,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
     resources,
     relations,
     sources,
+    // 図にノードが無いリソースも詳細を開けるよう、すべてのリソースの設定を持つ
+    configs: Object.fromEntries([...index.values()].map((r) => [r.address, { type: r.type, name: displayName(r), config: configOf(r, secrets), refs: allRefsOf(r.expressions, index) }])),
   };
 }

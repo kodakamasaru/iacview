@@ -224,7 +224,7 @@ function eachValuesFor(cfg, scope, key, locals, localMapLiterals, moduleMapLiter
 export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}, localMaps = {}, localMapLiterals = {}, moduleMapLiterals = {}, indexTemplates = {}, indirectIndexes = {}, inlineForEach = {}, dynamicGuards = {} } = {}) {
   const rootConfig = plan?.configuration?.root_module;
   if (!rootConfig || typeof rootConfig !== 'object') {
-    throw new Error('configuration.root_module が見つかりません。terraform show -json の出力を渡してください');
+    throw new Error('configuration.root_module なし（terraform show -json の出力が必要）');
   }
 
   const changes = new Map((plan.resource_changes ?? []).map((r) => [r.address, r]));

@@ -193,6 +193,22 @@ test('sensitive な値がコード片にリテラルで書かれていても伏�
   assert.match(model.sources['aws_ssm_parameter.p'].code, /type {2}= "SecureString"/);
 });
 
+test('sensitive な文字列が別の値の途中に入っていても、設定の表示には出さない', () => {
+  const arn = 'arn:aws:states:ap-northeast-1:043210987654:stateMachine:x';
+  const plan = makePlan({
+    root: { resources: [cfg('aws_ssm_parameter.p', 'aws_ssm_parameter'), cfg('aws_lambda_function.f', 'aws_lambda_function')] },
+    planned: [
+      val('aws_ssm_parameter.p', 'aws_ssm_parameter', { name: 'p', value: '043210987654' }, { sensitive_values: { value: true } }),
+      val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', environment: [{ variables: { TARGET: arn } }] }),
+    ],
+  });
+  const model = buildModel(plan);
+  const fn = model.nodes.find((n) => n.id === 'aws_lambda_function.f');
+  assert.ok(!JSON.stringify(fn.settings).includes('043210987654'));
+  assert.ok(!JSON.stringify(model.configs[fn.id]).includes('043210987654'));
+  assert.deepEqual(fn.settings.find((s) => s.label === '環境変数').items, ['TARGET = arn:aws:states:ap-northeast-1:********:stateMachine:x']);
+});
+
 // ---------- ARN とポリシー ----------
 
 const res = (address, type, values) => ({ address, type, values, unknown: {}, expressions: {} });

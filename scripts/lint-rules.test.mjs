@@ -39,6 +39,15 @@ const VIOLATIONS = [
   ['表示器で重大度を決める', 'model/derive/x.mjs', "export const f = { severity: 'error' };\n"],
   ['抽出器で重大度を決める', 'model/extract/x.mjs', "export const f = { severity: 'warning' };\n"],
   ['表示器で警告のカテゴリを付ける', 'model/derive/x.mjs', "export const f = { category: 'warning' };\n"],
+  // 過去に指摘された文言
+  ['文言が敬体', 'model/evaluate/x.mjs', "export const m = 'AWS 全体を操作できる権限があります';\n"],
+  ['文言が敬体（テンプレート）', 'model/evaluate/x.mjs', 'export const m = (p) => `${p} がインターネット全体に開いています`;\n'],
+  ['文言が動詞の終止形', 'viewer/src/x.js', "export const m = '入ってくる';\n"],
+  ['文言が動詞の終止形（出ていく）', 'viewer/src/x.js', "export const m = '出ていく';\n"],
+  ['括弧の中が文', 'model/extract/x.mjs', "export const m = 'NAT（AZ 障害時は外向き通信が止まる）';\n"],
+  ['文言が疑問', 'viewer/src/x.js', "export const m = 'なぜつながるか';\n"],
+  ['文言に句点', 'viewer/src/x.js', "export const m = '許可なし。';\n"],
+  ['文言が長い説明', 'viewer/src/x.js', "export const m = 'plan で未確定 → ソースの名前・ARN から呼び出し先を推定';\n"],
 ];
 
 for (const [name, path, code] of VIOLATIONS) {
@@ -53,6 +62,12 @@ const ALLOWED = [
   ['評価器が重大度を決める', 'model/evaluate/x.mjs', "export const f = { severity: 'error' };\n"],
   ['コメントに判定の語彙を書く', 'viewer/src/x.js', '// ⚠ は評価器の出力を描くだけ\nexport const a = 1;\n'],
   ['ビューアが指摘の重大度を読む', 'viewer/src/x.js', "export const isError = (x) => x.severity === 'error';\n"],
+  ['操作の動詞は文言に使える', 'viewer/src/x.js', "export const m = ['畳む', '開く', 'すべて開く'];\n"],
+  ['体言止めの文言', 'viewer/src/x.js', "export const m = ['許可なし', 'public サブネットの DB', '全リソース許可'];\n"],
+  ['件数の前の「ほか」', 'viewer/src/x.js', 'export const m = (n) => `ほか ${n} 件`;\n'],
+  ['英語の属性名は長さに数えない', 'model/extract/x.mjs', "export const m = 'Firehose の processing_configuration_of_the_stream';\n"],
+  ['長い名詞', 'model/extract/x.mjs', "export const m = 'ロググループのサブスクリプションフィルター';\n"],
+  ['コメントは文でよい', 'viewer/src/x.js', '// なぜこうするかを書く。\nexport const a = 1;\n'],
 ];
 
 for (const [name, path, code] of ALLOWED) {

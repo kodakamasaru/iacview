@@ -50,7 +50,7 @@
         },
         {
           "label": "エンドポイント",
-          "value": "apply 時に決定",
+          "value": "未確定",
           "pending": true
         }
       ],
@@ -75,6 +75,8 @@
         "max_allocated_storage": 200,
         "monitoring_interval": 0,
         "multi_az": true,
+        "password": "(sensitive)",
+        "password_wo": "(sensitive)",
         "performance_insights_enabled": true,
         "storage_encrypted": true,
         "storage_type": "gp3",
@@ -84,6 +86,10 @@
         "aws_db_subnet_group.main",
         "aws_security_group.db",
         "aws_ecs_task_definition.api"
+      ],
+      "uses": [
+        "aws_db_subnet_group.main",
+        "aws_security_group.db"
       ]
     },
     {
@@ -127,7 +133,8 @@
         "data.aws_iam_policy_document.api_task",
         "data.aws_iam_policy_document.thumbnail",
         "aws_ecs_task_definition.api"
-      ]
+      ],
+      "uses": []
     },
     {
       "id": "aws_ecs_service.api",
@@ -157,11 +164,20 @@
         },
         {
           "label": "環境変数",
-          "value": "UPLOAD_BUCKET, THUMBNAIL_BUCKET, PHOTOS_TABLE, DB_HOST"
+          "value": "UPLOAD_BUCKET = aws_s3_bucket.uploads.bucket, THUMBNAIL_BUCKET = aws_s3_bucket.thumbnails.bucket, PHOTOS_TABLE = aws_dynamodb_table.photos.name, DB_HOST = aws_db_instance.main.address",
+          "items": [
+            "UPLOAD_BUCKET = aws_s3_bucket.uploads.bucket",
+            "THUMBNAIL_BUCKET = aws_s3_bucket.thumbnails.bucket",
+            "PHOTOS_TABLE = aws_dynamodb_table.photos.name",
+            "DB_HOST = aws_db_instance.main.address"
+          ]
         },
         {
           "label": "シークレット",
-          "value": "DB_PASSWORD"
+          "value": "DB_PASSWORD = aws_secretsmanager_secret.db.arn",
+          "items": [
+            "DB_PASSWORD = aws_secretsmanager_secret.db.arn"
+          ]
         },
         {
           "label": "ヘルスチェック",
@@ -211,6 +227,14 @@
         "aws_subnet.app_a",
         "aws_subnet.app_c",
         "aws_ecs_task_definition.api"
+      ],
+      "uses": [
+        "aws_ecs_cluster.main",
+        "aws_lb_target_group.api",
+        "aws_security_group.api",
+        "aws_subnet.app_a",
+        "aws_subnet.app_c",
+        "aws_ecs_task_definition.api"
       ]
     },
     {
@@ -221,7 +245,10 @@
       "settings": [
         {
           "label": "信頼するサービス",
-          "value": "ecs-tasks.amazonaws.com"
+          "value": "ecs-tasks.amazonaws.com",
+          "items": [
+            "ecs-tasks.amazonaws.com"
+          ]
         },
         {
           "label": "インラインポリシー",
@@ -248,6 +275,9 @@
         "data.aws_iam_policy_document.ecs_tasks_assume",
         "aws_ecs_task_definition.api",
         "aws_iam_role_policy.api_exec"
+      ],
+      "uses": [
+        "data.aws_iam_policy_document.ecs_tasks_assume"
       ]
     },
     {
@@ -258,7 +288,10 @@
       "settings": [
         {
           "label": "信頼するサービス",
-          "value": "ecs-tasks.amazonaws.com"
+          "value": "ecs-tasks.amazonaws.com",
+          "items": [
+            "ecs-tasks.amazonaws.com"
+          ]
         },
         {
           "label": "インラインポリシー",
@@ -285,6 +318,9 @@
         "data.aws_iam_policy_document.ecs_tasks_assume",
         "aws_ecs_task_definition.api",
         "aws_iam_role_policy.api_task"
+      ],
+      "uses": [
+        "data.aws_iam_policy_document.ecs_tasks_assume"
       ]
     },
     {
@@ -295,7 +331,10 @@
       "settings": [
         {
           "label": "信頼するサービス",
-          "value": "lambda.amazonaws.com"
+          "value": "lambda.amazonaws.com",
+          "items": [
+            "lambda.amazonaws.com"
+          ]
         },
         {
           "label": "インラインポリシー",
@@ -321,6 +360,9 @@
       "related": [
         "data.aws_iam_policy_document.lambda_assume",
         "aws_iam_role_policy.thumbnail"
+      ],
+      "uses": [
+        "data.aws_iam_policy_document.lambda_assume"
       ]
     },
     {
@@ -336,7 +378,8 @@
       "attrs": {},
       "related": [
         "aws_route_table.public"
-      ]
+      ],
+      "uses": []
     },
     {
       "id": "aws_lambda_function.thumbnail",
@@ -366,7 +409,12 @@
         },
         {
           "label": "環境変数",
-          "value": "DEST_BUCKET, PHOTOS_TABLE, SOURCE_BUCKET"
+          "value": "DEST_BUCKET = photo-share-thumbnails, PHOTOS_TABLE = photo-share-photos, SOURCE_BUCKET = photo-share-uploads",
+          "items": [
+            "DEST_BUCKET = photo-share-thumbnails",
+            "PHOTOS_TABLE = photo-share-photos",
+            "SOURCE_BUCKET = photo-share-uploads"
+          ]
         },
         {
           "label": "トリガー",
@@ -396,7 +444,8 @@
       },
       "related": [
         "aws_lambda_event_source_mapping.uploaded"
-      ]
+      ],
+      "uses": []
     },
     {
       "id": "aws_lb.public",
@@ -454,6 +503,11 @@
         "aws_subnet.public_c",
         "aws_lb_listener.http",
         "aws_lb_listener.https"
+      ],
+      "uses": [
+        "aws_security_group.alb",
+        "aws_subnet.public_a",
+        "aws_subnet.public_c"
       ]
     },
     {
@@ -476,7 +530,7 @@
         },
         {
           "label": "冗長性",
-          "value": "NAT Gateway は 1 つだけ（AZ 障害時は外向き通信が止まる）"
+          "value": "単一 AZ"
         }
       ],
       "kind": "NAT Gateway",
@@ -490,6 +544,10 @@
         "aws_eip.nat",
         "aws_subnet.public_a",
         "aws_route_table.app"
+      ],
+      "uses": [
+        "aws_eip.nat",
+        "aws_subnet.public_a"
       ]
     },
     {
@@ -512,7 +570,10 @@
         },
         {
           "label": "ライフサイクル",
-          "value": "expire-old-versions"
+          "value": "expire-old-versions",
+          "items": [
+            "expire-old-versions"
+          ]
         }
       ],
       "kind": "S3",
@@ -529,7 +590,8 @@
         "aws_s3_bucket_lifecycle_configuration.thumbnails",
         "aws_s3_bucket_public_access_block.thumbnails",
         "aws_s3_bucket_server_side_encryption_configuration.thumbnails"
-      ]
+      ],
+      "uses": []
     },
     {
       "id": "aws_s3_bucket.uploads",
@@ -551,7 +613,10 @@
         },
         {
           "label": "イベント通知",
-          "value": "s3:ObjectCreated:*（originals/） → SQS"
+          "value": "s3:ObjectCreated:*（originals/） → SQS",
+          "items": [
+            "s3:ObjectCreated:*（originals/） → SQS"
+          ]
         }
       ],
       "kind": "S3",
@@ -570,7 +635,8 @@
         "aws_s3_bucket_public_access_block.uploads",
         "aws_s3_bucket_server_side_encryption_configuration.uploads",
         "aws_s3_bucket_versioning.uploads"
-      ]
+      ],
+      "uses": []
     },
     {
       "id": "aws_secretsmanager_secret.db",
@@ -598,7 +664,8 @@
       "related": [
         "data.aws_iam_policy_document.api_exec",
         "aws_ecs_task_definition.api"
-      ]
+      ],
+      "uses": []
     },
     {
       "id": "aws_sqs_queue.uploaded",
@@ -651,7 +718,8 @@
         "aws_lambda_event_source_mapping.uploaded",
         "aws_s3_bucket_notification.uploads",
         "aws_sqs_queue_policy.uploaded"
-      ]
+      ],
+      "uses": []
     },
     {
       "id": "aws_sqs_queue.uploaded_dlq",
@@ -692,7 +760,8 @@
         "receive_wait_time_seconds": 0,
         "visibility_timeout_seconds": 30
       },
-      "related": []
+      "related": [],
+      "uses": []
     },
     {
       "id": "aws_vpc.main",
@@ -736,7 +805,8 @@
         "aws_subnet.db_c",
         "aws_subnet.public_a",
         "aws_subnet.public_c"
-      ]
+      ],
+      "uses": []
     },
     {
       "id": "region:ap-northeast-1",
@@ -1167,6 +1237,2532 @@
       "code": "resource \"aws_lambda_event_source_mapping\" \"uploaded\" {\n  event_source_arn                   = aws_sqs_queue.uploaded.arn\n  function_name                      = aws_lambda_function.thumbnail.arn\n  batch_size                         = 10\n  maximum_batching_window_in_seconds = 5\n  function_response_types            = [\"ReportBatchItemFailures\"]\n  scaling_config {\n    maximum_concurrency = 20\n  }\n}"
     }
   },
+  "configs": {
+    "data.aws_iam_policy_document.api_exec": {
+      "type": "aws_iam_policy_document",
+      "name": "api_exec",
+      "config": [
+        {
+          "key": "statement",
+          "children": [
+            {
+              "key": "actions",
+              "value": "secretsmanager:GetSecretValue"
+            },
+            {
+              "key": "resources",
+              "children": [
+                {
+                  "key": "1",
+                  "value": "aws_secretsmanager_secret.db.arn",
+                  "pending": true
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "refs": [
+        "aws_secretsmanager_secret.db"
+      ]
+    },
+    "data.aws_iam_policy_document.api_task": {
+      "type": "aws_iam_policy_document",
+      "name": "api_task",
+      "config": [
+        {
+          "key": "statement",
+          "children": [
+            {
+              "key": "1",
+              "children": [
+                {
+                  "key": "actions",
+                  "value": "s3:PutObject"
+                },
+                {
+                  "key": "resources",
+                  "children": [
+                    {
+                      "key": "1",
+                      "value": "aws_s3_bucket.uploads.arn",
+                      "pending": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "2",
+              "children": [
+                {
+                  "key": "actions",
+                  "value": "dynamodb:GetItem, dynamodb:Query"
+                },
+                {
+                  "key": "resources",
+                  "children": [
+                    {
+                      "key": "1",
+                      "value": "aws_dynamodb_table.photos.arn",
+                      "pending": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "3",
+              "children": [
+                {
+                  "key": "actions",
+                  "value": "s3:GetObject"
+                },
+                {
+                  "key": "resources",
+                  "children": [
+                    {
+                      "key": "1",
+                      "value": "aws_s3_bucket.thumbnails.arn",
+                      "pending": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "refs": [
+        "aws_s3_bucket.uploads",
+        "aws_dynamodb_table.photos",
+        "aws_s3_bucket.thumbnails"
+      ]
+    },
+    "data.aws_iam_policy_document.thumbnail": {
+      "type": "aws_iam_policy_document",
+      "name": "thumbnail",
+      "config": [
+        {
+          "key": "statement",
+          "children": [
+            {
+              "key": "1",
+              "children": [
+                {
+                  "key": "actions",
+                  "value": "sqs:DeleteMessage, sqs:GetQueueAttributes, sqs:ReceiveMessage"
+                },
+                {
+                  "key": "resources",
+                  "children": [
+                    {
+                      "key": "1",
+                      "value": "aws_sqs_queue.uploaded.arn",
+                      "pending": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "2",
+              "children": [
+                {
+                  "key": "actions",
+                  "value": "s3:GetObject"
+                },
+                {
+                  "key": "resources",
+                  "children": [
+                    {
+                      "key": "1",
+                      "value": "aws_s3_bucket.uploads.arn",
+                      "pending": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "3",
+              "children": [
+                {
+                  "key": "actions",
+                  "value": "s3:PutObject"
+                },
+                {
+                  "key": "resources",
+                  "children": [
+                    {
+                      "key": "1",
+                      "value": "aws_s3_bucket.thumbnails.arn",
+                      "pending": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "4",
+              "children": [
+                {
+                  "key": "actions",
+                  "value": "dynamodb:PutItem, dynamodb:UpdateItem"
+                },
+                {
+                  "key": "resources",
+                  "children": [
+                    {
+                      "key": "1",
+                      "value": "aws_dynamodb_table.photos.arn",
+                      "pending": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "refs": [
+        "aws_sqs_queue.uploaded",
+        "aws_s3_bucket.uploads",
+        "aws_s3_bucket.thumbnails",
+        "aws_dynamodb_table.photos"
+      ]
+    },
+    "data.aws_iam_policy_document.uploaded_queue": {
+      "type": "aws_iam_policy_document",
+      "name": "uploaded_queue",
+      "config": [
+        {
+          "key": "statement",
+          "children": [
+            {
+              "key": "actions",
+              "value": "sqs:SendMessage"
+            },
+            {
+              "key": "condition",
+              "children": [
+                {
+                  "key": "test",
+                  "value": "ArnEquals"
+                },
+                {
+                  "key": "values",
+                  "children": [
+                    {
+                      "key": "1",
+                      "value": "aws_s3_bucket.uploads.arn",
+                      "pending": true
+                    }
+                  ]
+                },
+                {
+                  "key": "variable",
+                  "value": "aws:SourceArn"
+                }
+              ]
+            },
+            {
+              "key": "principals",
+              "children": [
+                {
+                  "key": "identifiers",
+                  "value": "s3.amazonaws.com"
+                },
+                {
+                  "key": "type",
+                  "value": "Service"
+                }
+              ]
+            },
+            {
+              "key": "resources",
+              "children": [
+                {
+                  "key": "1",
+                  "value": "aws_sqs_queue.uploaded.arn",
+                  "pending": true
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "refs": [
+        "aws_s3_bucket.uploads",
+        "aws_sqs_queue.uploaded"
+      ]
+    },
+    "aws_cloudwatch_log_group.api": {
+      "type": "aws_cloudwatch_log_group",
+      "name": "/ecs/photo-share-api",
+      "config": [
+        {
+          "key": "name",
+          "value": "/ecs/photo-share-api"
+        },
+        {
+          "key": "retention_in_days",
+          "value": "30"
+        }
+      ],
+      "refs": []
+    },
+    "aws_db_instance.main": {
+      "type": "aws_db_instance",
+      "name": "photo-share-db",
+      "config": [
+        {
+          "key": "allocated_storage",
+          "value": "50"
+        },
+        {
+          "key": "auto_minor_version_upgrade",
+          "value": "true"
+        },
+        {
+          "key": "backup_retention_period",
+          "value": "7"
+        },
+        {
+          "key": "copy_tags_to_snapshot",
+          "value": "false"
+        },
+        {
+          "key": "db_name",
+          "value": "photo"
+        },
+        {
+          "key": "db_subnet_group_name",
+          "value": "photo-share-db"
+        },
+        {
+          "key": "dedicated_log_volume",
+          "value": "false"
+        },
+        {
+          "key": "delete_automated_backups",
+          "value": "true"
+        },
+        {
+          "key": "deletion_protection",
+          "value": "true"
+        },
+        {
+          "key": "engine",
+          "value": "postgres"
+        },
+        {
+          "key": "engine_version",
+          "value": "16.4"
+        },
+        {
+          "key": "final_snapshot_identifier",
+          "value": "photo-share-db-final"
+        },
+        {
+          "key": "identifier",
+          "value": "photo-share-db"
+        },
+        {
+          "key": "instance_class",
+          "value": "db.t4g.medium"
+        },
+        {
+          "key": "manage_master_user_password",
+          "value": "true"
+        },
+        {
+          "key": "max_allocated_storage",
+          "value": "200"
+        },
+        {
+          "key": "monitoring_interval",
+          "value": "0"
+        },
+        {
+          "key": "multi_az",
+          "value": "true"
+        },
+        {
+          "key": "password",
+          "value": "(sensitive)"
+        },
+        {
+          "key": "password_wo",
+          "value": "(sensitive)"
+        },
+        {
+          "key": "performance_insights_enabled",
+          "value": "true"
+        },
+        {
+          "key": "publicly_accessible",
+          "value": "false"
+        },
+        {
+          "key": "storage_encrypted",
+          "value": "true"
+        },
+        {
+          "key": "storage_type",
+          "value": "gp3"
+        },
+        {
+          "key": "username",
+          "value": "app"
+        },
+        {
+          "key": "vpc_security_group_ids",
+          "value": "aws_security_group.db.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_db_subnet_group.main",
+        "aws_security_group.db"
+      ]
+    },
+    "aws_db_subnet_group.main": {
+      "type": "aws_db_subnet_group",
+      "name": "photo-share-db",
+      "config": [
+        {
+          "key": "description",
+          "value": "Managed by Terraform"
+        },
+        {
+          "key": "name",
+          "value": "photo-share-db"
+        },
+        {
+          "key": "subnet_ids",
+          "value": "aws_subnet.db_a.id, aws_subnet.db_c.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_subnet.db_a",
+        "aws_subnet.db_c"
+      ]
+    },
+    "aws_dynamodb_table.photos": {
+      "type": "aws_dynamodb_table",
+      "name": "photo-share-photos",
+      "config": [
+        {
+          "key": "attribute",
+          "children": [
+            {
+              "key": "name",
+              "value": "photo_id"
+            },
+            {
+              "key": "type",
+              "value": "S"
+            }
+          ]
+        },
+        {
+          "key": "billing_mode",
+          "value": "PAY_PER_REQUEST"
+        },
+        {
+          "key": "deletion_protection_enabled",
+          "value": "true"
+        },
+        {
+          "key": "hash_key",
+          "value": "photo_id"
+        },
+        {
+          "key": "name",
+          "value": "photo-share-photos"
+        },
+        {
+          "key": "point_in_time_recovery",
+          "children": [
+            {
+              "key": "enabled",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "key": "server_side_encryption",
+          "children": [
+            {
+              "key": "enabled",
+              "value": "true"
+            }
+          ]
+        }
+      ],
+      "refs": []
+    },
+    "aws_ecs_cluster.main": {
+      "type": "aws_ecs_cluster",
+      "name": "photo-share-cluster",
+      "config": [
+        {
+          "key": "name",
+          "value": "photo-share-cluster"
+        },
+        {
+          "key": "setting",
+          "children": [
+            {
+              "key": "name",
+              "value": "containerInsights"
+            },
+            {
+              "key": "value",
+              "value": "enabled"
+            }
+          ]
+        }
+      ],
+      "refs": []
+    },
+    "aws_ecs_service.api": {
+      "type": "aws_ecs_service",
+      "name": "photo-share-api",
+      "config": [
+        {
+          "key": "availability_zone_rebalancing",
+          "value": "DISABLED"
+        },
+        {
+          "key": "cluster",
+          "value": "aws_ecs_cluster.main.id",
+          "pending": true
+        },
+        {
+          "key": "deployment_circuit_breaker",
+          "children": [
+            {
+              "key": "enable",
+              "value": "true"
+            },
+            {
+              "key": "rollback",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "key": "deployment_maximum_percent",
+          "value": "200"
+        },
+        {
+          "key": "deployment_minimum_healthy_percent",
+          "value": "100"
+        },
+        {
+          "key": "desired_count",
+          "value": "2"
+        },
+        {
+          "key": "enable_ecs_managed_tags",
+          "value": "false"
+        },
+        {
+          "key": "enable_execute_command",
+          "value": "true"
+        },
+        {
+          "key": "health_check_grace_period_seconds",
+          "value": "30"
+        },
+        {
+          "key": "launch_type",
+          "value": "FARGATE"
+        },
+        {
+          "key": "load_balancer",
+          "children": [
+            {
+              "key": "container_name",
+              "value": "api"
+            },
+            {
+              "key": "container_port",
+              "value": "8080"
+            },
+            {
+              "key": "target_group_arn",
+              "value": "aws_lb_target_group.api.arn",
+              "pending": true
+            }
+          ]
+        },
+        {
+          "key": "name",
+          "value": "photo-share-api"
+        },
+        {
+          "key": "network_configuration",
+          "children": [
+            {
+              "key": "assign_public_ip",
+              "value": "false"
+            },
+            {
+              "key": "security_groups",
+              "value": "aws_security_group.api.id",
+              "pending": true
+            },
+            {
+              "key": "subnets",
+              "value": "aws_subnet.app_a.id, aws_subnet.app_c.id",
+              "pending": true
+            }
+          ]
+        },
+        {
+          "key": "platform_version",
+          "value": "1.4.0"
+        },
+        {
+          "key": "scheduling_strategy",
+          "value": "REPLICA"
+        },
+        {
+          "key": "task_definition",
+          "value": "aws_ecs_task_definition.api.arn",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_ecs_cluster.main",
+        "aws_lb_target_group.api",
+        "aws_security_group.api",
+        "aws_subnet.app_a",
+        "aws_subnet.app_c",
+        "aws_ecs_task_definition.api"
+      ]
+    },
+    "aws_ecs_task_definition.api": {
+      "type": "aws_ecs_task_definition",
+      "name": "photo-share-api",
+      "config": [
+        {
+          "key": "container_definitions",
+          "value": "aws_s3_bucket.uploads.bucket, aws_s3_bucket.thumbnails.bucket, aws_dynamodb_table.photos.name, aws_db_instance.main.address, aws_secretsmanager_secret.db.arn, aws_cloudwatch_log_group.api.name",
+          "pending": true
+        },
+        {
+          "key": "cpu",
+          "value": "512"
+        },
+        {
+          "key": "execution_role_arn",
+          "value": "aws_iam_role.api_exec.arn",
+          "pending": true
+        },
+        {
+          "key": "family",
+          "value": "photo-share-api"
+        },
+        {
+          "key": "memory",
+          "value": "1024"
+        },
+        {
+          "key": "network_mode",
+          "value": "awsvpc"
+        },
+        {
+          "key": "requires_compatibilities",
+          "value": "FARGATE"
+        },
+        {
+          "key": "runtime_platform",
+          "children": [
+            {
+              "key": "cpu_architecture",
+              "value": "ARM64"
+            },
+            {
+              "key": "operating_system_family",
+              "value": "LINUX"
+            }
+          ]
+        },
+        {
+          "key": "task_role_arn",
+          "value": "aws_iam_role.api_task.arn",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_s3_bucket.uploads",
+        "aws_s3_bucket.thumbnails",
+        "aws_dynamodb_table.photos",
+        "aws_db_instance.main",
+        "aws_secretsmanager_secret.db",
+        "aws_cloudwatch_log_group.api",
+        "aws_iam_role.api_exec",
+        "aws_iam_role.api_task"
+      ]
+    },
+    "aws_eip.nat": {
+      "type": "aws_eip",
+      "name": "nat",
+      "config": [
+        {
+          "key": "domain",
+          "value": "vpc"
+        }
+      ],
+      "refs": []
+    },
+    "aws_iam_role.api_exec": {
+      "type": "aws_iam_role",
+      "name": "photo-share-api-exec",
+      "config": [
+        {
+          "key": "assume_role_policy",
+          "children": [
+            {
+              "key": "Statement",
+              "children": [
+                {
+                  "key": "Action",
+                  "value": "sts:AssumeRole"
+                },
+                {
+                  "key": "Effect",
+                  "value": "Allow"
+                },
+                {
+                  "key": "Principal",
+                  "children": [
+                    {
+                      "key": "Service",
+                      "value": "ecs-tasks.amazonaws.com"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "Version",
+              "value": "2012-10-17"
+            }
+          ]
+        },
+        {
+          "key": "max_session_duration",
+          "value": "3600"
+        },
+        {
+          "key": "name",
+          "value": "photo-share-api-exec"
+        },
+        {
+          "key": "path",
+          "value": "/"
+        }
+      ],
+      "refs": [
+        "data.aws_iam_policy_document.ecs_tasks_assume"
+      ]
+    },
+    "aws_iam_role.api_task": {
+      "type": "aws_iam_role",
+      "name": "photo-share-api-task",
+      "config": [
+        {
+          "key": "assume_role_policy",
+          "children": [
+            {
+              "key": "Statement",
+              "children": [
+                {
+                  "key": "Action",
+                  "value": "sts:AssumeRole"
+                },
+                {
+                  "key": "Effect",
+                  "value": "Allow"
+                },
+                {
+                  "key": "Principal",
+                  "children": [
+                    {
+                      "key": "Service",
+                      "value": "ecs-tasks.amazonaws.com"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "Version",
+              "value": "2012-10-17"
+            }
+          ]
+        },
+        {
+          "key": "max_session_duration",
+          "value": "3600"
+        },
+        {
+          "key": "name",
+          "value": "photo-share-api-task"
+        },
+        {
+          "key": "path",
+          "value": "/"
+        }
+      ],
+      "refs": [
+        "data.aws_iam_policy_document.ecs_tasks_assume"
+      ]
+    },
+    "aws_iam_role.thumbnail": {
+      "type": "aws_iam_role",
+      "name": "photo-share-thumbnail",
+      "config": [
+        {
+          "key": "assume_role_policy",
+          "children": [
+            {
+              "key": "Statement",
+              "children": [
+                {
+                  "key": "Action",
+                  "value": "sts:AssumeRole"
+                },
+                {
+                  "key": "Effect",
+                  "value": "Allow"
+                },
+                {
+                  "key": "Principal",
+                  "children": [
+                    {
+                      "key": "Service",
+                      "value": "lambda.amazonaws.com"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "Version",
+              "value": "2012-10-17"
+            }
+          ]
+        },
+        {
+          "key": "max_session_duration",
+          "value": "3600"
+        },
+        {
+          "key": "name",
+          "value": "photo-share-thumbnail"
+        },
+        {
+          "key": "path",
+          "value": "/"
+        }
+      ],
+      "refs": [
+        "data.aws_iam_policy_document.lambda_assume"
+      ]
+    },
+    "aws_iam_role_policy.api_exec": {
+      "type": "aws_iam_role_policy",
+      "name": "api_exec",
+      "config": [
+        {
+          "key": "policy",
+          "value": "data.aws_iam_policy_document.api_exec.json",
+          "pending": true
+        },
+        {
+          "key": "role",
+          "value": "aws_iam_role.api_exec.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "data.aws_iam_policy_document.api_exec",
+        "aws_iam_role.api_exec"
+      ]
+    },
+    "aws_iam_role_policy.api_task": {
+      "type": "aws_iam_role_policy",
+      "name": "api_task",
+      "config": [
+        {
+          "key": "policy",
+          "value": "data.aws_iam_policy_document.api_task.json",
+          "pending": true
+        },
+        {
+          "key": "role",
+          "value": "aws_iam_role.api_task.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "data.aws_iam_policy_document.api_task",
+        "aws_iam_role.api_task"
+      ]
+    },
+    "aws_iam_role_policy.thumbnail": {
+      "type": "aws_iam_role_policy",
+      "name": "thumbnail",
+      "config": [
+        {
+          "key": "policy",
+          "value": "data.aws_iam_policy_document.thumbnail.json",
+          "pending": true
+        },
+        {
+          "key": "role",
+          "value": "aws_iam_role.thumbnail.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "data.aws_iam_policy_document.thumbnail",
+        "aws_iam_role.thumbnail"
+      ]
+    },
+    "aws_internet_gateway.main": {
+      "type": "aws_internet_gateway",
+      "name": "photo-share-igw",
+      "config": [
+        {
+          "key": "tags",
+          "children": [
+            {
+              "key": "Name",
+              "value": "photo-share-igw"
+            }
+          ]
+        },
+        {
+          "key": "vpc_id",
+          "value": "aws_vpc.main.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_vpc.main"
+      ]
+    },
+    "aws_lambda_event_source_mapping.uploaded": {
+      "type": "aws_lambda_event_source_mapping",
+      "name": "uploaded",
+      "config": [
+        {
+          "key": "batch_size",
+          "value": "10"
+        },
+        {
+          "key": "enabled",
+          "value": "true"
+        },
+        {
+          "key": "event_source_arn",
+          "value": "aws_sqs_queue.uploaded.arn",
+          "pending": true
+        },
+        {
+          "key": "function_name",
+          "value": "aws_lambda_function.thumbnail.arn",
+          "pending": true
+        },
+        {
+          "key": "function_response_types",
+          "value": "ReportBatchItemFailures"
+        },
+        {
+          "key": "maximum_batching_window_in_seconds",
+          "value": "5"
+        },
+        {
+          "key": "scaling_config",
+          "children": [
+            {
+              "key": "maximum_concurrency",
+              "value": "20"
+            }
+          ]
+        }
+      ],
+      "refs": [
+        "aws_sqs_queue.uploaded",
+        "aws_lambda_function.thumbnail"
+      ]
+    },
+    "aws_lambda_function.thumbnail": {
+      "type": "aws_lambda_function",
+      "name": "photo-share-thumbnail",
+      "config": [
+        {
+          "key": "architectures",
+          "value": "arm64"
+        },
+        {
+          "key": "environment",
+          "children": [
+            {
+              "key": "variables",
+              "children": [
+                {
+                  "key": "DEST_BUCKET",
+                  "value": "photo-share-thumbnails"
+                },
+                {
+                  "key": "PHOTOS_TABLE",
+                  "value": "photo-share-photos"
+                },
+                {
+                  "key": "SOURCE_BUCKET",
+                  "value": "photo-share-uploads"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "function_name",
+          "value": "photo-share-thumbnail"
+        },
+        {
+          "key": "handler",
+          "value": "app.handler"
+        },
+        {
+          "key": "memory_size",
+          "value": "1024"
+        },
+        {
+          "key": "package_type",
+          "value": "Zip"
+        },
+        {
+          "key": "publish",
+          "value": "false"
+        },
+        {
+          "key": "reserved_concurrent_executions",
+          "value": "-1"
+        },
+        {
+          "key": "role",
+          "value": "aws_iam_role.thumbnail.arn",
+          "pending": true
+        },
+        {
+          "key": "runtime",
+          "value": "python3.12"
+        },
+        {
+          "key": "timeout",
+          "value": "60"
+        },
+        {
+          "key": "tracing_config",
+          "children": [
+            {
+              "key": "mode",
+              "value": "Active"
+            }
+          ]
+        }
+      ],
+      "refs": [
+        "aws_s3_bucket.uploads",
+        "aws_s3_bucket.thumbnails",
+        "aws_dynamodb_table.photos",
+        "aws_iam_role.thumbnail"
+      ]
+    },
+    "aws_lb.public": {
+      "type": "aws_lb",
+      "name": "photo-share-alb",
+      "config": [
+        {
+          "key": "client_keep_alive",
+          "value": "3600"
+        },
+        {
+          "key": "desync_mitigation_mode",
+          "value": "defensive"
+        },
+        {
+          "key": "drop_invalid_header_fields",
+          "value": "true"
+        },
+        {
+          "key": "enable_deletion_protection",
+          "value": "true"
+        },
+        {
+          "key": "enable_http2",
+          "value": "true"
+        },
+        {
+          "key": "enable_tls_version_and_cipher_suite_headers",
+          "value": "false"
+        },
+        {
+          "key": "enable_waf_fail_open",
+          "value": "false"
+        },
+        {
+          "key": "enable_xff_client_port",
+          "value": "false"
+        },
+        {
+          "key": "enable_zonal_shift",
+          "value": "false"
+        },
+        {
+          "key": "idle_timeout",
+          "value": "60"
+        },
+        {
+          "key": "internal",
+          "value": "false"
+        },
+        {
+          "key": "load_balancer_type",
+          "value": "application"
+        },
+        {
+          "key": "name",
+          "value": "photo-share-alb"
+        },
+        {
+          "key": "preserve_host_header",
+          "value": "false"
+        },
+        {
+          "key": "security_groups",
+          "value": "aws_security_group.alb.id",
+          "pending": true
+        },
+        {
+          "key": "subnets",
+          "value": "aws_subnet.public_a.id, aws_subnet.public_c.id",
+          "pending": true
+        },
+        {
+          "key": "xff_header_processing_mode",
+          "value": "append"
+        }
+      ],
+      "refs": [
+        "aws_security_group.alb",
+        "aws_subnet.public_a",
+        "aws_subnet.public_c"
+      ]
+    },
+    "aws_lb_listener.http": {
+      "type": "aws_lb_listener",
+      "name": "http",
+      "config": [
+        {
+          "key": "default_action",
+          "children": [
+            {
+              "key": "redirect",
+              "children": [
+                {
+                  "key": "host",
+                  "value": "#{host}"
+                },
+                {
+                  "key": "path",
+                  "value": "/#{path}"
+                },
+                {
+                  "key": "port",
+                  "value": "443"
+                },
+                {
+                  "key": "protocol",
+                  "value": "HTTPS"
+                },
+                {
+                  "key": "query",
+                  "value": "#{query}"
+                },
+                {
+                  "key": "status_code",
+                  "value": "HTTP_301"
+                }
+              ]
+            },
+            {
+              "key": "type",
+              "value": "redirect"
+            }
+          ]
+        },
+        {
+          "key": "load_balancer_arn",
+          "value": "aws_lb.public.arn",
+          "pending": true
+        },
+        {
+          "key": "port",
+          "value": "80"
+        },
+        {
+          "key": "protocol",
+          "value": "HTTP"
+        }
+      ],
+      "refs": [
+        "aws_lb.public"
+      ]
+    },
+    "aws_lb_listener.https": {
+      "type": "aws_lb_listener",
+      "name": "https",
+      "config": [
+        {
+          "key": "certificate_arn",
+          "value": "arn:aws:acm:ap-northeast-1:123456789012:certificate/dummy"
+        },
+        {
+          "key": "default_action",
+          "children": [
+            {
+              "key": "target_group_arn",
+              "value": "aws_lb_target_group.api.arn",
+              "pending": true
+            },
+            {
+              "key": "type",
+              "value": "forward"
+            }
+          ]
+        },
+        {
+          "key": "load_balancer_arn",
+          "value": "aws_lb.public.arn",
+          "pending": true
+        },
+        {
+          "key": "port",
+          "value": "443"
+        },
+        {
+          "key": "protocol",
+          "value": "HTTPS"
+        },
+        {
+          "key": "ssl_policy",
+          "value": "ELBSecurityPolicy-TLS13-1-2-2021-06"
+        }
+      ],
+      "refs": [
+        "aws_lb_target_group.api",
+        "aws_lb.public"
+      ]
+    },
+    "aws_lb_target_group.api": {
+      "type": "aws_lb_target_group",
+      "name": "photo-share-api-tg",
+      "config": [
+        {
+          "key": "deregistration_delay",
+          "value": "30"
+        },
+        {
+          "key": "health_check",
+          "children": [
+            {
+              "key": "enabled",
+              "value": "true"
+            },
+            {
+              "key": "healthy_threshold",
+              "value": "2"
+            },
+            {
+              "key": "interval",
+              "value": "15"
+            },
+            {
+              "key": "matcher",
+              "value": "200"
+            },
+            {
+              "key": "path",
+              "value": "/healthz"
+            },
+            {
+              "key": "port",
+              "value": "traffic-port"
+            },
+            {
+              "key": "protocol",
+              "value": "HTTP"
+            },
+            {
+              "key": "unhealthy_threshold",
+              "value": "3"
+            }
+          ]
+        },
+        {
+          "key": "lambda_multi_value_headers_enabled",
+          "value": "false"
+        },
+        {
+          "key": "name",
+          "value": "photo-share-api-tg"
+        },
+        {
+          "key": "port",
+          "value": "8080"
+        },
+        {
+          "key": "protocol",
+          "value": "HTTP"
+        },
+        {
+          "key": "proxy_protocol_v2",
+          "value": "false"
+        },
+        {
+          "key": "slow_start",
+          "value": "0"
+        },
+        {
+          "key": "target_type",
+          "value": "ip"
+        },
+        {
+          "key": "vpc_id",
+          "value": "aws_vpc.main.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_vpc.main"
+      ]
+    },
+    "aws_nat_gateway.main": {
+      "type": "aws_nat_gateway",
+      "name": "photo-share-nat",
+      "config": [
+        {
+          "key": "allocation_id",
+          "value": "aws_eip.nat.id",
+          "pending": true
+        },
+        {
+          "key": "connectivity_type",
+          "value": "public"
+        },
+        {
+          "key": "subnet_id",
+          "value": "aws_subnet.public_a.id",
+          "pending": true
+        },
+        {
+          "key": "tags",
+          "children": [
+            {
+              "key": "Name",
+              "value": "photo-share-nat"
+            }
+          ]
+        }
+      ],
+      "refs": [
+        "aws_eip.nat",
+        "aws_subnet.public_a"
+      ]
+    },
+    "aws_route_table.app": {
+      "type": "aws_route_table",
+      "name": "photo-share-app-rt",
+      "config": [
+        {
+          "key": "route",
+          "children": [
+            {
+              "key": "cidr_block",
+              "value": "0.0.0.0/0"
+            }
+          ]
+        },
+        {
+          "key": "tags",
+          "children": [
+            {
+              "key": "Name",
+              "value": "photo-share-app-rt"
+            }
+          ]
+        },
+        {
+          "key": "vpc_id",
+          "value": "aws_vpc.main.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_nat_gateway.main",
+        "aws_vpc.main"
+      ]
+    },
+    "aws_route_table.public": {
+      "type": "aws_route_table",
+      "name": "photo-share-public-rt",
+      "config": [
+        {
+          "key": "route",
+          "children": [
+            {
+              "key": "cidr_block",
+              "value": "0.0.0.0/0"
+            }
+          ]
+        },
+        {
+          "key": "tags",
+          "children": [
+            {
+              "key": "Name",
+              "value": "photo-share-public-rt"
+            }
+          ]
+        },
+        {
+          "key": "vpc_id",
+          "value": "aws_vpc.main.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_internet_gateway.main",
+        "aws_vpc.main"
+      ]
+    },
+    "aws_route_table_association.app_a": {
+      "type": "aws_route_table_association",
+      "name": "app_a",
+      "config": [
+        {
+          "key": "route_table_id",
+          "value": "aws_route_table.app.id",
+          "pending": true
+        },
+        {
+          "key": "subnet_id",
+          "value": "aws_subnet.app_a.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_route_table.app",
+        "aws_subnet.app_a"
+      ]
+    },
+    "aws_route_table_association.app_c": {
+      "type": "aws_route_table_association",
+      "name": "app_c",
+      "config": [
+        {
+          "key": "route_table_id",
+          "value": "aws_route_table.app.id",
+          "pending": true
+        },
+        {
+          "key": "subnet_id",
+          "value": "aws_subnet.app_c.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_route_table.app",
+        "aws_subnet.app_c"
+      ]
+    },
+    "aws_route_table_association.public_a": {
+      "type": "aws_route_table_association",
+      "name": "public_a",
+      "config": [
+        {
+          "key": "route_table_id",
+          "value": "aws_route_table.public.id",
+          "pending": true
+        },
+        {
+          "key": "subnet_id",
+          "value": "aws_subnet.public_a.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_route_table.public",
+        "aws_subnet.public_a"
+      ]
+    },
+    "aws_route_table_association.public_c": {
+      "type": "aws_route_table_association",
+      "name": "public_c",
+      "config": [
+        {
+          "key": "route_table_id",
+          "value": "aws_route_table.public.id",
+          "pending": true
+        },
+        {
+          "key": "subnet_id",
+          "value": "aws_subnet.public_c.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_route_table.public",
+        "aws_subnet.public_c"
+      ]
+    },
+    "aws_s3_bucket.thumbnails": {
+      "type": "aws_s3_bucket",
+      "name": "photo-share-thumbnails",
+      "config": [
+        {
+          "key": "bucket",
+          "value": "photo-share-thumbnails"
+        }
+      ],
+      "refs": []
+    },
+    "aws_s3_bucket.uploads": {
+      "type": "aws_s3_bucket",
+      "name": "photo-share-uploads",
+      "config": [
+        {
+          "key": "bucket",
+          "value": "photo-share-uploads"
+        }
+      ],
+      "refs": []
+    },
+    "aws_s3_bucket_lifecycle_configuration.thumbnails": {
+      "type": "aws_s3_bucket_lifecycle_configuration",
+      "name": "thumbnails",
+      "config": [
+        {
+          "key": "bucket",
+          "value": "aws_s3_bucket.thumbnails.id",
+          "pending": true
+        },
+        {
+          "key": "rule",
+          "children": [
+            {
+              "key": "id",
+              "value": "expire-old-versions"
+            },
+            {
+              "key": "noncurrent_version_expiration",
+              "children": [
+                {
+                  "key": "noncurrent_days",
+                  "value": "30"
+                }
+              ]
+            },
+            {
+              "key": "status",
+              "value": "Enabled"
+            }
+          ]
+        },
+        {
+          "key": "transition_default_minimum_object_size",
+          "value": "all_storage_classes_128K"
+        }
+      ],
+      "refs": [
+        "aws_s3_bucket.thumbnails"
+      ]
+    },
+    "aws_s3_bucket_notification.uploads": {
+      "type": "aws_s3_bucket_notification",
+      "name": "uploads",
+      "config": [
+        {
+          "key": "bucket",
+          "value": "aws_s3_bucket.uploads.id",
+          "pending": true
+        },
+        {
+          "key": "eventbridge",
+          "value": "false"
+        },
+        {
+          "key": "queue",
+          "children": [
+            {
+              "key": "events",
+              "value": "s3:ObjectCreated:*"
+            },
+            {
+              "key": "filter_prefix",
+              "value": "originals/"
+            },
+            {
+              "key": "queue_arn",
+              "value": "aws_sqs_queue.uploaded.arn",
+              "pending": true
+            }
+          ]
+        }
+      ],
+      "refs": [
+        "aws_s3_bucket.uploads",
+        "aws_sqs_queue.uploaded"
+      ]
+    },
+    "aws_s3_bucket_public_access_block.thumbnails": {
+      "type": "aws_s3_bucket_public_access_block",
+      "name": "thumbnails",
+      "config": [
+        {
+          "key": "block_public_acls",
+          "value": "true"
+        },
+        {
+          "key": "block_public_policy",
+          "value": "true"
+        },
+        {
+          "key": "bucket",
+          "value": "aws_s3_bucket.thumbnails.id",
+          "pending": true
+        },
+        {
+          "key": "ignore_public_acls",
+          "value": "true"
+        },
+        {
+          "key": "restrict_public_buckets",
+          "value": "true"
+        }
+      ],
+      "refs": [
+        "aws_s3_bucket.thumbnails"
+      ]
+    },
+    "aws_s3_bucket_public_access_block.uploads": {
+      "type": "aws_s3_bucket_public_access_block",
+      "name": "uploads",
+      "config": [
+        {
+          "key": "block_public_acls",
+          "value": "true"
+        },
+        {
+          "key": "block_public_policy",
+          "value": "true"
+        },
+        {
+          "key": "bucket",
+          "value": "aws_s3_bucket.uploads.id",
+          "pending": true
+        },
+        {
+          "key": "ignore_public_acls",
+          "value": "true"
+        },
+        {
+          "key": "restrict_public_buckets",
+          "value": "true"
+        }
+      ],
+      "refs": [
+        "aws_s3_bucket.uploads"
+      ]
+    },
+    "aws_s3_bucket_server_side_encryption_configuration.thumbnails": {
+      "type": "aws_s3_bucket_server_side_encryption_configuration",
+      "name": "thumbnails",
+      "config": [
+        {
+          "key": "bucket",
+          "value": "aws_s3_bucket.thumbnails.id",
+          "pending": true
+        },
+        {
+          "key": "rule",
+          "children": [
+            {
+              "key": "apply_server_side_encryption_by_default",
+              "children": [
+                {
+                  "key": "sse_algorithm",
+                  "value": "AES256"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "refs": [
+        "aws_s3_bucket.thumbnails"
+      ]
+    },
+    "aws_s3_bucket_server_side_encryption_configuration.uploads": {
+      "type": "aws_s3_bucket_server_side_encryption_configuration",
+      "name": "uploads",
+      "config": [
+        {
+          "key": "bucket",
+          "value": "aws_s3_bucket.uploads.id",
+          "pending": true
+        },
+        {
+          "key": "rule",
+          "children": [
+            {
+              "key": "apply_server_side_encryption_by_default",
+              "children": [
+                {
+                  "key": "sse_algorithm",
+                  "value": "aws:kms"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "refs": [
+        "aws_s3_bucket.uploads"
+      ]
+    },
+    "aws_s3_bucket_versioning.uploads": {
+      "type": "aws_s3_bucket_versioning",
+      "name": "uploads",
+      "config": [
+        {
+          "key": "bucket",
+          "value": "aws_s3_bucket.uploads.id",
+          "pending": true
+        },
+        {
+          "key": "versioning_configuration",
+          "children": [
+            {
+              "key": "status",
+              "value": "Enabled"
+            }
+          ]
+        }
+      ],
+      "refs": [
+        "aws_s3_bucket.uploads"
+      ]
+    },
+    "aws_secretsmanager_secret.db": {
+      "type": "aws_secretsmanager_secret",
+      "name": "photo-share/db-password",
+      "config": [
+        {
+          "key": "name",
+          "value": "photo-share/db-password"
+        },
+        {
+          "key": "recovery_window_in_days",
+          "value": "7"
+        }
+      ],
+      "refs": []
+    },
+    "aws_security_group.alb": {
+      "type": "aws_security_group",
+      "name": "photo-share-alb-sg",
+      "config": [
+        {
+          "key": "description",
+          "value": "Managed by Terraform"
+        },
+        {
+          "key": "name",
+          "value": "photo-share-alb-sg"
+        },
+        {
+          "key": "vpc_id",
+          "value": "aws_vpc.main.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_vpc.main"
+      ]
+    },
+    "aws_security_group.api": {
+      "type": "aws_security_group",
+      "name": "photo-share-api-sg",
+      "config": [
+        {
+          "key": "description",
+          "value": "Managed by Terraform"
+        },
+        {
+          "key": "name",
+          "value": "photo-share-api-sg"
+        },
+        {
+          "key": "vpc_id",
+          "value": "aws_vpc.main.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_vpc.main"
+      ]
+    },
+    "aws_security_group.db": {
+      "type": "aws_security_group",
+      "name": "photo-share-db-sg",
+      "config": [
+        {
+          "key": "description",
+          "value": "Managed by Terraform"
+        },
+        {
+          "key": "name",
+          "value": "photo-share-db-sg"
+        },
+        {
+          "key": "vpc_id",
+          "value": "aws_vpc.main.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_vpc.main"
+      ]
+    },
+    "aws_sqs_queue.uploaded": {
+      "type": "aws_sqs_queue",
+      "name": "photo-share-uploaded",
+      "config": [
+        {
+          "key": "content_based_deduplication",
+          "value": "false"
+        },
+        {
+          "key": "delay_seconds",
+          "value": "0"
+        },
+        {
+          "key": "fifo_queue",
+          "value": "false"
+        },
+        {
+          "key": "kms_data_key_reuse_period_seconds",
+          "value": "0"
+        },
+        {
+          "key": "max_message_size",
+          "value": "262144"
+        },
+        {
+          "key": "message_retention_seconds",
+          "value": "345600"
+        },
+        {
+          "key": "name",
+          "value": "photo-share-uploaded"
+        },
+        {
+          "key": "receive_wait_time_seconds",
+          "value": "20"
+        },
+        {
+          "key": "redrive_policy",
+          "value": "aws_sqs_queue.uploaded_dlq.arn",
+          "pending": true
+        },
+        {
+          "key": "sqs_managed_sse_enabled",
+          "value": "true"
+        },
+        {
+          "key": "visibility_timeout_seconds",
+          "value": "360"
+        }
+      ],
+      "refs": [
+        "aws_sqs_queue.uploaded_dlq"
+      ]
+    },
+    "aws_sqs_queue.uploaded_dlq": {
+      "type": "aws_sqs_queue",
+      "name": "photo-share-uploaded-dlq",
+      "config": [
+        {
+          "key": "content_based_deduplication",
+          "value": "false"
+        },
+        {
+          "key": "delay_seconds",
+          "value": "0"
+        },
+        {
+          "key": "fifo_queue",
+          "value": "false"
+        },
+        {
+          "key": "max_message_size",
+          "value": "262144"
+        },
+        {
+          "key": "message_retention_seconds",
+          "value": "1209600"
+        },
+        {
+          "key": "name",
+          "value": "photo-share-uploaded-dlq"
+        },
+        {
+          "key": "receive_wait_time_seconds",
+          "value": "0"
+        },
+        {
+          "key": "visibility_timeout_seconds",
+          "value": "30"
+        }
+      ],
+      "refs": []
+    },
+    "aws_sqs_queue_policy.uploaded": {
+      "type": "aws_sqs_queue_policy",
+      "name": "uploaded",
+      "config": [
+        {
+          "key": "policy",
+          "value": "data.aws_iam_policy_document.uploaded_queue.json",
+          "pending": true
+        },
+        {
+          "key": "queue_url",
+          "value": "aws_sqs_queue.uploaded.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "data.aws_iam_policy_document.uploaded_queue",
+        "aws_sqs_queue.uploaded"
+      ]
+    },
+    "aws_subnet.app_a": {
+      "type": "aws_subnet",
+      "name": "photo-share-app-a",
+      "config": [
+        {
+          "key": "assign_ipv6_address_on_creation",
+          "value": "false"
+        },
+        {
+          "key": "availability_zone",
+          "value": "ap-northeast-1a"
+        },
+        {
+          "key": "cidr_block",
+          "value": "10.0.10.0/24"
+        },
+        {
+          "key": "enable_dns64",
+          "value": "false"
+        },
+        {
+          "key": "enable_resource_name_dns_a_record_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "enable_resource_name_dns_aaaa_record_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "ipv6_native",
+          "value": "false"
+        },
+        {
+          "key": "map_public_ip_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "tags",
+          "children": [
+            {
+              "key": "Name",
+              "value": "photo-share-app-a"
+            },
+            {
+              "key": "Tier",
+              "value": "app"
+            }
+          ]
+        },
+        {
+          "key": "vpc_id",
+          "value": "aws_vpc.main.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_vpc.main"
+      ]
+    },
+    "aws_subnet.app_c": {
+      "type": "aws_subnet",
+      "name": "photo-share-app-c",
+      "config": [
+        {
+          "key": "assign_ipv6_address_on_creation",
+          "value": "false"
+        },
+        {
+          "key": "availability_zone",
+          "value": "ap-northeast-1c"
+        },
+        {
+          "key": "cidr_block",
+          "value": "10.0.11.0/24"
+        },
+        {
+          "key": "enable_dns64",
+          "value": "false"
+        },
+        {
+          "key": "enable_resource_name_dns_a_record_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "enable_resource_name_dns_aaaa_record_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "ipv6_native",
+          "value": "false"
+        },
+        {
+          "key": "map_public_ip_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "tags",
+          "children": [
+            {
+              "key": "Name",
+              "value": "photo-share-app-c"
+            },
+            {
+              "key": "Tier",
+              "value": "app"
+            }
+          ]
+        },
+        {
+          "key": "vpc_id",
+          "value": "aws_vpc.main.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_vpc.main"
+      ]
+    },
+    "aws_subnet.db_a": {
+      "type": "aws_subnet",
+      "name": "photo-share-db-a",
+      "config": [
+        {
+          "key": "assign_ipv6_address_on_creation",
+          "value": "false"
+        },
+        {
+          "key": "availability_zone",
+          "value": "ap-northeast-1a"
+        },
+        {
+          "key": "cidr_block",
+          "value": "10.0.20.0/24"
+        },
+        {
+          "key": "enable_dns64",
+          "value": "false"
+        },
+        {
+          "key": "enable_resource_name_dns_a_record_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "enable_resource_name_dns_aaaa_record_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "ipv6_native",
+          "value": "false"
+        },
+        {
+          "key": "map_public_ip_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "tags",
+          "children": [
+            {
+              "key": "Name",
+              "value": "photo-share-db-a"
+            },
+            {
+              "key": "Tier",
+              "value": "db"
+            }
+          ]
+        },
+        {
+          "key": "vpc_id",
+          "value": "aws_vpc.main.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_vpc.main"
+      ]
+    },
+    "aws_subnet.db_c": {
+      "type": "aws_subnet",
+      "name": "photo-share-db-c",
+      "config": [
+        {
+          "key": "assign_ipv6_address_on_creation",
+          "value": "false"
+        },
+        {
+          "key": "availability_zone",
+          "value": "ap-northeast-1c"
+        },
+        {
+          "key": "cidr_block",
+          "value": "10.0.21.0/24"
+        },
+        {
+          "key": "enable_dns64",
+          "value": "false"
+        },
+        {
+          "key": "enable_resource_name_dns_a_record_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "enable_resource_name_dns_aaaa_record_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "ipv6_native",
+          "value": "false"
+        },
+        {
+          "key": "map_public_ip_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "tags",
+          "children": [
+            {
+              "key": "Name",
+              "value": "photo-share-db-c"
+            },
+            {
+              "key": "Tier",
+              "value": "db"
+            }
+          ]
+        },
+        {
+          "key": "vpc_id",
+          "value": "aws_vpc.main.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_vpc.main"
+      ]
+    },
+    "aws_subnet.public_a": {
+      "type": "aws_subnet",
+      "name": "photo-share-public-a",
+      "config": [
+        {
+          "key": "assign_ipv6_address_on_creation",
+          "value": "false"
+        },
+        {
+          "key": "availability_zone",
+          "value": "ap-northeast-1a"
+        },
+        {
+          "key": "cidr_block",
+          "value": "10.0.0.0/24"
+        },
+        {
+          "key": "enable_dns64",
+          "value": "false"
+        },
+        {
+          "key": "enable_resource_name_dns_a_record_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "enable_resource_name_dns_aaaa_record_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "ipv6_native",
+          "value": "false"
+        },
+        {
+          "key": "map_public_ip_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "tags",
+          "children": [
+            {
+              "key": "Name",
+              "value": "photo-share-public-a"
+            },
+            {
+              "key": "Tier",
+              "value": "public"
+            }
+          ]
+        },
+        {
+          "key": "vpc_id",
+          "value": "aws_vpc.main.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_vpc.main"
+      ]
+    },
+    "aws_subnet.public_c": {
+      "type": "aws_subnet",
+      "name": "photo-share-public-c",
+      "config": [
+        {
+          "key": "assign_ipv6_address_on_creation",
+          "value": "false"
+        },
+        {
+          "key": "availability_zone",
+          "value": "ap-northeast-1c"
+        },
+        {
+          "key": "cidr_block",
+          "value": "10.0.1.0/24"
+        },
+        {
+          "key": "enable_dns64",
+          "value": "false"
+        },
+        {
+          "key": "enable_resource_name_dns_a_record_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "enable_resource_name_dns_aaaa_record_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "ipv6_native",
+          "value": "false"
+        },
+        {
+          "key": "map_public_ip_on_launch",
+          "value": "false"
+        },
+        {
+          "key": "tags",
+          "children": [
+            {
+              "key": "Name",
+              "value": "photo-share-public-c"
+            },
+            {
+              "key": "Tier",
+              "value": "public"
+            }
+          ]
+        },
+        {
+          "key": "vpc_id",
+          "value": "aws_vpc.main.id",
+          "pending": true
+        }
+      ],
+      "refs": [
+        "aws_vpc.main"
+      ]
+    },
+    "aws_vpc.main": {
+      "type": "aws_vpc",
+      "name": "photo-share-vpc",
+      "config": [
+        {
+          "key": "cidr_block",
+          "value": "10.0.0.0/16"
+        },
+        {
+          "key": "enable_dns_hostnames",
+          "value": "true"
+        },
+        {
+          "key": "enable_dns_support",
+          "value": "true"
+        },
+        {
+          "key": "instance_tenancy",
+          "value": "default"
+        },
+        {
+          "key": "tags",
+          "children": [
+            {
+              "key": "Name",
+              "value": "photo-share-vpc"
+            }
+          ]
+        }
+      ],
+      "refs": []
+    },
+    "aws_vpc_security_group_ingress_rule.alb_http": {
+      "type": "aws_vpc_security_group_ingress_rule",
+      "name": "alb_http",
+      "config": [
+        {
+          "key": "cidr_ipv4",
+          "value": "0.0.0.0/0"
+        },
+        {
+          "key": "from_port",
+          "value": "80"
+        },
+        {
+          "key": "ip_protocol",
+          "value": "tcp"
+        },
+        {
+          "key": "security_group_id",
+          "value": "aws_security_group.alb.id",
+          "pending": true
+        },
+        {
+          "key": "to_port",
+          "value": "80"
+        }
+      ],
+      "refs": [
+        "aws_security_group.alb"
+      ]
+    },
+    "aws_vpc_security_group_ingress_rule.alb_https": {
+      "type": "aws_vpc_security_group_ingress_rule",
+      "name": "alb_https",
+      "config": [
+        {
+          "key": "cidr_ipv4",
+          "value": "0.0.0.0/0"
+        },
+        {
+          "key": "from_port",
+          "value": "443"
+        },
+        {
+          "key": "ip_protocol",
+          "value": "tcp"
+        },
+        {
+          "key": "security_group_id",
+          "value": "aws_security_group.alb.id",
+          "pending": true
+        },
+        {
+          "key": "to_port",
+          "value": "443"
+        }
+      ],
+      "refs": [
+        "aws_security_group.alb"
+      ]
+    },
+    "aws_vpc_security_group_ingress_rule.api_from_alb": {
+      "type": "aws_vpc_security_group_ingress_rule",
+      "name": "api_from_alb",
+      "config": [
+        {
+          "key": "from_port",
+          "value": "8080"
+        },
+        {
+          "key": "ip_protocol",
+          "value": "tcp"
+        },
+        {
+          "key": "referenced_security_group_id",
+          "value": "aws_security_group.alb.id",
+          "pending": true
+        },
+        {
+          "key": "security_group_id",
+          "value": "aws_security_group.api.id",
+          "pending": true
+        },
+        {
+          "key": "to_port",
+          "value": "8080"
+        }
+      ],
+      "refs": [
+        "aws_security_group.alb",
+        "aws_security_group.api"
+      ]
+    },
+    "aws_vpc_security_group_ingress_rule.db_from_api": {
+      "type": "aws_vpc_security_group_ingress_rule",
+      "name": "db_from_api",
+      "config": [
+        {
+          "key": "from_port",
+          "value": "5432"
+        },
+        {
+          "key": "ip_protocol",
+          "value": "tcp"
+        },
+        {
+          "key": "referenced_security_group_id",
+          "value": "aws_security_group.api.id",
+          "pending": true
+        },
+        {
+          "key": "security_group_id",
+          "value": "aws_security_group.db.id",
+          "pending": true
+        },
+        {
+          "key": "to_port",
+          "value": "5432"
+        }
+      ],
+      "refs": [
+        "aws_security_group.api",
+        "aws_security_group.db"
+      ]
+    },
+    "data.aws_iam_policy_document.ecs_tasks_assume": {
+      "type": "aws_iam_policy_document",
+      "name": "ecs_tasks_assume",
+      "config": [
+        {
+          "key": "id",
+          "value": "1077804475"
+        },
+        {
+          "key": "statement",
+          "children": [
+            {
+              "key": "actions",
+              "value": "sts:AssumeRole"
+            },
+            {
+              "key": "effect",
+              "value": "Allow"
+            },
+            {
+              "key": "principals",
+              "children": [
+                {
+                  "key": "identifiers",
+                  "value": "ecs-tasks.amazonaws.com"
+                },
+                {
+                  "key": "type",
+                  "value": "Service"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "version",
+          "value": "2012-10-17"
+        }
+      ],
+      "refs": []
+    },
+    "data.aws_iam_policy_document.lambda_assume": {
+      "type": "aws_iam_policy_document",
+      "name": "lambda_assume",
+      "config": [
+        {
+          "key": "id",
+          "value": "2690255455"
+        },
+        {
+          "key": "statement",
+          "children": [
+            {
+              "key": "actions",
+              "value": "sts:AssumeRole"
+            },
+            {
+              "key": "effect",
+              "value": "Allow"
+            },
+            {
+              "key": "principals",
+              "children": [
+                {
+                  "key": "identifiers",
+                  "value": "lambda.amazonaws.com"
+                },
+                {
+                  "key": "type",
+                  "value": "Service"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "version",
+          "value": "2012-10-17"
+        }
+      ],
+      "refs": []
+    }
+  },
+  "findings": [],
   "views": {
     "network": {
       "nodes": [
@@ -1374,7 +3970,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "実行ロールとして指定",
+              "text": "実行ロール",
               "address": "aws_lambda_function.thumbnail"
             }
           ],
@@ -1394,7 +3990,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "タスクロールとして指定",
+              "text": "タスクロール",
               "address": "aws_ecs_task_definition.api"
             }
           ],
@@ -1414,7 +4010,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "タスク実行ロールとして指定",
+              "text": "タスク実行ロール",
               "address": "aws_ecs_task_definition.api"
             }
           ],
@@ -1792,7 +4388,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "redrive_policy で DLQ を指定",
+              "text": "redrive_policy",
               "address": "aws_sqs_queue.uploaded"
             }
           ],
@@ -1812,7 +4408,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_ecs_task_definition.api"
             },
             {
@@ -1844,7 +4440,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_ecs_task_definition.api"
             },
             {
@@ -1876,7 +4472,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_ecs_task_definition.api"
             },
             {
@@ -1909,7 +4505,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_ecs_task_definition.api"
             },
             {
@@ -1941,7 +4537,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_lambda_function.thumbnail"
             },
             {
@@ -1973,7 +4569,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_lambda_function.thumbnail"
             },
             {
@@ -2005,7 +4601,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_lambda_function.thumbnail"
             },
             {
@@ -2038,7 +4634,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_ecs_task_definition.api"
             },
             {
@@ -2368,7 +4964,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "redrive_policy で DLQ を指定",
+              "text": "redrive_policy",
               "address": "aws_sqs_queue.uploaded"
             }
           ],
@@ -2389,7 +4985,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_ecs_task_definition.api"
             },
             {
@@ -2422,7 +5018,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_ecs_task_definition.api"
             },
             {
@@ -2455,7 +5051,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_ecs_task_definition.api"
             },
             {
@@ -2489,7 +5085,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_ecs_task_definition.api"
             },
             {
@@ -2522,7 +5118,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_lambda_function.thumbnail"
             },
             {
@@ -2555,7 +5151,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_lambda_function.thumbnail"
             },
             {
@@ -2588,7 +5184,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_lambda_function.thumbnail"
             },
             {
@@ -2622,7 +5218,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "参照（環境変数など）",
+              "text": "参照",
               "address": "aws_ecs_task_definition.api"
             },
             {
@@ -2650,7 +5246,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "タスク実行ロールとして指定",
+              "text": "タスク実行ロール",
               "address": "aws_ecs_task_definition.api"
             },
             {
@@ -2685,7 +5281,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "タスクロールとして指定",
+              "text": "タスクロール",
               "address": "aws_ecs_task_definition.api"
             },
             {
@@ -2720,7 +5316,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "タスクロールとして指定",
+              "text": "タスクロール",
               "address": "aws_ecs_task_definition.api"
             },
             {
@@ -2756,7 +5352,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "タスクロールとして指定",
+              "text": "タスクロール",
               "address": "aws_ecs_task_definition.api"
             },
             {
@@ -2791,7 +5387,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "実行ロールとして指定",
+              "text": "実行ロール",
               "address": "aws_lambda_function.thumbnail"
             },
             {
@@ -2825,7 +5421,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "実行ロールとして指定",
+              "text": "実行ロール",
               "address": "aws_lambda_function.thumbnail"
             },
             {
@@ -2860,7 +5456,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "実行ロールとして指定",
+              "text": "実行ロール",
               "address": "aws_lambda_function.thumbnail"
             },
             {
@@ -2895,7 +5491,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "実行ロールとして指定",
+              "text": "実行ロール",
               "address": "aws_lambda_function.thumbnail"
             },
             {

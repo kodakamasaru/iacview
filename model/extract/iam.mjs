@@ -69,7 +69,7 @@ function policiesOfRole(role, index, ctx) {
       ...managedByData.map((d) => d.values.name ?? managedPolicyName(d.values.arn)),
       ...(managedArn !== UNKNOWN ? [managedPolicyName(managedArn)] : []),
     ].filter(Boolean);
-    return [...custom, ...managedNames.map((name) => ({ managed: name, evidence: { text: 'AWS 管理ポリシーをアタッチ', address: att.address } }))];
+    return [...custom, ...managedNames.map((name) => ({ managed: name, evidence: { text: 'AWS 管理ポリシー', address: att.address } }))];
   });
   const roleInline = { statements: inlinePoliciesOf(role, ctx), evidence: { text: 'ロールの inline_policy', address: role.address } };
   const roleManaged = (role.values.managed_policy_arns ?? []).map(managedPolicyName).filter(Boolean).map((name) => ({ managed: name, evidence: { text: 'managed_policy_arns', address: role.address } }));

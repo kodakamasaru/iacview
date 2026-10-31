@@ -82,7 +82,7 @@ export function projectView(model, viewName, collapsed = new Set(), { focus = nu
         name: n.name,
         type: n.type,
         category: n.category,
-        summary: isCollapsed ? `${counts[id]} 個を折りたたみ中` : n.summary ?? '',
+        summary: isCollapsed ? collapsedSummary(n, counts[id]) : role === 'group' ? (n.summary ?? '') : '',
         ...(role === 'group' ? {} : findingCounts(inside, model.findings)),
         role,
       },
@@ -132,6 +132,12 @@ export function projectView(model, viewName, collapsed = new Set(), { focus = nu
   return [...nodes, ...edgeElements];
 }
 
+/** 畳んだ枠の要約。サービスの枠は名前がすでに個数。リソースの要約は図に出さず、詳細パネルに出す */
+function collapsedSummary(node, count) {
+  const text = `${count} 個`;
+  return node.name === text ? '' : text;
+}
+
 /** レイアウトでキャプションの場所を空けるための文字列（表示は overlay.js が行う） */
 function withCaption(el) {
   const { kind, name, summary, role } = el.data;
@@ -146,6 +152,98 @@ export function connectionsOf(model, viewName, id) {
     incoming: edges.filter((e) => e.target === id),
     outgoing: edges.filter((e) => e.source === id),
   };
+}
+
+/**
+ * つながりを相手ごとに 1 行にまとめる（同じ相手への線は、ネットワーク・依存・IAM のレイヤーごとに別の線になっている）。
+ * 行の中は、同じラベルの線を 1 つにまとめる
+ */
+export function connectionRows(model, viewName, id) {
+  const rows = (edges, otherOf) =>
+    [...Map.groupBy(edges, otherOf)].map(([other, same]) => ({
+      other,
+      edges: same,
+      labels: [...Map.groupBy(same, (e) => e.label)].map(([label, lines]) => ({ label, edges: lines })),
+    }));
+  const { incoming, outgoing } = connectionsOf(model, viewName, id);
+  return { incoming: rows(incoming, (e) => e.source), outgoing: rows(outgoing, (e) => e.target) };
+}
+
+/** 選んだ線と同じ 2 点を結ぶ線。選んだ線を先頭に、種類の違う線と逆向きの線も含める。図でまとめた線は相手が複数になる */
+export function edgesBetween(model, viewName, ids) {
+  const { edges } = model.views[viewName];
+  const pairOf = (e) => [e.source, e.target].sort().join('|');
+  const picked = edges.filter((e) => ids.includes(e.id));
+  const pairs = new Set(picked.map(pairOf));
+  return [...picked, ...edges.filter((e) => pairs.has(pairOf(e)) && !ids.includes(e.id))];
+}
+
+/**
+ * 2 点間の線の要約。行は向き・相手・ラベルごと、根拠は線をまたいで同じリソースを 1 つに。
+ * 図でまとめた線は相手が複数になるので、行に相手（other）を付ける
+ */
+export function edgeSummary(edges) {
+  const [first] = edges;
+  const isForward = (e) => e.source === first.source || e.target === first.target;
+  const forward = edges.filter(isForward);
+  const sources = [...new Set(forward.map((e) => e.source))];
+  const targets = [...new Set(forward.map((e) => e.target))];
+  const otherOf = (e) => {
+    const [from, to] = isForward(e) ? [e.source, e.target] : [e.target, e.source];
+    return targets.length > 1 ? to : sources.length > 1 ? from : null;
+  };
+  const groups = Map.groupBy(edges, (e) => `${isForward(e)}|${otherOf(e)}|${e.label}`);
+  return {
+    sources,
+    targets,
+    lines: [...groups.values()].map((same) => ({ label: same[0].label, reversed: !isForward(same[0]), other: otherOf(same[0]), edges: same })),
+    evidence: [...new Map(edges.flatMap((e) => e.evidence ?? []).map((ev) => [ev.address, ev]).toReversed()).values()].toReversed(),
+  };
+}
+
+/** ロールと、それを使うノード（IAM の視点の assume の線）。構成図には線もノードも無いので関連に出す */
+export function assumeNeighbors(model, id) {
+  const edges = (model.views.iam?.edges ?? []).filter((e) => e.kind === 'assume');
+  return [...new Set(edges.flatMap((e) => (e.source === id ? [e.target] : e.target === id ? [e.source] : [])))];
+}
+
+/**
+ * 図に無いリソースの持ち主。経路によらず、リソースだけで決まる。
+ * 参照を 1 段ずつたどり、このリソースを使うノード（サービスとタスク定義、ロールとその利用者）か、参照先のノードを探す
+ */
+export function ownersOf(model, address) {
+  const nodes = new Set(model.nodes.map((n) => n.id));
+  const usersOf = (id) => [...model.nodes.filter((n) => n.uses?.includes(id)).map((n) => n.id), ...assumeNeighbors(model, id)];
+  const refs = (id) => model.configs?.[id]?.refs ?? [];
+  const referrers = (id) => Object.keys(model.configs ?? {}).filter((other) => refs(other).includes(id));
+  const seen = new Set([address]);
+  for (let frontier = [address]; frontier.length; ) {
+    const users = [...new Set(frontier.flatMap(usersOf))];
+    if (users.length) return users;
+    const next = [...new Set(frontier.flatMap((id) => [...refs(id), ...referrers(id)]))].filter((id) => !seen.has(id));
+    const found = next.filter((id) => nodes.has(id));
+    if (found.length) return found;
+    next.forEach((id) => seen.add(id));
+    frontier = next;
+  }
+  return [];
+}
+
+/** 今の視点で選ぶノード: 自分、なければ持ち主。持ち主も出ていなければ、持ち主の持ち主（ポリシー → ロール → サービス） */
+export function selectableOn(model, viewName, id) {
+  const onView = (x) => model.views[viewName].nodes.includes(x);
+  const seen = new Set();
+  for (let ids = [id]; ids.length; ids = [...new Set(ids.flatMap((x) => ownersOf(model, x)))].filter((x) => !seen.has(x))) {
+    const visible = ids.filter(onView);
+    if (visible.length) return visible;
+    ids.forEach((x) => seen.add(x));
+  }
+  return [];
+}
+
+/** ノードの線がある視点: 今の視点に出ていなければ、出ている視点 */
+export function connectionView(model, viewNames, current, id) {
+  return [current, ...viewNames].find((v) => model.views[v]?.nodes.includes(id)) ?? current;
 }
 
 /** ノードが出てくる視点の一覧 */

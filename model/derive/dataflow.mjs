@@ -93,7 +93,7 @@ function permissionDependencies(f, nodeIds, known, explicitPairs) {
       const { reads, writes } = classifyActions(p.actions);
       const reference = known.get(p.compute).targets.get(p.target);
       const facts = [...p.facts, reference];
-      const evidence = [{ text: '参照（環境変数など）', address: known.get(p.compute).evidence }, ...p.evidence.map((ev) => ({ ...ev, text: `${p.as}: ${ev.text}` }))];
+      const evidence = [{ text: '参照', address: known.get(p.compute).evidence }, ...p.evidence.map((ev) => ({ ...ev, text: `${p.as}: ${ev.text}` }))];
       const common = { kind: 'flow', ...combined(facts), via: facts.map((r) => r.id), evidence };
       return dependency({ ...common, source: p.compute, target: p.target }, [...writes, ...reads]);
     });
@@ -117,7 +117,7 @@ function resourcePolicyDependencies(f, nodeIds, known, explicitPairs) {
       const { reads, writes } = classifyActions(policy.detail.actions);
       const reference = known.get(compute).targets.get(target);
       const all = [...facts, reference];
-      const evidence = [{ text: '参照（環境変数など）', address: known.get(compute).evidence }, ...policy.evidence];
+      const evidence = [{ text: '参照', address: known.get(compute).evidence }, ...policy.evidence];
       const common = { kind: 'flow', ...combined(all), via: all.map((r) => r.id), evidence };
       return dependency({ ...common, source: compute, target }, [...writes, ...reads]);
     });
@@ -135,7 +135,7 @@ function networkDependencies(networkEdges, known, explicitPairs) {
         source: e.source,
         target: e.target,
         labels: [e.label],
-        evidence: [{ text: '参照（環境変数など）', address: known.get(e.source).evidence }, ...e.evidence],
+        evidence: [{ text: '参照', address: known.get(e.source).evidence }, ...e.evidence],
       }),
     );
 }

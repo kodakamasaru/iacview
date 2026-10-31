@@ -24,7 +24,7 @@ function extract(planPath, tfDir) {
 
 function readFacts(path) {
   const facts = readJson(path);
-  if (facts?.schema !== FACTS_SCHEMA) throw new Error(`${path} は正本（${FACTS_SCHEMA}）ではありません（schema: ${facts?.schema ?? 'なし'}）`);
+  if (facts?.schema !== FACTS_SCHEMA) throw new Error(`${path}: 正本以外（schema: ${facts?.schema ?? 'なし'}）`);
   return facts;
 }
 

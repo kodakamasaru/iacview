@@ -1,10 +1,89 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { projectView, visibleOwner, viewsContaining } from './graph.js';
+import { assumeNeighbors, connectionRows, connectionView, edgeSummary, edgesBetween, ownersOf, projectView, selectableOn, visibleOwner, viewsContaining } from './graph.js';
 
 const model = JSON.parse(readFileSync(new URL('../public/model.json', import.meta.url), 'utf8'));
 const ids = (els, group) => els.filter((e) => e.group === group).map((e) => e.data.id);
+
+test('connectionRows は同じ相手への線を 1 行に、同じラベルの線を 1 つにまとめる', () => {
+  const edge = (id, target, label, layer) => ({ id, source: 'a', target, label, layer });
+  const views = { v: { edges: [edge('1', 'db', 'tcp/5432', 'network'), edge('2', 'db', 'tcp/5432', 'data'), edge('3', 'db', 'rds:Connect', 'iam'), edge('4', 's3', 's3:GetObject', 'iam')] } };
+  const { incoming, outgoing } = connectionRows({ views }, 'v', 'a');
+  assert.deepEqual(incoming, []);
+  assert.deepEqual(outgoing.map((r) => r.other), ['db', 's3']);
+  assert.deepEqual(outgoing[0].labels.map((l) => [l.label, l.edges.map((e) => e.layer)]), [['tcp/5432', ['network', 'data']], ['rds:Connect', ['iam']]]);
+});
+
+test('edgesBetween は選んだ線を先頭に、同じ 2 点を結ぶ線を集める', () => {
+  const edge = (id, source, target) => ({ id, source, target });
+  const views = { v: { edges: [edge('net', 'a', 'b'), edge('dep', 'a', 'b'), edge('back', 'b', 'a'), edge('other', 'a', 'c')] } };
+  assert.deepEqual(edgesBetween({ views }, 'v', ['dep']).map((e) => e.id), ['dep', 'net', 'back']);
+  assert.deepEqual(edgesBetween({ views }, 'v', ['none']), []);
+});
+
+test('edgeSummary は同じ中身の線を 1 行に、同じリソースの根拠を 1 つにまとめる', () => {
+  const rule = { text: 'SG ルール tcp/5432', address: 'rule' };
+  const edges = [
+    { source: 'a', target: 'b', label: 'tcp/5432', layer: 'data', evidence: [{ text: '参照', address: 'task' }, rule] },
+    { source: 'a', target: 'b', label: 'tcp/5432', layer: 'network', evidence: [rule] },
+    { source: 'b', target: 'a', label: 'tcp/5432', layer: 'network', evidence: [rule] },
+  ];
+  const { lines, evidence } = edgeSummary(edges);
+  assert.deepEqual(lines.map((l) => [l.label, l.reversed, l.edges.length]), [['tcp/5432', false, 2], ['tcp/5432', true, 1]]);
+  assert.deepEqual(evidence.map((ev) => ev.address), ['task', 'rule']);
+});
+
+test('edgeSummary は図でまとめた線の相手を行ごとに分ける', () => {
+  const edges = [
+    { source: 'api', target: 'uploads', label: 's3:PutObject', evidence: [] },
+    { source: 'api', target: 'thumbnails', label: 's3:GetObject', evidence: [] },
+  ];
+  const { sources, targets, lines } = edgeSummary(edges);
+  assert.deepEqual([sources, targets], [['api'], ['uploads', 'thumbnails']]);
+  assert.deepEqual(lines.map((l) => [l.other, l.label]), [['uploads', 's3:PutObject'], ['thumbnails', 's3:GetObject']]);
+});
+
+test('ownersOf はリソースだけで持ち主を決める', () => {
+  const m = {
+    nodes: [{ id: 'svc', uses: ['task', 'sg'] }, { id: 'db' }, { id: 'role' }],
+    configs: { task: { refs: ['db', 'role'] }, sg: { refs: [] }, rule: { refs: ['sg'] }, policy: { refs: ['role', 'doc'] }, doc: { refs: [] } },
+    views: { unified: { nodes: ['svc', 'db'] }, iam: { nodes: ['svc', 'role'], edges: [{ kind: 'assume', source: 'svc', target: 'role' }] } },
+  };
+  assert.deepEqual(ownersOf(m, 'task'), ['svc']);
+  assert.deepEqual(ownersOf(m, 'rule'), ['svc']);
+  assert.deepEqual(ownersOf(m, 'policy'), ['role']);
+  assert.deepEqual(ownersOf(m, 'doc'), ['role']);
+  assert.deepEqual(ownersOf(m, 'role'), ['svc']);
+  assert.deepEqual(assumeNeighbors(m, 'svc'), ['role']);
+});
+
+test('selectableOn は今の視点に出ているものを、自分 → 持ち主 → 持ち主の持ち主の順に探す', () => {
+  const m = {
+    nodes: [{ id: 'svc', uses: ['task'] }, { id: 'role' }],
+    configs: { task: { refs: [] }, policy: { refs: ['role'] } },
+    views: { unified: { nodes: ['svc'] }, iam: { nodes: ['svc', 'role'], edges: [{ kind: 'assume', source: 'svc', target: 'role' }] } },
+  };
+  assert.deepEqual(selectableOn(m, 'unified', 'svc'), ['svc']);
+  assert.deepEqual(selectableOn(m, 'unified', 'task'), ['svc']);
+  assert.deepEqual(selectableOn(m, 'unified', 'role'), ['svc']);
+  assert.deepEqual(selectableOn(m, 'unified', 'policy'), ['svc']);
+  assert.deepEqual(selectableOn(m, 'iam', 'policy'), ['role']);
+  assert.deepEqual(selectableOn(m, 'unified', 'none'), []);
+});
+
+test('connectionView は今の視点に無いノードの線を、出ている視点から取る', () => {
+  const m = { views: { unified: { nodes: ['svc'] }, iam: { nodes: ['svc', 'role'] } } };
+  assert.equal(connectionView(m, ['unified', 'iam'], 'unified', 'role'), 'iam');
+  assert.equal(connectionView(m, ['unified', 'iam'], 'iam', 'svc'), 'iam');
+});
+
+test('図のノードには要約を出さず、枠の要約は出す', () => {
+  const m = { nodes: [{ id: 'vpc', name: 'vpc', summary: '10.0.0.0/16' }, { id: 'db', name: 'db', summary: 'PK: id' }], views: { v: { nodes: ['vpc', 'db'], parents: { db: 'vpc' }, edges: [] } } };
+  const data = Object.fromEntries(projectView(m, 'v').map((e) => [e.data.id, e.data]));
+  assert.equal(data.db.summary, '');
+  assert.equal(data.vpc.summary, '10.0.0.0/16');
+});
 
 test('visibleOwner は一番外側の折りたたまれた祖先を返す', () => {
   const parents = { leaf: 'tier', tier: 'vpc' };

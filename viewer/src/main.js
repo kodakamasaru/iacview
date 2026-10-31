@@ -1,6 +1,6 @@
 import cytoscape from 'cytoscape';
 import elk from 'cytoscape-elk';
-import { projectView, visibleOwner } from './graph.js';
+import { projectView, visibleOwner, selectableOn } from './graph.js';
 import { cyStyle, readTokens, legendSwatch, layerSwatch, diffSwatch } from './cyStyle.js';
 import { renderPanel } from './panel.js';
 import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, DEFAULT_LAYERS, CERTAINTY_LEGEND, DIFF_LEGEND } from './views.js';
@@ -67,13 +67,15 @@ function parseHash() {
   const params = new URLSearchParams(location.hash.slice(1));
   const view = VIEW_NAMES.includes(params.get('view')) ? params.get('view') : VIEW_NAMES[0];
   const node = params.get('node');
+  const resource = params.get('resource');
   const layers = params.has('layers') ? params.get('layers').split(',').filter((l) => LAYER_NAMES.includes(l)) : [...DEFAULT_LAYERS];
-  return { view, selection: node ? { type: 'node', id: node } : null, layers, diff: params.get('diff') !== '0' };
+  return { view, selection: node ? { type: 'node', id: node } : resource ? { type: 'resource', address: resource } : null, layers, diff: params.get('diff') !== '0' };
 }
 
 function writeHash(state) {
   const params = new URLSearchParams({ view: state.view });
   if (state.selection?.type === 'node') params.set('node', state.selection.id);
+  if (state.selection?.type === 'resource') params.set('resource', state.selection.address);
   if (state.view === 'unified') params.set('layers', state.layers.join(','));
   if (hasDiff() && !state.diff) params.set('diff', '0');
   history.replaceState(null, '', `#${params}`);
@@ -82,7 +84,6 @@ function writeHash(state) {
 let state = {
   ...parseHash(),
   collapsed: Object.fromEntries(VIEW_NAMES.map((v) => [v, new Set()])),
-  code: null,
 };
 
 // ---------- DOM ----------
@@ -144,20 +145,22 @@ function projectOptions() {
 }
 
 const actions = {
-  selectNode: (id) => setState({ selection: { type: 'node', id }, code: null }),
-  selectEdge: (ids) => setState({ selection: { type: 'edge', ids }, code: null }),
-  clear: () => setState({ selection: null, code: null }),
-  toggleProblems: () => setState({ selection: state.selection?.type === 'problems' ? null : { type: 'problems' }, code: null }),
-  switchView: (view) => setState({ view, code: null, selection: ['node', 'problems'].includes(state.selection?.type) ? state.selection : null }),
+  selectNode: (id) => setState({ selection: { type: 'node', id } }),
+  // 図にノードがあるリソースはノードの詳細、無いリソース（SG、タスク定義など）はリソースの詳細を開く
+  // 視点は変えない。図に出ていないものは、持ち主を選んだまま詳細だけ開く
+  openResource: (address) => setState({ selection: model.nodes.some((n) => n.id === address) ? { type: 'node', id: address } : { type: 'resource', address } }),
+  selectEdge: (ids) => setState({ selection: { type: 'edge', ids } }),
+  clear: () => setState({ selection: null }),
+  toggleProblems: () => setState({ selection: state.selection?.type === 'problems' ? null : { type: 'problems' } }),
+  switchView: (view) => setState({ view, selection: ['node', 'resource', 'problems'].includes(state.selection?.type) ? state.selection : null }),
   // 枠の開閉。開いたときは、その枠を選んで中が見える大きさまで寄る（1 つのサービスだけ中を見る操作）
   toggleCollapse: (id) => {
     const current = state.collapsed[state.view];
     const opening = current.has(id);
     const next = new Set(opening ? [...current].filter((x) => x !== id) : [...current, id]);
     pendingFit = { kind: opening ? 'open' : 'close', id };
-    setState({ collapsed: { ...state.collapsed, [state.view]: next }, ...(opening ? { selection: { type: 'node', id }, code: null } : {}) });
+    setState({ collapsed: { ...state.collapsed, [state.view]: next }, ...(opening ? { selection: { type: 'node', id } } : {}) });
   },
-  showCode: (address) => setState({ code: address }),
   // 検索から: 畳んだ枠の中にあれば開いて、選択してそこへ寄る
   focusNode: (id) => {
     const { parents } = model.views[state.view];
@@ -209,7 +212,7 @@ function findingCount() {
   const findings = model.findings ?? [];
   if (findings.length === 0) return [];
   const count = (severity) => findings.filter((x) => x.severity === severity).length;
-  const label = `問題の一覧を表示（エラー ${count('error')} 件、警告 ${count('warning')} 件）`;
+  const label = `問題（エラー ${count('error')} 件、警告 ${count('warning')} 件）`;
   return [
     h('button', { type: 'button', class: 'finding-count', 'aria-label': label, 'aria-expanded': String(state.selection?.type === 'problems'), title: label, onClick: () => actions.toggleProblems() }, [
       h('span', { class: 'finding-error' }, `✕ ${count('error')}`),
@@ -396,31 +399,44 @@ function applyLayers() {
   if (state.layers.includes('data')) cy.edges('.covered').addClass('layer-off');
 }
 
+/** 図で選ぶノード */
+function selectedNodes(sel, parents, collapsed) {
+  return selectableOn(model, state.view, sel.id ?? sel.address).reduce((acc, x) => acc.union(cy.getElementById(visibleOwner(x, parents, collapsed))), cy.collection());
+}
+
+/** IAM のレイヤーを隠していても、選んだノードの線は出す（依存の線に含まれる線は、ここでも描かない） */
+function showSelectedIam(scope) {
+  const covered = state.layers.includes('data') ? '.covered' : '.none';
+  scope.connectedEdges('.layer-iam').not(covered).removeClass('layer-off');
+}
+
 function applySelection() {
   applyLayers();
-  routeEdges();
-  cy.elements().removeClass('faded selected neighbor');
   const sel = state.selection;
-  if (!sel || sel.type === 'problems') return;
+  const active = sel && sel.type !== 'problems';
   const { parents } = model.views[state.view];
   const collapsed = state.collapsed[state.view];
-
-  const target =
-    sel.type === 'node'
-      ? cy.getElementById(visibleOwner(sel.id, parents, collapsed))
-      : cy.edges().filter((e) => e.data('edgeIds').some((id) => sel.ids.includes(id)));
+  const isEdge = sel?.type === 'edge';
+  const target = !active
+    ? cy.collection()
+    : isEdge
+      ? cy.edges().filter((e) => e.data('edgeIds').some((id) => sel.ids.includes(id)))
+      : selectedNodes(sel, parents, collapsed);
+  // 枠を選んだときは中のリソースも対象にする（+ で開いた枠の中身を薄くしない）
+  const scope = isEdge ? target : target.union(target.descendants());
+  if (!isEdge && state.view === 'unified') showSelectedIam(scope);
+  routeEdges();
+  cy.elements().removeClass('faded selected neighbor');
   if (target.empty()) return;
 
-  // 枠を選んだときは中のリソースも対象にする（+ で開いた枠の中身を薄くしない）
-  const scope = sel.type === 'node' ? target.union(target.descendants()) : target;
   // 隠しているレイヤーの線でつながる相手は強調しない
   const edges = scope.connectedEdges().not('.layer-off');
-  const focus = sel.type === 'node' ? scope.union(edges).union(edges.connectedNodes()) : target.union(target.connectedNodes());
+  const focus = isEdge ? target.union(target.connectedNodes()) : scope.union(edges).union(edges.connectedNodes());
   const keep = focus.union(focus.ancestors());
   cy.elements().not(keep).addClass('faded');
   target.addClass('selected');
   keepVisible(target);
-  if (sel.type === 'node') edges.addClass('neighbor');
+  if (!isEdge) edges.addClass('neighbor');
 }
 
 function initCy() {
@@ -464,10 +480,26 @@ function initCy() {
 
 // ---------- render ----------
 
+let panelTarget = null;
+
+/** パネルを描き直す。同じ対象なら開いた見出しとスクロールを保ち、別の対象なら先頭から見せる */
+function renderDetail() {
+  const key = JSON.stringify(state.selection);
+  const sameTarget = key === panelTarget;
+  const opened = sameTarget ? [...els.panel.querySelectorAll('details[open][data-key]')].map((d) => d.dataset.key) : [];
+  const top = els.panel.scrollTop;
+  els.panel.replaceChildren(renderPanel(model, state, actions));
+  els.panel.querySelectorAll('details[data-key]').forEach((d) => {
+    if (opened.includes(d.dataset.key)) d.open = true;
+  });
+  els.panel.scrollTop = sameTarget ? top : 0;
+  panelTarget = key;
+}
+
 async function render() {
   writeHash(state);
   renderChrome();
-  els.panel.replaceChildren(renderPanel(model, state, actions));
+  renderDetail();
   els.body.classList.toggle('has-selection', Boolean(state.selection));
   await renderGraph();
   refreshEdges();
@@ -590,10 +622,11 @@ async function main() {
   els.search.addEventListener('input', () => els.search.setCustomValidity(''));
   window.addEventListener('hashchange', () => {
     const fromHash = parseHash();
-    const current = state.selection?.type === 'node' ? state.selection.id : null;
-    const next = fromHash.selection?.id ?? null;
+    const selectedId = (sel) => sel?.id ?? sel?.address ?? null;
+    const current = selectedId(state.selection);
+    const next = selectedId(fromHash.selection);
     const layersChanged = fromHash.layers.join() !== state.layers.join();
-    if (fromHash.view !== state.view || next !== current || layersChanged || fromHash.diff !== state.diff) setState({ ...fromHash, code: null });
+    if (fromHash.view !== state.view || next !== current || layersChanged || fromHash.diff !== state.diff) setState({ ...fromHash });
   });
   await render();
 }

@@ -1,10 +1,8 @@
 // 右側の詳細パネル。「図をクリックしたら詳細が開く」部分で、図には載せきれない情報をここに出す。
 import { h } from './dom.js';
-import { VIEWS, VIEW_NAMES } from './views.js';
-import { connectionsOf, viewsContaining } from './graph.js';
+import { LAYERS, VIEWS, VIEW_NAMES } from './views.js';
+import { assumeNeighbors, connectionRows, connectionView, edgeSummary, edgesBetween, ownersOf, viewsContaining } from './graph.js';
 import { iconOf } from './icons.js';
-
-const ATTR_LIMIT = 40;
 
 function section(title, ...children) {
   return h('section', { class: 'section' }, [h('h3', {}, title), ...children]);
@@ -45,34 +43,95 @@ function viewJump(model, state, actions, id) {
   );
 }
 
-function connectionList(model, state, actions, id) {
-  const { incoming, outgoing } = connectionsOf(model, state.view, id);
-  const item = (e, dir, other) =>
-    h('li', {}, h(
-      'button',
-      { type: 'button', class: `linkish ${e.inferred ? 'inferred' : ''}`, onClick: () => actions.selectEdge([e.id]) },
-      [h('span', { class: 'dir' }, dir), h('span', {}, [h('span', { class: 'who' }, nameOf(model, other)), h('span', { class: 'what' }, `${e.label}${e.inferred ? '（推定）' : ''}`)])],
-    ));
-  const items = [...incoming.map((e) => item(e, '←', e.source)), ...outgoing.map((e) => item(e, '→', e.target))];
-  return items.length ? h('ul', { class: 'conn' }, items) : null;
+/** 線の種類の呼び方。統合ビューはレイヤーの名前、それ以外は視点の凡例の名前 */
+function edgeKindText(e, view) {
+  return LAYERS[e.layer]?.label ?? VIEWS[view].legend.find((item) => item.kind === e.kind)?.text ?? e.kind;
 }
 
-function settingsList(node) {
-  if (!node.settings?.length) return null;
-  return section(
-    '設定',
-    h('dl', { class: 'settings' }, node.settings.flatMap((s) => [h('dt', {}, s.label), h('dd', { class: s.pending ? 'pending' : null }, s.value)])),
+/** リスト 1 行: 相手の種類と名前、線の中身。押すと相手の詳細を開く */
+function linkRow({ icon, service, name, lines = [], onClick }) {
+  return h('li', {}, h('button', { type: 'button', class: 'conn-row', onClick }, [
+    icon ? h('img', { src: icon, alt: '', width: 24, height: 24 }) : h('span', {}),
+    h('span', {}, [h('span', { class: 'conn-other' }, [h('span', { class: 'conn-service' }, service), h('span', { class: 'who' }, name)]), lines]),
+  ]));
+}
+
+function nodeRow(model, id, actions, lines) {
+  const node = model.nodes.find((n) => n.id === id);
+  return linkRow({ icon: node && iconOf(node), service: node?.kind, name: node?.name ?? id, lines, onClick: () => actions.openResource(id) });
+}
+
+/** 図にノードが無いものの持ち主への戻り先 */
+function ownerLink(model, state, actions, id) {
+  if (model.views[state.view].nodes.includes(id)) return null;
+  const node = model.nodes.find((n) => n.id === ownersOf(model, id)[0]);
+  return node ? h('button', { type: 'button', class: 'back-link', onClick: () => actions.openResource(node.id) }, `← ${node.kind} ${node.name}`) : null;
+}
+
+function resourceRow(model, address, actions) {
+  const r = model.configs[address];
+  return linkRow({ service: (r?.type ?? '').replace(/^aws_/, ''), name: r?.name ?? address, onClick: () => actions.openResource(address) });
+}
+
+function edgeLines(row, view) {
+  return row.labels.map(({ label, edges }) =>
+    h('span', { class: 'conn-line' }, [
+      h('span', { class: 'what' }, label),
+      [...new Set(edges.map((e) => edgeKindText(e, view)))].map((text) => h('span', { class: 'conn-kind' }, text)),
+      edges.every((e) => e.inferred) ? h('span', { class: 'conn-kind inferred' }, '推定') : null,
+    ]),
   );
 }
 
-/** plan の生の属性は、主要な設定で足りないときのために折りたたんで残す */
-function rawAttrs(node) {
-  const entries = Object.entries(node.attrs ?? {}).filter(([k]) => k !== 'subnets' && k !== 'trustedBy').slice(0, ATTR_LIMIT);
-  if (entries.length === 0) return null;
-  return h('details', { class: 'raw section' }, [
-    h('summary', {}, `plan の属性（${entries.length} 件）`),
-    h('dl', { class: 'attrs' }, entries.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))])),
+/** 線の相手（入力・出力）と、図に無い構成要素（関連）。どの行も相手の詳細を開く。今の視点に出ていないノードは、出ている視点の線を使う */
+function connectionList(model, state, actions, node) {
+  const view = connectionView(model, VIEW_NAMES, state.view, node.id);
+  const { incoming, outgoing } = connectionRows(model, view, node.id);
+  const group = (title, rows) => (rows.length ? [h('h4', { class: 'conn-head' }, `${title}（${rows.length} 件）`), h('ul', { class: 'conn' }, rows)] : []);
+  const toRow = (row) => nodeRow(model, row.other, actions, edgeLines(row, view));
+  const linked = new Set([...incoming, ...outgoing].map((row) => row.other));
+  const assumed = assumeNeighbors(model, node.id).filter((id) => !linked.has(id));
+  const groups = [...group('入力', incoming.map(toRow)), ...group('出力', outgoing.map(toRow)), ...group('関連', [...assumed.map((id) => nodeRow(model, id, actions)), ...(node.related ?? []).map((a) => resourceRow(model, a, actions))])];
+  return groups.length ? section('つながり', groups) : null;
+}
+
+function settingValue(s) {
+  return h('dd', { class: s.pending ? 'pending' : null }, s.items?.length > 1 ? s.items.map((item) => h('div', {}, item)) : s.value);
+}
+
+/** 設定の木の、値の入っている行の数 */
+function configSize(entries) {
+  return entries.reduce((sum, e) => sum + (e.children ? configSize(e.children) : 1), 0);
+}
+
+/** plan の値の木（抽出器の configOf）。未確定の値は参照先を出す */
+function configTree(entries) {
+  return h('dl', { class: 'config' }, entries.flatMap((e) =>
+    e.children
+      ? [h('dt', { class: 'config-block' }, e.key), h('dd', { class: 'config-block' }, configTree(e.children))]
+      : [h('dt', {}, e.key), h('dd', { class: e.pending ? 'pending' : null }, e.pending ? `${e.value}（未確定）` : e.value)],
+  ));
+}
+
+/** 閉じた見出し。data-key で、描き直しても開いたままにする（main.js） */
+function folded(key, summary, children) {
+  return h('details', { class: 'fold', 'data-key': key }, [h('summary', {}, summary), children]);
+}
+
+/** 主要な設定（読みやすくしたもの）と、plan のすべての値。主要な設定が無い種類は、すべての値をそのまま開く */
+function settingsList(model, node) {
+  const curated = node.settings ?? [];
+  const config = model.configs[node.id]?.config ?? [];
+  if (curated.length === 0 && config.length === 0) return null;
+  return section('設定', [
+    curated.length ? h('dl', { class: 'settings' }, curated.flatMap((s) => [h('dt', {}, s.label), settingValue(s)])) : null,
+    config.length ? (curated.length ? folded('config', `全項目（${configSize(config)} 件）`, configTree(config)) : configTree(config)) : null,
   ]);
+}
+
+/** ソースは最後の手段なので閉じておく */
+function sourceSection(model, address) {
+  return address ? h('details', { class: 'fold section', 'data-key': `source:${address}` }, [h('summary', {}, 'ソース'), codeBlock(model, address)]) : null;
 }
 
 function heading(node) {
@@ -86,52 +145,50 @@ function heading(node) {
   ]);
 }
 
-function groupDetail(node, state, actions) {
-  const collapsed = state.collapsed[state.view].has(node.id);
-  const subnets = node.attrs?.subnets
-    ? section(
-        'サブネット',
-        h('table', { class: 'subnets' }, [
-          h('thead', {}, h('tr', {}, ['name', 'cidr', 'az'].map((c) => h('th', {}, c)))),
-          h('tbody', {}, node.attrs.subnets.map((s) => h('tr', {}, [s.name, s.cidr, s.az].map((c) => h('td', {}, c ?? '—'))))),
-        ]),
-      )
-    : null;
-  return [
-    subnets,
-    h('button', { type: 'button', class: 'toggle', onClick: () => actions.toggleCollapse(node.id) }, collapsed ? '開く' : '畳む'),
-  ];
+function subnetTable(node) {
+  if (!node.attrs?.subnets) return null;
+  return section(
+    'サブネット',
+    h('table', { class: 'subnets' }, [
+      h('thead', {}, h('tr', {}, ['name', 'cidr', 'az'].map((c) => h('th', {}, c)))),
+      h('tbody', {}, node.attrs.subnets.map((s) => h('tr', {}, [s.name, s.cidr, s.az].map((c) => h('td', {}, c ?? '—'))))),
+    ]),
+  );
 }
 
 function nodeDetail(model, state, actions, id) {
   const node = model.nodes.find((n) => n.id === id);
   if (!node) return emptyState();
-  const inView = model.views[state.view].nodes.includes(id);
-  const isGroup = Object.values(model.views[state.view].parents).includes(id);
-  const codeAddress = state.code ?? node.address;
-  const connections = inView ? connectionList(model, state, actions, id) : null;
 
   return h('div', {}, [
+    ownerLink(model, state, actions, id),
     heading(node),
     node.summary ? h('p', { class: 'panel-summary' }, node.summary) : null,
     h('p', { class: 'address' }, [node.fullName && node.fullName !== node.name ? `${node.fullName} · ` : '', node.address ?? node.id]),
     findingList(model, state, actions, id),
     diffSection(model, state, [node]),
-    connections ? section('つながり', connections) : null,
-    settingsList(node),
+    settingsList(model, node),
+    subnetTable(node),
+    connectionList(model, state, actions, node),
     unresolvedList(model, actions, node),
-    isGroup ? groupDetail(node, state, actions) : null,
     section('視点', viewJump(model, state, actions, id)),
-    node.related?.length
-      ? section(
-          '関連リソース',
-          h('ul', { class: 'conn' }, node.related.map((a) =>
-            h('li', {}, h('button', { type: 'button', class: 'linkish', 'aria-current': a === state.code ? 'true' : null, onClick: () => actions.showCode(a) }, [h('span', { class: 'dir' }, '⌁'), h('span', { class: 'what' }, a)])),
-          )),
-        )
-      : null,
-    codeAddress ? section('ソース', codeBlock(model, codeAddress)) : null,
-    rawAttrs(node),
+    sourceSection(model, node.address),
+  ]);
+}
+
+/** 図にノードが無いリソース（SG、タスク定義など）の詳細 */
+function resourceDetail(model, state, actions, address) {
+  const r = model.configs[address];
+  if (!r) return emptyState();
+  const users = model.nodes.filter((n) => n.related?.includes(address));
+  return h('div', {}, [
+    ownerLink(model, state, actions, address),
+    h('span', { class: 'panel-kind' }, r.type.replace(/^aws_/, '')),
+    h('h2', { class: 'title' }, r.name),
+    h('p', { class: 'address' }, address),
+    r.config.length ? section('設定', configTree(r.config)) : null,
+    users.length ? section(`関連（${users.length} 件）`, h('ul', { class: 'conn' }, users.map((n) => nodeRow(model, n.id, actions)))) : null,
+    sourceSection(model, address),
   ]);
 }
 
@@ -183,7 +240,7 @@ function findingList(model, state, actions, id) {
   };
   const rows = (model.findings ?? []).filter((x) => isInside(x.target)).toSorted(bySeverity);
   if (rows.length === 0) return null;
-  const show = (x) => () => (x.target === id ? actions.showCode(x.evidence?.[0]?.address ?? x.target) : actions.selectNode(x.target));
+  const show = (x) => () => (x.target === id ? actions.openResource(x.evidence?.[0]?.address ?? x.target) : actions.selectNode(x.target));
   return section(`問題（${rows.length} 件）`, h('ul', { class: 'conn' }, rows.map((x) => findingRow(x, show(x), x.target === id ? null : nameOf(model, x.target)))));
 }
 
@@ -199,7 +256,7 @@ function unresolvedList(model, actions, node) {
   const rows = node.unresolvedReferences ?? [];
   if (rows.length === 0) return null;
   return section(
-    `個別の許可なしの参照（${rows.length} 件）`,
+    `許可なしの参照（${rows.length} 件）`,
     h('ul', { class: 'conn' }, rows.map((row) =>
       h('li', {}, h('button', { type: 'button', class: 'linkish', onClick: () => actions.selectNode(row.target) }, [
         h('span', { class: 'dir' }, '?'),
@@ -209,41 +266,42 @@ function unresolvedList(model, actions, node) {
   );
 }
 
-// 線の種類の呼び方（詳細パネルの見出し）
-const KIND_TEXT = Object.freeze({ 'allow-broad': '全リソース許可' });
-
+/** 線の詳細: 2 点間の線の中身と、その根拠。線の種類が違っても同じ事実は 1 回だけ出す */
 function edgeDetail(model, state, actions, ids) {
-  const edges = model.views[state.view].edges.filter((e) => ids.includes(e.id));
+  const edges = edgesBetween(model, state.view, ids);
   if (edges.length === 0) return emptyState();
   const [first] = edges;
-  const inferred = edges.every((e) => e.inferred);
-  const evidence = edges.flatMap((e) => e.evidence);
-  const codeAddress = state.code ?? evidence[0]?.address;
+  const { sources, targets, lines, evidence } = edgeSummary(edges);
+  const end = (id) => h('button', { type: 'button', class: 'linkish edge-end', onClick: () => actions.selectNode(id) }, nameOf(model, id));
+  const ends = (ids) => ids.flatMap((id, i) => [i ? ', ' : null, end(id)]);
+  const kindOf = (id) => model.nodes.find((n) => n.id === id)?.kind ?? '';
+  const inferred = edges.filter((e) => e.inferred);
+  const actionList = actionsOf(edges);
 
   return h('div', {}, [
-    h('span', { class: `chip ${inferred ? 'inferred' : ''}`, style: { color: `var(--view-${first.layer ?? state.view})` } }, inferred ? '推定' : (KIND_TEXT[first.kind] ?? first.kind)),
-    h('h2', { class: 'title' }, [
-      h('button', { type: 'button', class: 'linkish', style: { display: 'inline', padding: 0, width: 'auto', font: 'inherit' }, onClick: () => actions.selectNode(first.source) }, nameOf(model, first.source)),
-      ' → ',
-      h('button', { type: 'button', class: 'linkish', style: { display: 'inline', padding: 0, width: 'auto', font: 'inherit' }, onClick: () => actions.selectNode(first.target) }, nameOf(model, first.target)),
-    ]),
-    h('p', { class: 'address' }, edges.map((e) => e.label).join(' / ')),
+    h('span', { class: 'panel-kind' }, `${kindOf(first.source)} → ${kindOf(first.target)}`),
+    h('h2', { class: 'title' }, [ends(sources), ' → ', ends(targets)]),
     diffSection(model, state, edges),
-    inferred ? section('推定の理由', h('p', { class: 'note' }, inferenceNote(edges))) : null,
-    dependencyNote(edges),
-    actionsOf(edges).length > 3
-      ? section(`許可された操作（${actionsOf(edges).length} 件）`, h('p', { class: 'address' }, actionsOf(edges).join(', ')))
-      : null,
+    lines.map((line) =>
+      h('p', { class: 'edge-label' }, [
+        line.reversed ? '← ' : null,
+        line.other ? h('span', { class: 'edge-other' }, nameOf(model, line.other)) : null,
+        line.label,
+        [...new Set(line.edges.map((e) => edgeKindText(e, state.view)))].map((text) => h('span', { class: 'conn-kind' }, text)),
+        line.edges.every((e) => e.inferred) ? h('span', { class: 'conn-kind inferred' }, '推定') : null,
+      ]),
+    ),
+    inferred.length ? h('p', { class: 'note' }, inferenceNote(inferred)) : null,
+    actionList.length > 3 ? section(`操作（${actionList.length} 件）`, h('p', { class: 'address' }, actionList.join(', '))) : null,
     section(
-      '根拠',
+      `根拠（${evidence.length} 件）`,
       h('ul', { class: 'conn' }, evidence.map((ev) =>
-        h('li', {}, h('button', { type: 'button', class: 'linkish', 'aria-current': ev.address === codeAddress ? 'true' : null, onClick: () => actions.showCode(ev.address) }, [
+        h('li', {}, h('button', { type: 'button', class: 'linkish', onClick: () => actions.openResource(ev.address) }, [
           h('span', { class: 'dir' }, '⌁'),
           h('span', {}, [h('span', { class: 'who' }, ev.text), h('span', { class: 'what' }, ev.address)]),
         ])),
       )),
     ),
-    codeAddress ? section('ソース', codeBlock(model, codeAddress)) : null,
   ]);
 }
 
@@ -253,29 +311,14 @@ function actionsOf(edges) {
 
 // 推定の規則ごとの説明（推定するのは、plan で値が未確定でソースの文字列から読んだものだけ）
 const INFERENCE_NOTE = Object.freeze({
-  'target-in-source': 'plan で未確定 → ソースの名前・ARN から呼び出し先を推定',
-  'policy-in-source': 'plan でポリシー未確定 → ソースの文字列から対象を推定',
-  'key-name-in-address': '値で決まらない → 参照先のインスタンスをキー名の一致で推定',
+  'target-in-source': 'ソースの名前・ARN から推定',
+  'policy-in-source': 'ソースの文字列から推定',
+  'key-name-in-address': 'キー名の一致で推定',
 });
 
 function inferenceNote(edges) {
   const rules = [...new Set(edges.map((e) => e.rule).filter(Boolean))];
-  return rules.map((r) => INFERENCE_NOTE[r] ?? `規則: ${r}`).join(' ／ ') || 'plan で値が未確定';
-}
-
-/** 依存の線（参照 × 権限 / 参照 × SG）は、どの事実を組み合わせたかを説明する */
-function dependencyNote(edges) {
-  const via = edges.flatMap((e) => e.via ?? []);
-  if (!via.some((id) => id.startsWith('references:'))) return null;
-  const permissionKind = via.some((id) => id.startsWith('allow:')) ? 'IAM 許可' : via.some((id) => id.startsWith('resource-policy:')) ? 'リソースベースポリシー' : 'SG 許可';
-  return section(
-    '組み合わせ',
-    h(
-      'p',
-      { class: 'note' },
-      `参照（環境変数など）× ${permissionKind}`,
-    ),
-  );
+  return rules.map((r) => INFERENCE_NOTE[r] ?? `規則: ${r}`).join(' ／ ') || '値が未確定';
 }
 
 /** 何も選んでいないとき（パネルは隠れているので中身は空） */
@@ -286,6 +329,7 @@ function emptyState() {
 export function renderPanel(model, state, actions) {
   if (state.selection?.type === 'node') return nodeDetail(model, state, actions, state.selection.id);
   if (state.selection?.type === 'edge') return edgeDetail(model, state, actions, state.selection.ids);
+  if (state.selection?.type === 'resource') return resourceDetail(model, state, actions, state.selection.address);
   if (state.selection?.type === 'problems') return problemList(model, actions);
   return emptyState();
 }

@@ -187,7 +187,7 @@ function eventBridgeFlows(index, sources) {
 }
 
 const UNIVERSAL_TARGET = 'arn:aws:scheduler:::aws-sdk:';
-const ESTIMATED = 'ソースの文字列から推定（plan では値が未確定）';
+const ESTIMATED = 'ソースの文字列から推定';
 
 // ユニバーサルターゲットの API のサービス → 呼び出し先になりうるリソースの種類（同じ名前の別サービスのリソースを拾わないように）
 const TARGET_TYPES_OF_SERVICE = Object.freeze({
@@ -272,7 +272,7 @@ function messagingFlows(index) {
   const redrive = resourcesOfType(index, 'aws_sqs_queue').flatMap((q) =>
     refsOfType(q.expressions.redrive_policy, index, 'aws_sqs_queue')
       .filter((dlq) => dlq !== q.address)
-      .map((dlq) => flow(q.address, dlq, '処理失敗時 (redrive)', [{ text: 'redrive_policy で DLQ を指定', address: q.address }])),
+      .map((dlq) => flow(q.address, dlq, '処理失敗時 (redrive)', [{ text: 'redrive_policy', address: q.address }])),
   );
   return [...sns, ...redrive];
 }

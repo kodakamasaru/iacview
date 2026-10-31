@@ -30,7 +30,8 @@ export const LAYERS = Object.freeze({
   iam: { label: 'IAM 許可' },
 });
 export const LAYER_NAMES = Object.keys(LAYERS);
-export const DEFAULT_LAYERS = Object.freeze(['network', 'data', 'iam']);
+// IAM の線は「誰に許可があるか」で、図の上下（処理の順）とは別の軸なので、既定では選んだノードの分だけ出す
+export const DEFAULT_LAYERS = Object.freeze(['network', 'data']);
 
 // 線種の凡例はどの視点でも共通（線種は「事実か推定か」だけを表す。cyStyle.js）
 export const CERTAINTY_LEGEND = Object.freeze([

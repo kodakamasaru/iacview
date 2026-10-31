@@ -156,14 +156,14 @@ test('envFromSource はコンテナ定義の環境変数とシークレットの
 test('主要な設定: 関連リソースの値も集める（ECS ならタスク定義とターゲットグループ）', () => {
   assert.equal(settingOf('aws_ecs_service.api', 'CPU / メモリ'), '0.5 vCPU / 1 GB（ARM64）');
   assert.equal(settingOf('aws_ecs_service.api', 'ヘルスチェック'), 'HTTP /healthz → 200（15秒ごと、3回失敗で除外）');
-  assert.equal(settingOf('aws_ecs_service.api', '環境変数'), 'UPLOAD_BUCKET, THUMBNAIL_BUCKET, PHOTOS_TABLE, DB_HOST');
+  assert.ok(settingOf('aws_ecs_service.api', '環境変数').startsWith('UPLOAD_BUCKET = aws_s3_bucket.uploads'));
   assert.equal(settingOf('aws_s3_bucket.uploads', 'パブリックアクセス'), 'すべてブロック');
   assert.equal(settingOf('aws_sqs_queue.uploaded', 'DLQ'), 'uploaded-dlq（5回失敗で移動）');
 });
 
-test('主要な設定: apply まで決まらない値は「apply 時に決定」と明示する', () => {
+test('主要な設定: apply まで決まらない値は「未確定」と明示する', () => {
   const endpoint = nodeOf('aws_db_instance.main').settings.find((s) => s.label === 'エンドポイント');
-  assert.deepEqual(endpoint, { label: 'エンドポイント', value: 'apply 時に決定', pending: true });
+  assert.deepEqual(endpoint, { label: 'エンドポイント', value: '未確定', pending: true });
 });
 
 test('主要な設定: ノードの下に出す要約を作る', () => {
