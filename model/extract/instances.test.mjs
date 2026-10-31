@@ -269,3 +269,49 @@ test('dynamic の for_each が contains([...], each.key) なら、並んだキ�
 test('読み取れない条件の dynamic は、全インスタンスが参照を持つままにする', () => {
   assert.deepEqual(dynamicTargets('var.enabled ? [1] : []', 'users'), TG);
 });
+
+function moduleOutputPlan(subnetRefs) {
+  const subnet = (key, tier) => ({ address: `module.main.aws_subnet.this["${key}"]`, type: 'aws_subnet', name: 'this', mode: 'managed', values: { tags: { Name: `net-${key}`, Tier: tier } } });
+  return {
+    configuration: {
+      root_module: {
+        resources: [cfg('aws_instance.a', 'aws_instance', { subnet_id: subnetRefs })],
+        module_calls: {
+          main: {
+            expressions: {},
+            module: {
+              resources: [cfg('aws_subnet.this', 'aws_subnet')],
+              outputs: { subnet_ids: { expression: refs('aws_subnet.this') } },
+            },
+          },
+        },
+      },
+    },
+    planned_values: {
+      root_module: {
+        resources: [{ address: 'aws_instance.a', type: 'aws_instance', name: 'a', mode: 'managed', values: {} }],
+        child_modules: [{ resources: [subnet('public-0', 'public'), subnet('public-1', 'public'), subnet('app-0', 'app')] }],
+      },
+    },
+  };
+}
+
+function subnetsOfInstance(subnetRefs) {
+  const index = indexPlan(moduleOutputPlan(subnetRefs));
+  return refsOf(index.get('aws_instance.a').expressions.subnet_id, index);
+}
+
+test('module の map の出力を x["public"] で引くと、キーやタグに public を含むインスタンスだけを指す', () => {
+  const targets = subnetsOfInstance(refs('module.main.subnet_ids["public"]', 'module.main.subnet_ids', 'module.main'));
+  assert.deepEqual(targets, ['module.main.aws_subnet.this["public-0"]', 'module.main.aws_subnet.this["public-1"]']);
+});
+
+test('module の map の出力のキーが、どのインスタンスにも当てはまらなければ全インスタンスのままにする', () => {
+  const targets = subnetsOfInstance(refs('module.main.subnet_ids["web"]', 'module.main.subnet_ids', 'module.main'));
+  assert.equal(targets.length, 3);
+});
+
+test('module の出力をキーで引かないときは全インスタンスのままにする', () => {
+  const targets = subnetsOfInstance(refs('module.main.subnet_ids', 'module.main'));
+  assert.equal(targets.length, 3);
+});

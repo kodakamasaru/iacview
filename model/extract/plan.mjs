@@ -219,6 +219,9 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
   const resolve = createResolver(scopes, new Set(instancesByBlock.keys()), locals, moduleMapArgs);
   const toInstances = (blockKeys) => blockKeys.flatMap((k) => instancesByBlock.get(k) ?? []);
 
+  /** インスタンスを区別する名前（添字とタグの値） */
+  const labelsOf = (address) => [instanceKey(address), ...Object.values(instances.get(address)?.values?.tags ?? {})].filter((v) => typeof v === 'string');
+
   // 式の解決はブロック単位。ただし for_each のインスタンスはキーごとに each.value の指す先が違うので分ける
   const annotatedCache = new Map();
   const annotatedFor = (blockKey, key) => {
@@ -230,7 +233,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
     const eachBlocks = eachBlocksFor(cfg, scope, key, resolve, locals, moduleMapArgs, localMaps, inlineForEach[blockKey]);
     const expressions = withDynamics(cfg.expressions ?? {}, dynamics[blockKey], dynamicGuards[blockKey], key);
     const prefix = scope.path ? `${scope.path}.` : '';
-    const each = { prefix, key, values: eachValuesFor(cfg, scope, key, locals, localMapLiterals, moduleMapLiterals), templates: indexTemplates[blockKey] ?? {} };
+    const each = { prefix, key, values: eachValuesFor(cfg, scope, key, locals, localMapLiterals, moduleMapLiterals), templates: indexTemplates[blockKey] ?? {}, labelsOf };
     const result = { scope, expressions: withInstances(annotate(expressions, scope, resolve, eachBlocks), toInstances, each) };
     annotatedCache.set(cacheKey, result);
     return result;
@@ -319,10 +322,24 @@ function eachInstances(block, instances, refs, { prefix, key, values, templates 
   return inOwnKey.length === 1 ? inOwnKey : null;
 }
 
+// module の map の出力をキーで引く参照（module.vpc.subnet_ids["public"]）
+const MODULE_OUTPUT_KEY = /^module\.[\w-]+\.[\w-]+\["([^"]+)"\]/;
+
+/**
+ * module の出力が { for ... } で作った map のとき、plan JSON からは中身が分からず、全インスタンスに解決される。
+ * 参照のキーと添字・タグを突き合わせて絞る（public → aws_subnet.this["public-0"] や Tier = "public"）。当てはまるものが無ければ null
+ */
+function outputKeyInstances(instances, refs, labelsOf) {
+  const keys = refs.map((r) => r.match(MODULE_OUTPUT_KEY)?.[1]).filter(Boolean);
+  const matched = instances.filter((a) => keys.some((k) => labelsOf(a).some((label) => hasToken(label, k))));
+  return matched.length ? matched : null;
+}
+
 /**
  * ブロックの参照をインスタンスに絞る。
- *   x["k"] / x[0] : そのインスタンスだけ
- *   each を使う添字 : eachInstances
+ *   x["k"] / x[0]              : そのインスタンスだけ
+ *   module.m.out["k"]          : outputKeyInstances
+ *   each を使う添字            : eachInstances
  * それ以外はブロックのすべてのインスタンス
  */
 function narrowInstances(addresses, refs, each) {
@@ -331,7 +348,8 @@ function narrowInstances(addresses, refs, each) {
     const instances = addresses.filter((a) => stripIndex(a) === block);
     const pinned = literal.filter((l) => l.block === block).map((l) => l.address);
     if (pinned.length) return [block, new Set(instances.filter((a) => pinned.includes(a)))];
-    return [block, new Set((each.key != null ? eachInstances(block, instances, refs, each) : null) ?? instances)];
+    const byEach = each.key != null ? eachInstances(block, instances, refs, each) : null;
+    return [block, new Set(byEach ?? outputKeyInstances(instances, refs, each.labelsOf) ?? instances)];
   }));
   return addresses.filter((a) => kept.get(stripIndex(a)).has(a));
 }
