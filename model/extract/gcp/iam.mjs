@@ -1,0 +1,214 @@
+// 抽出（権限、GCP）: *_iam_member / binding / policy を「誰に、どのロールを、何に対して」に読み解く。
+// 誰でも（allUsers など）は権限ではなく公開の事実にする（exposure.mjs）。
+import { allRefsOf, refsOf, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
+import { relation } from '../relation.mjs';
+import { displayName, isNodeResource, rowOf } from './catalog.mjs';
+
+const IAM_TYPE = /^(.+)_iam_(member|binding|policy)$/;
+// 組織の階層に付ける権限。対象は個別のリソースではなく、その下のすべて
+const HIERARCHY_TYPES = new Set(['google_project', 'google_folder', 'google_organization']);
+// Cloud Run の IAM は、関数（第 2 世代）にも、もう一方の世代のサービスにも使える
+const RUN_TYPES = ['google_cloud_run_service', 'google_cloud_run_v2_service', 'google_cloudfunctions2_function'];
+const OWNER_TYPES = Object.freeze({ google_cloud_run_service: RUN_TYPES, google_cloud_run_v2_service: RUN_TYPES });
+
+const NOT_OWNER_ATTRS = new Set(['member', 'members', 'role', 'policy_data', 'condition', 'project', 'location', 'region', 'zone']);
+const CUSTOM_ROLE_TYPES = ['google_project_iam_custom_role', 'google_organization_iam_custom_role'];
+
+export const PUBLIC_MEMBERS = new Set(['allUsers', 'allAuthenticatedUsers']);
+const isPublicMember = (member) => PUBLIC_MEMBERS.has(member);
+
+const serviceAccounts = (expr, index) => allRefsOf(expr, index).filter((a) => index.get(a).type === 'google_service_account');
+
+/** 値の中のサービスアカウントのメールを、plan の中のサービスアカウントに突き合わせる */
+function accountOfMember(member, index) {
+  const account = member.match(/^serviceAccount:([^@]+)@[\w-]+\.iam\.gserviceaccount\.com$/)?.[1];
+  return account ? resourcesOfType(index, 'google_service_account').find((s) => s.values.account_id === account)?.address : undefined;
+}
+
+/**
+ * 権限を受ける相手。値と参照の両方から読む
+ * @returns {{ accounts: string[], others: string[], isPublic: boolean, unread: boolean }}
+ *   accounts は plan の中のサービスアカウント、others はそれ以外の主体。
+ *   unread は読めない値が残っている。リソースの属性を指す値は未確定でも、誰でも（allUsers）にはならない
+ */
+function membersOf(literal, unknown, expr, index) {
+  const fromValues = literal.map((m) => ({ member: m, account: accountOfMember(m, index) }));
+  const others = fromValues.filter((m) => !m.account && !isPublicMember(m.member)).map((m) => m.member);
+  return {
+    accounts: [...new Set([...serviceAccounts(expr, index), ...fromValues.flatMap((m) => m.account ?? [])])],
+    others,
+    isPublic: literal.some(isPublicMember),
+    unread: unknown && allRefsOf(expr, index).length === 0,
+  };
+}
+
+function literalMembers(r) {
+  const unknownOf = (path) => valueAt(r, path) === UNKNOWN;
+  const list = [...(typeof r.values.member === 'string' ? [r.values.member] : []), ...(Array.isArray(r.values.members) ? r.values.members : [])];
+  const partly = Array.isArray(r.unknown?.members) && r.unknown.members.length > 0;
+  return { list: list.filter((m) => typeof m === 'string'), unknown: unknownOf('member') || unknownOf('members') || partly };
+}
+
+function parsedPolicy(text) {
+  try {
+    const bindings = JSON.parse(text).bindings;
+    return Array.isArray(bindings) ? bindings : [];
+  } catch {
+    return [];
+  }
+}
+
+/** policy_data の JSON と、参照している google_iam_policy データソースのブロックを合わせて読む */
+function policyBindings(r, index) {
+  const policy = refsOf(r.expressions.policy_data, index).map((a) => index.get(a)).find((d) => d.type === 'google_iam_policy');
+  const parsed = typeof r.values.policy_data === 'string' ? parsedPolicy(r.values.policy_data) : [];
+  const written = policy?.expressions.binding ?? [];
+  if (!written.length) return parsed.map((b) => ({ role: b.role, members: membersOf(b.members ?? [], false, undefined, index), conditional: Boolean(b.condition) }));
+  // ブロックは集合なので、値の順番は書いた順と違う。ロールで突き合わせる
+  return written.map((expr) => {
+    const role = expr.role?.constant_value;
+    const block = policy.values.binding?.find((b) => b.role === role) ?? parsed.find((b) => b.role === role);
+    const literal = block?.members ?? expr.members?.constant_value ?? [];
+    return { role, roleExpr: expr.role, members: membersOf(literal, literal.length === 0, expr.members, index), conditional: (block?.condition ?? []).length > 0 };
+  });
+}
+
+function bindingsOf(r, index) {
+  if (IAM_TYPE.exec(r.type)[2] === 'policy') return policyBindings(r, index);
+  const { list, unknown } = literalMembers(r);
+  const memberExpr = { member: r.expressions.member, members: r.expressions.members };
+  return [{ role: r.values.role, members: membersOf(list, unknown, memberExpr, index), conditional: (r.values.condition ?? []).length > 0 }];
+}
+
+/** 権限の対象。種類の決まった本体を優先し、部品（データベースなど）に付いた権限は、それが属するノードにする */
+function ownersOf(r, index, ownerType) {
+  const types = OWNER_TYPES[ownerType] ?? [ownerType];
+  const written = Object.entries(r.expressions).filter(([attr]) => !NOT_OWNER_ATTRS.has(attr)).flatMap(([, expr]) => allRefsOf(expr, index));
+  const refs = [...new Set(written)].filter((a) => index.get(a).mode === 'managed');
+  const typed = refs.filter((a) => types.includes(index.get(a).type));
+  const nodes = typed.filter((a) => isNodeResource(index.get(a)));
+  if (nodes.length) return nodes;
+  const others = refs.filter((a) => isNodeResource(index.get(a)));
+  if (others.length) return others;
+  if (typed.length) return typed;
+  return ownersByName(r, index, types);
+}
+
+/** 対象を参照ではなく名前で書いたとき。値の最後の部品と、本体の名前を突き合わせる */
+function ownersByName(r, index, types) {
+  const names = Object.entries(r.values).filter(([attr, v]) => !NOT_OWNER_ATTRS.has(attr) && typeof v === 'string').map(([, v]) => v.split('/').at(-1));
+  return types.flatMap((type) => resourcesOfType(index, type)).filter((o) => isNodeResource(o) && names.includes(displayName(o))).map((o) => o.address);
+}
+
+/** IAM のリソースを 1 行ずつの権限にする */
+export function iamBindings(index) {
+  return [...index.values()]
+    .filter((r) => r.mode === 'managed' && IAM_TYPE.test(r.type))
+    .flatMap((r) => {
+      const ownerType = IAM_TYPE.exec(r.type)[1];
+      const hierarchy = HIERARCHY_TYPES.has(ownerType);
+      const owners = hierarchy ? [] : ownersOf(r, index, ownerType);
+      const unreadPolicy = IAM_TYPE.exec(r.type)[2] === 'policy' && valueAt(r, 'policy_data') === UNKNOWN && !refsOf(r.expressions.policy_data, index).length;
+      const bindings = unreadPolicy ? [{ members: { accounts: [], others: [], isPublic: false, unread: true } }] : bindingsOf(r, index);
+      return bindings.map((b) => ({ roleExpr: r.expressions.role, ...b, address: r.address, hierarchy, owners }));
+    });
+}
+
+// 全権限と決まっている基本ロール
+const WIDE_ROLES = new Set(['roles/owner', 'roles/editor']);
+// 全リソースが対象の基本ロール。図のサービス単位の線と文言に使う。判定には使わない
+const BASIC_SCOPE = Object.freeze({
+  'roles/owner': { service: '*', access: 'all' },
+  'roles/editor': { service: '*', access: 'all' },
+  'roles/viewer': { service: '*', access: 'read' },
+});
+
+/** カスタムロールは、定義の permissions が plan に書かれている */
+function customRole(binding, index) {
+  const refs = refsOf(binding.roleExpr, index).filter((a) => CUSTOM_ROLE_TYPES.includes(index.get(a).type));
+  const byId = CUSTOM_ROLE_TYPES.flatMap((type) => resourcesOfType(index, type)).filter((c) => binding.role?.split('/').at(-1) === c.values.role_id && binding.role.includes('/roles/'));
+  return index.get(refs[0]) ?? byId[0];
+}
+
+const permissionService = (permission) => permission.split('.')[0];
+
+/** 階層に付けたロール: 定義済みのロールは中身が plan に無いので、範囲を言えるのは基本ロールだけ */
+function hierarchyGrant({ role, conditional }, custom) {
+  if (custom) {
+    const actions = custom.values.permissions ?? [];
+    return { to: 'any:*', detail: { scope: { targets: conditional ? 'unknown' : 'all', actions: actions.length ? 'listed' : 'unknown' }, actions, services: [...new Set(actions.map(permissionService))] } };
+  }
+  const level = WIDE_ROLES.has(role) && !conditional ? 'all' : 'unknown';
+  const basic = BASIC_SCOPE[role];
+  return { to: `preset:${role ?? '未確定'}`, detail: { scope: { targets: level, actions: level }, actions: [], services: basic ? [basic.service] : [], access: basic?.access, known: Boolean(basic) } };
+}
+
+/** 個別の対象に付けたロール */
+function resourceGrant(target, { role, conditional }, custom) {
+  const actions = custom?.values.permissions ?? (role ? [role] : []);
+  const level = conditional ? 'unknown' : WIDE_ROLES.has(role) ? 'all' : custom ? 'listed' : 'unknown';
+  return { to: target, detail: { scope: { targets: conditional ? 'unknown' : 'listed', actions: level }, actions, services: [...new Set(custom ? actions.map(permissionService) : [])] } };
+}
+
+/** 対象が plan の中に見つからないロール。権限があることだけを残す */
+const outsideGrant = ({ role }) => ({ to: `preset:${role ?? '未確定'}`, detail: { scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], known: false } });
+
+/** 権限を受ける相手と、grant の関係 */
+function grantsOf(binding, index) {
+  const custom = customRole(binding, index);
+  const grants = binding.hierarchy ? [hierarchyGrant(binding, custom)] : binding.owners.length ? binding.owners.map((o) => resourceGrant(o, binding, custom)) : [outsideGrant(binding)];
+  const principals = [...binding.members.accounts, ...binding.members.others.map((m) => `principal:${m}`)];
+  const evidence = [{ text: binding.role ?? 'IAM', address: binding.address }];
+  const conditionally = binding.conditional ? { conditional: true } : {};
+  return principals.flatMap((from) => grants.map((g) => relation({ type: 'grant', from, to: g.to, basis: 'resolved', detail: { ...g.detail, ...conditionally }, evidence, key: binding.address })));
+}
+
+/** BigQuery のデータセットは、IAM のリソースのほかに access ブロックでも権限を書く */
+function datasetAccess(index) {
+  return resourcesOfType(index, 'google_bigquery_dataset').flatMap((d) =>
+    (d.values.access ?? [])
+      .map((a) => ({ address: d.address, role: a.role, member: a.iam_member || (a.user_by_email ? `user:${a.user_by_email}` : a.special_group) }))
+      .filter((a) => a.member && !/^project(?:Owners|Readers|Writers)$/.test(a.member)),
+  );
+}
+
+export function datasetPublicAccess(index) {
+  return datasetAccess(index).filter((a) => isPublicMember(a.member));
+}
+
+function datasetGrants(index) {
+  return datasetAccess(index).filter((a) => !isPublicMember(a.member)).map((a) => {
+    const account = accountOfMember(a.member.replace(/^user:/, 'serviceAccount:'), index);
+    return relation({ type: 'grant', from: account ?? `principal:${a.member}`, to: a.address, basis: 'resolved', detail: { scope: { targets: 'listed', actions: 'unknown' }, actions: a.role ? [a.role] : [], services: [] }, evidence: [{ text: a.role ?? 'IAM', address: a.address }], key: `${a.address}#${a.member}` });
+  });
+}
+
+export const permissionRelations = (index, bindings) => [...bindings.flatMap((b) => grantsOf(b, index)), ...datasetGrants(index)];
+
+// サービスアカウントを指す属性の名前
+const ACCOUNT_KEY = /service_account/;
+
+/** 式の木のうち、キーが keyTest に合う所の下の参照 */
+export function refsUnderKey(expr, keyTest, index) {
+  if (Array.isArray(expr)) return expr.flatMap((e) => refsUnderKey(e, keyTest, index));
+  if (expr == null || typeof expr !== 'object') return [];
+  return Object.entries(expr).flatMap(([key, value]) => {
+    if (['references', 'constant_value', 'resolved'].includes(key)) return [];
+    return keyTest.test(key) ? allRefsOf(value, index) : refsUnderKey(value, keyTest, index);
+  });
+}
+
+/** 置き場所を受け継ぐ本体（テンプレートやクラスタ）を含めた、リソース自身の形 */
+export function shapesOf(r, index) {
+  const via = (rowOf(r)?.via ?? []).flatMap((attr) => allRefsOf(r.expressions[attr], index));
+  return [r, ...via.flatMap((a) => shapesOf(index.get(a), index))];
+}
+
+/** 処理が使うサービスアカウント */
+export function serviceAccountsOf(r, index) {
+  const refs = shapesOf(r, index).flatMap((s) => refsUnderKey(s.expressions, ACCOUNT_KEY, index));
+  return [...new Set(refs)].filter((a) => index.get(a).type === 'google_service_account' && index.get(a).mode === 'managed');
+}
+
+export const runsAsRelations = (nodes, index) =>
+  nodes.flatMap((r) => serviceAccountsOf(r, index).map((account) => relation({ type: 'runs-as', from: r.address, to: account, detail: { as: 'サービスアカウント' }, evidence: [{ text: 'サービスアカウント', address: r.address }] })));

@@ -97,7 +97,7 @@ function sourceAliases(index, sources) {
 function resourceFact(r, { index, ctxs, sources, prefix, isNode, plan, exposure, secrets }) {
   const cloud = cloudOf(r.type);
   const region = cloud.region(r, plan);
-  const account = cloud.account(plan, r.providerKey);
+  const account = cloud.account(plan, r.providerKey, r);
   const role = cloud.role(r);
   const variant = cloud.variant(r);
   const base = {

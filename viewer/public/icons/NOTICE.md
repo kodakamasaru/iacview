@@ -4,3 +4,9 @@
 npm パッケージ [aws-icons](https://www.npmjs.com/package/aws-icons) に収録されたものを、ファイル名を短くしてコピーしています（Cytoscape で正しい大きさに描画させるため、`viewBox` と同じ `width` / `height` 属性だけ追加しています）。
 
 AWS Architecture Icons の利用条件は AWS の上記ページに従います。
+
+## Google Cloud
+
+`gcp-*.svg` は [Google Cloud 公式のアイコン](https://cloud.google.com/icons) です。同ページで配布されている `core-products-icons.zip`、`category-icons.zip`、`google-cloud-legacy-icons.zip` から `scripts/copy-gcp-icons.mjs` でコピーしています（`viewBox` と同じ `width` / `height` 属性だけ変えています）。製品のアイコンが無いサービスは、分類のアイコンを使っています。
+
+配布物と配布ページに利用許諾の文面はありません。ページの案内は「図や技術文書などに使うための公式ライブラリ」です。利用条件は同ページと Google のブランド利用の案内に従います。

@@ -5,15 +5,16 @@
 //   owns(type)                      この種類を解釈するか
 //   isNode(r) role(r) variant(r) networkOnly(r) offPath(r) displayName(r) service(type) factValues(r)
 //   structural                      ノードでなくても、置き場所を決めるのに残す種類
-//   region(r, plan) account(plan, providerKey) primaryRegion(plan, index) accountAliases(plan)
+//   region(r, plan) account(plan, providerKey, r) primaryRegion(plan, index) accountAliases(plan)
 //   prepare(index)                  文字列の参照を解決する
 //   context(index, sources)         このクラウドの解釈で共有する情報
 //   relations({ index, ctx, sources, nodes })   置き場所・権限・配線の関係
 //   exposure({ index, ctx, nodes, relations })  { states: Map, accesses: [] }
 //   settings(r, { index, ctx, sources, prefix }) { summary, settings, attrs? }
 import { awsCloud } from './aws/cloud.mjs';
+import { gcpCloud } from './gcp/cloud.mjs';
 
-export const CLOUDS = Object.freeze([awsCloud]);
+export const CLOUDS = Object.freeze([awsCloud, gcpCloud]);
 
 // どのクラウドの種類でもないリソース。図には出さず、未対応として件数を残す
 export const NO_CLOUD = Object.freeze({

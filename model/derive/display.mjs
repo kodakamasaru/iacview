@@ -1,8 +1,9 @@
 // 表示器: ノードの見せ方（段・アイコン・配管）を決める。クラウド固有の表は aws/ などに分ける。
 import { awsDisplay } from './aws/display.mjs';
+import { gcpDisplay } from './gcp/display.mjs';
 
 // クラウドごとの表。クラウドを足すときは、ここに 1 行足す
-const CLOUD_DISPLAYS = Object.freeze([awsDisplay]);
+const CLOUD_DISPLAYS = Object.freeze([awsDisplay, gcpDisplay]);
 
 // リソースではないノード（枠、インターネット、権限の行き先など）
 const GENERIC_DISPLAY = Object.freeze({
@@ -64,7 +65,7 @@ export function resourceDisplay(resource) {
 
 /** @param {{ type?: string, category?: string, name?: string }} node */
 export function withDisplay(node) {
-  const icon = node.type === 'principal' ? CLOUD_DISPLAYS.map((c) => c.principalIcon(node.name)).find(Boolean) : DISPLAY[node.type]?.icon ?? null;
+  const icon = node.type === 'principal' ? CLOUD_DISPLAYS.toReversed().map((c) => c.principalIcon(node.name)).find(Boolean) : DISPLAY[node.type]?.icon ?? null;
   const row = rowOf(node.type);
   const section = row.section ?? (node.role === 'entry' ? 'entry' : SECTION_OF_CATEGORY[node.category] ?? 'other');
   return { ...node, stage: stageOf(node.type, node.category), icon, plumbing: row.plumbing === true, section, ...(row.family ? { family: row.family } : {}) };
