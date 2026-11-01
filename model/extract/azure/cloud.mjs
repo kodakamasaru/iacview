@@ -22,7 +22,7 @@ function placementRelations(index, nodes) {
   const inSubnet = nodes.flatMap((r) => subnetsOf(r, index).map((s) => placed('in-subnet', r, s)));
   const inFirewall = nodes.flatMap((r) => {
     const { nic, subnet } = nsgLevels(r, index);
-    return [...new Set([...nic, ...subnet, ...asgsOf(r, index)])].map((nsg) => placed('in-firewall', r, nsg));
+    return [...new Set([...nic.nsgs, ...subnet.nsgs, ...asgsOf(r, index)])].map((nsg) => placed('in-firewall', r, nsg));
   });
   return [...subnetsInVnet, ...inVnet, ...inSubnet, ...inFirewall];
 }
@@ -44,14 +44,14 @@ function firewallRelations(index) {
 
 function permissionRelations(index, nodes) {
   const bindings = identityBindings(nodes, index).map((b) => relation({ type: 'runs-as', from: b.compute, to: b.identity, detail: { as: b.as }, evidence: [{ text: b.as, address: b.compute }] }));
-  const grants = roleGrants(index).map(({ principal, target, address, scope, actions, services, access, known, inferred }) =>
+  const grants = roleGrants(index).map(({ principal, target, address, scope, actions, services, access, known, inferred, conditional }) =>
     relation({
       type: 'grant',
       from: principal,
       to: target,
       basis: inferred ? 'inferred' : 'resolved',
       ...(inferred ? { rule: EXTRACT_RULES.nameWithoutOwner } : {}),
-      detail: { scope, actions, services, ...(access ? { access } : {}), ...(known !== undefined ? { known } : {}) },
+      detail: { scope, actions, services, ...(access ? { access } : {}), ...(known !== undefined ? { known } : {}), ...(conditional ? { conditional } : {}) },
       evidence: [{ text: '役割の割り当て', address }],
       key: address,
     }),

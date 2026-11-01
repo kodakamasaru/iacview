@@ -125,7 +125,7 @@ test('図: 枠の入れ子、アイコン、Azure の呼び方', () => {
 const manual = (resources, providers) => extractFacts(toPlan({ resources, generatedFrom: 'test', providers }));
 
 const inRg = (values = {}) => ({ resource_group_name: 'rg', location: 'japaneast', ...values });
-const subnet = { type: 'azurerm_subnet', name: 'a', values: { name: 'a', resource_group_name: 'rg', virtual_network_name: 'vnet' } };
+const subnet = { type: 'azurerm_subnet', name: 'a', values: { name: 'a', resource_group_name: 'rg', virtual_network_name: 'vnet', address_prefixes: ['10.0.1.0/24'] } };
 const vnet = { type: 'azurerm_virtual_network', name: 'main', values: inRg({ name: 'vnet' }) };
 const nic = (name, ip = true) => ({
   type: 'azurerm_network_interface',
