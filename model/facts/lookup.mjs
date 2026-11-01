@@ -12,12 +12,16 @@ export function lookup(facts) {
     /** 正本の中での順番（種類をまたいで並べ直すときに使う） */
     order: (r) => position.get(r.id),
     resource: (id) => byId.get(id),
+    resources: () => facts.resources,
     typeOf: (id) => byId.get(id)?.type,
+    roleOf: (id) => byId.get(id)?.role,
     /** その種類の関係（正本に出てきた順） */
     relations: (type) => byType.get(type) ?? [],
     /** from から出ているその種類の関係 */
     out: (type, from) => byTypeFrom.get(`${type}|${from}`) ?? [],
-    /** その種類の managed リソース（plan に出てきた順） */
-    resourcesOfType: (type) => facts.resources.filter((r) => r.type === type && r.mode === 'managed'),
+    /** その種類の管理対象のリソース（正本に出てきた順） */
+    resourcesOfType: (type) => facts.resources.filter((r) => r.type === type && r.managed),
+    /** その役割の管理対象のリソース（正本に出てきた順） */
+    resourcesOfRole: (role) => facts.resources.filter((r) => r.role === role && r.managed),
   };
 }

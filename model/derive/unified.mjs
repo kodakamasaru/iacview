@@ -4,12 +4,12 @@
 //   - 権限   : ロールはノードにせず、「ロールを使う側 → 許可された相手」の線に畳む（ロールとポリシーは根拠に残す）
 // タブを切り替えても配置が変わらないので、同じリソースを探し直さなくてよい。
 
-import { strongerBasis, weakerBasis } from '../catalog.mjs';
+import { strongerBasis, weakerBasis } from '../common.mjs';
 
-// ノードにしない種類（IAM の主体や管理ポリシー。権限の線の根拠として詳細パネルに出す）
-const NOT_A_RESOURCE = new Set(['aws_iam_role', 'managed-policy', 'principal', 'wildcard']);
+// ノードにしない種類（権限の主体や管理ポリシー。権限の線の根拠として詳細パネルに出す）
+const NOT_A_RESOURCE = new Set(['managed-policy', 'principal', 'wildcard']);
 
-const isResource = (n) => n && !NOT_A_RESOURCE.has(n.type) && !n.id.startsWith('any:');
+const isResource = (n) => n && n.role !== 'identity' && !NOT_A_RESOURCE.has(n.type) && !n.id.startsWith('any:');
 // 全リソース許可の行き先（サービス全体 / AWS 全体）。使われたものだけを置く
 const isScope = (id) => id.startsWith('all:');
 

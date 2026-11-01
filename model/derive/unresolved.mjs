@@ -1,32 +1,29 @@
 // 参照しているが、依存の線にならなかった相手（Terraform で参照しているのに、その相手への個別の許可が見つからない）。
 // 図に線として足すと増えすぎるので、参照元のノードの詳細に理由付きで残す。
 // 理由は正本の事実から決める（全リソース許可・範囲の分からない AWS 管理ポリシー・SG 許可なし・許可なし など）。
-import { broadGrants, isKnownManagedPolicy } from '../facts/broadAccess.mjs';
-
-// IAM ではなく、ネットワークで届くかどうかで使える相手（SG の許可が無ければ届かない）
-const NETWORK_ONLY = new Set(['aws_db_instance', 'aws_rds_cluster', 'aws_db_proxy', 'aws_elasticache_replication_group', 'aws_elasticache_cluster', 'aws_lb']);
+import { broadGrants } from '../facts/broadAccess.mjs';
 
 export const UNRESOLVED_TEXT = Object.freeze({
-  network: 'SG 許可なし',
+  network: '通信許可なし',
   broad: '全リソース許可',
-  managed: 'AWS 管理ポリシー',
-  'no-role': 'IAM ロールなし',
+  managed: '管理ポリシー',
+  'no-role': 'ロールなし',
   none: '許可なし',
 });
 
 function reasonOf(f, compute, target, grantsOf) {
-  const targetType = f.typeOf(target);
-  if (NETWORK_ONLY.has(targetType)) return { reason: 'network' };
-  const roles = f.out('assume', compute).map((r) => r.to);
+  // 権限ではなく、ネットワークで届くかどうかで使える相手（SG の許可が無ければ届かない）
+  if (f.resource(target)?.networkOnly) return { reason: 'network' };
+  const roles = f.out('runs-as', compute).map((r) => r.to);
   if (roles.length === 0) return { reason: 'no-role' };
-  const service = f.resource(target)?.iamService;
+  const service = f.resource(target)?.service;
   const grant = roles.flatMap(grantsOf).find((g) => g.service === '*' || g.service === service);
   if (grant) return { reason: 'broad', detail: grant.label };
   // 範囲の分からない管理ポリシーは、何を許可しているか言えないので、ポリシー名だけを事実として出す
   const managed = roles
     .flatMap((role) => f.out('managed-policy', role))
-    .map((r) => r.to.replace(/^managed:/, ''))
-    .filter((name) => !isKnownManagedPolicy(name));
+    .filter((r) => !r.detail.known)
+    .map((r) => r.to.replace(/^managed:/, ''));
   if (managed.length) return { reason: 'managed', detail: managed.join(', ') };
   return { reason: 'none' };
 }

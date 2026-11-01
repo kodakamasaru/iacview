@@ -91,7 +91,7 @@ function nodeStyles(t) {
     },
     { selector: 'node.group.account', style: { 'border-color': t.aws.account } },
     { selector: 'node.group.region', style: { 'border-style': 'dashed', 'border-color': t.aws.region } },
-    { selector: 'node.group.aws_vpc', style: { 'border-color': t.aws.vpc } },
+    { selector: 'node.group.role-network', style: { 'border-color': t.aws.vpc } },
     { selector: 'node.group.public-subnet', style: { 'border-width': 0, 'background-color': t.aws.publicFill, 'background-opacity': 1 } },
     { selector: 'node.group.private-subnet', style: { 'border-width': 0, 'background-color': t.aws.privateFill, 'background-opacity': 1 } },
     { selector: 'node.collapsed', style: { 'border-width': 1.5, 'border-style': 'dashed', 'border-color': t.inkSoft } },

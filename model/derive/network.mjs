@@ -2,7 +2,7 @@
 //   - 配置   : サブネットを Tier タグ（無ければ名前から AZ を落としたもの）で「サブネット層」にまとめ、リソースを入れる
 //   - 通信   : SG ルールの「参照元 SG → 対象 SG」を、それぞれの SG を持つリソース同士の矢印にする
 //   - 経路   : ルートテーブルの route を「サブネット層 → IGW / NAT」の矢印にする
-import { INTERNET_ID, edge, mergeEdges } from '../catalog.mjs';
+import { INTERNET_ID, edge, mergeEdges } from '../common.mjs';
 import { publicSubnets } from '../facts/subnets.mjs';
 
 // サブネットの名前の末尾の AZ（private_1a、public-c、app_az1 など）。同じ役割の AZ 違いを1つの層にまとめるのに使う
@@ -17,16 +17,16 @@ const vpcOf = (f, id) => f.out('in-vpc', id)[0]?.to;
 
 function subnetGroupId(subnet, f) {
   const vpc = vpcOf(f, subnet.id) ?? 'novpc';
-  const tier = subnet.values.tags?.Tier ?? subnet.name.replace(AZ_SUFFIX, '');
+  const tier = subnet.values.tier ?? subnet.name.replace(AZ_SUFFIX, '');
   return { id: `tier:${vpc}:${tier}`, vpc, tier };
 }
 
 function buildGroups(f) {
-  const subnets = f.resourcesOfType('aws_subnet');
+  const subnets = f.resourcesOfRole('subnet');
   const isPublic = publicSubnets(f);
   const groups = subnets.reduce((acc, s) => {
     const { id, vpc, tier } = subnetGroupId(s, f);
-    const info = { address: s.id, name: s.values.tags?.Name ?? s.name, cidr: s.values.cidr_block, az: s.values.availability_zone };
+    const info = { address: s.id, name: s.values.label ?? s.name, cidr: s.values.cidr, az: s.values.zone };
     const prev = acc.get(id) ?? { id, vpc, tier, subnets: [], isPublic: false };
     return new Map(acc).set(id, { ...prev, isPublic: prev.isPublic || isPublic.has(s.id), subnets: [...prev.subnets, info] });
   }, new Map());
@@ -55,7 +55,7 @@ function contains(outer, inner) {
  *   VPC の CIDR そのもの → VPC、サブネットの CIDR を含む → そのサブネット層、それ以外 → CIDR のノード
  */
 function cidrSources(cidr, groups, f) {
-  const vpcs = f.resourcesOfType('aws_vpc').filter((v) => v.values.cidr_block === cidr).map((v) => v.id);
+  const vpcs = f.resourcesOfRole('network').filter((v) => v.values.cidr === cidr).map((v) => v.id);
   if (vpcs.length) return vpcs;
   const tiers = groups.filter((g) => g.subnets.some((s) => contains(cidr, s.cidr))).map((g) => g.id);
   return tiers.length ? tiers : [`cidr:${cidr}`];
@@ -63,19 +63,19 @@ function cidrSources(cidr, groups, f) {
 
 /** VPC ごとの Internet Gateway（インターネットからの通信の入口） */
 function igwOfVpc(f) {
-  return new Map(f.resourcesOfType('aws_internet_gateway').map((igw) => [vpcOf(f, igw.id), igw.id]));
+  return new Map(f.resourcesOfRole('internet-gateway').map((igw) => [vpcOf(f, igw.id), igw.id]));
 }
 
 function sgEdges(f, inView, entryOf, groups) {
-  const membership = [...inView].flatMap((id) => (f.resource(id) ? f.out('has-sg', id) : []));
+  const membership = [...inView].flatMap((id) => (f.resource(id) ? f.out('in-firewall', id) : []));
   const members = Map.groupBy(membership, (m) => m.to);
   const membersOf = (sg) => members.get(sg) ?? [];
 
   // 1つのルールが複数の SG・CIDR を許可していることがあるので、ルールごとにまとめて辿る
-  const rules = Map.groupBy(f.relations('sg-ingress'), (r) => r.detail.rule);
+  const rules = Map.groupBy(f.relations('firewall-allow'), (r) => r.detail.rule);
   return [...rules.values()].flatMap((allows) => {
     const { ports } = allows[0].detail;
-    const evidence = allows[0].evidence.map((ev) => ({ text: `SG ルール ${portLabel(ports)}`, address: ev.address }));
+    const evidence = allows[0].evidence.map((ev) => ({ text: `通信許可 ${portLabel(ports)}`, address: ev.address }));
     return membersOf(allows[0].to).flatMap((targetMember) => {
       const target = targetMember.from;
       // 0.0.0.0/0 からの許可は、実際の経路どおり Internet Gateway から入ってくる線にする
@@ -94,8 +94,7 @@ function sgEdges(f, inView, entryOf, groups) {
 }
 
 function routeEdges(f, groupOfSubnet, groupById) {
-  // NAT Gateway と、NAT インスタンス（送信元/送信先チェックを外した EC2）
-  const nats = [...f.resourcesOfType('aws_nat_gateway'), ...f.resourcesOfType('aws_instance').filter((i) => i.values.source_dest_check === false)];
+  const nats = f.resourcesOfRole('nat');
   const natsIn = (group) => nats.filter((nat) => f.out('in-subnet', nat.id).some((s) => groupOfSubnet.get(s.to) === group)).map((nat) => nat.id);
   const fromSubnets = f.relations('route-table').flatMap((assoc) => {
     const group = groupOfSubnet.get(assoc.from);
@@ -105,7 +104,7 @@ function routeEdges(f, groupOfSubnet, groupById) {
     return f.out('route', table).flatMap((route) => {
       const { cidr, via } = route.detail;
       // パブリックサブネットから IGW へ外向きに出ていくのは NAT Gateway なので、NAT → IGW として描く
-      const isIgw = f.typeOf(route.to) === 'aws_internet_gateway';
+      const isIgw = f.roleOf(route.to) === 'internet-gateway';
       const sources = isIgw && groupById.get(group)?.isPublic ? natsIn(group) : [group];
       return sources.map((source) =>
         edge({
@@ -124,7 +123,7 @@ function routeEdges(f, groupOfSubnet, groupById) {
       );
     });
   });
-  const igwToInternet = f.resourcesOfType('aws_internet_gateway').map((igw) =>
+  const igwToInternet = f.resourcesOfRole('internet-gateway').map((igw) =>
     edge({ source: INTERNET_ID, target: igw.id, kind: 'route', labels: [], basis: 'resolved', bidirectional: true, evidence: [{ text: 'Internet Gateway', address: igw.id }] }),
   );
   return [...fromSubnets, ...igwToInternet];
@@ -137,8 +136,8 @@ function placementOf(f, id, groupOfSubnet, groups) {
   if (groupIds.length > 1) return groups.find((g) => g.id === groupIds[0]).vpc;
   // サブネットを持たないが VPC に属するもの（IGW、ゲートウェイ型の VPC エンドポイントなど）は VPC の枠に入れる。
   // サブネットの指定は無いが SG は付いているものは、SG が属する VPC に入れる
-  if (f.typeOf(id) === 'aws_vpc') return null;
-  return vpcOf(f, id) ?? f.out('has-sg', id).map((sg) => vpcOf(f, sg.to)).find(Boolean) ?? null;
+  if (f.roleOf(id) === 'network') return null;
+  return vpcOf(f, id) ?? f.out('in-firewall', id).map((sg) => vpcOf(f, sg.to)).find(Boolean) ?? null;
 }
 
 /**
@@ -152,7 +151,7 @@ export function buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId) {
 
   const placed = [...nodeIds].map((id) => [id, placementOf(f, id, groupOfSubnet, groups)]).filter(([, parent]) => parent !== null);
 
-  const vpcIds = [...nodeIds].filter((id) => f.typeOf(id) === 'aws_vpc');
+  const vpcIds = [...nodeIds].filter((id) => f.roleOf(id) === 'network');
   const parents = Object.fromEntries([...placed, ...groups.map((g) => [g.id, g.vpc]), ...vpcIds.map((v) => [v, regionIdOf(v)])]);
   const inView = new Set([primaryRegionId, ...vpcIds.map(regionIdOf), ...vpcIds, ...groups.map((g) => g.id), ...placed.map(([id]) => id)]);
 
@@ -175,10 +174,11 @@ export function buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId) {
   const endpoints = edges.flatMap((e) => [e.source, e.target]);
   const extraNodes = endpoints.filter((id) => !inView.has(id));
 
+  // 経路の事実が無ければ public かどうかを言えないので、ただのサブネットにする
+  const routed = f.relations('route-table').length > 0;
   const groupNodes = groups.map((g) => ({
     id: g.id,
-    type: g.isPublic ? 'public-subnet' : 'private-subnet',
-    kind: g.isPublic ? 'Public subnet' : 'Private subnet',
+    ...(routed ? { type: g.isPublic ? 'public-subnet' : 'private-subnet', kind: g.isPublic ? 'Public subnet' : 'Private subnet' } : { type: 'subnet', kind: 'Subnet' }),
     name: g.tier,
     category: 'group',
     summary: g.subnets.map((s) => s.az?.slice(-2)).join(' / '),

@@ -6,12 +6,12 @@ import { buildDataView } from './dataflow.mjs';
 import { unresolvedReferences } from './unresolved.mjs';
 
 const rel = (type, from, to, detail = {}) => ({ id: `${type}:${from}->${to}`, type, from, to, basis: 'resolved', detail, evidence: [{ address: from }] });
-const res = (id, type, iamService) => ({ id, type, mode: 'managed', node: true, values: {}, iamService });
+const res = (id, type, service) => ({ id, type, managed: true, node: true, values: {}, service });
 
 function facts(relations) {
   return {
     resources: [res('fn', 'aws_lambda_function', 'lambda'), res('role', 'aws_iam_role', 'iam'), res('queue', 'aws_sqs_queue', 'sqs'), res('topic', 'aws_sns_topic', 'sns'), res('table', 'aws_dynamodb_table', 'dynamodb')],
-    relations: [rel('assume', 'fn', 'role', { as: '実行ロール' }), ...relations],
+    relations: [rel('runs-as', 'fn', 'role', { as: '実行ロール' }), ...relations],
   };
 }
 const nodeIds = new Set(['fn', 'role', 'queue', 'topic', 'table']);

@@ -7,7 +7,7 @@
 //   3. 値が確定しない JSON          … 式の参照（どのリソースか）と、ソースに書かれた Action の文字列
 import { refsOf, refsOfType, valueAt, UNKNOWN, stripIndex } from './plan.mjs';
 import { resourcesForArn } from './arn.mjs';
-import { isNodeResource } from '../catalog.mjs';
+import { isNodeResource } from './aws/catalog.mjs';
 import { attributeText } from './source.mjs';
 
 /**
@@ -50,7 +50,8 @@ function fromJson(doc, ctx, source) {
         actions: arr(st.Action),
         resources: [...new Set(resources.flatMap((r) => resourcesForArn(r, ctx.candidates)))],
         wildcard: resources.includes('*'),
-        principals: arr(st.Principal?.Service).concat(st.Principal === '*' ? ['*'] : []),
+        principals: arr(st.Principal?.Service).concat(st.Principal === '*' || st.Principal?.AWS === '*' ? ['*'] : []),
+        conditional: st.Condition !== undefined,
         sourceArns: [...new Set(sourceArnsOf(st.Condition).flatMap((a) => resourcesForArn(a, ctx.candidates)))],
         source,
       };
@@ -63,6 +64,7 @@ function fromPolicyDocument(doc, ctx) {
     resources: refsOf(st.resources, ctx.index),
     wildcard: (st.resources?.constant_value ?? []).includes('*'),
     principals: (st.principals ?? []).flatMap((p) => p.identifiers?.constant_value ?? []),
+    conditional: (st.condition ?? []).length > 0,
     sourceArns: (st.condition ?? []).filter((c) => c.variable?.constant_value === 'aws:SourceArn').flatMap((c) => refsOf(c.values, ctx.index)),
     source: doc.address,
   }));

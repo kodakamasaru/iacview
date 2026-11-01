@@ -82,11 +82,13 @@ export function projectView(model, viewName, collapsed = new Set(), { focus = nu
         name: n.name,
         type: n.type,
         category: n.category,
+        stage: n.stage,
+        plumbing: n.plumbing,
         summary: isCollapsed ? `${counts[id]} 個を折りたたみ中` : n.summary ?? '',
         ...(role === 'group' ? {} : findingCounts(inside, model.findings)),
         role,
       },
-      classes: [`cat-${n.category}`, role, n.type?.replaceAll('.', '-'), status ? `diff-${status}` : '']
+      classes: [`cat-${n.category}`, role, n.role ? `role-${n.role}` : '', status ? `diff-${status}` : '']
         .filter(Boolean)
         .join(' '),
     };

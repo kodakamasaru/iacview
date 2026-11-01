@@ -3,7 +3,7 @@
 //   - ロール → リソース     : ロールに付いたポリシー（インライン、アタッチ、inline_policy、AWS 管理ポリシー）
 //   - リソースベースポリシー : Lambda の実行許可、SQS / SNS / S3 のポリシー（誰から呼ばれてよいか）
 import { refsOf, refsOfType, resourcesOfType, valueAt, withManagedTwins, UNKNOWN } from './plan.mjs';
-import { isNodeResource, NOISE_ACTION } from '../catalog.mjs';
+import { isNodeResource, NOISE_ACTION } from './aws/catalog.mjs';
 import { statementsOf, inlinePoliciesOf, managedPolicyName, policyContext } from './policy.mjs';
 import { resourcesForArn } from './arn.mjs';
 
@@ -126,6 +126,7 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
           estimated: assumed.length > 0,
           actions: st.actions,
           principals: st.principals,
+          conditional: st.conditional === true,
           evidence: [{ text: 'リソースベースポリシー', address: p.address }, ...(st.source !== p.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])],
         };
       });

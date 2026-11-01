@@ -7,7 +7,7 @@ import { arnMatches, resourcesForValue } from './extract/arn.mjs';
 import { policyContext, statementsOf } from './extract/policy.mjs';
 import { resourcePolicies, rolePermissions, roleBindings } from './extract/iam.mjs';
 import { explicitFlows } from './extract/wiring.mjs';
-import { isNodeResource } from './catalog.mjs';
+import { isNodeResource } from './extract/aws/catalog.mjs';
 import { buildModel } from './model.mjs';
 import { extractFacts } from './extract/facts.mjs';
 import { parseLocals, parseDynamics, parseModuleMapArgs, parseLocalMaps, maskSecrets } from './extract/source.mjs';

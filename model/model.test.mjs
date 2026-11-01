@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { toAddress, allRefsOf, indexPlan } from './extract/plan.mjs';
-import { commonPrefix, compactActions, mergeEdges, edge } from './catalog.mjs';
+import { commonPrefix, compactActions, mergeEdges, edge } from './common.mjs';
 import { classifyActions } from './derive/dataflow.mjs';
 import { scanSource } from './extract/source.mjs';
 import { buildModel } from './model.mjs';

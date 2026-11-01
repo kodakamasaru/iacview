@@ -1,7 +1,8 @@
 // 導出器: 依存関係の正本（facts）から、ビューア用のモデルを組み立てる。plan は見ない。
 // モデルは「ノードの一覧」と「視点ごとの見え方（どのノードを出すか・親子関係・エッジ）」に分かれている。
 // 同じノードがどの視点にも同じ ID で出てくるので、視点を切り替えても選択中のノードを追いかけられる。
-import { CATALOG, INTERNET_ID } from '../catalog.mjs';
+import { INTERNET_ID } from '../common.mjs';
+import { resourceDisplay, withDisplay } from './display.mjs';
 import { lookup } from '../facts/lookup.mjs';
 import { buildNetworkView } from './network.mjs';
 import { buildIamView } from './iam.mjs';
@@ -10,15 +11,15 @@ import { buildUnifiedView } from './unified.mjs';
 import { unresolvedReferences } from './unresolved.mjs';
 
 function resourceNode(r, prefix) {
-  const { kind, category } = CATALOG[r.type];
-  const isNlb = r.type === 'aws_lb' && r.values.load_balancer_type === 'network';
+  const { type, kind, category } = resourceDisplay(r);
   return {
     id: r.id,
     address: r.id,
-    type: r.type === 'aws_lb' ? `aws_lb.${r.values.load_balancer_type ?? 'application'}` : r.type,
+    type,
+    ...(r.role ? { role: r.role } : {}),
     summary: r.summary,
     settings: r.settings,
-    kind: isNlb ? 'NLB' : kind,
+    kind,
     name: r.displayName.startsWith(prefix) ? r.displayName.slice(prefix.length) : r.displayName,
     fullName: r.displayName,
     category,
@@ -29,16 +30,12 @@ function resourceNode(r, prefix) {
 
 /**
  * モジュールのロールが3つとも "fargate" になる、のように同じ種類で名前が重なったら区別する。
- * 補う情報は、インスタンスのキー → モジュール名 → ブロック名の順に、重なりが解消するものを使う。
+ * 補う情報は、抽出器が渡す手がかり（nameHints）を前から順に見て、重なりが解消するものを使う。
  */
 function disambiguate(nodes, f) {
   const keyOf = (n) => `${n.kind}|${n.name}`;
   const groups = Map.groupBy(nodes, keyOf);
-  const hintsOf = (n) => {
-    const r = f.resource(n.address);
-    const key = n.address.match(/\[(?:"([^"]+)"|(\d+))\]$/);
-    return [key?.[1] ?? key?.[2], r.modulePath.split('.').filter((p) => p !== 'module').at(-1), r.name].filter(Boolean);
-  };
+  const hintsOf = (n) => f.resource(n.address).nameHints;
   const renamed = new Map(
     [...groups.values()]
       .filter((g) => g.length > 1 && g.every((n) => n.address))
@@ -52,7 +49,7 @@ function disambiguate(nodes, f) {
 
 const EMPTY_REASON = Object.freeze({
   network: 'VPC 内のリソースなし（VPC は別スタックの可能性）',
-  iam: 'IAM ロール・リソースベースポリシーなし',
+  iam: '権限の定義なし',
   data: '依存なし',
 });
 
@@ -77,7 +74,7 @@ const DEFAULT_ACCOUNT = 'default';
 function accountNode(account, aliases) {
   const alias = aliases[account];
   const name = account === DEFAULT_ACCOUNT ? '既定のアカウント' : alias && alias !== account ? `${alias} (${account})` : account;
-  return { id: `${ACCOUNT_PREFIX}${account}`, type: 'account', kind: 'AWS Account', name, category: 'group', summary: '', settings: [], attrs: {}, related: [], address: null };
+  return { id: `${ACCOUNT_PREFIX}${account}`, type: 'account', kind: 'Account', name, category: 'group', summary: '', settings: [], attrs: {}, related: [], address: null };
 }
 
 function regionNode(id, region) {
@@ -85,9 +82,9 @@ function regionNode(id, region) {
 }
 
 /** データフロー視点では、VPC 内のリソースは VPC の枠に、それ以外の AWS リソースは Region の枠に入れる */
-function dataParents(view, network, regionIdOf, primaryRegionId, nodeIds) {
+function dataParents(f, view, network, regionIdOf, primaryRegionId, nodeIds) {
   const vpcOf = (id) => {
-    for (let cur = network.parents[id]; cur; cur = network.parents[cur]) if (cur.startsWith('aws_vpc.')) return cur;
+    for (let cur = network.parents[id]; cur; cur = network.parents[cur]) if (f.roleOf(cur) === 'network') return cur;
     return null;
   };
   const entries = view.nodes.filter((id) => nodeIds.has(id)).map((id) => [id, vpcOf(id) ?? regionIdOf(id)]);
@@ -104,14 +101,14 @@ function dataParents(view, network, regionIdOf, primaryRegionId, nodeIds) {
 function syntheticNode(id) {
   const base = { summary: '', settings: [], attrs: {}, related: [], category: 'external' };
   if (id === INTERNET_ID) return { ...base, id, type: 'internet', kind: 'Internet', name: 'Internet' };
-  if (id === 'any:*') return { ...base, id, type: 'wildcard', kind: 'Wildcard', name: 'Resource: *', category: 'security' };
+  if (id === 'any:*') return { ...base, id, type: 'wildcard', kind: 'Wildcard', name: '全リソース', category: 'security' };
   if (id.startsWith('principal:')) return { ...base, id, type: 'principal', kind: 'Service Principal', name: id.slice('principal:'.length) };
   if (id.startsWith('cidr:')) return { ...base, id, type: 'cidr', kind: 'CIDR', name: id.slice('cidr:'.length) };
   if (id.startsWith('all:')) {
     const service = id.slice('all:'.length);
-    return { ...base, id, type: 'all-scope', kind: 'Resource: *', name: service === '*' ? 'AWS 全体' : `${service} 全体`, category: 'security' };
+    return { ...base, id, type: 'all-scope', kind: '全リソース', name: service === '*' ? '全サービス' : `${service} 全体`, category: 'security' };
   }
-  if (id.startsWith('managed:')) return { ...base, id, type: 'managed-policy', kind: 'AWS 管理ポリシー', name: id.slice('managed:'.length), category: 'security' };
+  if (id.startsWith('managed:')) return { ...base, id, type: 'managed-policy', kind: '管理ポリシー', name: id.slice('managed:'.length), category: 'security' };
   return null;
 }
 
@@ -154,9 +151,9 @@ export function deriveModel(facts, findings = []) {
 
   const { groupNodes, notes, view: network } = buildNetworkView(f, nodeIds, regionIdOf, regionId);
   const iam = buildIamView(f, nodeIds);
-  const data = dataParents(buildDataView(f, nodeIds, network.edges), network, regionIdOf, regionId, nodeIds);
+  const data = dataParents(f, buildDataView(f, nodeIds, network.edges), network, regionIdOf, regionId, nodeIds);
 
-  const groupIds = new Set([...regionFrames.map((frame) => frame.id), ...groupNodes.map((g) => g.id), ...[...nodeIds].filter((id) => f.typeOf(id) === 'aws_vpc')]);
+  const groupIds = new Set([...regionFrames.map((frame) => frame.id), ...groupNodes.map((g) => g.id), ...[...nodeIds].filter((id) => f.roleOf(id) === 'network')]);
   const views = Object.fromEntries(Object.entries({ network, iam, data }).map(([name, v]) => [name, withEmptyReason(name, v, groupIds)]));
   const referenced = new Set(Object.values(views).flatMap((v) => v.nodes));
   const synthetic = [...referenced]
@@ -181,17 +178,21 @@ export function deriveModel(facts, findings = []) {
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
   const nameOf = (address) => nodeById.get(address)?.name ?? f.resource(address)?.values?.name ?? address;
   const facets = {
-    sgs: Object.fromEntries([...nodeIds].map((id) => [id, f.out('has-sg', id).map((r) => nameOf(r.to))]).filter(([, sgs]) => sgs.length)),
-    roles: f.relations('assume').reduce((acc, b) => ({ ...acc, [b.from]: [...new Set([...(acc[b.from] ?? []), nameOf(b.to)])] }), {}),
-    // 全リソース許可の行き先を決めるのに使う、ノードごとの IAM のサービス名
-    services: Object.fromEntries(nodeResources.filter((r) => r.iamService).map((r) => [r.id, r.iamService])),
+    sgs: Object.fromEntries([...nodeIds].map((id) => [id, f.out('in-firewall', id).map((r) => nameOf(r.to))]).filter(([, sgs]) => sgs.length)),
+    roles: f.relations('runs-as').reduce((acc, b) => ({ ...acc, [b.from]: [...new Set([...(acc[b.from] ?? []), nameOf(b.to)])] }), {}),
+    // 全リソース許可の行き先を決めるのに使う、ノードごとのサービス名
+    services: Object.fromEntries(nodeResources.filter((r) => r.service).map((r) => [r.id, r.service])),
     regionOf: regionIdOf,
   };
-  const { extraNodes, ...unified } = buildUnifiedView(views, nodes.filter((n) => n.type !== 'account'), regionId, facets);
+  const { extraNodes, ...builtUnified } = buildUnifiedView(views, nodes.filter((n) => n.type !== 'account'), regionId, facets);
+  const unsupported = Object.entries(facts.meta.unsupported ?? {}).map(([provider, count]) => `${provider} ${count} 件`).join('、');
+  // 読めなかったものがあって図が空なら、問題が無いのではなく未対応だと示す
+  const unified = nodeResources.length === 0 && unsupported ? { ...builtUnified, empty: `未対応のリソース（${unsupported}）` } : builtUnified;
   return {
-    meta: { prefix, region, generatedFrom: facts.meta.generatedFrom, terraformVersion: facts.meta.terraformVersion },
-    nodes: [...nodes, ...extraNodes],
+    meta: { prefix, region, generatedFrom: facts.meta.generatedFrom, toolVersion: facts.meta.toolVersion, unsupported: facts.meta.unsupported },
+    nodes: [...nodes, ...extraNodes].map(withDisplay),
     sources: facts.sources,
+    sourceAliases: facts.sourceAliases,
     findings,
     views: Object.fromEntries(Object.entries({ ...views, unified }).map(([name, v]) => [name, withAccounts(v)])),
   };

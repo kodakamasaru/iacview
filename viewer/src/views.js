@@ -11,9 +11,9 @@ export const VIEWS = Object.freeze({
   iam: {
     key: '2',
     layout: { direction: 'RIGHT', layerGap: 190, nodeGap: 24 },
-    ja: 'IAM',
+    ja: '権限',
     legend: [
-      { kind: 'assume', text: 'AssumeRole' },
+      { kind: 'assume', text: '権限の主体' },
       { kind: 'allow', text: '許可' },
       { kind: 'resource-policy', text: 'リソースベースポリシー' },
       { kind: 'allow-broad', text: '全リソース許可' },
@@ -25,9 +25,9 @@ export const VIEW_NAMES = Object.keys(VIEWS);
 
 // 統合ビューの線のレイヤー。色は各視点の色（--view-*）を使う
 export const LAYERS = Object.freeze({
-  network: { label: 'ネットワーク', note: 'SG・ルート' },
+  network: { label: 'ネットワーク', note: '通信許可・経路' },
   data: { label: '依存' },
-  iam: { label: 'IAM 許可' },
+  iam: { label: '権限' },
 });
 export const LAYER_NAMES = Object.keys(LAYERS);
 export const DEFAULT_LAYERS = Object.freeze(['network', 'data', 'iam']);

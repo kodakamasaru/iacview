@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { indexPlan } from './plan.mjs';
 import { explicitFlows } from './wiring.mjs';
-import { CATALOG } from '../catalog.mjs';
+import { CATALOG } from './aws/catalog.mjs';
 import { ROLE_ATTRIBUTES, roleBindings } from './iam.mjs';
 
 const ref = (address) => ({ references: [`${address}.id`, address] });

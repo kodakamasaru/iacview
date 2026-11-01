@@ -1,7 +1,7 @@
 // 抽出（NW）: plan から「どこに置かれ、どの SG を持ち、どんなルールと経路があるか」を事実として読む。
 // 図のどこに描くか（サブネット層・IGW を入口にするか など）は derive/network.mjs が決める。
 import { refsOf, refsOfType, constOf, resourcesOfType, allRefsOf } from './plan.mjs';
-import { CATALOG } from '../catalog.mjs';
+import { CATALOG } from './aws/catalog.mjs';
 
 function placementOf(resource) {
   return CATALOG[resource.type]?.placement ?? {};
