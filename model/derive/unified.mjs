@@ -169,7 +169,7 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
   const networkEdges = views.network.edges.filter((e) => isKept(e.source) && isKept(e.target)).map((e) => ({ ...e, layer: 'network' }));
   const edges = withCoverage([...networkEdges, ...dataEdges, ...iamEdges]);
 
-  // 線のないリソース（ECR など）も構成図としては「ある」ことを見せたいので、すべて置く
+  // 線のないリソース（イメージの置き場所 など）も構成図としては「ある」ことを見せたいので、すべて置く
   const baseNodes = [...new Set([...views.network.nodes, ...edges.flatMap((e) => [e.source, e.target]), ...nodes.map((n) => n.id)])].filter(
     (id) => isKept(id) && !isScope(id),
   );

@@ -24,6 +24,8 @@ const KEY_NAMES = Object.freeze({
   count: 'node_count',
   permissions: 'permissions',
   securityRules: 'security_rule',
+  ipConfigurations: 'ip_configuration',
+  frontendIPConfigurations: 'frontend_ip_configuration',
 });
 
 const FREE_FORM = new Set(['tags', 'app_settings']);

@@ -15,6 +15,7 @@
 //         オブジェクトの値はブロック（1 要素の配列にする）。Terraform の map は maps（キーを変換しない）
 //         リソースによって違うものは、そのパスだけ overrides / mapOverrides
 //   プロバイダの設定: 秘密の項目は secretConfig
+//   <種類>_legacy は Pulumi が古い名前を残すために作った種類で、Terraform には無い。本来の種類にそろえる
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const PACKAGES = Object.freeze([
@@ -37,6 +38,12 @@ const moduleOfToken = (token) => token.split(':')[1].split('/')[0];
 
 /** Terraform の単数形から、Pulumi が付けうる複数形 */
 const plurals = (name) => [`${name}s`, `${name}es`, name.replace(/y$/, 'ies'), name.replace(/(.*)_(.*)/, '$1s_$2'), name.replace(/ex$/, 'ices'), name.replace(/is$/, 'es'), name.replace(/f$/, 'ves')];
+
+/** Terraform の種類。Pulumi だけにある <種類>_legacy は本来の種類にする */
+const terraformType = (tf, mapping) => {
+  const base = tf.replace(/_legacy$/, '');
+  return mapping.resources[base] ? base : tf;
+};
 
 /** Pulumi の属性に対応する Terraform の属性。明示の改名 → そのまま → 複数形 → 区切りの違い（address1 と address_1）の順 */
 function terraformAttr(pulumiName, level, fields) {
@@ -87,10 +94,11 @@ function typeTables(mapping, schema, meta) {
   });
   const modules = Object.fromEntries([...Map.groupBy(prefixes, (p) => p.module).entries()].toSorted(([a], [b]) => a.localeCompare(b)).map(([module, list]) => [module, mostCommon(list.map((p) => p.prefix))]));
   const byRule = (tok) => `${modules[moduleOfToken(tok)]}${snake(nameOfToken(tok)).replace(/^_/, '')}`;
-  const past = Object.entries(meta['auto-aliasing'].resources).flatMap(([tf, v]) => (v.past ?? []).map((p) => ({ tf, tok: p.name })));
-  const tfOf = new Map(rows.map(({ tf, tok }) => [tok, tf]));
+  const past = Object.entries(meta['auto-aliasing'].resources).flatMap(([tf, v]) => (v.past ?? []).map((p) => ({ tf: terraformType(tf, mapping), tok: p.name })));
+  const tfOf = new Map(rows.map(({ tf, tok }) => [tok, terraformType(tf, mapping)]));
   const aliases = Object.entries(schema.resources).flatMap(([tok, r]) => (r.aliases ?? []).filter((a) => a.type && tfOf.has(tok)).map((a) => ({ tf: tfOf.get(tok), tok: a.type })));
-  const types = [...rows, ...past, ...aliases].filter(({ tf, tok }) => byRule(tok) !== tf).toSorted((a, b) => a.tok.localeCompare(b.tok));
+  const named = rows.map(({ tf, tok }) => ({ tf: terraformType(tf, mapping), tok }));
+  const types = [...named, ...past, ...aliases].filter(({ tf, tok }) => byRule(tok) !== tf).toSorted((a, b) => a.tok.localeCompare(b.tok));
   return { modules, types: Object.fromEntries(types.map(({ tf, tok }) => [tok, tf])) };
 }
 
@@ -102,7 +110,7 @@ function generate(dir, { pkg, prefix }) {
   const meta = readJson(dir, `pulumi-${pkg}-bridge-metadata.json`);
   const resourceRows = Object.entries(mapping.resources).flatMap(([tf, { tok, fields }]) => {
     const r = schema.resources[tok];
-    return attrRows(schema, tf, mapping.provider.resources[tf] ?? {}, fields, { ...r.inputProperties, ...r.properties });
+    return attrRows(schema, terraformType(tf, mapping), mapping.provider.resources[tf] ?? {}, fields, { ...r.inputProperties, ...r.properties });
   });
   const configProps = schema.config?.variables ?? {};
   const configRows = attrRows(schema, 'provider', mapping.provider.schema ?? {}, mapping.config, configProps);

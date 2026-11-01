@@ -1,7 +1,8 @@
 // 抽出（権限）: マネージド ID と役割の割り当てを読む。
 // システム割り当ての ID はリソースとして書かれないが、Azure AD に実体があるので、本体ごとに 1 つの実体にする。
 // role_assignment の scope をリソースに解決して、権限の範囲（all / pattern / listed / unknown）の事実にする。良し悪しは evaluate/ が決める。
-import { allRefsOf, refsOf, resourcesOfType, valueAt } from '../plan.mjs';
+import { rowOf as armRowOf } from '../iac/arm/types.mjs';
+import { allRefsOf, refsOf, resourcesOfType, sameStack, valueAt } from '../plan.mjs';
 import { displayName, isNodeResource, roleOf } from './catalog.mjs';
 import { SERVICE_NODES } from './services.mjs';
 
@@ -118,17 +119,43 @@ function ownerNodes(address, index) {
 }
 
 const SCOPE_RESOURCE_GROUP = /^\/subscriptions\/[^/]+\/resourceGroups\/([^/]+)$/i;
-const SCOPE_RESOURCE = /\/providers\/.+\/([^/]+)$/;
+const SCOPE_RESOURCE = /^\/subscriptions\/[^/]+(?:\/resourceGroups\/([^/]+))?\/providers\/(.+)$/i;
 
-/** ID の文字列で書かれた範囲。値の一致か、末尾の名前の一致で解決する */
-function scopeFromText(text, index) {
+const sameText = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+/** ID の文字列を、リソースグループ、種類、名前に分ける。子のリソースは親の名前も持つ */
+function parseResourceId(text) {
+  const [, group, path] = text.match(SCOPE_RESOURCE) ?? [];
+  const [namespace, ...parts] = path?.split('/') ?? [];
+  if (!parts.length || parts.length % 2) return null;
+  const types = parts.filter((_, i) => i % 2 === 0);
+  return { group, type: [namespace, ...types].join('/'), name: parts.at(-1), isChild: types.length > 1 };
+}
+
+/**
+ * ID がこのリソースを指すか。名前、リソースグループ、種類まで比べる
+ * @returns {boolean|null} 名前は一致したが、リソースグループか種類を比べられなければ null
+ */
+function matchesId(r, { group, type, name, isChild }) {
+  if (typeof r.values.name !== 'string' || !sameText(r.values.name, name)) return false;
+  const ownGroup = r.values.resource_group_name;
+  if (group && typeof ownGroup === 'string' && !sameText(ownGroup, group)) return false;
+  const expected = armRowOf(type)?.type;
+  if (typeof expected === 'string' && expected !== r.type) return false;
+  return group && typeof ownGroup === 'string' && typeof expected === 'string' && !isChild ? true : null;
+}
+
+/** ID の文字列で書かれた範囲。値の一致か、名前と所属と種類の一致で解決する。所属や種類まで比べられなければ推定にする */
+function scopeFromText(text, index, assignment) {
   if (/^\/subscriptions\/[^/]+\/?$/i.test(text) || /^\/providers\/Microsoft\.Management\/managementGroups\//i.test(text)) return { whole: true };
   const group = text.match(SCOPE_RESOURCE_GROUP)?.[1];
   if (group) return { groupName: group };
-  const nodes = [...index.values()].filter(isNodeResource);
-  const name = text.match(SCOPE_RESOURCE)?.[1];
-  const found = nodes.filter((r) => r.values.id === text || (name && r.values.name === name));
-  return found.length ? { targets: found.map((r) => r.address) } : {};
+  const nodes = [...index.values()].filter((r) => isNodeResource(r) && sameStack(r, assignment));
+  const id = parseResourceId(text);
+  const certain = nodes.filter((r) => (typeof r.values.id === 'string' && sameText(r.values.id, text)) || (id && matchesId(r, id) === true));
+  if (certain.length) return { targets: certain.map((r) => r.address) };
+  const possible = id ? nodes.filter((r) => matchesId(r, id) === null) : [];
+  return possible.length ? { targets: possible.map((r) => r.address), inferred: true } : {};
 }
 
 /** 範囲の解決。{ whole } はサブスクリプション以上、{ groupName } はリソースグループ、{ targets } はリソース、{} は読めない */
@@ -140,10 +167,10 @@ function scopeOf(assignment, index) {
   const targets = [...new Set(refs.flatMap((r) => ownerNodes(r.address, index)))];
   if (targets.length) return { targets };
   const text = valueAt(assignment, 'scope');
-  return typeof text === 'string' && text !== '' ? scopeFromText(text, index) : {};
+  return typeof text === 'string' && text !== '' ? scopeFromText(text, index, assignment) : {};
 }
 
-const groupMembers = (name, index) => [...index.values()].filter((r) => isNodeResource(r) && r.values.resource_group_name === name && SERVICE_NODES[r.type].role !== 'identity').map((r) => r.address);
+const groupMembers = (name, index, assignment) => [...index.values()].filter((r) => isNodeResource(r) && sameStack(r, assignment) && r.values.resource_group_name === name && SERVICE_NODES[r.type].role !== 'identity').map((r) => r.address);
 
 /** 定義済みのロールへの権限。図のサービス全体の線に使う services と access も持つ */
 function presetGrant(role, targets) {
@@ -159,15 +186,15 @@ function assignmentGrants(assignment, index) {
   const role = roleIn(assignment, index);
   const scope = scopeOf(assignment, index);
   if (scope.whole) return [presetGrant(role)];
-  if (scope.targets) return scope.targets.map((t) => resourceGrant(role, t, 'listed'));
+  if (scope.targets) return scope.targets.map((t) => ({ ...resourceGrant(role, t, 'listed'), inferred: scope.inferred }));
   if (scope.groupName) {
-    const members = groupMembers(scope.groupName, index);
+    const members = groupMembers(scope.groupName, index, assignment);
     return members.length ? members.map((t) => resourceGrant(role, t, 'pattern')) : [presetGrant(role, 'pattern')];
   }
   return [presetGrant(role, 'unknown')];
 }
 
-/** @returns {Array<{ principal: string, target: string, scope: object, actions: string[], services: string[], address: string, role: string }>} */
+/** @returns {Array<{ principal: string, target: string, scope: object, actions: string[], services: string[], address: string, role: string, inferred?: boolean }>} */
 export function roleGrants(index) {
   return resourcesOfType(index, ASSIGNMENT).flatMap((assignment) => {
     const principal = principalOf(assignment, index);

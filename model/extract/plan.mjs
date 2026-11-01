@@ -12,7 +12,8 @@ import { NON_RESOURCE_ROOTS } from './terraform/syntax.mjs';
 
 /**
  * @typedef {{ address: string, blockKey: string, modulePath: string, type: string, name: string, mode: string,
- *   providerKey?: string, expressions: object, values: object, unknown: object }} Resource
+ *   providerKey?: string, expressions: object, values: object, unknown: object, stack?: string }} Resource
+ *   stack は複数のスタックをまとめたときの、属するスタックの名前
  */
 
 const SENSITIVE = '(sensitive)';
@@ -317,6 +318,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
           values: (masks.get(r.address) ?? []).reduce(redact, r.values ?? {}),
           unknown: changes.get(r.address)?.change?.after_unknown ?? {},
           keyNamed: block?.keyNamed ?? new Set(),
+          ...(r.stack ? { stack: r.stack } : {}),
         }),
       ];
     }),
@@ -449,6 +451,9 @@ function withInstances(expr, toInstances, each) {
 export function exprAt(expressions, path) {
   return path.split('.').reduce((cur, key) => (cur == null ? undefined : cur[key]), expressions);
 }
+
+/** 同じスタックのリソースか。名前で相手を探すときは、スタックをまたがない */
+export const sameStack = (a, b) => a.stack === b.stack;
 
 /** 参照文字列をリソースアドレスに正規化する（属性やインデックスを落とす）。resolved が無い式のための互換処理 */
 export function toAddress(ref) {

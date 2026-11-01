@@ -196,9 +196,11 @@ function resourceRegion(r, plan) {
 /**
  * 主リージョン。既定の provider の region、どちらでもなければ
  * リソースの region 属性（AWS プロバイダ v6 以降）やサブネットの AZ から推定する。
+ * スタックをまとめた plan では、既定の provider はスタックごとのキーにある
  */
 function regionOf(plan, index) {
-  const fromProvider = providerRegion(plan, 'aws');
+  const providers = Object.entries(plan.configuration?.provider_config ?? {}).filter(([, p]) => p.name === 'aws' && !p.alias).map(([key]) => key);
+  const fromProvider = providerRegion(plan, 'aws') ?? providers.map((key) => providerRegion(plan, key)).find(Boolean);
   if (fromProvider) return fromProvider;
   const values = [...index.values()].map((r) => r.values);
   const fromAttr = values.map((v) => v.region).find((r) => typeof r === 'string' && REGION_NAME.test(r));

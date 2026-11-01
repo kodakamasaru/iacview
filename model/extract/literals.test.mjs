@@ -17,6 +17,7 @@ test('渡された規則で、別のクラウドの文字列も解決する', ()
   const index = withLiteralRefs(
     indexPlan({ configuration: { root_module: { resources: resources.map((r) => r.cfg) } }, planned_values: { root_module: { resources: resources.map((r) => r.val) } } }),
     {
+      isSource: () => true,
       isCandidate: (r) => r.type === 'google_service_account',
       nameAttrs: {},
       targetsOfValue: (value, candidates) => candidates.filter((c) => value === `serviceAccount:${c.values.email}`).map((c) => c.address),

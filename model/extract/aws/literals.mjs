@@ -2,9 +2,10 @@
 //   ID   : 一意なので、どの属性でも解決する。適用済みのスタックの outputs は、別のスタックの plan ではこの文字列になる
 //   ARN  : 一意なので、どの属性でも解決する（ワイルドカードは複数を指すので解決しない）
 //   名前 : 偶然一致しうるので、相手の名前を書く属性（NAME_ATTRS）だけで解決する
+//   別のスタックの相手は、ID と ARN の完全一致だけで解決する（exactTargets）。同じ名前は別の環境の別の実体
 import { resourcesForArn, resourcesForValue } from './arn.mjs';
 import { withLiteralRefs } from '../literals.mjs';
-import { isNodeResource, STRUCTURAL_TYPES } from './catalog.mjs';
+import { isNodeResource, isSupportedType, STRUCTURAL_TYPES } from './catalog.mjs';
 
 const NAME_ATTRS = Object.freeze({
   aws_lambda_event_source_mapping: ['function_name'],
@@ -47,5 +48,12 @@ function targetsOfValue(value, candidates, byName) {
   return byName ? resourcesForValue(value, nodes) : [];
 }
 
+/** 値が ID か ARN そのものである相手 */
+function exactTargets(value, candidates) {
+  const id = RESOURCE_ID.test(value);
+  const arn = value.match(LAMBDA_INVOKE_URI)?.[1] ?? value;
+  return candidates.filter((c) => (id && c.values.id === value) || (arn.startsWith('arn:') && c.values.arn === arn)).map((c) => c.address);
+}
+
 /** @param {Map<string, object>} index indexPlan() の結果 */
-export const withAwsLiteralRefs = (index) => withLiteralRefs(index, { isCandidate: (r) => isNodeResource(r) || STRUCTURAL_TYPES.has(r.type), nameAttrs: NAME_ATTRS, targetsOfValue });
+export const withAwsLiteralRefs = (index) => withLiteralRefs(index, { isSource: (r) => isSupportedType(r.type), isCandidate: (r) => isNodeResource(r) || STRUCTURAL_TYPES.has(r.type), nameAttrs: NAME_ATTRS, targetsOfValue, exactTargets });
