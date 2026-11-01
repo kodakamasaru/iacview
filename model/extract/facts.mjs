@@ -98,7 +98,7 @@ function sourceAliases(index, sources) {
   return Object.fromEntries([...index.keys()].filter((a) => !sources[a] && sources[stripIndex(a)]).map((a) => [a, stripIndex(a)]));
 }
 
-function resourceFact(r, { index, ctxs, sources, prefix, isNode, plan, exposure, secrets }) {
+function resourceFact(r, { index, ctxs, sources, prefix, isNode, plan, exposure, secrets, regions }) {
   const cloud = cloudOf(r.type);
   const region = cloud.region(r, plan);
   const account = cloud.account(plan, r.providerKey, r);
@@ -119,6 +119,7 @@ function resourceFact(r, { index, ctxs, sources, prefix, isNode, plan, exposure,
     ...(cloud.networkOnly(r) ? { networkOnly: true } : {}),
     ...(cloud.offPath(r) ? { offPath: true } : {}),
     ...(region ? { region } : {}),
+    ...(!region && regions.of.has(cloud) && regions.of.get(cloud) !== regions.main ? { primaryRegion: regions.of.get(cloud) } : {}),
     ...(account ? { account } : {}),
   };
   if (!isNode && !(base.managed && role === 'delivery')) return base;
@@ -136,6 +137,12 @@ function unsupportedResources(index) {
 function mainCloud(nodeResources) {
   const counts = Map.groupBy(nodeResources, (r) => cloudOf(r.type));
   return [...counts.entries()].toSorted((a, b) => b[1].length - a[1].length)[0]?.[0] ?? CLOUDS[0];
+}
+
+/** 主リージョン。main は図全体のもので、of はクラウドごと。リージョンの読めないリソースは、自分のクラウドのものに入る */
+function primaryRegions(nodeResources, plan, index) {
+  const clouds = [...new Set(nodeResources.map((r) => cloudOf(r.type)))];
+  return { main: mainCloud(nodeResources).primaryRegion(plan, index), of: new Map(clouds.map((cloud) => [cloud, cloud.primaryRegion(plan, index)])) };
 }
 
 /**
@@ -163,14 +170,15 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
 
   // ノードと、関係の端点・置き場所として出てくるリソース（サブネット、ファイアウォール、ルートテーブルなど）を正本に残す
   const mentioned = new Set(relations.flatMap((r) => [r.from, r.to]));
+  const regions = primaryRegions(nodeResources, plan, index);
   const resources = [...index.values()]
     .filter((r) => nodeIds.has(r.address) || mentioned.has(r.address) || (r.mode === 'managed' && cloudOf(r.type).structural.has(r.type)))
-    .map((r) => resourceFact(r, { index, ctxs, sources, prefix, isNode: nodeIds.has(r.address), plan, exposure: states, secrets }));
+    .map((r) => resourceFact(r, { index, ctxs, sources, prefix, isNode: nodeIds.has(r.address), plan, exposure: states, secrets, regions }));
 
   return {
     schema: FACTS_SCHEMA,
     meta: {
-      region: mainCloud(nodeResources).primaryRegion(plan, index),
+      region: regions.main,
       accounts: Object.assign({}, ...CLOUDS.map((cloud) => cloud.accountAliases(plan))),
       prefix,
       generatedFrom: plan.generated_from ?? null,
