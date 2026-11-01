@@ -6,6 +6,7 @@
 //   インラインで書くもの（S3 の公開ブロック、ロールのポリシーなど）は、文脈の emit で別のリソースにする
 import { arr, defined, isObject, mapValue, toAttrs, toBlocks, Whole } from './attributes.mjs';
 import { concat, Expr, jsonOf, plain } from './intrinsics.mjs';
+import { snake } from './types.mjs';
 
 const lowerFirst = (key) => `${key[0].toLowerCase()}${key.slice(1)}`;
 
@@ -318,6 +319,24 @@ function crawlerShape(p) {
   return { s3_target: t.S3Targets && toBlocks(t.S3Targets), dynamodb_target: t.DynamoDBTargets && toBlocks(t.DynamoDBTargets), jdbc_target: t.JdbcTargets && toBlocks(t.JdbcTargets) };
 }
 
+const TOPIC_RULE_ACTIONS = Object.freeze({ DynamoDB: 'dynamodb', DynamoDBv2: 'dynamodbv2' });
+
+/** IoT ルールの Actions は、Terraform では行き先ごとのブロック */
+function topicRuleShape(p) {
+  const payload = p.TopicRulePayload ?? {};
+  const actions = arr(payload.Actions).flatMap((action) => Object.entries(action).map(([key, value]) => [TOPIC_RULE_ACTIONS[key] ?? snake(key), toAttrs(value)]));
+  const blocks = Map.groupBy(actions, ([attr]) => attr);
+  return { sql: payload.Sql, sql_version: payload.AwsIotSqlVersion, enabled: mapValue(payload.RuleDisabled, (v) => !v), ...Object.fromEntries([...blocks].map(([attr, list]) => [attr, list.map(([, block]) => block)])) };
+}
+
+function dataSourceShape(p) {
+  const { RdsHttpEndpointConfig, ...database } = p.RelationalDatabaseConfig ?? {};
+  return {
+    lambda_config: p.LambdaConfig ? [{ function_arn: p.LambdaConfig.LambdaFunctionArn }] : undefined,
+    relational_database_config: p.RelationalDatabaseConfig ? [{ ...toAttrs(database), http_endpoint_config: RdsHttpEndpointConfig ? [toAttrs(RdsHttpEndpointConfig)] : undefined }] : undefined,
+  };
+}
+
 const DB_INSTANCE_NAMES = Object.freeze({
   DBInstanceIdentifier: 'identifier',
   DBClusterIdentifier: 'cluster_identifier',
@@ -402,6 +421,8 @@ export const RESOURCES = Object.freeze({
   'AWS::Batch::ComputeEnvironment': { rename: { ComputeEnvironmentName: 'name' } },
   'AWS::Glue::Job': { rename: { Role: 'role_arn' } },
   'AWS::Glue::Crawler': { omit: ['Targets'], shape: crawlerShape },
+  'AWS::AutoScaling::AutoScalingGroup': { rename: { LoadBalancerNames: 'load_balancers' } },
+  'AWS::Transfer::Server': { defaults: { endpoint_type: 'PUBLIC' } },
   'AWS::Athena::WorkGroup': { rename: { WorkGroupConfiguration: 'configuration' } },
 
   // データ
@@ -466,7 +487,14 @@ export const RESOURCES = Object.freeze({
     shape: stateMachineShape,
   },
 
+  'AWS::IoT::TopicRule': { rename: { RuleName: 'name' }, omit: ['TopicRulePayload'], shape: topicRuleShape },
+
   // API
+  'AWS::AppSync::DataSource': {
+    rename: { DynamoDBConfig: 'dynamodb_config', OpenSearchServiceConfig: 'opensearchservice_config' },
+    omit: ['LambdaConfig', 'RelationalDatabaseConfig'],
+    shape: dataSourceShape,
+  },
   'AWS::ApiGateway::RestApi': { omit: ['Body'], shape: restApiShape },
   'AWS::ApiGateway::Method': { omit: ['Integration'], shape: methodShape },
   'AWS::ApiGatewayV2::Api': { omit: ['Body', 'Target'], shape: httpApiShape },

@@ -324,6 +324,47 @@ test('ポリシー: Deny と条件を読み、参照と文字列の Resource を
   });
 });
 
+test('属性の形: 種類の表が読む属性にそろえる', () => {
+  const text = `${RESOURCE_HEADER}Resources:
+  Fn:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: rule-fn
+      Code:
+        ZipFile: x
+  Rule:
+    Type: AWS::IoT::TopicRule
+    Properties:
+      RuleName: alarms
+      TopicRulePayload:
+        Sql: SELECT * FROM 'a'
+        RuleDisabled: false
+        Actions:
+          - Lambda:
+              FunctionArn: !GetAtt Fn.Arn
+  Api:
+    Type: AWS::AppSync::GraphQLApi
+    Properties:
+      Name: graph
+      AuthenticationType: API_KEY
+  Source:
+    Type: AWS::AppSync::DataSource
+    Properties:
+      ApiId: !GetAtt Api.ApiId
+      Name: fn
+      Type: AWS_LAMBDA
+      LambdaConfig:
+        LambdaFunctionArn: !GetAtt Fn.Arn
+`;
+  withTemplate(text, (path) => {
+    const { plan } = readStack(path);
+    const config = (type) => plan.configuration.root_module.resources.find((r) => r.type === type).expressions;
+    assert.deepEqual(config('aws_iot_topic_rule').lambda[0].function_arn.references, ['aws_lambda_function.Fn.arn']);
+    assert.deepEqual(config('aws_appsync_datasource').lambda_config[0].function_arn.references, ['aws_lambda_function.Fn.arn']);
+    assert.equal(plan.planned_values.root_module.resources.find((r) => r.type === 'aws_iot_topic_rule').values.enabled, true);
+  });
+});
+
 test('CLI: テンプレートから model.json を作る', () => {
   const cli = fileURLToPath(new URL('../../../cli.mjs', import.meta.url));
   const model = JSON.parse(execFileSync('node', [cli, fixture('base.yaml')], { encoding: 'utf8', maxBuffer: 1 << 26 }));
