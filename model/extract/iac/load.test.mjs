@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractFacts } from '../facts.mjs';
 import { mergeStacks, readStack } from './load.mjs';
@@ -91,4 +94,15 @@ test('OpenTofu の plan は、プロバイダの取得元で分かる', () => {
   };
   assert.deepEqual([facts('tofu').generatedFrom, facts('tofu').toolVersion], ['tofu show -json', '1.13.2']);
   assert.deepEqual([facts('base').generatedFrom, facts('base').toolVersion], ['terraform show -json', '1.5.7']);
+});
+
+test('手書き: BOM 付きの入力も、同じ入口で読む', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'infralens-bom-'));
+  try {
+    const path = join(dir, 'template.json');
+    writeFileSync(path, `﻿${readFileSync(fileURLToPath(new URL('../../fixtures/arm/paas.json', import.meta.url)), 'utf8')}`);
+    assert.ok(Object.keys(readStack(path).plan.configuration.root_module.resources).length > 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

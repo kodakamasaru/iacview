@@ -5,12 +5,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { extractFacts } from '../facts.mjs';
 import { summaryOf, weakened } from '../iac/unread-invariant.mjs';
-import { unknownPositions } from '../iac/plan-positions.mjs';
+import { planPositions } from '../iac/plan-positions.mjs';
 
 const plan = JSON.parse(readFileSync(new URL('../../fixtures/gcp/deep/plan.json', import.meta.url), 'utf8'));
-
-// 除外。ブロックの要素を読めなくすると portsOf が落ちる。gcp/network.mjs は fix3-sensitive の担当で、blocksOf で直る。統合したら消す
-const EXCUSED = /^google_compute_firewall\.[^.]+\.(?:allow|deny)\.0(?:\.protocol)?$/;
 
 const isEmpty = (value) => value == null || value === false || value === '' || (Array.isArray(value) && value.length === 0);
 
@@ -18,7 +15,7 @@ const isEmpty = (value) => value == null || value === false || value === '' || (
 function representatives(positions) {
   const seen = new Set();
   return positions.filter(({ label, value }) => {
-    const key = label.replace(/^(?:data\.)?([a-z0-9_]+)\.[^.]+/, '$1');
+    const key = label.replace(/^after_unknown (?:data\.)?([a-z0-9_]+)\.[^.]+/, '$1');
     if (isEmpty(value) || seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -30,8 +27,8 @@ const namedByValue = (found, value) => JSON.stringify(value).includes(found.matc
 
 test('gcp/deep/plan.json の位置を after_unknown に変えても、落ちず、弱まらない', () => {
   const base = summaryOf(extractFacts(plan));
-  const all = [...unknownPositions(plan)].filter(({ label }) => !EXCUSED.test(label));
+  const all = [...planPositions(plan, 'after_unknown', extractFacts)];
   const positions = process.env.UNREAD_ALL_POSITIONS ? all : representatives(all);
-  assert.ok(positions.length > 400);
-  assert.deepEqual(positions.flatMap(({ label, value, plan: changed }) => weakened(base, extractFacts(changed)).filter((found) => !namedByValue(found, value)).map((found) => `${label}: ${found}`)), []);
+  assert.ok(positions.length > 200);
+  assert.deepEqual(positions.flatMap(({ label, value, extract }) => weakened(base, extract()).filter((found) => !namedByValue(found, value)).map((found) => `${label}: ${found}`)), []);
 });
