@@ -4,11 +4,12 @@
 //   複数のスタックを読んだ入口は { stacks, unread? } を返し、mergeStacks でまとめる。unread はアドレスではない未読の名前
 import { readFileSync, statSync } from 'node:fs';
 import { cloudformation } from './cloudformation/index.mjs';
+import { arm } from './arm/index.mjs';
 import { terraform } from './terraform.mjs';
 import { terragrunt } from './terragrunt.mjs';
 import { pulumi } from './pulumi/index.mjs';
 
-export const FRONTENDS = Object.freeze([terraform, pulumi, cloudformation, terragrunt]);
+export const FRONTENDS = Object.freeze([terraform, pulumi, arm, cloudformation, terragrunt]);
 
 function parseJson(text) {
   try {
