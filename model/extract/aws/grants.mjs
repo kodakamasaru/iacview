@@ -37,6 +37,28 @@ const MANAGED_SCOPE = Object.freeze({
   AmazonEventBridgeFullAccess: { service: 'events', access: 'all' },
 });
 
+// サービス自身を動かすための AWS 管理ポリシーの用途。中身は plan に無いが、用途は名前で決まっている
+const MANAGED_PURPOSE = Object.freeze({
+  AWSBackupServiceRolePolicyForBackup: ['バックアップ取得'],
+  AWSBackupServiceRolePolicyForRestores: ['バックアップ復元'],
+  AWSBackupServiceRolePolicyForS3Backup: ['S3 のバックアップ取得'],
+  AWSBackupServiceRolePolicyForS3Restore: ['S3 のバックアップ復元'],
+  AWSCodeDeployRoleForECS: ['ECS へのデプロイ'],
+  AWSGlueServiceRole: ['Glue の実行'],
+  AWSLambdaBasicExecutionRole: ['ログ出力'],
+  AWSLambdaENIManagementAccess: ['VPC 接続'],
+  AWSLambdaVPCAccessExecutionRole: ['ログ出力', 'VPC 接続'],
+  AWSXRayDaemonWriteAccess: ['トレース送信'],
+  AmazonEBSCSIDriverPolicy: ['EBS ボリュームの管理'],
+  AmazonECSInfrastructureRolePolicyForLoadBalancers: ['ロードバランサーの管理'],
+  AmazonECSTaskExecutionRolePolicy: ['イメージ取得', 'ログ出力'],
+  AmazonEKSClusterPolicy: ['EKS クラスターの管理'],
+  AmazonEKSWorkerNodePolicy: ['EKS ノードの接続'],
+  AmazonEKS_CNI_Policy: ['Pod のネットワーク設定'],
+  AmazonSSMManagedInstanceCore: ['サーバーの遠隔管理'],
+  CloudWatchAgentServerPolicy: ['メトリクスとログの送信'],
+});
+
 // 基本の実行権限だけの AWS 管理ポリシー（ログ出力・ENI の作成・ECR からの取得など）。データには触れないことが分かっている
 const BASE_MANAGED = new Set([
   'AWSLambdaBasicExecutionRole',
@@ -72,13 +94,33 @@ function managedDetail(name) {
     scope: { targets: level, actions: level },
     actions: [],
     services: table ? [table.service] : [],
-    access: table?.access,
+    access: table?.access ?? (MANAGED_PURPOSE[name] ? 'service' : undefined),
+    purposes: MANAGED_PURPOSE[name],
     known: Object.hasOwn(MANAGED_SCOPE, name) || BASE_MANAGED.has(name),
   };
+}
+
+// 操作の種類。操作名の動詞から決める手順で、読めない動詞は unknown にする
+const OPERATION_OF_VERB = Object.freeze([
+  ['permission', /^(Pass|Assume|Attach|Detach)|Polic(y|ies)$|Permissions?$|Grants?$/],
+  ['read', /^(Get|Describe|List|Query|Scan|Search|Select|Read|Receive|Lookup|Head|Check|BatchGet|BatchCheck|ESHttpGet|ESHttpHead|Decrypt|Download)/],
+  ['invoke', /^(Invoke|Start|Stop|Run|Execute|Submit|Generate|Encrypt|connect)/],
+  ['write', /^(Put|Update|Delete|Create|Modify|Send|Publish|Upload|Initiate|Complete|Abort|Set|Add|Remove|Register|Deregister|Associate|Disassociate|Admin|Tag|Untag|Batch|ESHttp|Write)/],
+]);
+
+function operationOf(action) {
+  if (isAllActions(action)) return 'all';
+  const verb = action.split(':').pop();
+  return OPERATION_OF_VERB.find(([, pattern]) => pattern.test(verb))?.[0] ?? 'unknown';
+}
+
+/** 操作ごとの種類。動詞から決めるので推定（grant の basis とは別の確度） */
+export function operationsOf(actions) {
+  return { operations: Object.fromEntries(actions.map((a) => [a, operationOf(a)])), operationsBasis: 'inferred' };
 }
 
 /** 権限 1 件を、クラウドによらない grant の detail にする */
 export function grantDetail({ target, actions, patterned, managed }) {
   if (managed) return managedDetail(managed);
-  return { scope: { targets: scopeOfTargets(target, patterned), actions: scopeOfActions(actions) }, actions, services: [...new Set(actions.map(serviceOf))] };
+  return { scope: { targets: scopeOfTargets(target, patterned), actions: scopeOfActions(actions) }, actions, services: [...new Set(actions.map(serviceOf))], ...operationsOf(actions) };
 }

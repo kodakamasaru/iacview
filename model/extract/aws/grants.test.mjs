@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { grantDetail } from './grants.mjs';
+import { grantDetail, operationsOf } from './grants.mjs';
 
 const scopeOf = (target, actions, patterned = false) => grantDetail({ target, actions, patterned }).scope;
 
@@ -38,4 +38,16 @@ test('管理ポリシーは中身が読めないので unknown。AdministratorAc
 test('判定の除外を抽出器に持ち込まない', () => {
   const code = readFileSync(new URL('./grants.mjs', import.meta.url), 'utf8');
   assert.ok(!code.includes('NOISE'));
+});
+
+test('操作の種類は動詞から決め、読めない動詞は unknown にする', () => {
+  const { operations, operationsBasis } = operationsOf(['s3:GetObject', 's3:PutObject', 'lambda:InvokeFunction', 'iam:PassRole', 's3:*', 's3:Frobnicate']);
+  assert.deepEqual(Object.values(operations), ['read', 'write', 'invoke', 'permission', 'all', 'unknown']);
+  assert.equal(operationsBasis, 'inferred');
+});
+
+test('サービスを動かすための管理ポリシーは、用途を持つ', () => {
+  assert.deepEqual(grantDetail({ managed: 'AWSLambdaVPCAccessExecutionRole' }).purposes, ['ログ出力', 'VPC 接続']);
+  assert.equal(grantDetail({ managed: 'AmazonEKSClusterPolicy' }).access, 'service');
+  assert.equal(grantDetail({ managed: 'UnknownPolicy' }).purposes, undefined);
 });

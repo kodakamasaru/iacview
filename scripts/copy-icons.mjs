@@ -69,6 +69,15 @@ export const ICON_FILES = Object.freeze({
   'iam-permissions': 'resource/AWSIdentityAccessManagementPermissions.svg',
   iam: 'architecture-service/AWSIdentityandAccessManagement.svg',
   internet: 'resource/Internet.svg',
+  'ssm-parameter': 'resource/AWSSystemsManagerParameterStore.svg',
+  cloudwatch: 'architecture-service/AmazonCloudWatch.svg',
+  'cloudwatch-alarm': 'resource/AmazonCloudWatchAlarm.svg',
+  acm: 'architecture-service/AWSCertificateManager.svg',
+  'glue-catalog': 'resource/AWSGlueDataCatalog.svg',
+  codedeploy: 'architecture-service/AWSCodeDeploy.svg',
+  chatbot: 'architecture-service/AWSChatbot.svg',
+  ses: 'architecture-service/AmazonSimpleEmailService.svg',
+  backup: 'architecture-service/AWSBackup.svg',
 });
 
 function withSize(svg) {

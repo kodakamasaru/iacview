@@ -37,7 +37,7 @@ import { explicitFlows, imageUses, taskDefinitionUses } from './wiring.mjs';
 import { subnetsOf, securityGroupsOf, subnetTables, normalizeSgRules, routesOf } from './network.mjs';
 import { roleBindings, rolePermissions, resourcePolicies, trustedBy } from './iam.mjs';
 import { knownTargets } from './references.mjs';
-import { grantDetail } from './aws/grants.mjs';
+import { grantDetail, operationsOf } from './aws/grants.mjs';
 import { exposureOf } from './aws/exposure.mjs';
 import { withAwsLiteralRefs } from './aws/literals.mjs';
 
@@ -154,7 +154,7 @@ function permissionRelations(index, ctx) {
         to: rp.owner,
         basis: rp.estimated ? 'inferred' : 'resolved',
         rule: rp.estimated ? EXTRACT_RULES.policyInSource : null,
-        detail: { actions: rp.actions, principals: rp.principals },
+        detail: { actions: rp.actions, principals: rp.principals, ...operationsOf(rp.actions) },
         evidence: rp.evidence,
         key: rp.evidence[0]?.address,
       }),

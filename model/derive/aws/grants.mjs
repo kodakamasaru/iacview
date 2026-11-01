@@ -5,7 +5,22 @@ import { actionLabel, weakerBasis } from '../../common.mjs';
 // 全リソースへの許可でも図に出す意味が薄い操作（ログ出力や ENI の作成など、どの関数にも付く基本の実行権限）
 const BASELINE_ACTION = /^(logs|xray|cloudwatch|ec2|sts):|^ecr:GetAuthorizationToken$/;
 
+const BASELINE_PURPOSE = Object.freeze([
+  [/^logs:/, 'ログ出力'],
+  [/^xray:/, 'トレース送信'],
+  [/^cloudwatch:/, 'メトリクス送信'],
+  [/^ec2:/, 'VPC 接続'],
+  [/^sts:/, '認証'],
+  [/^ecr:GetAuthorizationToken$/, 'イメージ取得'],
+]);
+
 const isPreset = (grant) => grant.to.startsWith('preset:');
+
+/** 図に出さない基本の実行権限の用途 */
+export function baselinePurposes(f, role) {
+  const actions = f.out('grant', role).filter((r) => r.to === 'any:*').flatMap((r) => r.detail.actions);
+  return BASELINE_PURPOSE.filter(([pattern]) => actions.some((a) => pattern.test(a))).map(([, purpose]) => purpose);
+}
 
 /** 図に出す、対象か全リソースへの許可 */
 export function directGrants(f) {
@@ -73,6 +88,9 @@ export function broadGrants(f) {
 export function unknownPresets(f, role) {
   return f.out('grant', role).filter((r) => isPreset(r) && !r.detail.known).map((r) => r.to.slice('preset:'.length));
 }
+
+/** 信頼先の短い呼び方（lambda.amazonaws.com → lambda） */
+export const trustName = (principal) => principal.replace('.amazonaws.com', '');
 
 /** 全リソース許可の行き先のノード ID（サービス全体 / 全体） */
 export function scopeNodeId(service) {

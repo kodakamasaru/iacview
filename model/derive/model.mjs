@@ -2,10 +2,12 @@
 // モデルは「ノードの一覧」と「視点ごとの見え方（どのノードを出すか・親子関係・エッジ）」に分かれている。
 // 同じノードがどの視点にも同じ ID で出てくるので、視点を切り替えても選択中のノードを追いかけられる。
 import { INTERNET_ID, edge, mergeEdges } from '../common.mjs';
-import { INDEX_FACETS, INDEX_SECTIONS, resourceDisplay, withDisplay, typeLabel } from './display.mjs';
+import { INDEX_FACETS, INDEX_SECTIONS, resourceDisplay, serviceName, withDisplay, typeLabel } from './display.mjs';
 import { lookup } from '../facts/lookup.mjs';
 import { buildNetworkView } from './network.mjs';
 import { buildPermissionView } from './permission.mjs';
+import { permissionTable } from './permissionTable.mjs';
+import { baselinePurposes } from './aws/grants.mjs';
 import { buildDataView } from './dataflow.mjs';
 import { buildUnifiedView } from './unified.mjs';
 import { unresolvedReferences } from './unresolved.mjs';
@@ -133,7 +135,7 @@ function syntheticNode(id) {
   if (id.startsWith('cidr:')) return { ...base, id, type: 'cidr', kind: 'CIDR', name: id.slice('cidr:'.length) };
   if (id.startsWith('all:')) {
     const service = id.slice('all:'.length);
-    return { ...base, id, type: 'all-scope', kind: '全リソース', name: service === '*' ? '全サービス' : `${service} 全体`, category: 'security' };
+    return { ...base, id, type: 'all-scope', kind: '全リソース', name: service === '*' ? 'すべてのサービス' : `すべての ${serviceName(service)}`, category: 'security' };
   }
   if (id.startsWith('preset:')) return { ...base, id, type: 'managed-policy', kind: '管理ポリシー', name: id.slice('preset:'.length), category: 'security' };
   return null;
@@ -240,6 +242,14 @@ export function deriveModel(facts, findings = []) {
     roles: facets.roles,
     findings,
   });
+  const relationById = new Map(['grant', 'resource-policy'].flatMap((type) => f.relations(type)).map((r) => [r.id, r]));
+  const table = permissionTable(views.permission, {
+    kindOf: (id) => nodeById.get(id)?.kind ?? id,
+    relationOf: (id) => relationById.get(id),
+    trustedBy: (id) => f.resource(id)?.attrs?.trustedBy ?? [],
+    serviceOf: (id) => f.resource(id)?.service,
+    baselineOf: (role) => baselinePurposes(f, role),
+  });
   return {
     meta: { prefix, region, generatedFrom: facts.meta.generatedFrom, toolVersion: facts.meta.toolVersion, unsupported: facts.meta.unsupported, unreadModules: facts.meta.unreadModules ?? [] },
     nodes: displayed,
@@ -247,6 +257,6 @@ export function deriveModel(facts, findings = []) {
     sourceAliases: facts.sourceAliases,
     configs: Object.fromEntries(Object.entries(facts.configs ?? {}).map(([address, c]) => [address, { ...c, kind: typeLabel(c.type) }])),
     findings,
-    views: Object.fromEntries(Object.entries({ ...views, unified, index: { ...views.index, nodes: indexNodes.map((n) => n.id), facets: facetsOf } }).map(([name, v]) => [name, withAccounts(v)])),
+    views: Object.fromEntries(Object.entries({ ...views, unified, permission: { ...views.permission, table }, index: { ...views.index, nodes: indexNodes.map((n) => n.id), facets: facetsOf } }).map(([name, v]) => [name, withAccounts(v)])),
   };
 }

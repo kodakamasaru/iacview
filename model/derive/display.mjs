@@ -1,7 +1,7 @@
 // 表示器: ノードの見せ方（段・アイコン・配管）を決める。クラウド固有の表は aws/ などに分ける。
 import { AWS_DISPLAY, principalIcon, shortType } from './aws/display.mjs';
 
-export { AWS_INDEX_FACETS as INDEX_FACETS } from './aws/display.mjs';
+export { AWS_INDEX_FACETS as INDEX_FACETS, serviceName } from './aws/display.mjs';
 
 // リソースではないノード（枠、インターネット、権限の行き先など）
 const GENERIC_DISPLAY = Object.freeze({

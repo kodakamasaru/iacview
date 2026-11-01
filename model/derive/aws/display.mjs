@@ -71,7 +71,25 @@ export const AWS_DISPLAY = Object.freeze({
   aws_wafv2_web_acl: { kind: 'WAF', category: 'security', stage: 'entry', icon: 'waf' },
   aws_cognito_user_pool: { kind: 'Cognito', category: 'security', stage: 'entry', icon: 'cognito' },
   aws_iam_role: { kind: 'IAM Role', category: 'security', icon: 'iam-role' },
+  aws_ssm_parameter: { kind: 'SSM Parameter', category: 'security', stage: 'support', icon: 'ssm-parameter' },
+  aws_acm_certificate: { kind: 'ACM 証明書', category: 'security', stage: 'support', icon: 'acm' },
+  aws_cloudwatch_metric_alarm: { kind: 'CloudWatch Alarm', stage: 'support', icon: 'cloudwatch-alarm' },
+  aws_glue_catalog_database: { family: 'Glue', kind: 'Glue データベース', category: 'database', stage: 'support', icon: 'glue-catalog' },
+  aws_codedeploy_app: { section: 'delivery', family: 'CI/CD', kind: 'CodeDeploy', category: 'compute', stage: 'support', icon: 'codedeploy' },
+  aws_chatbot_slack_channel_configuration: { kind: 'Chatbot', stage: 'support', icon: 'chatbot' },
+  aws_sesv2_email_identity: { kind: 'SES', category: 'messaging', stage: 'support', icon: 'ses' },
 });
+
+// 権限の短縮名（IAM のサービス名）の呼び方。無ければ短縮名のまま
+const SERVICE_NAME = Object.freeze({
+  acm: '証明書（ACM）', batch: 'AWS Batch', ce: 'Cost Explorer', codebuild: 'CodeBuild', codedeploy: 'CodeDeploy', 'cognito-idp': 'Cognito',
+  dynamodb: 'DynamoDB', ec2: 'EC2', ecr: 'ECR', ecs: 'ECS', elasticloadbalancing: 'ロードバランサー', es: 'OpenSearch', events: 'EventBridge',
+  firehose: 'Data Firehose', glue: 'Glue', iam: 'IAM', kinesis: 'Kinesis', kms: 'KMS', lambda: 'Lambda', logs: 'CloudWatch Logs', rds: 'RDS',
+  'rds-db': 'RDS の接続', s3: 'S3', secretsmanager: 'Secrets Manager', ses: 'SES', shield: 'Shield', sns: 'SNS', sqs: 'SQS', ssm: 'Systems Manager',
+  ssmmessages: 'Systems Manager の接続', states: 'Step Functions', 'waf-regional': 'WAF Classic', wafv2: 'WAF',
+});
+
+export const serviceName = (service) => SERVICE_NAME[service] ?? service;
 
 // 索引の絞り込みの呼び方。outside はネットワークの外
 export const AWS_INDEX_FACETS = Object.freeze({
@@ -83,7 +101,7 @@ export const AWS_INDEX_FACETS = Object.freeze({
 const ICON_OF_PRINCIPAL = Object.freeze({
   s3: 's3', lambda: 'lambda', 'ecs-tasks': 'ecs', sns: 'sns', sqs: 'sqs', apigateway: 'api-gateway', events: 'eventbridge-rule',
   scheduler: 'eventbridge-scheduler', states: 'step-functions', ec2: 'ec2', rds: 'rds', codebuild: 'codebuild', codepipeline: 'codepipeline',
-  cloudfront: 'cloudfront', pipes: 'eventbridge-pipes', firehose: 'firehose', logs: 'iam',
+  cloudfront: 'cloudfront', pipes: 'eventbridge-pipes', firehose: 'firehose', logs: 'cloudwatch', eks: 'eks', pods: 'eks', backup: 'backup',
 });
 
 export function principalIcon(name) {

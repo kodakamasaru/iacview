@@ -132,8 +132,8 @@ function edgeStyles(t, viewName) {
     { selector: 'edge.bidirectional', style: { 'source-arrow-shape': 'triangle' } },
     // ほかのノードの上を通る・重なる線は、edgeRouting.js が決めた量だけ曲げる
     { selector: 'edge.curved', style: { 'curve-style': 'unbundled-bezier', 'control-point-distances': 'data(curve)', 'control-point-weights': 0.5 } },
-    // IAM はロールからリソースへの線が交差しやすいので、ラベルを線に沿わせて重なりを減らす
-    ...(viewName === 'permission' ? [{ selector: 'edge', style: { 'text-rotation': 'autorotate', 'text-margin-y': -8, 'text-background-opacity': 0 } }] : []),
+    // 権限の線のラベルはノードの名前に重なるので描かない。操作は表と詳細パネルで読む
+    ...(viewName === 'permission' ? [{ selector: 'edge', style: { 'text-opacity': 0, 'text-background-opacity': 0 } }] : []),
     // 処理フローの全体では線のラベルを出さない（選んだ範囲だけ）
     ...(viewName === 'flow' || viewName === 'deploy' ? [{ selector: 'edge', style: { 'text-opacity': 0 } }, { selector: 'edge.neighbor, edge.selected', style: { 'text-opacity': 1 } }] : []),
 
