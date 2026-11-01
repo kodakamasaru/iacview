@@ -29,16 +29,16 @@ test('線種（実線/破線）は事実か推定かだけを表し、依存の�
   }
 });
 
-test('依存の細分類は矢じりの形で見分ける', () => {
-  const heads = Object.fromEntries(
-    edgeRules('iam')
-      .filter((r) => r.style['target-arrow-shape'])
-      .map((r) => [r.selector, r.style['target-arrow-shape']]),
-  );
-  assert.equal(heads.edge, 'triangle');
-  assert.equal(heads['edge.assume'], 'circle');
-  assert.equal(heads['edge.resource-policy'], 'diamond');
-  assert.equal(heads['edge.route'], 'vee');
+test('選択と差分のほかは、線の太さが 1 種類だけ', () => {
+  const rules = cyStyle(TOKENS, 'unified').filter((r) => r.selector.startsWith('edge') && !/neighbor|selected|diff-/.test(r.selector));
+  assert.deepEqual([...new Set(rules.map((r) => r.style.width).filter(Boolean))], [1.3]);
+});
+
+test('矢じりの形と太さは線の種類で変えない', () => {
+  const rules = edgeRules('iam');
+  assert.deepEqual([...new Set(rules.map((r) => r.style['target-arrow-shape']).filter(Boolean))], ['triangle']);
+  assert.deepEqual([...new Set(rules.map((r) => r.style['source-arrow-shape']).filter(Boolean))], ['triangle']);
+  assert.ok(!rules.some((r) => /allow-broad|assume|resource-policy|route/.test(r.selector)));
 });
 
 test('差分モードでは色を差分の状態に使い、後ろに置いてレイヤーの色より優先する。選んでいないものは薄くしたまま', () => {
@@ -53,12 +53,3 @@ test('差分モードでは色を差分の状態に使い、後ろに置いて�
   assert.ok(cyStyle(TOKENS, 'unified').every((r) => !r.selector.includes('diff-')), '差分モードでないのに差分のスタイルがある');
 });
 
-test('全リソース許可は IAM 許可と同じ色・同じレイヤーで、太さだけ違う（選んだときも太いまま）', () => {
-  const rules = cyStyle(TOKENS, 'unified');
-  const widthOf = (selector) => rules.findLast((r) => r.selector === selector)?.style.width;
-  const index = (selector) => rules.findLastIndex((r) => r.selector === selector);
-  assert.ok(widthOf('edge.layer-iam.allow-broad') > widthOf('edge.layer-iam'), 'IAM の線より太い');
-  assert.ok(index('edge.layer-iam.allow-broad') > index('edge.layer-iam'), 'IAM のレイヤーの太さに上書きされる');
-  assert.ok(index('edge.allow-broad.neighbor') > index('edge.neighbor'), '選んだときに細くなる');
-  assert.ok(rules.every((r) => !r.selector.includes('layer-broad')), '全リソース許可のレイヤーは無い');
-});

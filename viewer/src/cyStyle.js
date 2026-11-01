@@ -7,8 +7,6 @@
  */
 export const NODE_BOX = Object.freeze({ icon: 52, captionWidth: 176, captionGap: 6 });
 export const GROUP_PADDING = 34;
-// 全リソース許可の線の太さ
-const BROAD_WIDTH = 5;
 /** 枠の見出し（アイコン + 種類 + 名前）が収まる幅 */
 export const GROUP_MIN_WIDTH = 250;
 export const GROUP_MIN_HEIGHT = 120;
@@ -32,7 +30,7 @@ export function readTokens() {
     inkSoft: color('--ink-soft'),
     edge: color('--edge'),
     font: raw('--font-ui').replaceAll("'", ''),
-    views: { network: color('--view-network'), iam: color('--view-iam'), data: color('--view-data'), unified: color('--view-unified') },
+    views: { network: color('--view-network'), iam: color('--view-iam'), data: color('--view-data'), flow: color('--view-flow'), unified: color('--view-unified') },
     diff: { added: color('--diff-added'), removed: color('--diff-removed'), changed: color('--diff-changed'), unchanged: color('--diff-unchanged') },
     aws: {
       account: color('--aws-account'),
@@ -98,13 +96,16 @@ function nodeStyles(t) {
   ];
 }
 
+// 線の太さは種類で変えない（種類は色、事実か推定かは線種で見分ける）。太くするのは選択と差分だけ
+const LINE_WIDTH = 1.3;
+
 function edgeStyles(t, viewName) {
   const accent = t.views[viewName];
   return [
     {
       selector: 'edge',
       style: {
-        width: 1.6,
+        width: LINE_WIDTH,
         'curve-style': 'bezier',
         'line-color': t.edge,
         'target-arrow-color': t.edge,
@@ -124,21 +125,17 @@ function edgeStyles(t, viewName) {
         'transition-duration': 180,
       },
     },
-    // 線種（実線/破線）は「事実か推定か」専用にする。依存の細分類は矢じりの形で見分ける
-    { selector: 'edge.route', style: { 'target-arrow-shape': 'vee', width: 1.4 } },
-    { selector: 'edge.assume', style: { 'target-arrow-shape': 'circle', 'arrow-scale': 0.7 } },
-    { selector: 'edge.resource-policy', style: { 'target-arrow-shape': 'diamond', 'arrow-scale': 0.9 } },
-    // 全リソース許可は太線（権限を絞っていない構成ほど、太い線が目立つ）
-    { selector: 'edge.allow-broad', style: { width: BROAD_WIDTH, 'arrow-scale': 0.8 } },
+    // 線種（実線/破線）は「事実か推定か」専用にする。矢じりの形と太さは種類で変えない
     // 推定した線は数が多くラベルが重なるので、普段はラベルを隠し、選んだノードの周りだけ出す
     { selector: 'edge.inferred', style: { 'line-style': 'dashed', 'line-dash-pattern': [6, 4], 'text-opacity': 0 } },
     { selector: 'edge.inferred.neighbor, edge.inferred.selected', style: { 'text-opacity': 1 } },
-    { selector: 'edge.explicit.flow', style: { width: 2.2 } },
     { selector: 'edge.bidirectional', style: { 'source-arrow-shape': 'triangle' } },
     // ほかのノードの上を通る・重なる線は、edgeRouting.js が決めた量だけ曲げる
     { selector: 'edge.curved', style: { 'curve-style': 'unbundled-bezier', 'control-point-distances': 'data(curve)', 'control-point-weights': 0.5 } },
     // IAM はロールからリソースへの線が交差しやすいので、ラベルを線に沿わせて重なりを減らす
     ...(viewName === 'iam' ? [{ selector: 'edge', style: { 'text-rotation': 'autorotate', 'text-margin-y': -8, 'text-background-opacity': 0 } }] : []),
+    // 処理フローの全体では線のラベルを出さない（選んだ範囲だけ）
+    ...(viewName === 'flow' ? [{ selector: 'edge', style: { 'text-opacity': 0 } }, { selector: 'edge.neighbor, edge.selected', style: { 'text-opacity': 1 } }] : []),
 
     { selector: '.faded', style: { opacity: 0.14 } },
     { selector: 'node.selected', style: { 'underlay-color': accent, 'underlay-opacity': 0.14, 'underlay-padding': 6, 'underlay-shape': 'round-rectangle' } },
@@ -157,20 +154,16 @@ function layerStyles(t) {
     style: { 'line-color': t.views[layer], 'target-arrow-color': t.views[layer], 'source-arrow-color': t.views[layer], ...extra },
   });
   return [
-    colored('network', { width: 1.3, 'text-opacity': 0 }),
+    colored('network', { 'text-opacity': 0 }),
     // 線のラベルは数が多いと重なって読めないので、選んだノードの周りだけに出す
-    colored('data', { width: 2.4, 'text-opacity': 0 }),
-    colored('iam', { width: 1.4, 'text-opacity': 0, 'text-rotation': 'autorotate' }),
-    // 全リソース許可は IAM 許可と同じ色で、太さだけ変える
-    { selector: 'edge.layer-iam.allow-broad', style: { width: BROAD_WIDTH } },
-    { selector: 'edge.layer-data.inferred', style: { width: 1.8 } },
+    colored('data', { 'text-opacity': 0 }),
+    colored('iam', { 'text-opacity': 0, 'text-rotation': 'autorotate' }),
     { selector: 'edge.neighbor, edge.selected', style: { 'text-opacity': 1 } },
     // 選んだときもレイヤーの色のまま太くする（どのレイヤーの線か分かるように）
     { selector: 'edge.neighbor', style: { width: 3 } },
     { selector: 'edge.layer-network.neighbor', style: { 'line-color': t.views.network, 'target-arrow-color': t.views.network, 'source-arrow-color': t.views.network } },
     { selector: 'edge.layer-data.neighbor', style: { 'line-color': t.views.data, 'target-arrow-color': t.views.data, 'source-arrow-color': t.views.data } },
     { selector: 'edge.layer-iam.neighbor', style: { 'line-color': t.views.iam, 'target-arrow-color': t.views.iam, 'source-arrow-color': t.views.iam } },
-    { selector: 'edge.allow-broad.neighbor', style: { width: BROAD_WIDTH + 1 } },
     { selector: 'edge.layer-off', style: { display: 'none' } },
   ];
 }
@@ -214,12 +207,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const INFERRED_DASH = '6 4';
 
 /** 矢じり（Cytoscape の target-arrow-shape に合わせる）。線の終点は x=26 */
-const HEADS = Object.freeze({
-  triangle: ['path', { d: 'M26 1 L33 5 L26 9 Z' }],
-  vee: ['path', { d: 'M26 1 L33 5 L26 9 L28.5 5 Z' }],
-  circle: ['circle', { cx: 29, cy: 5, r: 3.5 }],
-  diamond: ['path', { d: 'M26 5 L29.5 1.5 L33 5 L29.5 8.5 Z' }],
-});
+const ARROW_HEAD = 'M26 1 L33 5 L26 9 Z';
 
 function svgEl(tag, attrs) {
   const el = document.createElementNS(SVG_NS, tag);
@@ -228,26 +216,18 @@ function svgEl(tag, attrs) {
 }
 
 /** 凡例の線のサンプル（SVG）。cyStyle のエッジと同じ線種・矢じりで描く */
-function swatch({ color, width = 1.6, dash = '', head = 'triangle' }) {
+function swatch({ color, width = LINE_WIDTH, dash = '' }) {
   const svg = svgEl('svg', { width: 34, height: 10, 'aria-hidden': 'true' });
-  const [tag, attrs] = HEADS[head];
-  svg.append(svgEl('line', { x1: 1, y1: 5, x2: 26, y2: 5, stroke: color, 'stroke-width': width, 'stroke-dasharray': dash }), svgEl(tag, { ...attrs, fill: color }));
+  svg.append(svgEl('line', { x1: 1, y1: 5, x2: 26, y2: 5, stroke: color, 'stroke-width': width, 'stroke-dasharray': dash }), svgEl('path', { d: ARROW_HEAD, fill: color }));
   return svg;
 }
 
 /** 統合ビューの凡例・切り替えボタン用の線のサンプル */
 export function layerSwatch(layer, t) {
-  return swatch({ color: t.views[layer], width: layer === 'data' ? 2.4 : 1.6 });
+  return swatch({ color: t.views[layer] });
 }
 
 const LEGEND_SPECS = Object.freeze({
-  sg: {},
-  route: { head: 'vee' },
-  assume: { head: 'circle' },
-  allow: {},
-  'resource-policy': { head: 'diamond' },
-  'allow-broad': { width: BROAD_WIDTH },
-  flow: { width: 2.2 },
   fact: {},
   inferred: { dash: INFERRED_DASH },
 });

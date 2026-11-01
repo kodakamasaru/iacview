@@ -4656,6 +4656,360 @@
         }
       ]
     },
+    "flow": {
+      "nodes": [
+        "aws_lb.public",
+        "aws_ecs_service.api",
+        "aws_s3_bucket.uploads",
+        "aws_sqs_queue.uploaded",
+        "aws_lambda_function.thumbnail",
+        "aws_sqs_queue.uploaded_dlq",
+        "aws_secretsmanager_secret.db",
+        "aws_dynamodb_table.photos",
+        "aws_s3_bucket.thumbnails",
+        "aws_db_instance.main"
+      ],
+      "parents": {},
+      "edges": [
+        {
+          "source": "aws_lb.public",
+          "target": "aws_ecs_service.api",
+          "kind": "flow",
+          "inferred": false,
+          "evidence": [
+            {
+              "text": "ターゲットグループ",
+              "address": "aws_lb_target_group.api"
+            },
+            {
+              "text": "サービスの load_balancer",
+              "address": "aws_ecs_service.api"
+            }
+          ],
+          "actions": [],
+          "bidirectional": false,
+          "basis": "declared",
+          "via": [
+            "flow:aws_lb.public->aws_ecs_service.api@aws_lb_target_group.api"
+          ],
+          "id": "flow:aws_lb.public->aws_ecs_service.api",
+          "label": "HTTP :8080"
+        },
+        {
+          "source": "aws_s3_bucket.uploads",
+          "target": "aws_sqs_queue.uploaded",
+          "kind": "flow",
+          "inferred": false,
+          "evidence": [
+            {
+              "text": "S3 イベント通知",
+              "address": "aws_s3_bucket_notification.uploads"
+            }
+          ],
+          "actions": [],
+          "bidirectional": false,
+          "basis": "declared",
+          "via": [
+            "flow:aws_s3_bucket.uploads->aws_sqs_queue.uploaded@aws_s3_bucket_notification.uploads"
+          ],
+          "id": "flow:aws_s3_bucket.uploads->aws_sqs_queue.uploaded",
+          "label": "s3:ObjectCreated:*"
+        },
+        {
+          "source": "aws_sqs_queue.uploaded",
+          "target": "aws_lambda_function.thumbnail",
+          "kind": "flow",
+          "inferred": false,
+          "evidence": [
+            {
+              "text": "Event Source Mapping",
+              "address": "aws_lambda_event_source_mapping.uploaded"
+            }
+          ],
+          "actions": [],
+          "bidirectional": false,
+          "basis": "declared",
+          "via": [
+            "flow:aws_sqs_queue.uploaded->aws_lambda_function.thumbnail@aws_lambda_event_source_mapping.uploaded"
+          ],
+          "id": "flow:aws_sqs_queue.uploaded->aws_lambda_function.thumbnail",
+          "label": "poll (batch 10)"
+        },
+        {
+          "source": "aws_sqs_queue.uploaded",
+          "target": "aws_sqs_queue.uploaded_dlq",
+          "kind": "flow",
+          "inferred": false,
+          "evidence": [
+            {
+              "text": "redrive_policy",
+              "address": "aws_sqs_queue.uploaded"
+            }
+          ],
+          "actions": [],
+          "bidirectional": false,
+          "basis": "declared",
+          "via": [
+            "flow:aws_sqs_queue.uploaded->aws_sqs_queue.uploaded_dlq@aws_sqs_queue.uploaded"
+          ],
+          "id": "flow:aws_sqs_queue.uploaded->aws_sqs_queue.uploaded_dlq",
+          "label": "処理失敗時 (redrive)"
+        },
+        {
+          "source": "aws_ecs_service.api",
+          "target": "aws_secretsmanager_secret.db",
+          "kind": "flow",
+          "inferred": false,
+          "evidence": [
+            {
+              "text": "参照",
+              "address": "aws_ecs_task_definition.api"
+            },
+            {
+              "text": "タスク実行ロール: インラインポリシー",
+              "address": "aws_iam_role_policy.api_exec"
+            },
+            {
+              "text": "タスク実行ロール: ポリシーの中身",
+              "address": "data.aws_iam_policy_document.api_exec"
+            }
+          ],
+          "actions": [
+            "secretsmanager:GetSecretValue"
+          ],
+          "bidirectional": false,
+          "basis": "resolved",
+          "via": [
+            "assume:aws_ecs_service.api->aws_iam_role.api_exec",
+            "allow:aws_iam_role.api_exec->aws_secretsmanager_secret.db@aws_iam_role_policy.api_exec",
+            "references:aws_ecs_service.api->aws_secretsmanager_secret.db"
+          ],
+          "id": "flow:aws_ecs_service.api->aws_secretsmanager_secret.db",
+          "label": "secretsmanager:GetSecretValue"
+        },
+        {
+          "source": "aws_ecs_service.api",
+          "target": "aws_s3_bucket.uploads",
+          "kind": "flow",
+          "inferred": false,
+          "evidence": [
+            {
+              "text": "参照",
+              "address": "aws_ecs_task_definition.api"
+            },
+            {
+              "text": "タスクロール: インラインポリシー",
+              "address": "aws_iam_role_policy.api_task"
+            },
+            {
+              "text": "タスクロール: ポリシーの中身",
+              "address": "data.aws_iam_policy_document.api_task"
+            }
+          ],
+          "actions": [
+            "s3:PutObject"
+          ],
+          "bidirectional": false,
+          "basis": "resolved",
+          "via": [
+            "assume:aws_ecs_service.api->aws_iam_role.api_task",
+            "allow:aws_iam_role.api_task->aws_s3_bucket.uploads@aws_iam_role_policy.api_task",
+            "references:aws_ecs_service.api->aws_s3_bucket.uploads"
+          ],
+          "id": "flow:aws_ecs_service.api->aws_s3_bucket.uploads",
+          "label": "s3:PutObject"
+        },
+        {
+          "source": "aws_ecs_service.api",
+          "target": "aws_dynamodb_table.photos",
+          "kind": "flow",
+          "inferred": false,
+          "evidence": [
+            {
+              "text": "参照",
+              "address": "aws_ecs_task_definition.api"
+            },
+            {
+              "text": "タスクロール: インラインポリシー",
+              "address": "aws_iam_role_policy.api_task"
+            },
+            {
+              "text": "タスクロール: ポリシーの中身",
+              "address": "data.aws_iam_policy_document.api_task"
+            }
+          ],
+          "actions": [
+            "dynamodb:GetItem",
+            "dynamodb:Query"
+          ],
+          "bidirectional": false,
+          "basis": "resolved",
+          "via": [
+            "assume:aws_ecs_service.api->aws_iam_role.api_task",
+            "allow:aws_iam_role.api_task->aws_dynamodb_table.photos@aws_iam_role_policy.api_task",
+            "references:aws_ecs_service.api->aws_dynamodb_table.photos"
+          ],
+          "id": "flow:aws_ecs_service.api->aws_dynamodb_table.photos",
+          "label": "dynamodb:GetItem/Query"
+        },
+        {
+          "source": "aws_ecs_service.api",
+          "target": "aws_s3_bucket.thumbnails",
+          "kind": "flow",
+          "inferred": false,
+          "evidence": [
+            {
+              "text": "参照",
+              "address": "aws_ecs_task_definition.api"
+            },
+            {
+              "text": "タスクロール: インラインポリシー",
+              "address": "aws_iam_role_policy.api_task"
+            },
+            {
+              "text": "タスクロール: ポリシーの中身",
+              "address": "data.aws_iam_policy_document.api_task"
+            }
+          ],
+          "actions": [
+            "s3:GetObject"
+          ],
+          "bidirectional": false,
+          "basis": "resolved",
+          "via": [
+            "assume:aws_ecs_service.api->aws_iam_role.api_task",
+            "allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails@aws_iam_role_policy.api_task",
+            "references:aws_ecs_service.api->aws_s3_bucket.thumbnails"
+          ],
+          "id": "flow:aws_ecs_service.api->aws_s3_bucket.thumbnails",
+          "label": "s3:GetObject"
+        },
+        {
+          "source": "aws_lambda_function.thumbnail",
+          "target": "aws_s3_bucket.uploads",
+          "kind": "flow",
+          "inferred": false,
+          "evidence": [
+            {
+              "text": "参照",
+              "address": "aws_lambda_function.thumbnail"
+            },
+            {
+              "text": "実行ロール: インラインポリシー",
+              "address": "aws_iam_role_policy.thumbnail"
+            },
+            {
+              "text": "実行ロール: ポリシーの中身",
+              "address": "data.aws_iam_policy_document.thumbnail"
+            }
+          ],
+          "actions": [
+            "s3:GetObject"
+          ],
+          "bidirectional": false,
+          "basis": "resolved",
+          "via": [
+            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "allow:aws_iam_role.thumbnail->aws_s3_bucket.uploads@aws_iam_role_policy.thumbnail",
+            "references:aws_lambda_function.thumbnail->aws_s3_bucket.uploads"
+          ],
+          "id": "flow:aws_lambda_function.thumbnail->aws_s3_bucket.uploads",
+          "label": "s3:GetObject"
+        },
+        {
+          "source": "aws_lambda_function.thumbnail",
+          "target": "aws_s3_bucket.thumbnails",
+          "kind": "flow",
+          "inferred": false,
+          "evidence": [
+            {
+              "text": "参照",
+              "address": "aws_lambda_function.thumbnail"
+            },
+            {
+              "text": "実行ロール: インラインポリシー",
+              "address": "aws_iam_role_policy.thumbnail"
+            },
+            {
+              "text": "実行ロール: ポリシーの中身",
+              "address": "data.aws_iam_policy_document.thumbnail"
+            }
+          ],
+          "actions": [
+            "s3:PutObject"
+          ],
+          "bidirectional": false,
+          "basis": "resolved",
+          "via": [
+            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "allow:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails@aws_iam_role_policy.thumbnail",
+            "references:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails"
+          ],
+          "id": "flow:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails",
+          "label": "s3:PutObject"
+        },
+        {
+          "source": "aws_lambda_function.thumbnail",
+          "target": "aws_dynamodb_table.photos",
+          "kind": "flow",
+          "inferred": false,
+          "evidence": [
+            {
+              "text": "参照",
+              "address": "aws_lambda_function.thumbnail"
+            },
+            {
+              "text": "実行ロール: インラインポリシー",
+              "address": "aws_iam_role_policy.thumbnail"
+            },
+            {
+              "text": "実行ロール: ポリシーの中身",
+              "address": "data.aws_iam_policy_document.thumbnail"
+            }
+          ],
+          "actions": [
+            "dynamodb:PutItem",
+            "dynamodb:UpdateItem"
+          ],
+          "bidirectional": false,
+          "basis": "resolved",
+          "via": [
+            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "allow:aws_iam_role.thumbnail->aws_dynamodb_table.photos@aws_iam_role_policy.thumbnail",
+            "references:aws_lambda_function.thumbnail->aws_dynamodb_table.photos"
+          ],
+          "id": "flow:aws_lambda_function.thumbnail->aws_dynamodb_table.photos",
+          "label": "dynamodb:PutItem/UpdateItem"
+        },
+        {
+          "source": "aws_ecs_service.api",
+          "target": "aws_db_instance.main",
+          "kind": "flow",
+          "inferred": false,
+          "evidence": [
+            {
+              "text": "参照",
+              "address": "aws_ecs_task_definition.api"
+            },
+            {
+              "text": "SG ルール tcp/5432",
+              "address": "aws_vpc_security_group_ingress_rule.db_from_api"
+            }
+          ],
+          "actions": [],
+          "bidirectional": false,
+          "basis": "resolved",
+          "via": [
+            "references:aws_ecs_service.api->aws_db_instance.main",
+            "sg-ingress:aws_security_group.api->aws_security_group.db@aws_vpc_security_group_ingress_rule.db_from_api",
+            "has-sg:aws_db_instance.main->aws_security_group.db",
+            "has-sg:aws_ecs_service.api->aws_security_group.api"
+          ],
+          "id": "flow:aws_ecs_service.api->aws_db_instance.main",
+          "label": "tcp/5432"
+        }
+      ]
+    },
     "unified": {
       "nodes": [
         "region:ap-northeast-1",

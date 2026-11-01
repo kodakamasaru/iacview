@@ -1,4 +1,4 @@
-// 視点ごとの名前と凡例。凡例の線種は cyStyle.js のエッジのスタイルと対応させている。
+// 視点ごとの名前と線の種類の呼び方。
 // NW とデータの視点は、構成図（統合ビュー）の線のレイヤーにまとめた（モデルには残っていて、レイヤーの元になる）。
 export const VIEWS = Object.freeze({
   unified: {
@@ -6,18 +6,19 @@ export const VIEWS = Object.freeze({
     // 規則どおりに座標を決める（横 = 段、縦 = 置き場所の帯）。gridLayout.js
     layout: { kind: 'grid' },
     ja: '構成図',
-    legend: [],
+  },
+  flow: {
+    key: '2',
+    // 縦 = 線の順番（層を持たない）。つながっていない塊は別々に並べる
+    layout: { direction: 'DOWN', layerGap: 90, nodeGap: 48, elk: { 'elk.hierarchyHandling': 'INHERIT', 'elk.separateConnectedComponents': true, 'elk.layered.considerModelOrder.components': 'MODEL_ORDER', 'elk.spacing.componentComponent': 96, 'elk.aspectRatio': 1.6 } },
+    ja: '処理フロー',
+    kinds: { flow: '依存' },
   },
   iam: {
-    key: '2',
+    key: '3',
     layout: { direction: 'RIGHT', layerGap: 190, nodeGap: 24 },
     ja: 'IAM',
-    legend: [
-      { kind: 'assume', text: 'AssumeRole' },
-      { kind: 'allow', text: '許可' },
-      { kind: 'resource-policy', text: 'リソースベースポリシー' },
-      { kind: 'allow-broad', text: '全リソース許可' },
-    ],
+    kinds: { assume: 'AssumeRole', allow: '許可', 'resource-policy': 'リソースベースポリシー', 'allow-broad': '全リソース許可' },
   },
 });
 
@@ -30,7 +31,7 @@ export const LAYERS = Object.freeze({
   iam: { label: 'IAM 許可' },
 });
 export const LAYER_NAMES = Object.keys(LAYERS);
-// IAM の線は「誰に許可があるか」で、図の上下（処理の順）とは別の軸なので、既定では選んだノードの分だけ出す
+// IAM の線は「誰に許可があるか」で、図の上下（処理の順）とは別の軸なので、既定では出さない
 export const DEFAULT_LAYERS = Object.freeze(['network', 'data']);
 
 // 線種の凡例はどの視点でも共通（線種は「事実か推定か」だけを表す。cyStyle.js）

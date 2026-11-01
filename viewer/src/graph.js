@@ -246,6 +246,38 @@ export function connectionView(model, viewNames, current, id) {
   return [current, ...viewNames].find((v) => model.views[v]?.nodes.includes(id)) ?? current;
 }
 
+/** 選んだノードの上流と下流。それぞれ線の向きにたどる（横の枝には広げない）。線の id の一覧も返す */
+export function rangeOf(edges, ids) {
+  const walk = (from, to) => {
+    const nodes = new Set(ids);
+    const seen = new Set();
+    for (let frontier = ids; frontier.length; ) {
+      const hits = edges.filter((e) => frontier.includes(e[from]) && !seen.has(e.id));
+      hits.forEach((e) => seen.add(e.id));
+      frontier = [...new Set(hits.map((e) => e[to]))].filter((id) => !nodes.has(id));
+      frontier.forEach((id) => nodes.add(id));
+    }
+    return { nodes, seen };
+  };
+  const down = walk('source', 'target');
+  const up = walk('target', 'source');
+  return { nodes: [...new Set([...up.nodes, ...down.nodes])], edges: [...new Set([...up.seen, ...down.seen])] };
+}
+
+/** 塊を、起点の種類が同じものが隣り合う順に並べる（ELK は要素の順に塊を置く） */
+export function orderByOrigin(elements) {
+  const nodes = elements.filter((e) => e.group === 'nodes');
+  const edges = elements.filter((e) => e.group === 'edges').map((e) => e.data);
+  const root = new Map(nodes.map((n) => [n.data.id, n.data.id]));
+  const find = (id) => (root.get(id) === id ? id : find(root.get(id)));
+  edges.forEach((e) => root.set(find(e.source), find(e.target)));
+  const targets = new Set(edges.map((e) => e.target));
+  const originKind = (group) => group.map((n) => n.data).filter((d) => !targets.has(d.id)).map((d) => d.kind).sort()[0] ?? group[0].data.kind;
+  const groups = [...Map.groupBy(nodes, (n) => find(n.data.id)).values()].map((group) => ({ group, kind: originKind(group) }));
+  groups.sort((a, b) => a.kind.localeCompare(b.kind) || b.group.length - a.group.length);
+  return [...groups.flatMap((g) => g.group), ...elements.filter((e) => e.group === 'edges')];
+}
+
 /** ノードが出てくる視点の一覧 */
 export function viewsContaining(model, id) {
   return Object.entries(model.views)

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { assumeNeighbors, connectionRows, connectionView, edgeSummary, edgesBetween, ownersOf, projectView, selectableOn, visibleOwner, viewsContaining } from './graph.js';
+import { assumeNeighbors, connectionRows, connectionView, edgeSummary, edgesBetween, orderByOrigin, ownersOf, projectView, rangeOf, selectableOn, visibleOwner, viewsContaining } from './graph.js';
 
 const model = JSON.parse(readFileSync(new URL('../public/model.json', import.meta.url), 'utf8'));
 const ids = (els, group) => els.filter((e) => e.group === group).map((e) => e.data.id);
@@ -85,6 +85,28 @@ test('図のノードには要約を出さず、枠の要約は出す', () => {
   assert.equal(data.vpc.summary, '10.0.0.0/16');
 });
 
+test('orderByOrigin は起点の種類が同じ塊を隣り合わせる', () => {
+  const node = (id, kind) => ({ group: 'nodes', data: { id, kind } });
+  const edge = (source, target) => ({ group: 'edges', data: { id: `${source}-${target}`, source, target } });
+  const els = [node('s1', 'Scheduler'), node('l1', 'Lambda'), node('a', 'API'), node('l2', 'Lambda'), node('s2', 'Scheduler'), node('l3', 'Lambda'), edge('s1', 'l1'), edge('a', 'l2'), edge('s2', 'l3')];
+  const order = orderByOrigin(els).filter((e) => e.group === 'nodes').map((e) => e.data.id);
+  assert.deepEqual(order.slice(0, 2).toSorted(), ['a', 'l2']);
+  assert.ok(Math.abs(order.indexOf('s1') - order.indexOf('s2')) < 4 && order.indexOf('s1') >= 2 && order.indexOf('s2') >= 2);
+});
+
+test('rangeOf は上流と下流だけをたどり、横の枝や別の塊には広げない', () => {
+  const edge = (source, target) => ({ id: `${source}-${target}`, source, target });
+  const edges = [edge('a', 'b'), edge('b', 'c'), edge('x', 'b'), edge('b', 'd'), edge('p', 'q')];
+  const { nodes, edges: lines } = rangeOf(edges, ['c']);
+  assert.deepEqual(nodes.toSorted(), ['a', 'b', 'c', 'x']);
+  assert.deepEqual(lines.toSorted(), ['a-b', 'b-c', 'x-b']);
+});
+
+test('rangeOf は循環でも止まる', () => {
+  const edges = [{ id: '1', source: 'a', target: 'b' }, { id: '2', source: 'b', target: 'a' }];
+  assert.deepEqual(rangeOf(edges, ['a']).nodes.toSorted(), ['a', 'b']);
+});
+
 test('visibleOwner は一番外側の折りたたまれた祖先を返す', () => {
   const parents = { leaf: 'tier', tier: 'vpc' };
   assert.equal(visibleOwner('leaf', parents, new Set()), 'leaf');
@@ -117,7 +139,7 @@ test('projectView は推定エッジに inferred クラスを付け、事実の�
 });
 
 test('viewsContaining はノードが出てくる視点を返す', () => {
-  assert.deepEqual(viewsContaining(model, 'aws_ecs_service.api'), ['network', 'iam', 'data', 'unified']);
+  assert.deepEqual(viewsContaining(model, 'aws_ecs_service.api'), ['network', 'iam', 'data', 'flow', 'unified']);
   // 統合ビューはロールを箱にしない
   assert.deepEqual(viewsContaining(model, 'aws_iam_role.api_task'), ['iam']);
 });

@@ -1,6 +1,6 @@
 import cytoscape from 'cytoscape';
 import elk from 'cytoscape-elk';
-import { projectView, visibleOwner, selectableOn } from './graph.js';
+import { projectView, visibleOwner, orderByOrigin, rangeOf, selectableOn } from './graph.js';
 import { cyStyle, readTokens, legendSwatch, layerSwatch, diffSwatch } from './cyStyle.js';
 import { renderPanel } from './panel.js';
 import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, DEFAULT_LAYERS, CERTAINTY_LEGEND, DIFF_LEGEND } from './views.js';
@@ -35,7 +35,7 @@ function layoutOptions(viewName, elements) {
     const positions = gridLayout(elements);
     return { name: 'preset', fit: false, animate: false, positions: (node) => positions[node.id()] };
   }
-  const { direction, layerGap, nodeGap } = VIEWS[viewName].layout;
+  const { direction, layerGap, nodeGap, elk: extra = {} } = VIEWS[viewName].layout;
   return {
     name: 'elk',
     fit: false,
@@ -48,6 +48,7 @@ function layoutOptions(viewName, elements) {
       'elk.layered.spacing.nodeNodeBetweenLayers': layerGap,
       'elk.spacing.nodeNode': nodeGap,
       'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
+      ...extra,
     },
     // 枠（Region / VPC / サブネット）の余白と最小幅を ELK にも伝えないと、Cytoscape 側の枠と重なる
     nodeLayoutOptions: (node) =>
@@ -229,7 +230,7 @@ function renderChrome() {
   renderTabs();
   renderSearchList();
   const legendItem = (item) => h('li', {}, [legendSwatch(item.kind, tokens), item.text]);
-  const byView = state.view === 'unified' ? layerToggles() : VIEWS[state.view].legend.map(legendItem);
+  const byView = state.view === 'unified' ? layerToggles() : [];
   els.findingCount.replaceChildren(...findingCount());
   els.legend.replaceChildren(...diffLegend(), ...byView, ...CERTAINTY_LEGEND.map(legendItem));
 }
@@ -330,7 +331,8 @@ async function renderGraph() {
     els.canvas.classList.add('is-switching');
     await new Promise((r) => setTimeout(r, SWITCH_FADE_MS));
   }
-  const elements = projectView(model, state.view, state.collapsed[state.view], projectOptions());
+  const projected = projectView(model, state.view, state.collapsed[state.view], projectOptions());
+  const elements = state.view === 'flow' ? orderByOrigin(projected) : projected;
   renderedFocus = focusId();
   cy.batch(() => {
     cy.elements().remove();
@@ -404,12 +406,6 @@ function selectedNodes(sel, parents, collapsed) {
   return selectableOn(model, state.view, sel.id ?? sel.address).reduce((acc, x) => acc.union(cy.getElementById(visibleOwner(x, parents, collapsed))), cy.collection());
 }
 
-/** IAM のレイヤーを隠していても、選んだノードの線は出す（依存の線に含まれる線は、ここでも描かない） */
-function showSelectedIam(scope) {
-  const covered = state.layers.includes('data') ? '.covered' : '.none';
-  scope.connectedEdges('.layer-iam').not(covered).removeClass('layer-off');
-}
-
 function applySelection() {
   applyLayers();
   const sel = state.selection;
@@ -424,19 +420,29 @@ function applySelection() {
       : selectedNodes(sel, parents, collapsed);
   // 枠を選んだときは中のリソースも対象にする（+ で開いた枠の中身を薄くしない）
   const scope = isEdge ? target : target.union(target.descendants());
-  if (!isEdge && state.view === 'unified') showSelectedIam(scope);
   routeEdges();
   cy.elements().removeClass('faded selected neighbor');
   if (target.empty()) return;
 
-  // 隠しているレイヤーの線でつながる相手は強調しない
-  const edges = scope.connectedEdges().not('.layer-off');
+  // 隠しているレイヤーの線でつながる相手は強調しない。処理フローは直接の相手でなく、上流と下流の全体
+  const range = state.view === 'flow' && !isEdge ? rangeOf(model.views.flow.edges, target.map((n) => n.id())) : null;
+  const edges = range ? cy.edges().filter((e) => e.data('edgeIds').some((id) => range.edges.includes(id))) : scope.connectedEdges().not('.layer-off');
   const focus = isEdge ? target.union(target.connectedNodes()) : scope.union(edges).union(edges.connectedNodes());
   const keep = focus.union(focus.ancestors());
   cy.elements().not(keep).addClass('faded');
   target.addClass('selected');
-  keepVisible(target);
   if (!isEdge) edges.addClass('neighbor');
+  if (focusRange(sel, focus)) return;
+  keepVisible(target);
+}
+
+/** 処理フローでは、選んだノードの範囲に寄る。選択が変わったときだけ動かす */
+function focusRange(sel, focus) {
+  if (state.view !== 'flow' || sel.type === 'edge') return false;
+  const key = JSON.stringify([state.view, sel]);
+  if (key !== rangeKey) fitTo(focus);
+  rangeKey = key;
+  return true;
 }
 
 function initCy() {
@@ -481,6 +487,7 @@ function initCy() {
 // ---------- render ----------
 
 let panelTarget = null;
+let rangeKey = null;
 
 /** パネルを描き直す。同じ対象なら開いた見出しとスクロールを保ち、別の対象なら先頭から見せる */
 function renderDetail() {

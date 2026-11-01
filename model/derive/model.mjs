@@ -55,6 +55,7 @@ const EMPTY_REASON = Object.freeze({
   network: 'VPC 内のリソースなし',
   iam: 'IAM ロール・リソースベースポリシーなし',
   data: '依存なし',
+  flow: '依存なし',
 });
 
 /** ノードが枠（Region / VPC / サブネット）しかない視点は、空として理由を付ける */
@@ -70,6 +71,9 @@ function withNotes(node, notes, nameOf) {
   const value = list.map((n) => `${nameOf(n.from)} → ${n.label}`).join(' / ');
   return { ...node, settings: [...node.settings, { label: 'インバウンド', value }] };
 }
+
+// 実行時にリクエストが通らないリソース: デプロイのときだけ使うものと、名前解決
+const OFF_PATH_TYPES = new Set(['aws_codepipeline', 'aws_codebuild_project', 'aws_ecr_repository', 'aws_route53_zone']);
 
 const REGION_PREFIX = 'region:';
 const ACCOUNT_PREFIX = 'account:';
@@ -157,8 +161,13 @@ export function deriveModel(facts, findings = []) {
   const iam = buildIamView(f, nodeIds);
   const data = dataParents(buildDataView(f, nodeIds, network.edges), network, regionIdOf, regionId, nodeIds);
 
+  // 処理フロー: 実行時にリクエストが通る AWS リソースの依存の線だけを、枠なしで出す
+  const offPath = (id) => id === INTERNET_ID || OFF_PATH_TYPES.has(f.typeOf(id));
+  const flowEdges = data.edges.filter((e) => !offPath(e.source) && !offPath(e.target));
+  const flow = { nodes: [...new Set(flowEdges.flatMap((e) => [e.source, e.target]))], parents: {}, edges: flowEdges };
+
   const groupIds = new Set([...regionFrames.map((frame) => frame.id), ...groupNodes.map((g) => g.id), ...[...nodeIds].filter((id) => f.typeOf(id) === 'aws_vpc')]);
-  const views = Object.fromEntries(Object.entries({ network, iam, data }).map(([name, v]) => [name, withEmptyReason(name, v, groupIds)]));
+  const views = Object.fromEntries(Object.entries({ network, iam, data, flow }).map(([name, v]) => [name, withEmptyReason(name, v, groupIds)]));
   const referenced = new Set(Object.values(views).flatMap((v) => v.nodes));
   const synthetic = [...referenced]
     .filter((id) => !nodeIds.has(id) && !id.startsWith('tier:') && !id.startsWith(REGION_PREFIX))

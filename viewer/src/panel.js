@@ -43,9 +43,9 @@ function viewJump(model, state, actions, id) {
   );
 }
 
-/** 線の種類の呼び方。統合ビューはレイヤーの名前、それ以外は視点の凡例の名前 */
+/** 線の種類の呼び方。統合ビューはレイヤーの名前、それ以外は視点の種類の名前 */
 function edgeKindText(e, view) {
-  return LAYERS[e.layer]?.label ?? VIEWS[view].legend.find((item) => item.kind === e.kind)?.text ?? e.kind;
+  return LAYERS[e.layer]?.label ?? VIEWS[view].kinds?.[e.kind] ?? e.kind;
 }
 
 /** リスト 1 行: 相手の種類と名前、線の中身。押すと相手の詳細を開く */
