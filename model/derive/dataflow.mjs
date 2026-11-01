@@ -1,30 +1,23 @@
 // 導出（依存の視点）: 「どこが、どこに接続するように作られているか」
 //
-// 線にするのは、正本の事実か、事実どうしの組み合わせだけ（実行時に実際にデータが流れているかは IaC からは分からないので、言わない）。
+// 線にするのは、正本の事実か、事実どうしの組み合わせだけ（実行時に実際にデータが流れているかはIaC からは分からないので、言わない）。
 //   1. 配線       : IaC に配線が書かれているもの（正本の flow）
-//   2. 参照 × 権限 : Terraform で参照している（環境変数など）かつ、IAM でその相手への操作が許可されている
+//   2. 参照 × 権限 : IaC で参照している（環境変数など）かつ、権限でその相手への操作が許可されている
 //   3. 参照 × リソースベースポリシー : 参照している かつ、相手のポリシーが参照元（またはそのロール）を許可している
-//   4. 参照 × SG   : 参照している かつ、SG で通信が許可されている（RDS など IAM が無い相手）
+//   4. 参照 × ファイアウォール   : 参照している かつ、ファイアウォールで通信が許可されている（権限で守らない相手）
 //   権限だけ（参照していない）の相手は線にしない。それは権限のレイヤーにある事実で、ここで描くと二重になる。
 //   向きは、リクエストかメッセージの進む向き。読み取りも書き込みも呼ぶ側 → 相手（読み書きは action のラベルで分かる）。
 //   キュー・ストリームからのメッセージの受け取りだけは、メッセージの進む向き（キュー → 受け取る側）。
 // 組み合わせた線の確度は、組み合わせた事実のうち不確かなほうに合わせ、根拠にした正本の関係を via に残す。
 import { INTERNET_ID, edge, mergeEdges, actionLabel, weakerBasis } from '../common.mjs';
-import { directGrants } from './aws/grants.mjs';
+import { directGrants } from './grants.mjs';
+import { actionKind } from './display.mjs';
 
-// メタデータの取得（中身は読まない）。権限視点には出すが、データの流れにはしない
-const METADATA_OP = /^(GetQueueAttributes|GetQueueUrl|GetBucketLocation|GetBucketAcl|GetBucketPolicy|GetBucketVersioning|GetEncryptionConfiguration|GetAuthorizationToken|Describe|List)/;
-// メッセージの受け取りと、その後処理（受け取ったメッセージの削除・可視性の延長）。線はキュー・ストリーム → 受け取る側
-const CONSUMER_OP = /^(ReceiveMessage|DeleteMessage|DeleteMessageBatch|ChangeMessageVisibility|GetRecords|GetShardIterator|SubscribeToShard)/;
-const READ_VERB = /^(Get|Query|Scan|BatchGet|Select|Read|Consume|Pull)/;
-const WRITE_VERB = /^(Put|Update|Write|Send|Delete|BatchWrite|Create|Publish|Invoke|Start|Run|Execute|Upload|Push)/;
-
-/** IAM の action を、データの読み取りと書き込みに分ける（どちらも無ければ線にしない） */
+/** 権限の操作を、データの読み取りと書き込みに分ける（どちらも無ければ線にしない） */
 export function classifyActions(actions) {
-  const ops = actions.map((a) => ({ action: a, op: a.split(':')[1] ?? '' }));
-  const isAll = (op) => op === '*';
-  const reads = ops.filter(({ op }) => isAll(op) || CONSUMER_OP.test(op) || (READ_VERB.test(op) && !METADATA_OP.test(op)));
-  const writes = ops.filter(({ op }) => isAll(op) || (WRITE_VERB.test(op) && !CONSUMER_OP.test(op)));
+  const kinds = actions.map((action) => ({ action, kind: actionKind(action) }));
+  const reads = kinds.filter(({ kind }) => ['all', 'consume', 'read'].includes(kind));
+  const writes = kinds.filter(({ kind }) => ['all', 'write'].includes(kind));
   return { reads: reads.map(({ action }) => action), writes: writes.map(({ action }) => action) };
 }
 
@@ -66,7 +59,7 @@ function combined(relations) {
  */
 function dependency(common, actions) {
   const unique = [...new Set(actions)];
-  const consume = unique.filter((a) => CONSUMER_OP.test(a.split(':')[1] ?? ''));
+  const consume = unique.filter((a) => actionKind(a) === 'consume');
   const request = unique.filter((a) => !consume.includes(a));
   const line = (source, target, as) => (as.length ? [edge({ ...common, source, target, labels: [actionLabel(as)], actions: as })] : []);
   return [...line(common.source, common.target, request), ...line(common.target, common.source, consume)];
@@ -123,10 +116,10 @@ function resourcePolicyDependencies(f, nodeIds, known, explicitPairs) {
     });
 }
 
-/** 参照 × SG: IAM が無い相手（RDS など）は、参照していて SG で通信が許可されていれば、依存にする */
+/** 参照 × ファイアウォール: 権限で守らない相手は、参照していてファイアウォールで通信が許可されていれば、依存にする */
 function networkDependencies(networkEdges, known, explicitPairs) {
   return networkEdges
-    .filter((e) => e.kind === 'sg' && knows(known, e.source, e.target) && !explicitPairs.has(pairKey(e.source, e.target)))
+    .filter((e) => e.kind === 'firewall' && knows(known, e.source, e.target) && !explicitPairs.has(pairKey(e.source, e.target)))
     .map((e) =>
       edge({
         kind: 'flow',
@@ -143,7 +136,7 @@ function networkDependencies(networkEdges, known, explicitPairs) {
 /**
  * @param {ReturnType<import('../facts/lookup.mjs').lookup>} f 正本の索引
  * @param {Set<string>} nodeIds 図に出すリソースのアドレス
- * @param {object[]} networkEdges NW 視点の線（SG で通信が許可されているか）
+ * @param {object[]} networkEdges NW 視点の線（ファイアウォールで通信が許可されているか）
  */
 export function buildDataView(f, nodeIds, networkEdges) {
   const explicit = f

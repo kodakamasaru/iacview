@@ -28,8 +28,8 @@ test('allRefsOf はネストしたブロックの中の参照も集め、存在�
   assert.deepEqual(allRefsOf(expr, index).sort(), ['aws_s3_bucket.a', 'aws_sqs_queue.q']);
 });
 
-test('indexPlan は terraform show -json 以外を渡すと分かるエラーを投げる', () => {
-  assert.throws(() => indexPlan({}), /terraform show -json/);
+test('indexPlan は中間形以外を渡すと分かるエラーを投げる', () => {
+  assert.throws(() => indexPlan({}), /中間形が必要/);
 });
 
 test('commonPrefix は過半数の名前に共通する接頭辞を返す', () => {
@@ -52,8 +52,8 @@ test('classifyActions: メタデータの取得はデータの流れにせず、
 
 test('mergeEdges は同じ向き・種類のエッジのラベルと根拠を結合し、元の配列を変更しない', () => {
   const input = [
-    edge({ source: 'a', target: 'b', kind: 'sg', labels: ['tcp/80'], evidence: [{ text: 'x', address: 'r1' }] }),
-    edge({ source: 'a', target: 'b', kind: 'sg', labels: ['tcp/443'], evidence: [{ text: 'y', address: 'r2' }] }),
+    edge({ source: 'a', target: 'b', kind: 'firewall', labels: ['tcp/80'], evidence: [{ text: 'x', address: 'r1' }] }),
+    edge({ source: 'a', target: 'b', kind: 'firewall', labels: ['tcp/443'], evidence: [{ text: 'y', address: 'r2' }] }),
   ];
   const snapshot = structuredClone(input);
   const [merged, ...rest] = mergeEdges(input);

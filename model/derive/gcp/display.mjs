@@ -21,6 +21,8 @@ export const gcpDisplay = Object.freeze({
   owns: (type) => type.startsWith('google_'),
   rows: SERVICE_DISPLAY,
   facets: GCP_INDEX_FACETS,
+  // リソースではないノードのアイコン
+  frameIcons: Object.freeze({ preset: 'gcp-iam', wildcard: 'gcp-iam', 'all-scope': 'gcp-iam' }),
   shortType,
   principalIcon,
 });

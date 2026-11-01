@@ -70,7 +70,7 @@ for (const name of ['base.yaml', 'sam.yaml', 'sam.expanded.json', 'cdk.out']) {
 }
 
 test('基準の構成: 事実は Terraform と同じ。公開ポリシーは文書の参照で読めるので resolved になる', () => {
-  const norm = (facts) => relationsOf(facts).filter((r) => !/^route|^in-vpc aws_internet_gateway/.test(r));
+  const norm = (facts) => relationsOf(facts).filter((r) => !/^route|^in-network aws_internet_gateway/.test(r));
   assert.deepEqual(norm(factsOf(fixture('base.yaml'))), norm(terraformFacts(`${FIXTURES}style/base`)));
   const access = factsOf(fixture('base.yaml')).relations.find((r) => r.type === 'internet-access' && r.detail?.via === 'policy');
   assert.equal(access.basis, 'resolved');

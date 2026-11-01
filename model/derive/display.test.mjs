@@ -29,6 +29,6 @@ test('表に無い種類でも落ちず、図に出せる', () => {
 
 test('配管とプリンシパルのアイコンを決める', () => {
   assert.equal(withDisplay({ type: 'aws_nat_gateway', category: 'network' }).plumbing, true);
-  assert.equal(withDisplay({ type: 'principal', name: 's3.amazonaws.com', category: 'external' }).icon, 's3');
+  assert.equal(withDisplay({ type: 'principal', name: 's3.amazonaws.com', category: 'external' }).icon, 'aws-s3');
   assert.equal(withDisplay({ type: 'principal', name: 'user:alice@example.com', category: 'external' }).icon, 'gcp-iam');
 });

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { assumeNeighbors, connectionRows, connectionView, edgeSummary, edgesBetween, orderByOrigin, ownersOf, projectView, rangeOf, selectableOn, withinRange, visibleOwner, viewsContaining } from './graph.js';
+import { runsAsNeighbors, connectionRows, connectionView, edgeSummary, edgesBetween, orderByOrigin, ownersOf, projectView, rangeOf, selectableOn, withinRange, visibleOwner, viewsContaining } from './graph.js';
 
 const model = JSON.parse(readFileSync(new URL('../public/model.json', import.meta.url), 'utf8'));
 const ids = (els, group) => els.filter((e) => e.group === group).map((e) => e.data.id);
@@ -48,21 +48,21 @@ test('ownersOf はリソースだけで持ち主を決める', () => {
   const m = {
     nodes: [{ id: 'svc', uses: ['task', 'sg'] }, { id: 'db' }, { id: 'role' }],
     configs: { task: { refs: ['db', 'role'] }, sg: { refs: [] }, rule: { refs: ['sg'] }, policy: { refs: ['role', 'doc'] }, doc: { refs: [] } },
-    views: { unified: { nodes: ['svc', 'db'] }, permission: { nodes: ['svc', 'role'], edges: [{ kind: 'assume', source: 'svc', target: 'role' }] } },
+    views: { unified: { nodes: ['svc', 'db'] }, permission: { nodes: ['svc', 'role'], edges: [{ kind: 'runs-as', source: 'svc', target: 'role' }] } },
   };
   assert.deepEqual(ownersOf(m, 'task'), ['svc']);
   assert.deepEqual(ownersOf(m, 'rule'), ['svc']);
   assert.deepEqual(ownersOf(m, 'policy'), ['role']);
   assert.deepEqual(ownersOf(m, 'doc'), ['role']);
   assert.deepEqual(ownersOf(m, 'role'), ['svc']);
-  assert.deepEqual(assumeNeighbors(m, 'svc'), ['role']);
+  assert.deepEqual(runsAsNeighbors(m, 'svc'), ['role']);
 });
 
 test('selectableOn は今の視点に出ているものを、自分 → 持ち主 → 持ち主の持ち主の順に探す', () => {
   const m = {
     nodes: [{ id: 'svc', uses: ['task'] }, { id: 'role' }],
     configs: { task: { refs: [] }, policy: { refs: ['role'] } },
-    views: { unified: { nodes: ['svc'] }, permission: { nodes: ['svc', 'role'], edges: [{ kind: 'assume', source: 'svc', target: 'role' }] } },
+    views: { unified: { nodes: ['svc'] }, permission: { nodes: ['svc', 'role'], edges: [{ kind: 'runs-as', source: 'svc', target: 'role' }] } },
   };
   assert.deepEqual(selectableOn(m, 'unified', 'svc'), ['svc']);
   assert.deepEqual(selectableOn(m, 'unified', 'task'), ['svc']);
@@ -264,8 +264,8 @@ test('データの流れの線に含まれる線（coveredBy）には covered �
         edges: [
           ...m.views.unified.edges,
           { id: 'perm', source: 'fn', target: 'table', label: 'dynamodb:PutItem', kind: 'allow', layer: 'permission', coveredBy: ['w'] },
-          { id: 'sg1', source: 'fn', target: 'queue', label: 'tcp/443', kind: 'sg', layer: 'network', coveredBy: ['x'] },
-          { id: 'sg2', source: 'queue', target: 'fn', label: 'tcp/80', kind: 'sg', layer: 'network' },
+          { id: 'sg1', source: 'fn', target: 'queue', label: 'tcp/443', kind: 'firewall', layer: 'network', coveredBy: ['x'] },
+          { id: 'sg2', source: 'queue', target: 'fn', label: 'tcp/80', kind: 'firewall', layer: 'network' },
         ],
       },
     },

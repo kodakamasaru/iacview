@@ -3,17 +3,10 @@
 //   node model/cli.mjs <入力> [ソースのディレクトリ]          > model.json   抽出と導出をまとめて行う
 //   node model/cli.mjs extract <入力> [ソースのディレクトリ]  > facts.json   依存関係の正本だけを作る
 //   入力は extract/iac/load.mjs が判別する。複数のスタックは --stack <名前>=<ファイル>[:<ディレクトリ>] を繰り返す
-//   Terraform の仲間（OpenTofu、Terragrunt、CDK for Terraform）の使い方:
-//     tofu plan -out=plan.out && tofu show -json plan.out > plan.json
-//     node model/cli.mjs plan.json . > model.json
-//     terragrunt run --all --non-interactive --out-dir . --json-out-dir . -- plan     各ユニットに tfplan.json を書く
-//     node model/cli.mjs <ユニットを含むディレクトリ> > model.json                    terragrunt.hcl から見つけて 1 枚にまとめる
-//     cdktf synth && cd cdktf.out/stacks/<スタック> && terraform init && terraform plan -out=plan.out && terraform show -json plan.out > plan.json
-//     node model/cli.mjs cdktf.out/stacks/<スタック>/plan.json cdktf.out/stacks/<スタック> > model.json
 //   node model/cli.mjs evaluate <facts.json>          > findings.json  正本を評価して指摘を出す
 //   node model/cli.mjs derive <facts.json>            > model.json   正本を評価して、モデルを作る（plan は読まない）
 //   node model/cli.mjs diff <before.facts.json> <after.facts.json> > model.json   2つの時点の差分を付けたモデルを作る
-// tf-dir（plan を取ったディレクトリ）を渡すと、ソースのコード片と locals（モジュールの中も含む）を読んで参照の解決に使う。
+// ソースのディレクトリを渡すと、コード片と locals（モジュールの中も含む）を読んで参照の解決に使う。
 // 評価の設定は --config <path>。無ければカレントディレクトリの infralens.json を読む（evaluate/config.mjs）。
 import { existsSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';

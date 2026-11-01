@@ -15,7 +15,7 @@
     "check": "npm run lint && npm test && npm run build",
     "test": "node --test 'model/**/*.test.mjs' 'viewer/src/*.test.js' 'scripts/*.test.mjs'",
     "record": "node scripts/record-demo.mjs",
-    "icons": "node scripts/copy-icons.mjs",
+    "icons": "node scripts/icons/aws.mjs",
     "samples": "node scripts/samples.mjs"
   },
   "dependencies": {

@@ -200,7 +200,7 @@ test('手書き: resources の入れ子と a/b の名前は同じ実体になる
   const nested = template({ resources: [{ ...VNET, name: 'v', resources: [{ type: 'subnets', name: 's', properties: { addressPrefix: '10.0.0.0/24' } }] }] });
   const named = template({ resources: [{ ...VNET, name: 'v' }, { type: 'Microsoft.Network/virtualNetworks/subnets', name: 'v/s', properties: { addressPrefix: '10.0.0.0/24' } }] });
   assert.deepEqual(structureOf(nested), structureOf(named));
-  assert.ok(nested.relations.some((r) => r.type === 'in-vpc' && r.from === 'azurerm_subnet.v_s'));
+  assert.ok(nested.relations.some((r) => r.type === 'in-network' && r.from === 'azurerm_subnet.v_s'));
 });
 
 test('手書き: copy はインスタンスごとの実体にする', () => {

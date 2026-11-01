@@ -1,15 +1,13 @@
-// 表示器（AWS）: 権限をどの線にするか。問題かどうかは決めない（evaluate/ が決める）。
+// 表示器: 権限をどの線にするか。問題かどうかは決めない（evaluate/ が決める）。
 // 図では、全リソースへの許可を、個々のリソースではなく「サービス全体」への線にする。
-import { actionLabel, weakerBasis } from '../../common.mjs';
-
-// 全リソースへの許可でも図に出す意味が薄い操作（ログ出力や ENI の作成など、どの関数にも付く基本の実行権限）
-const BASELINE_ACTION = /^(logs|xray|cloudwatch|ec2|sts):|^ecr:GetAuthorizationToken$/;
+import { actionLabel, weakerBasis } from '../common.mjs';
+import { isBaselineAction } from './display.mjs';
 
 const isPreset = (grant) => grant.to.startsWith('preset:');
 
 /** 図に出す、対象か全リソースへの許可 */
 export function directGrants(f) {
-  return f.relations('grant').filter((r) => !isPreset(r) && (r.to !== 'any:*' || r.detail.actions.some((a) => !BASELINE_ACTION.test(a))));
+  return f.relations('grant').filter((r) => !isPreset(r) && (r.to !== 'any:*' || r.detail.actions.some((a) => !isBaselineAction(a))));
 }
 
 /** 組み合わせた正本の関係の確度（不確かなほう）と、推定が混じっていればその規則 */
@@ -25,10 +23,10 @@ function scopeLabel({ service, access }) {
   return `${all ? '*' : service}:*`;
 }
 
-/** 許可の関係を、ロール × サービスにまとめる（Action も * なら、すべてのサービス） */
+/** 許可の関係を、ロール × サービスにまとめる（操作も * なら、すべてのサービス） */
 function groupedGrants(relations) {
   const entries = relations.flatMap((r) =>
-    r.detail.actions.filter((a) => !BASELINE_ACTION.test(a)).map((action) => ({ role: r.from, service: action === '*' ? '*' : action.split(':')[0], action, relation: r })),
+    r.detail.actions.filter((a) => !isBaselineAction(a)).map((action) => ({ role: r.from, service: action === '*' ? '*' : action.split(':')[0], action, relation: r })),
   );
   const groups = Map.groupBy(entries, (e) => `${e.role}|${e.service}`);
   return [...groups.values()].map((group) => {
@@ -48,8 +46,8 @@ function groupedGrants(relations) {
   });
 }
 
-/** 全リソースが対象と分かっている管理ポリシー */
-function managedGrants(f) {
+/** 全リソースが対象と分かっている定義済みの権限 */
+function presetGrants(f) {
   return f
     .relations('grant')
     .filter((r) => isPreset(r) && r.detail.services.length)
@@ -61,15 +59,15 @@ function managedGrants(f) {
 
 /**
  * 全リソースへの許可
- * @param {ReturnType<import('../../facts/lookup.mjs').lookup>} f 正本の索引
+ * @param {ReturnType<import('../facts/lookup.mjs').lookup>} f 正本の索引
  * @returns {Array<{ role: string, service: string, access: string, label: string, actions: string[], basis: string, rule?: string, via: string[], evidence: object[] }>}
- *   service: サービス名（s3 など）。'*' はすべてのサービス
+ *   service: サービス名。'*' はすべてのサービス
  */
 export function broadGrants(f) {
-  return [...groupedGrants(directGrants(f).filter((r) => r.to === 'any:*')), ...managedGrants(f)];
+  return [...groupedGrants(directGrants(f).filter((r) => r.to === 'any:*')), ...presetGrants(f)];
 }
 
-/** 中身の分からない管理ポリシーの名前 */
+/** 中身の分からない定義済みの権限の名前 */
 export function unknownPresets(f, role) {
   return f.out('grant', role).filter((r) => isPreset(r) && !r.detail.known).map((r) => r.to.slice('preset:'.length));
 }

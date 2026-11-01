@@ -1,7 +1,8 @@
 // リソースの種類ごとに「運用で見たい設定値」を集める。
 // 本体の属性だけでなく、関連リソース（タスク定義、リスナー、バケットの暗号化設定など）からも拾う。
 // plan 時点で値が決まらないもの（jsonencode の中で ARN を参照しているコンテナ定義など）は、ソースの HCL から拾う。
-import { refsOf, refsOfType, referencing, valueAt, UNKNOWN, resourcesOfType, stripIndex, withManagedTwins } from '../plan.mjs';
+import { refsOf, refsOfType, referencing, valueAt, UNKNOWN, resourcesOfType, stripIndex } from '../plan.mjs';
+import { withManagedTwins } from './twins.mjs';
 
 const PENDING = '未確定';
 

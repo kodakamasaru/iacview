@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Google Cloud 公式のアイコンから、ビューアで使うものだけを viewer/public/icons/gcp-*.svg にコピーする。
 // 配布物は https://cloud.google.com/icons の 3 つの ZIP。展開したディレクトリを引数に渡す（リポジトリには置かない）。
-//   node scripts/copy-gcp-icons.mjs <dir>   <dir> の下に core-products-icons / category-icons / google-cloud-legacy-icons
+//   node scripts/icons/gcp.mjs <dir>   <dir> の下に core-products-icons / category-icons / google-cloud-legacy-icons
 // Cytoscape は viewBox だけの SVG を正しい大きさで描けないので、viewBox と同じ width / height を付ける。
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const ROOT = resolve(new URL('..', import.meta.url).pathname);
+const ROOT = resolve(new URL('../..', import.meta.url).pathname);
 const DEST = join(ROOT, 'viewer/public/icons');
 
 const core = (folder, file) => `core-products-icons/Unique Icons/${folder}/SVG/${file}-512-color.svg`;
@@ -122,7 +122,7 @@ function withSize(svg) {
 
 const dir = process.argv[2];
 if (!dir) {
-  process.stderr.write('usage: copy-gcp-icons.mjs <展開したディレクトリ>\n');
+  process.stderr.write('usage: scripts/icons/gcp.mjs <展開したディレクトリ>\n');
   process.exit(1);
 }
 for (const [name, file] of Object.entries(GCP_ICON_FILES)) {

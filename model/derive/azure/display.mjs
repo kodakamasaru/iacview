@@ -35,6 +35,8 @@ export const azureDisplay = Object.freeze({
   owns,
   rows: AZURE_DISPLAY,
   facets: AZURE_INDEX_FACETS,
+  // リソースではないノードのアイコン
+  frameIcons: Object.freeze({ account: 'azure-subscriptions', subnet: 'azure-subnet', preset: 'azure-managed-identities', wildcard: 'azure-managed-identities', 'all-scope': 'azure-managed-identities' }),
   shortType,
   principalIcon: () => null,
 });

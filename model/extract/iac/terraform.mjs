@@ -12,5 +12,5 @@ const isOpenTofu = (doc) => Object.values(doc.configuration?.provider_config ?? 
 export const terraform = Object.freeze({
   id: 'terraform',
   detect: ({ doc }) => Boolean(doc?.format_version && (doc.configuration || doc.planned_values)),
-  read: ({ doc, dir }) => ({ plan: isOpenTofu(doc) ? { ...doc, generated_from: 'tofu show -json' } : doc, ...(dir ? scanStack(dir) : { sources: {} }) }),
+  read: ({ doc, dir }) => ({ plan: { ...doc, generated_from: isOpenTofu(doc) ? 'tofu show -json' : 'terraform show -json' }, ...(dir ? scanStack(dir) : { sources: {} }) }),
 });

@@ -19,7 +19,9 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | 表示器 | 種類 → 表示名・アイコン・段の表（`derive/aws/display.mjs`、`derive/gcp/display.mjs`） | 視点、枠、線 |
 | viewer | 持たない | `model.json` の `stage`、`icon`、`plumbing`、`role` を描く |
 
-`biome/no-cloud-vocabulary.grit` が、評価器・表示器の共通部分・viewer で `aws_` などを書くと落とす。`<層>/aws/` だけが例外。
+層の共通部分に固有の語を残さない。`scripts/neutral-vocabulary.test.mjs` が、コード・コメント・画面の文言を検査する。例外は `<層>/<クラウド名>/`、`extract/iac/`、`extract/terraform/` と、クラウドを登録する import だけ。`biome/no-cloud-vocabulary.grit` は、種類名と固有の語を文字列で書くと落とす。
+
+アイコンのファイルは `<クラウド名>-<名前>.svg`。枠などリソースではないノードのアイコンは、`derive/<クラウド名>/display.mjs` の `frameIcons` がノードの最も多いクラウドの分を決める。権限の操作の読み方（読み取り、書き込み、基本の実行権限）は `derive/<クラウド名>/` の `actions` が持つ。今は AWS だけで、持たないクラウドの操作は線にしない。
 
 固有のルールが必要になったら `model/evaluate/<クラウド名>/` に置く。今は無い。
 
@@ -69,7 +71,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 | 正本 | AWS | GCP | 読み方 |
 |---|---|---|---|
-| `role: network`、`subnet`、`in-vpc`、`in-subnet` | VPC、サブネット | `google_compute_network`、`subnetwork` | ノードの参照から読む。MIG はテンプレート、ノードプールはクラスタから受け継ぐ（`via`）。URL と名前の文字列も解決する |
+| `role: network`、`subnet`、`in-network`、`in-subnet` | VPC、サブネット | `google_compute_network`、`subnetwork` | ノードの参照から読む。MIG はテンプレート、ノードプールはクラスタから受け継ぐ（`via`）。URL と名前の文字列も解決する |
 | `role: identity`、`runs-as` | IAM ロール | サービスアカウント | 名前に `service_account` を含む属性の参照とメールアドレス |
 | `grant` | ロールに付けたポリシー、管理ポリシー | `*_iam_member` / `binding` / `policy`、BigQuery の `access` | 下の表 |
 | `in-firewall`、`firewall-allow` | SG | ファイアウォール | `target_tags`、`target_service_accounts` で実体に解決する。どちらも無ければネットワークの全インスタンス。送信のルールと無効のルールは読まない。送信元のタグは仮のグループ（`tag:<ネットワーク>/<タグ>`）、送信元のサービスアカウントはそのアカウントを持つ実体の集まり |
@@ -110,7 +112,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 **種類:** `model/fixtures/coverage/gcp.txt` の 267 種類は、`extract/gcp/services.mjs` でノード 168、部品、除外 9 のどれかに入る（`coverage.test.mjs`）。実在は `terraform providers schema -json`（google / google-beta の 6.50 と 8.9）で確かめた。除外は、どちらの版にもリソースとして無い種類で、データソースだけのものと種類の呼び名だけのもの。
 
-**アイコン:** `viewer/public/icons/gcp-*.svg` は Google Cloud 公式の配布物（`scripts/copy-gcp-icons.mjs`、`viewer/public/icons/NOTICE.md`）。
+**アイコン:** `viewer/public/icons/gcp-*.svg` は Google Cloud 公式の配布物（`scripts/icons/gcp.mjs`、`viewer/public/icons/NOTICE.md`）。
 
 ## Azure での確認
 
@@ -118,7 +120,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 | 正本 | AWS | Azure（plan で確認） | 結果 |
 |---|---|---|---|
-| `role: network`、`subnet`、`in-vpc`、`in-subnet` | VPC、サブネット | `azurerm_virtual_network`、`azurerm_subnet`。VM は NIC を経由する | そのまま使える |
+| `role: network`、`subnet`、`in-network`、`in-subnet` | VPC、サブネット | `azurerm_virtual_network`、`azurerm_subnet`。VM は NIC を経由する | そのまま使える |
 | `role: identity`、`runs-as` | IAM ロール | ユーザー割り当て ID と `identity` ブロック。システム割り当て ID はリソースとして書かれないので、本体ごとに実体を足す（`<本体>.identity`） | そのまま使える |
 | `grant` | ロールに付けたポリシー、管理ポリシー | `azurerm_role_assignment`。`scope` をリソースに解決する。サブスクリプションと管理グループは `preset:`、リソースグループは中のリソースに広げて `pattern`、読めない範囲は `unknown` | そのまま使える |
 | `grant.detail.scope` | `AdministratorAccess` だけ `all` | `Owner` と `Contributor` は `all`、ほかの組み込みロールは `unknown`。独自ロールは `permissions` の操作から決める | そのまま使える |
@@ -327,7 +329,6 @@ CloudFormation と Terraform の比較は `model/extract/iac/cloudformation/clou
 
 ## 未対応
 
-- `extract/plan.mjs` の `TYPE_ALIASES` は AWS の種類の別名で、中立な場所に残っている
 - `Public subnet` / `Private subnet` は AWS の経路の事実があるときだけ出る文言として残す
 - 1 行で書いた `locals { a = b }` はソースから読めない。複数行なら読める
 - 読めないリソースの件数は、図が空のときだけ画面に出る。AWS と混在した plan では CLI の警告だけ

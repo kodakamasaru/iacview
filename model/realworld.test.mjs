@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { indexPlan, refsOf, allRefsOf } from './extract/plan.mjs';
+import { normalizeAws } from './extract/aws/prepare.mjs';
 import { arnMatches, resourcesForValue } from './extract/aws/arn.mjs';
 import { policyContext, statementsOf } from './extract/aws/policy.mjs';
 import { resourcePolicies, rolePermissions, roleBindings } from './extract/aws/iam.mjs';
@@ -745,7 +746,7 @@ test('コンテナイメージ: ECR → タスク定義 → サービスの順�
       }),
     ],
   });
-  const index = indexPlan(plan);
+  const index = normalizeAws(indexPlan(plan));
   // サービスが使うタスク定義はサービスの中身なのでノードにせず、単発のものだけノードにする
   assert.equal(isNodeResource(index.get('aws_ecs_task_definition.api')), false);
   assert.equal(isNodeResource(index.get('aws_ecs_task_definition.migrator')), true);

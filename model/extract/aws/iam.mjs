@@ -2,7 +2,8 @@
 //   - リソース → ロール     : Lambda の role、ECS タスク定義の task_role_arn など（ロールを使う側）
 //   - ロール → リソース     : ロールに付いたポリシー（インライン、アタッチ、inline_policy、AWS 管理ポリシー）
 //   - リソースベースポリシー : Lambda の実行許可、SQS / SNS / S3 のポリシー（誰から呼ばれてよいか）
-import { refsOf, refsOfType, resourcesOfType, valueAt, withManagedTwins, UNKNOWN } from '../plan.mjs';
+import { refsOf, refsOfType, resourcesOfType, valueAt, UNKNOWN } from '../plan.mjs';
+import { withManagedTwins } from './twins.mjs';
 import { isNodeResource } from './catalog.mjs';
 import { statementsOf, inlinePoliciesOf, managedPolicyName, policyContext } from './policy.mjs';
 import { resourcesForArn } from './arn.mjs';

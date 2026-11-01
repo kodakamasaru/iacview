@@ -42,15 +42,15 @@ test('グローバルな VPC とマルチリージョンのバケットは、リ
 });
 
 test('置き場所: URL・名前で書いたネットワークも、参照と同じ', () => {
-  assert.deepEqual(targets('in-vpc', 'google_compute_subnetwork.tokyo'), ['google_compute_network.vpc']);
-  assert.deepEqual(targets('in-vpc', 'google_compute_subnetwork.iowa'), ['google_compute_network.vpc']);
+  assert.deepEqual(targets('in-network', 'google_compute_subnetwork.tokyo'), ['google_compute_network.vpc']);
+  assert.deepEqual(targets('in-network', 'google_compute_subnetwork.iowa'), ['google_compute_network.vpc']);
   assert.deepEqual(targets('in-subnet', 'google_compute_instance.worker'), ['google_compute_subnetwork.iowa']);
 });
 
 test('置き場所: MIG はテンプレート、ノードプールはクラスタから受け継ぐ', () => {
   assert.deepEqual(targets('in-subnet', 'google_compute_region_instance_group_manager.app'), ['google_compute_subnetwork.tokyo']);
   assert.deepEqual(targets('in-subnet', 'google_container_node_pool.open'), ['google_compute_subnetwork.tokyo']);
-  assert.deepEqual(targets('in-vpc', 'google_alloydb_instance.open'), ['google_compute_network.vpc']);
+  assert.deepEqual(targets('in-network', 'google_alloydb_instance.open'), ['google_compute_network.vpc']);
 });
 
 test('ファイアウォール: 対象なしは全インスタンス、タグとサービスアカウントで実体に解決する', () => {

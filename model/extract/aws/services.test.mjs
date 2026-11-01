@@ -33,7 +33,7 @@ test('vpc_id だけを指す種類は、VPC の枠に入る', () => {
 
 test('値としてサブネットや SG を持つだけの種類は、そこに置かない', () => {
   assert.deepEqual(related('in-firewall', 'aws_ssm_parameter.sg'), []);
-  assert.deepEqual(related('in-vpc', 'aws_flow_log.main').length, 1);
+  assert.deepEqual(related('in-network', 'aws_flow_log.main').length, 1);
 });
 
 test('表に書いた配線は向きとラベルが付き、同じ組の参照の線は引かない', () => {
@@ -115,7 +115,7 @@ test('部品はノードにせず、本体の関連リソースに出す', () =>
 test('ゲートウェイ型のロードバランサーは、専用の表示になる', () => {
   const lb = model.nodes.find((n) => n.id === 'aws_lb.gateway');
   assert.equal(lb.kind, 'GWLB');
-  assert.equal(lb.icon, 'gwlb');
+  assert.equal(lb.icon, 'aws-gwlb');
 });
 
 test('別のリソースで sensitive の文字列は、ノードの属性でも伏せる', () => {

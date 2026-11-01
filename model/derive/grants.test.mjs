@@ -1,7 +1,7 @@
 // 無制限の権限: 抽出器が解決した範囲を、ロールごと・サービスごとにまとめる
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lookup } from '../../facts/lookup.mjs';
+import { lookup } from '../facts/lookup.mjs';
 import { broadGrants } from './grants.mjs';
 
 const rel = (type, from, to, detail = {}) => ({ id: `${type}:${from}->${to}`, type, from, to, basis: 'resolved', detail, evidence: [{ address: from }] });

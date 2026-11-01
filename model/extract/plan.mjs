@@ -1,12 +1,14 @@
-// terraform show -json の結果を、リソースのアドレスで引ける形に整える。
+// 中間形（extract/iac/intermediate.mjs）を、リソースのアドレスで引ける形に整える。
 //
-// plan 時点では ARN や ID は未確定（unknown）なので、リソース同士の関係は planned_values ではなく
+// plan 時点では識別子や ID は未確定（unknown）なので、リソース同士の関係は planned_values ではなく
 // configuration 側の references から辿る。references はモジュールの中では相対的な書き方
 // （var.x / module.m.out / local.x）なので、次のように辿って「最終的にどのリソースか」まで解決する。
 //   var.x        → 呼び出し元の module ブロックに渡された式
 //   module.m.out → 子モジュールの output の式
 //   local.x      → .tf の locals ブロック（configuration に中身が無いのでソースから読む）
-// count / for_each で増えたリソースは、planned_values のインスタンス（aws_subnet.private[0] など）を1つずつ扱う。
+// count / for_each で増えたリソースは、planned_values のインスタンス（x.private[0] など）を1つずつ扱う。
+
+import { NON_RESOURCE_ROOTS } from './terraform/syntax.mjs';
 
 /**
  * @typedef {{ address: string, blockKey: string, modulePath: string, type: string, name: string, mode: string,
@@ -15,16 +17,6 @@
 
 const SENSITIVE = '(sensitive)';
 
-// 旧名・同じ形の別リソースは、同じ種類として扱う（aws_alb は aws_lb の旧名、デフォルトのルートテーブルも route の形は同じ）
-export const TYPE_ALIASES = Object.freeze({
-  aws_alb: 'aws_lb',
-  aws_alb_listener: 'aws_lb_listener',
-  aws_alb_listener_rule: 'aws_lb_listener_rule',
-  aws_alb_target_group: 'aws_lb_target_group',
-  aws_alb_target_group_attachment: 'aws_lb_target_group_attachment',
-  aws_default_route_table: 'aws_route_table',
-});
-const NON_RESOURCE_ROOTS = new Set(['each', 'count', 'path', 'self', 'terraform']);
 
 /** インスタンスのアドレスから、count / for_each のキーを落としたブロックのアドレス */
 export function stripIndex(address) {
@@ -97,7 +89,7 @@ function referencesIn(expr) {
   return [...own, ...nested];
 }
 
-/** ["module.vpc.private_subnets", "module.vpc"] のように、より詳しい参照があるときは粗い方を捨てる */
+/** ["module.net.subnets", "module.net"] のように、より詳しい参照があるときは粗い方を捨てる */
 function specificRefs(refs) {
   const unique = [...new Set(refs)];
   return unique.filter((r) => !unique.some((o) => o !== r && (o.startsWith(`${r}.`) || o.startsWith(`${r}[`))));
@@ -159,7 +151,7 @@ function createResolver(scopes, blockKeys, locals, moduleMapArgs = {}) {
 /**
  * 式の木をたどり、references がある所に resolved（解決済みのブロックのアドレス）を付ける。
  * for_each で作るリソースの each.value / each.key は、for_each に渡した式の参照を引き継ぐ
- * （モジュールの SG ルールなどは for_each = var.rules と each.value.xxx で書かれていることが多い）。
+ * （モジュールのファイアウォールの規則などは for_each = var.rules と each.value.xxx で書かれていることが多い）。
  */
 function annotate(expr, scope, resolve, eachBlocks = []) {
   if (Array.isArray(expr)) return expr.map((e) => annotate(e, scope, resolve, eachBlocks));
@@ -181,7 +173,7 @@ function varNamesOf(refs, scope, locals, seen = new Set()) {
   });
 }
 
-/** インスタンスのアドレスの末尾のキー（aws_x.y["rds"] → "rds"） */
+/** インスタンスのアドレスの末尾のキー（x.y["db"] → "db"） */
 function instanceKey(address) {
   const m = address.match(/\[(?:"([^"]+)"|(\d+))\]$/);
   return m ? (m[1] ?? m[2]) : null;
@@ -215,16 +207,16 @@ function eachValuesFor(cfg, scope, key, locals, localMapLiterals, moduleMapLiter
 }
 
 /**
- * @param {object} plan terraform show -json の出力
+ * @param {object} plan 中間形
  * @param {{ locals?: Record<string, Record<string, string[]>>, dynamics?: Record<string, object>, moduleMapArgs?: object, localMaps?: object,
  *   localMapLiterals?: object, moduleMapLiterals?: object, indexTemplates?: object, indirectIndexes?: object, inlineForEach?: object, dynamicGuards?: object }} [options]
  *   scanStack() で読んだ locals、dynamic ブロックの参照、map のキーごとの参照と文字列、添字のテンプレート、インラインの for_each、dynamic の展開条件
  * @returns {Map<string, Resource>}
  */
-export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}, localMaps = {}, localMapLiterals = {}, moduleMapLiterals = {}, indexTemplates = {}, indirectIndexes = {}, inlineForEach = {}, dynamicGuards = {} } = {}) {
+export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}, localMaps = {}, localMapLiterals = {}, moduleMapLiterals = {}, indexTemplates = {}, indirectIndexes = {}, inlineForEach = {}, dynamicGuards = {}, identifierAttrs = [] } = {}) {
   const rootConfig = plan?.configuration?.root_module;
   if (!rootConfig || typeof rootConfig !== 'object') {
-    throw new Error('configuration.root_module なし（terraform show -json の出力が必要）');
+    throw new Error('configuration.root_module なし（中間形が必要）');
   }
 
   const changes = new Map((plan.resource_changes ?? []).map((r) => [r.address, r]));
@@ -253,7 +245,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
   const annotatedCache = new Map();
   const identifiersOf = (address) => {
     const values = instances.get(address)?.values ?? {};
-    return IDENTIFIER_ATTRS.map((attr) => values[attr]).filter((v) => typeof v === 'string' && v.length >= MIN_IDENTIFIER_LENGTH);
+    return [...IDENTIFIER_ATTRS, ...identifierAttrs].map((attr) => values[attr]).filter((v) => typeof v === 'string' && v.length >= MIN_IDENTIFIER_LENGTH);
   };
   const annotatedFor = (address, blockKey, key) => {
     // 自分の値で絞るので、結果はインスタンスごとに違う
@@ -277,7 +269,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
       identifiersOf,
       keyNamed: keyNamedTargets,
     };
-    // 値の照合は属性ごと（SG のルールの security_group_id と referenced_security_group_id は別のインスタンスを指す）
+    // 値の照合は属性ごと（ファイアウォールのルールの security_group_id と referenced_security_group_id は別のインスタンスを指す）
     const ownValues = instances.get(address)?.values ?? {};
     const annotated = Object.entries(annotate(expressions, scope, resolve, eachBlocks)).map(([attr, expr]) => [
       attr,
@@ -300,7 +292,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
           address: r.address,
           blockKey,
           modulePath: block?.scope.path ?? (r.module_address ?? ''),
-          type: TYPE_ALIASES[r.type] ?? r.type,
+          type: r.type,
           name: r.name,
           mode: r.mode,
           providerKey: blocks.get(blockKey)?.cfg.provider_config_key,
@@ -312,22 +304,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
       ];
     }),
   );
-  return withServiceUsage(index);
-}
-
-/**
- * ECS のタスク定義に「サービスが使っているか」を付ける。サービスが使うものはサービスの中身として扱い、
- * 使われていないもの（バッチ、マイグレーションなど Scheduler や Step Functions から単発で起動するタスク）だけを図のノードにする
- */
-function withServiceUsage(index) {
-  const used = new Set(
-    resourcesOfType(index, 'aws_ecs_service').flatMap((svc) => withManagedTwins(refsOfType(svc.expressions.task_definition, index, 'aws_ecs_task_definition'), index)),
-  );
-  return new Map(
-    [...index.entries()].map(([address, r]) =>
-      r.type === 'aws_ecs_task_definition' && r.mode === 'managed' ? [address, Object.freeze({ ...r, usedByService: used.has(address) })] : [address, r],
-    ),
-  );
+  return index;
 }
 
 /**
@@ -344,7 +321,7 @@ function withDynamics(expressions, dynamicRefs = {}, guards = {}, key = null) {
 }
 
 /** resolvedBlocks（ブロック単位）を、インスタンスのアドレスの resolved に変換する */
-// 参照に書かれたインスタンスの指定（aws_s3_bucket.this["raw"]、aws_subnet.app[0]）
+// 参照に書かれたインスタンスの指定（x.this["raw"]、x.app[0]）
 const INDEXED_REF = /^((?:data\.)?[a-z][a-z0-9_]*\.[\w-]+)\[("[^"]*"|\d+)\]/;
 
 /** key が、target を区切り（- _ . / :）で囲まれた部分として含むか（domain00-api は domain00 を含むが domain0 は含まない） */
@@ -354,7 +331,7 @@ function hasToken(key, target) {
 }
 
 // 値の突き合わせに使う属性
-const IDENTIFIER_ATTRS = Object.freeze(['arn', 'id', 'name', 'bucket', 'function_name', 'url']);
+const IDENTIFIER_ATTRS = Object.freeze(['id', 'name', 'url']);
 const MIN_IDENTIFIER_LENGTH = 3;
 
 /** text の中に id が 1 語として現れるか（domain01 は domain010 や domain01-api には合わない） */
@@ -363,7 +340,7 @@ function mentions(text, id) {
   return new RegExp(`(^|[^\\w-])${escaped}($|[^\\w-])`).test(text);
 }
 
-/** 同じ属性の値（環境変数、ポリシーの JSON など）に名前や ARN が書かれているインスタンス。無ければ null */
+/** 同じ属性の値（環境変数、ポリシーの JSON など）に名前や識別子が書かれているインスタンス。無ければ null */
 function instancesInOwnValues(instances, { ownText, identifiersOf }) {
   const found = instances.filter((a) => identifiersOf(a).some((id) => mentions(ownText, id)));
   return found.length ? found : null;
@@ -380,8 +357,8 @@ function keyNamed(instances, each) {
  *   x["${each.key}-worker"]            : ソースのテンプレートを自分のキーで展開したもの
  *   x[each.key] / x[count.index]       : 自分と同じキー・番号
  *   x[local.m[each.key]]               : locals の map に書かれた値
- *   x[each.value] / x[each.value.k]    : for_each の map に書かれた値（toset や for_each = aws_x.y ならキーそのもの）
- *   map が生成されていて値が読めないとき : 自分の値に書かれた名前・ARN で決める
+ *   x[each.value] / x[each.value.k]    : for_each の map に書かれた値（toset や for_each = x.y ならキーそのもの）
+ *   map が生成されていて値が読めないとき : 自分の値に書かれた名前・識別子で決める
  *   それも読めないとき                    : 自分のキーに区切りで含まれる名前が1つだけなら、それ（domain00-api → domain00）。推定として記録する
  */
 function eachInstances(block, instances, refs, each) {
@@ -404,13 +381,13 @@ function eachInstances(block, instances, refs, each) {
   return inOwnKey.length === 1 ? keyNamed(inOwnKey, each) : null;
 }
 
-// module の map の出力をキーで引く参照（module.vpc.subnet_ids["public"]）
+// module の map の出力をキーで引く参照（module.net.subnet_ids["public"]）
 const MODULE_OUTPUT_KEY = /^module\.[\w-]+\.[\w-]+\["([^"]+)"\]/;
 
 /**
  * module の出力が { for ... } で作った map のとき、plan JSON からは中身が分からず、全インスタンスに解決される。
- * 自分の値に書かれた ID や ARN で決める。値で決まらなければ、参照のキーと添字・タグを突き合わせて絞り
- * （public → aws_subnet.this["public-0"] や Tier = "public"）、推定として記録する。当てはまるものが無ければ null
+ * 自分の値に書かれた ID や識別子で決める。値で決まらなければ、参照のキーと添字・タグを突き合わせて絞り
+ * （public → x.this["public-0"] や Tier = "public"）、推定として記録する。当てはまるものが無ければ null
  */
 function outputKeyInstances(instances, refs, each) {
   const keys = refs.map((r) => r.match(MODULE_OUTPUT_KEY)?.[1]).filter(Boolean);
@@ -483,25 +460,6 @@ export function allRefsOf(expr, index) {
 
 export function constOf(expr) {
   return expr?.constant_value;
-}
-
-// データソースで「同じスタックで作っているリソースの最新版」を引く書き方（GitHub Actions でデプロイするタスク定義など）。
-// データソースの検索キー → 本体のリソースの名前の属性
-const DATA_LOOKUP = Object.freeze({
-  aws_ecs_task_definition: ['task_definition', 'family'],
-  aws_batch_job_definition: ['name', 'name'],
-});
-
-/** アドレスのうち、データソースを同じ名前の本体のリソースに置き換える（見つからなければそのまま） */
-export function withManagedTwins(addresses, index) {
-  return [...new Set(addresses.flatMap((a) => {
-    const r = index.get(a);
-    const lookup = r?.mode === 'data' ? DATA_LOOKUP[r.type] : null;
-    if (!lookup) return [a];
-    const key = r.values?.[lookup[0]];
-    const twins = resourcesOfType(index, r.type).filter((m) => typeof key === 'string' && m.values?.[lookup[1]] === key).map((m) => m.address);
-    return twins.length ? twins : [a];
-  }))];
 }
 
 export function resourcesOfType(index, type, mode = 'managed') {

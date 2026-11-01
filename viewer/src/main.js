@@ -57,7 +57,7 @@ function layoutOptions(viewName, elements) {
       'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
       ...extra,
     },
-    // 枠（Region / VPC / サブネット）の余白と最小幅を ELK にも伝えないと、Cytoscape 側の枠と重なる
+    // 枠（Region / ネットワーク / サブネット）の余白と最小幅を ELK にも伝えないと、Cytoscape 側の枠と重なる
     nodeLayoutOptions: (node) =>
       node.isParent()
         ? {
@@ -165,7 +165,7 @@ function projectOptions() {
 
 const actions = {
   selectNode: (id) => setState({ selection: { type: 'node', id } }),
-  // 図にノードがあるリソースはノードの詳細、無いリソース（SG、タスク定義など）はリソースの詳細を開く
+  // 図にノードがあるリソースはノードの詳細、無いリソース（ファイアウォール、タスク定義など）はリソースの詳細を開く
   // 視点は変えない。図に出ていないものは、持ち主を選んだまま詳細だけ開く
   openResource: (address) => setState({ selection: model.nodes.some((n) => n.id === address) ? { type: 'node', id: address } : { type: 'resource', address } }),
   toggleFacet: (key, label) => {
@@ -444,7 +444,7 @@ async function renderGraph() {
     cy.add(elements);
     cy.style(cyStyle(tokens, state.view, { diff: diffOn() }));
   });
-  // 外向きの経路（サブネット → NAT → IGW）は、インターネットから入ってくる流れと逆向きの循環を作って
+  // 外向きの経路（サブネット → NAT → インターネットの出入口）は、インターネットから入ってくる流れと逆向きの循環を作って
   // 配置を崩すので、レイアウトの計算からは外す（線の表示は残す）
   const layoutEles = cy.elements().not(cy.edges('.route').filter((e) => e.source().id() !== 'internet'));
   const layout = layoutEles.layout(layoutOptions(state.view, elements));

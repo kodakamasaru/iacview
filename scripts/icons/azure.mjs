@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // Microsoft の Azure Public Service Icons（https://learn.microsoft.com/azure/architecture/icons/ の配布物）から、
 // 図で使うものだけを viewer/public/icons/azure-*.svg にコピーする。配布物は npm に無いので、展開した場所を引数で渡す。
-//   node scripts/copy-azure-icons.mjs <展開したディレクトリの Icons>
+//   node scripts/icons/azure.mjs <最新の版の Icons> <V22 の Icons>
+// Microsoft Purview は V23 で配布物から外れたので、V22 から取る。同じ名前は最新の版を優先する。
 // 図形は変えない。Cytoscape は viewBox だけの SVG を正しい大きさで描けないので、viewBox と同じ width / height だけをそろえる。
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const ROOT = resolve(new URL('..', import.meta.url).pathname);
+const ROOT = resolve(new URL('../..', import.meta.url).pathname);
 const DEST = join(ROOT, 'viewer/public/icons');
-const SRC = process.argv[2];
+const SOURCES = process.argv.slice(2, 4);
+// 種類の表の外で使うもの（枠のアイコン）
+const FRAME_ICONS = Object.freeze(['subscriptions', 'subnet']);
 
 // コピー先の名前（azure- を除く）→ 配布物のファイル名の、番号と icon-service- より後ろ。無いものは名前の表記のとおり
 const SPECIAL = Object.freeze({
@@ -75,8 +78,8 @@ function withSize(svg) {
 const titled = (slug) => slug.split('-').map((word) => word[0].toUpperCase() + word.slice(1)).join('-');
 
 const wanted = [...new Set([...readFileSync(join(ROOT, 'model/derive/azure/services.mjs'), 'utf8').matchAll(/row\('[^']+', '[^']+', '([^']+)'/g)].map((m) => m[1]))];
-const files = iconFiles(SRC);
-const missing = wanted.filter((slug) => {
+const files = new Map(SOURCES.toReversed().flatMap((dir) => [...iconFiles(dir)]));
+const missing = [...wanted, ...FRAME_ICONS].filter((slug) => {
   const path = files.get(SPECIAL[slug] ?? titled(slug));
   if (!path) return true;
   writeFileSync(join(DEST, `azure-${slug}.svg`), withSize(readFileSync(path, 'utf8')));

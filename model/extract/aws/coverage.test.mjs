@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { CATALOG } from './catalog.mjs';
 import { PART_TYPES, SERVICE_NODES } from './services.mjs';
-import { TYPE_ALIASES } from '../plan.mjs';
+import { TYPE_ALIASES } from './prepare.mjs';
 import { AWS_DISPLAY } from '../../derive/aws/display.mjs';
 import { INDEX_SECTIONS } from '../../derive/display.mjs';
 

@@ -29,7 +29,7 @@ export function placementRelations(nodes, index) {
   const located = [...new Map([...nodes, ...others].map((r) => [r.address, r])).values()];
   const placed = located.filter((r) => rowOf(r)?.role !== 'network').map((r) => ({ r, ...placementOf(r, index) }));
   return [
-    ...placed.flatMap(({ r, networks }) => networks.map((n) => relation({ type: 'in-vpc', from: r.address, to: n, evidence: [{ address: r.address }] }))),
+    ...placed.flatMap(({ r, networks }) => networks.map((n) => relation({ type: 'in-network', from: r.address, to: n, evidence: [{ address: r.address }] }))),
     ...placed.filter(({ r }) => r.type !== SUBNET).flatMap(({ r, subnets }) => subnets.map((s) => relation({ type: 'in-subnet', from: r.address, to: s, evidence: [{ address: r.address }] }))),
   ];
 }

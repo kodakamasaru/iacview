@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// AWS Architecture Icons（npm の aws-icons）から、ビューアで使うものだけを viewer/public/icons/ にコピーする。
+// AWS Architecture Icons（npm の aws-icons）から、ビューアで使うものだけを viewer/public/icons/aws-*.svg にコピーする。internet だけはクラウドによらない図形として名前を付けない。
 // Cytoscape は viewBox だけの SVG を正しい大きさで描けないので、viewBox と同じ width / height を付ける。
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const ROOT = resolve(new URL('..', import.meta.url).pathname);
+const ROOT = resolve(new URL('../..', import.meta.url).pathname);
 const SRC = join(ROOT, 'node_modules/aws-icons/icons');
 const DEST = join(ROOT, 'viewer/public/icons');
 
@@ -218,7 +218,7 @@ function withSize(svg) {
 mkdirSync(DEST, { recursive: true });
 const missing = Object.entries(ICON_FILES).filter(([name, file]) => {
   try {
-    writeFileSync(join(DEST, `${name}.svg`), withSize(readFileSync(join(SRC, file), 'utf8')));
+    writeFileSync(join(DEST, name === 'internet' ? 'internet.svg' : `aws-${name}.svg`), withSize(readFileSync(join(SRC, file), 'utf8')));
     return false;
   } catch {
     return true;

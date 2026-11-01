@@ -70,11 +70,11 @@ test('追加した線とノードは追加、ラベルが変わった線は変�
   const model = deriveDiffModel(before, changed(before));
   assert.equal(nodeIn(model, AUDIT)?.diff, 'added');
   assert.equal(edgeIn(model, 'data', `flow:aws_lambda_function.thumbnail->${AUDIT}`)?.diff, 'added');
-  const sg = edgeIn(model, 'network', 'sg:aws_lb.public->aws_ecs_service.api');
+  const sg = edgeIn(model, 'network', 'firewall:aws_lb.public->aws_ecs_service.api');
   assert.equal(sg?.diff, 'changed');
   assert.equal(sg.label, 'tcp/9090');
   assert.deepEqual(sg.before, { label: 'tcp/8080' });
-  assert.equal(edgeIn(model, 'permission', 'assume:aws_ecs_service.api->aws_iam_role.api_task')?.diff, 'unchanged');
+  assert.equal(edgeIn(model, 'permission', 'runs-as:aws_ecs_service.api->aws_iam_role.api_task')?.diff, 'unchanged');
 });
 
 test('差分の件数を meta に持つ。同じ正本どうしなら、すべて変更なしでモデルは導出だけのものと同じ', () => {

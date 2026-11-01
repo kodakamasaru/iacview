@@ -13,7 +13,7 @@ import { roleBindings, rolePermissions, resourcePolicies, trustedBy } from './ia
 import { knownTargets } from './references.mjs';
 import { grantDetail } from './grants.mjs';
 import { exposureOf } from './exposure.mjs';
-import { withAwsLiteralRefs } from './literals.mjs';
+import { prepareAws } from './prepare.mjs';
 
 // ---------- 置き場所・経路・SG ----------
 
@@ -22,7 +22,7 @@ function placementRelations(index, nodeResources) {
   const located = [...nodeResources, ...['aws_security_group', 'aws_subnet', 'aws_internet_gateway'].flatMap((t) => resourcesOfType(index, t))];
   const inVpc = [...new Map(located.map((r) => [r.address, r])).values()]
     .filter((r) => vpcOf(r))
-    .map((r) => relation({ type: 'in-vpc', from: r.address, to: vpcOf(r), evidence: [{ address: r.address }] }));
+    .map((r) => relation({ type: 'in-network', from: r.address, to: vpcOf(r), evidence: [{ address: r.address }] }));
   const inSubnet = nodeResources.flatMap((r) => subnetsOf(r, index).map((s) => relation({ type: 'in-subnet', from: r.address, to: s, evidence: [{ address: r.address }] })));
   const hasSg = nodeResources.flatMap((r) => securityGroupsOf(r, index).map((sg) => relation({ type: 'in-firewall', from: r.address, to: sg, evidence: [{ address: r.address }] })));
   return [...inVpc, ...inSubnet, ...hasSg];
@@ -221,7 +221,9 @@ export const awsCloud = Object.freeze({
   account: providerAccount,
   primaryRegion: regionOf,
   accountAliases,
-  prepare: withAwsLiteralRefs,
+  // 実体を指す値が入る属性。id、name、url のほかに、値の照合で使う
+  identifierAttrs: ['arn', 'bucket', 'function_name'],
+  prepare: prepareAws,
   context: policyContext,
   relations: ({ index, ctx, sources, nodes }) => [
     ...placementRelations(index, nodes),

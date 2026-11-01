@@ -22,7 +22,7 @@ function fixture() {
     node('api', 'aws_api_gateway_rest_api'),
     node('role', 'aws_iam_role', { role: 'identity' }),
     node('admin', 'aws_iam_role', { role: 'identity' }),
-    node('managed:ReadOnlyAccess', 'managed-policy'),
+    node('managed:ReadOnlyAccess', 'preset'),
     node('internet', 'internet'),
     node('repo', 'aws_ecr_repository', { kind: 'ECR', category: 'compute' }),
     node('repo2', 'aws_ecr_repository', { kind: 'ECR', category: 'compute' }),
@@ -38,7 +38,7 @@ function fixture() {
       nodes: ['fn', 'role', 'bucket', 'api', 'admin', 'managed:ReadOnlyAccess'],
       parents: {},
       edges: [
-        e('assume', 'fn', 'role', { label: '実行ロール' }),
+        e('runs-as', 'fn', 'role', { label: '実行ロール' }),
         e('allow', 'role', 'bucket', { label: 's3:PutObject', actions: ['s3:PutObject'] }),
         e('managed', 'admin', 'managed:ReadOnlyAccess'),
         e('resource-policy', 'api', 'fn', { label: 'lambda:InvokeFunction' }),
@@ -72,7 +72,7 @@ test('ロールと管理ポリシーはノードにせず、「使う側 → リ
   assert.ok(perm, 'fn -> bucket の権限の線');
   assert.equal(perm.label, 's3:PutObject');
   // 根拠には「どのロールで」と「どのポリシーで」の両方を残す
-  assert.deepEqual(perm.evidence.map((ev) => ev.text), ['assume', 'allow']);
+  assert.deepEqual(perm.evidence.map((ev) => ev.text), ['runs-as', 'allow']);
   // リソースベースポリシー（API Gateway → Lambda）は権限のレイヤーにそのまま出す
   assert.ok(u.edges.some((x) => x.layer === 'permission' && x.source === 'api' && x.target === 'fn'));
 });
@@ -143,7 +143,7 @@ function groupingFixture() {
     },
   };
   const facets = {
-    sgs: { api: ['sg-app'], worker: ['sg-app'], batch: ['sg-batch'], db: ['sg-db'] },
+    firewalls: { api: ['sg-app'], worker: ['sg-app'], batch: ['sg-batch'], db: ['sg-db'] },
     roles: { api: ['role-app'], worker: ['role-app'], batch: ['role-app'], thumb: ['role-thumb'] },
   };
   return { nodes, views, facets };
@@ -172,14 +172,14 @@ test('権限の線は「使う側 → ロール」と「ロール → 相手」�
     },
   };
   const perm = buildUnifiedView(estimated, nodes, REGION).edges.find((x) => x.id === 'perm:fn->bucket');
-  assert.deepEqual(perm.via, ['assume:fn->role', 'allow:role->bucket']);
+  assert.deepEqual(perm.via, ['runs-as:fn->role', 'allow:role->bucket']);
   assert.equal(perm.basis, 'inferred');
   assert.equal(perm.inferred, true);
 });
 
 test('データの流れの線が、同じ2点間の権限・ネットワークの線の根拠をすべて含むときは、その線に coveredBy を付ける', () => {
   const { nodes, views } = fixture();
-  // fn → bucket の権限（assume + allow）を根拠に推定したデータの流れ（向きは逆でもよい）と、
+  // fn → bucket の権限（runs-as + allow）を根拠に推定したデータの流れ（向きは逆でもよい）と、
   // fn → db の SG の線を根拠に推定したデータの流れ
   const inferred = (id, source, target, via) => e('flow', source, target, { id, basis: 'inferred', inferred: true, via });
   const withFlows = {
@@ -189,7 +189,7 @@ test('データの流れの線が、同じ2点間の権限・ネットワーク�
       nodes: [...views.data.nodes, 'bucket', 'db'],
       edges: [
         ...views.data.edges,
-        inferred('flow:bucket->fn', 'bucket', 'fn', ['assume:fn->role', 'allow:role->bucket', 'references:fn->bucket']),
+        inferred('flow:bucket->fn', 'bucket', 'fn', ['runs-as:fn->role', 'allow:role->bucket', 'references:fn->bucket']),
         inferred('flow:fn->db', 'fn', 'db', ['references:fn->db', 'sg:fn->db']),
       ],
     },
@@ -224,7 +224,7 @@ test('全リソース許可は、枠があれば枠へ、1つだけならその�
   assert.deepEqual(broadEdges.map((x) => `${x.source} -> ${x.target}`).sort(), [`fn -> ${ecrFrame}`, 'fn -> bucket'].sort());
   const toBucket = broadEdges.find((x) => x.target === 'bucket');
   assert.equal(toBucket.kind, 'allow-broad');
-  assert.deepEqual(toBucket.via, ['assume:fn->role', 'allow-broad:role->all:s3']);
+  assert.deepEqual(toBucket.via, ['runs-as:fn->role', 'allow-broad:role->all:s3']);
   // サービス全体のノードは出さない（許可の指摘は評価器が出す）
   assert.deepEqual(u.nodes.filter((id) => id.startsWith('all:')), []);
   assert.deepEqual(Object.values(u.parents).filter((id) => id.startsWith('all:')), []);

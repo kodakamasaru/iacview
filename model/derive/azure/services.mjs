@@ -108,7 +108,7 @@ export const SERVICE_DISPLAY = Object.freeze({
   azurerm_data_share_account: row('Data Share', 'storage', 'data-shares', SUPPORT),
   azurerm_analysis_services_server: row('Analysis Services', 'compute', 'analysis-services'),
   azurerm_powerbi_embedded: row('Power BI Embedded', 'compute', 'power-bi-embedded'),
-  azurerm_purview_account: row('Microsoft Purview', 'security', 'azure-data-catalog', SUPPORT),
+  azurerm_purview_account: row('Microsoft Purview', 'security', 'azure-purview-accounts', SUPPORT),
   azurerm_stream_analytics_job: row('Stream Analytics', 'messaging', 'stream-analytics-jobs', TRIGGER),
   azurerm_database_migration_project: row('DMS プロジェクト', 'database', 'azure-database-migration-services', family('Database Migration', SUPPORT)),
   azurerm_database_migration_service: row('Database Migration Service', 'database', 'azure-database-migration-services', family('Database Migration', SUPPORT)),

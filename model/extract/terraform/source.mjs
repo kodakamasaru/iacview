@@ -45,11 +45,6 @@ export function attributeText(code, attr) {
   return start < 0 ? '' : lines.slice(start, blockEnd(lines, start) + 1).join('\n');
 }
 
-/** plan で sensitive だった値が文字列リテラルとして書かれていたら伏せる（属性名で判別できない value = "..." など） */
-export function maskLiterals(code, secrets) {
-  return secrets.reduce((acc, s) => acc.replaceAll(`"${s}"`, '"********"'), code);
-}
-
 function bracketDelta(line) {
   const opens = (line.match(/[{[(]/g) ?? []).length;
   const closes = (line.match(/[}\])]/g) ?? []).length;

@@ -38,7 +38,7 @@ test('リソースグループはノードにも枠にもしない', () => {
 test('VM は NIC を経由してサブネットに置かれる', () => {
   assert.ok(pairs('in-subnet').includes('azurerm_linux_virtual_machine.public -> azurerm_subnet.web'));
   assert.ok(pairs('in-subnet').includes('azurerm_linux_virtual_machine.private -> azurerm_subnet.app'));
-  assert.ok(pairs('in-vpc').includes('azurerm_subnet.web -> azurerm_virtual_network.main'));
+  assert.ok(pairs('in-network').includes('azurerm_subnet.web -> azurerm_virtual_network.main'));
 });
 
 test('Private Endpoint、Bastion、VNet 統合、AKS の置き場所を読む', () => {
@@ -225,7 +225,7 @@ test('手書き: PaaS の公開の読み方', () => {
 
 test('手書き: 名前の文字列で書かれた親も解決する', () => {
   const f = manual([{ ...subnet, expressions: { virtual_network_name: constant('vnet') } }, vnet]);
-  assert.deepEqual(pairs('in-vpc', f), ['azurerm_subnet.a -> azurerm_virtual_network.main']);
+  assert.deepEqual(pairs('in-network', f), ['azurerm_subnet.a -> azurerm_virtual_network.main']);
 });
 
 test('手書き: "Japan East" は japaneast、global はリージョンなし', () => {

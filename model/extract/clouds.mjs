@@ -1,12 +1,13 @@
 // 抽出（クラウド）: 種類の頭で、解釈するクラウドを選ぶ。クラウドを足すときは、ここに 1 行足す。
 // 1 つの plan に複数のクラウドが混ざっていてよい。各クラウドは自分の種類だけを解釈する。
 //
-// クラウドの形（aws/cloud.mjs を参照）:
+// クラウドの形（<クラウド名>/cloud.mjs を参照）:
 //   owns(type)                      この種類を解釈するか
 //   isNode(r) role(r) variant(r) networkOnly(r) offPath(r) displayName(r) service(type) factValues(r)
 //   structural                      ノードでなくても、置き場所を決めるのに残す種類
 //   region(r, plan) account(plan, providerKey, r) primaryRegion(plan, index) accountAliases(plan)
-//   prepare(index)                  文字列の参照を解決する
+//   identifierAttrs                 id、name、url のほかに、実体を指す値が入る属性（任意）
+//   prepare(index)                  種類の別名をそろえ、文字列の参照を解決する
 //   context(index, sources)         このクラウドの解釈で共有する情報
 //   relations({ index, ctx, sources, nodes })   置き場所・権限・配線の関係
 //   exposure({ index, ctx, nodes, relations })  { states: Map, accesses: [] }

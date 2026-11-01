@@ -13,8 +13,8 @@
 // }
 //
 // relation.type:
-//   in-vpc / in-subnet / in-firewall   置き場所           route-table / route   経路
-//   firewall-allow                    SG の受信ルール     runs-as / grant / resource-policy   権限
+//   in-network / in-subnet / in-firewall   置き場所           route-table / route   経路
+//   firewall-allow                    ファイアウォールの受信ルール     runs-as / grant / resource-policy   権限
 //   flow                          IaC に書かれた配線  references            コンピュートが参照している
 //   internet-access               インターネットから届く（detail.via: network / policy / acl / endpoint）
 //   uses-image / uses-task-definition   使うイメージの置き場所 / 使うタスク定義
@@ -24,13 +24,12 @@
 // grant.to: リソースの ID、any:*（すべての対象）、preset:<名前>（定義済みの権限のまとまり）
 // relation.basis:
 //   declared  コードに直接書かれている（属性の参照など）
-//   resolved  決まった手順で解決した（ポリシーの ARN をリソースに突き合わせる、メインルートテーブル など）
+//   resolved  決まった手順で解決した（ポリシーの識別子をリソースに突き合わせる、メインルートテーブル など）
 //   inferred  値が未確定のため、ソースの文字列などから推定した（rule に推定の規則の名前を入れる）
 import { indexPlan, allRefsOf, sensitiveStrings, stripIndex } from './plan.mjs';
-import { maskLiterals } from './terraform/source.mjs';
 import { CLOUDS, NO_CLOUD, cloudOf, displayNameOf, isNodeResource } from './clouds.mjs';
 import { INTERNET_ID, commonPrefix } from '../common.mjs';
-import { configOf, maskText } from './config.mjs';
+import { configOf, maskLiterals, maskText } from './config.mjs';
 import { EXTRACT_RULES, internetRelations } from './relation.mjs';
 
 export { EXTRACT_RULES };
@@ -68,7 +67,7 @@ function primitiveAttrs(values) {
   );
 }
 
-/** ノードではない周辺リソース（SG、タスク定義、ポリシーなど）のうち、このノードと直接参照し合っているもの */
+/** ノードではない周辺リソース（ファイアウォール、タスク定義、ポリシーなど）のうち、このノードと直接参照し合っているもの */
 function relatedResources(address, index) {
   const others = [...index.values()].filter((r) => r.address !== address && !isNodeResource(r));
   const referencing = others.filter((r) => allRefsOf(r.expressions, index).includes(address));
@@ -140,14 +139,14 @@ function mainCloud(nodeResources) {
 }
 
 /**
- * @param {object} plan 中間形（terraform show -json の形。Terraform 以外は iac/ が変換する）
+ * @param {object} plan 中間形（iac/intermediate.mjs の形）
  * @param {Record<string, object>} [rawSources] コード片（キーはブロックのアドレス）
  * @param {{ locals?: object, dynamics?: object, moduleMapArgs?: object, localMaps?: object, localMapLiterals?: object, moduleMapLiterals?: object, indexTemplates?: object, indirectIndexes?: object, inlineForEach?: object, dynamicGuards?: object }} [scanned] scanStack() の残り（参照を辿るのに使う）
  */
 export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const secrets = sensitiveStrings(plan);
   const sources = Object.fromEntries(Object.entries(rawSources).map(([k, s]) => [k, { ...s, code: maskLiterals(s.code, secrets) }]));
-  const index = CLOUDS.reduce((acc, cloud) => cloud.prepare(acc), indexPlan(plan, scanned));
+  const index = CLOUDS.reduce((acc, cloud) => cloud.prepare(acc), indexPlan(plan, { ...scanned, identifierAttrs: CLOUDS.flatMap((cloud) => cloud.identifierAttrs ?? []) }));
   const nodeResources = [...index.values()].filter(isNodeResource);
   const nodeIds = new Set(nodeResources.map((r) => r.address));
   const prefix = commonPrefix(nodeResources.map(displayNameOf));
@@ -162,7 +161,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const states = new Map(exposures.flatMap((e) => [...e.states]));
   const relations = uniqueIds([...written, ...internetRelations(exposures.flatMap((e) => e.accesses), INTERNET_ID)]);
 
-  // ノードと、関係の端点・置き場所として出てくるリソース（サブネット、SG、ルートテーブルなど）を正本に残す
+  // ノードと、関係の端点・置き場所として出てくるリソース（サブネット、ファイアウォール、ルートテーブルなど）を正本に残す
   const mentioned = new Set(relations.flatMap((r) => [r.from, r.to]));
   const resources = [...index.values()]
     .filter((r) => nodeIds.has(r.address) || mentioned.has(r.address) || (r.mode === 'managed' && cloudOf(r.type).structural.has(r.type)))
@@ -174,7 +173,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
       region: mainCloud(nodeResources).primaryRegion(plan, index),
       accounts: Object.assign({}, ...CLOUDS.map((cloud) => cloud.accountAliases(plan))),
       prefix,
-      generatedFrom: plan.generated_from ?? 'terraform show -json',
+      generatedFrom: plan.generated_from ?? null,
       toolVersion: plan.terraform_version,
       unsupported: unsupportedResources(index),
       unreadModules: scanned.unreadModules ?? [],

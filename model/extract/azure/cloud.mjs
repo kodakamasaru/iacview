@@ -17,8 +17,8 @@ const STRUCTURAL_TYPES = new Set(['azurerm_subnet', 'azurerm_network_security_gr
 
 function placementRelations(index, nodes) {
   const placed = (type, r, to) => relation({ type, from: r.address, to, evidence: [{ address: r.address }] });
-  const subnetsInVnet = resourcesOfType(index, SUBNET).flatMap((s) => vnetOfSubnet(s, index).map((vnet) => placed('in-vpc', s, vnet)));
-  const inVnet = nodes.flatMap((r) => vnetsOf(r, index).filter((vnet) => vnet !== r.address).map((vnet) => placed('in-vpc', r, vnet)));
+  const subnetsInVnet = resourcesOfType(index, SUBNET).flatMap((s) => vnetOfSubnet(s, index).map((vnet) => placed('in-network', s, vnet)));
+  const inVnet = nodes.flatMap((r) => vnetsOf(r, index).filter((vnet) => vnet !== r.address).map((vnet) => placed('in-network', r, vnet)));
   const inSubnet = nodes.flatMap((r) => subnetsOf(r, index).map((s) => placed('in-subnet', r, s)));
   const inFirewall = nodes.flatMap((r) => {
     const { nic, subnet } = nsgLevels(r, index);
