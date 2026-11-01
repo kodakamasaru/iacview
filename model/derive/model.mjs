@@ -105,7 +105,7 @@ function dataParents(f, view, network, regionIdOf, primaryRegionId, nodeIds) {
 /**
  * デプロイの視点: 成果物が本番へ届く順（ビルド → イメージ → タスク定義 → 動くもの）。
  * 線は、デプロイのためのものが始点の依存と、使う側 → 成果物の事実を逆向きにしたもの。
- * 実行するものが ECR を読む依存はイメージの事実の言い換えなので描かない
+ * 実行するものがイメージの置き場所を読む依存はイメージの事実の言い換えなので描かない
  */
 function buildDeployView(f, data, shownIds) {
   const isDelivery = (id) => f.roleOf(id) === 'delivery';

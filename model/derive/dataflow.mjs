@@ -37,7 +37,7 @@ const knows = (known, compute, target) => known.get(compute)?.targets.has(target
 
 /**
  * Resource: "*" の許可は単独では線にしないが、コンピュートが参照している相手のうち、
- * 許可された操作のサービスが合うもの（states:StartExecution と Step Functions など）には、その許可で届くとみなす
+ * 許可された操作のサービスが合うもの（ワークフローの開始の権限とワークフロー など）には、その許可で届くとみなす
  */
 function wildcardToKnown(p, known, f) {
   return [...(known.get(p.compute)?.targets.keys() ?? [])].flatMap((target) => {

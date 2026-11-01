@@ -1,9 +1,9 @@
 // 抽出（権限、GCP）: *_iam_member / binding / policy を「誰に、どのロールを、何に対して」に読み解く。
 // 誰でも（allUsers など）は権限ではなく公開の事実にする（exposure.mjs）。
-import { allRefsOf, refsOf, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
-import { relation } from '../relation.mjs';
+import { allRefsOf, refsOf, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
+import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { displayName, isNodeResource, rowOf } from './catalog.mjs';
-import { anyUnknown } from './values.mjs';
+import { anyUnknown, inProject, matchesEmail, projectOfPath } from './values.mjs';
 
 const IAM_TYPE = /^(.+)_iam_(member|binding|policy)$/;
 // 組織の階層に付ける権限。対象は個別のリソースではなく、その下のすべて
@@ -20,26 +20,32 @@ const isPublicMember = (member) => PUBLIC_MEMBERS.has(member);
 
 const serviceAccounts = (expr, index) => allRefsOf(expr, index).filter((a) => index.get(a).type === 'google_service_account');
 
-/** 値の中のサービスアカウントのメールを、plan の中のサービスアカウントに突き合わせる */
-function accountOfMember(member, index) {
-  const account = member.match(/^serviceAccount:([^@]+)@[\w-]+\.iam\.gserviceaccount\.com$/)?.[1];
-  return account ? resourcesOfType(index, 'google_service_account').find((s) => s.values.account_id === account)?.address : undefined;
+/**
+ * 値の中のサービスアカウントのメールを、サービスアカウントに突き合わせる。同じスタックはプロジェクトまで比べ、別のスタックはメールの完全一致だけ
+ * @returns {{ account?: string, certain: boolean }} プロジェクトが読めない一致は certain が false
+ */
+function accountOfMember(member, index, from) {
+  const accounts = resourcesOfType(index, 'google_service_account');
+  const local = accounts.filter((s) => sameStack(s, from));
+  const certain = local.find((s) => matchesEmail(s, member) === true) ?? accounts.find((s) => s.values.email === member.replace(/^serviceAccount:/, ''));
+  return { account: (certain ?? local.find((s) => matchesEmail(s, member) === null))?.address, certain: Boolean(certain) };
 }
 
 /**
  * 権限を受ける相手。値と参照の両方から読む
- * @returns {{ accounts: string[], others: string[], isPublic: boolean, unread: boolean }}
- *   accounts は plan の中のサービスアカウント、others はそれ以外の主体。
+ * @returns {{ accounts: string[], others: string[], isPublic: boolean, unread: boolean, inferred: string[] }}
+ *   accounts は plan の中のサービスアカウント、others はそれ以外の主体。inferred は accounts のうち、プロジェクトまでは読めなかったもの。
  *   unread は読めない値が残っている。リソースの属性を指す値は未確定でも、誰でも（allUsers）にはならない
  */
-function membersOf(literal, unknown, expr, index) {
-  const fromValues = literal.map((m) => ({ member: m, account: accountOfMember(m, index) }));
+function membersOf(literal, unknown, expr, index, from) {
+  const fromValues = literal.map((m) => ({ member: m, ...accountOfMember(m, index, from) }));
   const others = fromValues.filter((m) => !m.account && !isPublicMember(m.member)).map((m) => m.member);
   return {
     accounts: [...new Set([...serviceAccounts(expr, index), ...fromValues.flatMap((m) => m.account ?? [])])],
     others,
     isPublic: literal.some(isPublicMember),
     unread: unknown && allRefsOf(expr, index).length === 0,
+    inferred: fromValues.filter((m) => m.account && !m.certain).map((m) => m.account),
   };
 }
 
@@ -58,7 +64,7 @@ function parsedPolicy(text) {
   }
 }
 
-const UNREAD_POLICY = Object.freeze([{ members: { accounts: [], others: [], isPublic: false, unread: true } }]);
+const UNREAD_POLICY = Object.freeze([{ members: { accounts: [], others: [], isPublic: false, unread: true, inferred: [] } }]);
 const strings = (list) => (list ?? []).filter((m) => typeof m === 'string');
 
 /**
@@ -71,12 +77,12 @@ function policyBindings(r, index) {
   const written = policy?.expressions.binding ?? [];
   const exprsOf = (role) => written.filter((e) => e.role?.constant_value === role);
   const blocks = policy?.values.binding ?? parsed;
-  if (blocks) return blocks.map((b) => ({ role: b.role, roleExpr: exprsOf(b.role)[0]?.role, members: membersOf(strings(b.members), false, exprsOf(b.role).map((e) => e.members), index), conditional: b.condition?.length > 0 || (Boolean(b.condition) && !Array.isArray(b.condition)) }));
+  if (blocks) return blocks.map((b) => ({ role: b.role, roleExpr: exprsOf(b.role)[0]?.role, members: membersOf(strings(b.members), false, exprsOf(b.role).map((e) => e.members), index, r), conditional: b.condition?.length > 0 || (Boolean(b.condition) && !Array.isArray(b.condition)) }));
   if (!written.length) return UNREAD_POLICY;
   // 値が未確定のときは、書かれた式だけを読む
   return written.map((expr) => {
     const literal = strings(expr.members?.constant_value);
-    return { role: expr.role?.constant_value, roleExpr: expr.role, members: membersOf(literal, literal.length === 0, expr.members, index), conditional: false };
+    return { role: expr.role?.constant_value, roleExpr: expr.role, members: membersOf(literal, literal.length === 0, expr.members, index, r), conditional: false };
   });
 }
 
@@ -84,7 +90,7 @@ function bindingsOf(r, index) {
   if (IAM_TYPE.exec(r.type)[2] === 'policy') return policyBindings(r, index);
   const { list, unknown } = literalMembers(r);
   const memberExpr = { member: r.expressions.member, members: r.expressions.members };
-  return [{ role: r.values.role, members: membersOf(list, unknown, memberExpr, index), conditional: (r.values.condition ?? []).length > 0 }];
+  return [{ role: r.values.role, members: membersOf(list, unknown, memberExpr, index, r), conditional: (r.values.condition ?? []).length > 0 }];
 }
 
 /** 権限の対象。種類の決まった本体を優先し、部品（データベースなど）に付いた権限は、それが属するノードにする */
@@ -101,10 +107,11 @@ function ownersOf(r, index, ownerType) {
   return ownersByName(r, index, types);
 }
 
-/** 対象を参照ではなく名前で書いたとき。値の最後の部品と、本体の名前を突き合わせる */
+/** 対象を参照ではなく名前で書いたとき。値の最後の部品と本体の名前を、同じスタックの同じプロジェクトで突き合わせる */
 function ownersByName(r, index, types) {
-  const names = Object.entries(r.values).filter(([attr, v]) => !NOT_OWNER_ATTRS.has(attr) && typeof v === 'string').map(([, v]) => v.split('/').at(-1));
-  return types.flatMap((type) => resourcesOfType(index, type)).filter((o) => isNodeResource(o) && names.includes(displayName(o))).map((o) => o.address);
+  const texts = Object.entries(r.values).filter(([attr, v]) => !NOT_OWNER_ATTRS.has(attr) && typeof v === 'string').map(([, v]) => v);
+  const names = (o) => texts.some((text) => text.split('/').at(-1) === displayName(o) && inProject(o, projectOfPath(text) ?? r.values.project));
+  return types.flatMap((type) => resourcesOfType(index, type)).filter((o) => isNodeResource(o) && sameStack(o, r) && names(o)).map((o) => o.address);
 }
 
 /** IAM のリソースを 1 行ずつの権限にする */
@@ -131,7 +138,7 @@ const BASIC_SCOPE = Object.freeze({
 /** カスタムロールは、定義の permissions が plan に書かれている */
 function customRole(binding, index) {
   const refs = refsOf(binding.roleExpr, index).filter((a) => CUSTOM_ROLE_TYPES.includes(index.get(a).type));
-  const byId = CUSTOM_ROLE_TYPES.flatMap((type) => resourcesOfType(index, type)).filter((c) => binding.role?.split('/').at(-1) === c.values.role_id && binding.role.includes('/roles/'));
+  const byId = CUSTOM_ROLE_TYPES.flatMap((type) => resourcesOfType(index, type)).filter((c) => binding.role?.split('/').at(-1) === c.values.role_id && binding.role.includes('/roles/') && inProject(c, projectOfPath(binding.role)));
   return index.get(refs[0]) ?? byId[0];
 }
 
@@ -161,6 +168,8 @@ function resourceGrant(target, { role, conditional }, custom) {
 /** 対象が plan の中に見つからないロール。権限があることだけを残す */
 const outsideGrant = ({ role }) => ({ to: `preset:${role ?? '未確定'}`, detail: { scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], known: false } });
 
+const basisOf = (inferred) => (inferred ? { basis: 'inferred', rule: EXTRACT_RULES.nameWithoutOwner } : { basis: 'resolved' });
+
 /** 権限を受ける相手と、grant の関係 */
 function grantsOf(binding, index) {
   const custom = customRole(binding, index);
@@ -168,12 +177,12 @@ function grantsOf(binding, index) {
   const principals = [...binding.members.accounts, ...binding.members.others.map((m) => `principal:${m}`)];
   const evidence = [{ text: binding.role ?? 'IAM', address: binding.address }];
   const conditionally = binding.conditional ? { conditional: true } : {};
-  return principals.flatMap((from) => grants.map((g) => relation({ type: 'grant', from, to: g.to, basis: 'resolved', detail: { ...g.detail, ...conditionally }, evidence, key: binding.address })));
+  return principals.flatMap((from) => grants.map((g) => relation({ type: 'grant', from, to: g.to, ...basisOf(binding.members.inferred.includes(from)), detail: { ...g.detail, ...conditionally }, evidence, key: binding.address })));
 }
 
 /** BigQuery のデータセットは、IAM のリソースのほかに access ブロックでも権限を書く */
 function datasetAccess(index) {
-  const memberOf = (a) => a.iam_member || (a.user_by_email ? `user:${a.user_by_email}` : a.special_group);
+  const memberOf = (a) => a.iam_member || (a.user_by_email && `user:${a.user_by_email}`) || (a.group_by_email && `group:${a.group_by_email}`) || (a.domain && `domain:${a.domain}`) || a.special_group;
   const inline = resourcesOfType(index, 'google_bigquery_dataset').flatMap((d) => (d.values.access ?? []).map((a) => ({ address: d.address, target: d.address, role: a.role, member: memberOf(a) })));
   const separate = resourcesOfType(index, 'google_bigquery_dataset_access').flatMap((a) =>
     allRefsOf(a.expressions.dataset_id, index).filter((d) => index.get(d).type === 'google_bigquery_dataset').map((target) => ({ address: a.address, target, role: a.values.role, member: memberOf(a.values) })),
@@ -187,8 +196,8 @@ export function datasetPublicAccess(index) {
 
 function datasetGrants(index) {
   return datasetAccess(index).filter((a) => !isPublicMember(a.member)).map((a) => {
-    const account = accountOfMember(a.member.replace(/^user:/, 'serviceAccount:'), index);
-    return relation({ type: 'grant', from: account ?? `principal:${a.member}`, to: a.target, basis: 'resolved', detail: { scope: { targets: 'listed', actions: 'unknown' }, actions: a.role ? [a.role] : [], services: [] }, evidence: [{ text: a.role ?? 'IAM', address: a.address }], key: `${a.address}#${a.member}` });
+    const { account, certain } = accountOfMember(a.member.replace(/^user:/, ''), index, index.get(a.target));
+    return relation({ type: 'grant', from: account ?? `principal:${a.member}`, to: a.target, ...basisOf(account && !certain), detail: { scope: { targets: 'listed', actions: 'unknown' }, actions: a.role ? [a.role] : [], services: [] }, evidence: [{ text: a.role ?? 'IAM', address: a.address }], key: `${a.address}#${a.member}` });
   });
 }
 

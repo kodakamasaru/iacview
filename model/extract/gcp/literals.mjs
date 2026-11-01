@@ -1,8 +1,10 @@
 // 抽出（文字列の参照、GCP）: 文字列のどれを相手とみなすか。たどる仕組みは ../literals.mjs
 //   URL・パス・メールアドレス : 一意なので、どの属性でも解決する（self link、serviceAccount:、gs:// など）
 //   名前                      : 偶然一致しうるので、属性ごとに相手の種類を決めて解決する（BY_NAME）
+// パスとメールアドレスのプロジェクトも比べる。別のスタックの相手は、ID やメールアドレスの完全一致だけで解決する
 import { withLiteralRefs } from '../literals.mjs';
-import { displayName, isNodeResource } from './catalog.mjs';
+import { displayName, isNodeResource, isSupportedType } from './catalog.mjs';
+import { ACCOUNT_EMAIL, inProject, matchesEmail, projectOfPath } from './values.mjs';
 
 // パスの collection/名前 → 相手の種類
 const COLLECTIONS = Object.freeze({
@@ -33,9 +35,8 @@ const COLLECTIONS = Object.freeze({
 });
 
 const PATH_END = /(?:^|\/)([A-Za-z]+)\/([\w.-]+)$/;
-const SERVICE_ACCOUNT_EMAIL = /^(?:serviceAccount:)?([a-z][a-z0-9-]*)@[\w-]+\.iam\.gserviceaccount\.com$/;
 const STORAGE_URL = /^(?:gs:\/\/|storage\.googleapis\.com\/)([^/]+)/;
-const DOCKER_REPOSITORY = /^[\w-]+-docker\.pkg\.dev\/[^/]+\/([^/:@]+)/;
+const DOCKER_REPOSITORY = /^[\w-]+-docker\.pkg\.dev\/([^/]+)\/([^/:@]+)/;
 
 const ofType = (candidates, types) => candidates.filter((c) => types.includes(c.type));
 
@@ -43,15 +44,20 @@ const ofType = (candidates, types) => candidates.filter((c) => types.includes(c.
 const named = (candidates, name) => candidates.filter((c) => displayName(c) === name || c.values.name?.split?.('/').at(-1) === name).map((c) => c.address);
 
 function targetsOfValue(value, candidates) {
-  const account = value.match(SERVICE_ACCOUNT_EMAIL)?.[1];
-  if (account) return ofType(candidates, ['google_service_account']).filter((c) => c.values.account_id === account).map((c) => c.address);
+  if (ACCOUNT_EMAIL.test(value)) return ofType(candidates, ['google_service_account']).filter((c) => matchesEmail(c, value) !== false).map((c) => c.address);
   const bucket = value.match(STORAGE_URL)?.[1];
   if (bucket) return ofType(candidates, ['google_storage_bucket']).filter((c) => c.values.name === bucket).map((c) => c.address);
-  const repository = value.match(DOCKER_REPOSITORY)?.[1];
-  if (repository) return ofType(candidates, ['google_artifact_registry_repository']).filter((c) => c.values.repository_id === repository).map((c) => c.address);
+  const [, project, repository] = value.match(DOCKER_REPOSITORY) ?? [];
+  if (repository) return ofType(candidates, ['google_artifact_registry_repository']).filter((c) => c.values.repository_id === repository && inProject(c, project)).map((c) => c.address);
   const [, collection, name] = value.match(PATH_END) ?? [];
-  return collection && Object.hasOwn(COLLECTIONS, collection) ? named(ofType(candidates, COLLECTIONS[collection]), name) : [];
+  if (!collection || !Object.hasOwn(COLLECTIONS, collection)) return [];
+  return named(ofType(candidates, COLLECTIONS[collection]).filter((c) => inProject(c, projectOfPath(value))), name);
 }
+
+/** 値が ID、URL、メールアドレスそのものである相手 */
+const exactTargets = (value, candidates) => candidates.filter((c) => [c.values.id, c.values.self_link, c.values.email, c.values.member].includes(value)).map((c) => c.address);
+
+const isSource = (r) => isSupportedType(r.type);
 
 // 属性 → 名前で指す相手の種類。ブロックの中に書く属性は、ブロックの名前で引く
 const BY_NAME = Object.freeze([
@@ -71,15 +77,18 @@ const BY_NAME = Object.freeze([
 /** 種類の絞り込みの要らない、値だけで決まる文字列を解決する */
 const withUniqueValues = (index) =>
   withLiteralRefs(index, {
+    isSource,
     isCandidate: (r) => isNodeResource(r) || Object.values(COLLECTIONS).flat().includes(r.type),
     nameAttrs: {},
     targetsOfValue,
+    exactTargets,
   });
 
 /** 属性ごとに相手の種類を絞って、名前で書かれた文字列を解決する */
 function withNames(index, [attr, types]) {
   const nameAttrs = Object.fromEntries([...new Set([...index.values()].map((r) => r.type))].map((type) => [type, [attr]]));
   return withLiteralRefs(index, {
+    isSource,
     isCandidate: (r) => types.includes(r.type),
     nameAttrs,
     targetsOfValue: (value, candidates, byName) => (byName ? named(candidates, value) : []),

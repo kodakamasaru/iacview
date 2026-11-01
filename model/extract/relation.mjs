@@ -3,8 +3,9 @@
 // 抽出の時点で推定したもの（plan では値が未確定で、ソースの文字列から読んだ）の規則の名前
 export const EXTRACT_RULES = Object.freeze({
   policyInSource: 'policy-in-source', // ポリシーの Resource をソースの文字列から読んだ
-  targetInSource: 'target-in-source', // 呼び出し先（Scheduler の input、Step Functions の定義）をソースの文字列から読んだ
+  targetInSource: 'target-in-source', // 呼び出し先（ジョブの入力、ワークフローの定義）をソースの文字列から読んだ
   keyNameInAddress: 'key-name-in-address', // 値で決まらず、参照先のインスタンスをキー名の一致で絞った
+  nameWithoutOwner: 'name-without-owner', // 名前は一致したが、所属や種類までは読めない
 });
 
 export function relation({ type, from, to, basis = 'declared', rule = null, detail = {}, evidence = [], key = '' }) {

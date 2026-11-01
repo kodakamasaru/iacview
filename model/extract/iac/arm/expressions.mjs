@@ -48,6 +48,40 @@ const refsOf = (value) => {
 const containsOpen = (value) => isOpen(value) || (Array.isArray(value) ? value.some(containsOpen) : Boolean(value) && typeof value === 'object' && Object.values(value).some(containsOpen));
 const textOf = (value) => (isOpen(value) ? value.text : typeof value === 'string' ? value : JSON.stringify(value));
 
+// ---------- 上限 ----------
+
+// ARM の range の上限
+const MAX_RANGE = 10000;
+// 1 つのテンプレートの評価の回数と、1 つの値の大きさ（要素の数と文字数）の上限。超えた分は未確定にする
+const MAX_STEPS = 3000000;
+const MAX_VALUE_SIZE = 1000000;
+
+const sizes = new WeakMap();
+
+/** 値の大きさ。同じ配列を何度も含む値でも、中身を 1 回しか数えないので速い */
+function sizeOf(value) {
+  if (typeof value === 'string') return value.length;
+  if (isOpen(value)) return value.text.length;
+  if (value === null || typeof value !== 'object') return 1;
+  if (!sizes.has(value)) sizes.set(value, Object.values(value).reduce((total, item) => total + sizeOf(item), 1));
+  return sizes.get(value);
+}
+
+/** 評価を 1 回数える。超えたら、式を読めなかったものとして evaluateText まで戻す */
+function spend(ctx) {
+  if (!ctx.state) return;
+  ctx.state.steps += 1;
+  if (ctx.state.steps === MAX_STEPS + 1) ctx.state.notes.push('評価の上限超えのテンプレート');
+  if (ctx.state.steps > MAX_STEPS) throw new Error('評価の上限超え');
+}
+
+function overLimit(name, ctx) {
+  ctx.state?.notes.push(`上限超えの値: ${name}`);
+  return new Open(`${name}()`);
+}
+
+const limited = (value, name, ctx) => (sizeOf(value) <= MAX_VALUE_SIZE ? value : overLimit(name, ctx));
+
 // ---------- 構文 ----------
 
 const TOKEN = /\s*(?:'((?:[^']|'')*)'|(-?\d+(?![\w.]))|([A-Za-z_$][\w$]*)|([()[\],.]))/y;
@@ -242,7 +276,7 @@ const FUNCTIONS = Object.freeze({
   first: shallow('first', (v) => v[0]),
   last: shallow('last', (v) => v.at(-1)),
   contains: pure('contains', (v, x) => (typeof v === 'string' ? lower(v).includes(lower(x)) : Array.isArray(v) ? v.some((y) => looseEquals(y, x)) : Object.keys(v).some((k) => lower(k) === lower(x)))),
-  range: pure('range', (from, count) => Array.from({ length: count }, (_, i) => from + i)),
+  range: (args, ctx) => (args[1] > MAX_RANGE ? overLimit('range', ctx) : pure('range', (from, count) => Array.from({ length: count }, (_, i) => from + i))(args)),
   take: shallow('take', (v, n) => v.slice(0, n)),
   skip: shallow('skip', (v, n) => v.slice(n)),
   union: shallow('union', (...args) => (Array.isArray(args[0]) ? [...new Set(args.flat())] : Object.assign({}, ...args))),
@@ -304,6 +338,7 @@ const FUNCTIONS = Object.freeze({
 });
 
 function evaluateNode(node, ctx) {
+  spend(ctx);
   if (node.kind === 'literal') return node.value;
   if (node.kind === 'member') return member(evaluateNode(node.of, ctx), evaluateNode(node.key, ctx));
   const name = lower(node.name);
@@ -314,7 +349,7 @@ function evaluateNode(node, ctx) {
   if (name.startsWith('list')) return new Open(`${node.name}(${args.map(textOf).join(',')})`.replaceAll('/', '|'), [...new Set(args.flatMap(refsOf))]);
   const fn = FUNCTIONS[name];
   if (!fn) return new Open(`${node.name}(${args.map(textOf).join(',')})`.replaceAll('/', '|'), [...new Set(args.flatMap(refsOf))]);
-  return fn(args, ctx);
+  return limited(fn(args, ctx), node.name, ctx);
 }
 
 /** 式の文字列か。[[ で始まるものは式ではなく、[ で始まる文字列 */

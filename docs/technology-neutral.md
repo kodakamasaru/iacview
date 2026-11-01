@@ -93,7 +93,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | 個別のリソース | カスタムロール | リソース | `listed` |
 | plan の中に見つからない | どれでも | `preset:<ロール>` | `unknown` |
 
-`condition` の付いた権限の範囲は `unknown`。カスタムロールの権限は `storage:objects.get` の形にする。plan の外の主体は `principal:<member>` から出す。
+`condition` の付いた権限の範囲は `unknown`。カスタムロールの権限は `storage:objects.get` の形にする。plan の外の主体は `principal:<member>` から出す。メールアドレスとパスはプロジェクトまで比べ、アカウントのプロジェクトが読めなければ `basis: 'inferred'`。
 
 **公開:**
 
@@ -122,10 +122,10 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 |---|---|---|---|
 | `role: network`、`subnet`、`in-network`、`in-subnet` | VPC、サブネット | `azurerm_virtual_network`、`azurerm_subnet`。VM は NIC を経由する | そのまま使える |
 | `role: identity`、`runs-as` | IAM ロール | ユーザー割り当て ID と `identity` ブロック。システム割り当て ID はリソースとして書かれないので、本体ごとに実体を足す（`<本体>.identity`） | そのまま使える |
-| `grant` | ロールに付けたポリシー、管理ポリシー | `azurerm_role_assignment`。`scope` をリソースに解決する。サブスクリプションと管理グループは `preset:`、リソースグループは中のリソースに広げて `pattern`、読めない範囲は `unknown` | そのまま使える |
+| `grant` | ロールに付けたポリシー、管理ポリシー | `azurerm_role_assignment`。`scope` をリソースに解決する。サブスクリプションと管理グループは `preset:`、リソースグループは中のリソースに広げて `pattern`、読めない範囲は `unknown`。文字列の ID は名前、リソースグループ、種類まで比べ、種類が 1 つに決まらなければ `basis: 'inferred'` | そのまま使える |
 | `grant.detail.scope` | `AdministratorAccess` だけ `all` | `Owner` と `Contributor` は `all`、ほかの組み込みロールは `unknown`。独自ロールは `permissions` の操作から決める | そのまま使える |
 | `in-firewall`、`firewall-allow` | SG | NSG と ASG。NIC とサブネットの両方の関連付けを読む。`Internet`・`*`・`0.0.0.0/0` は同じ CIDR にそろえ、優先度の高い拒否に覆われた許可は出さない | 使える。拒否は事実にせず、抽出器で解決する |
-| `exposure`、`internet-access` | 経路 + SG + アドレス | 公開 IP + NIC とサブネットの NSG。PaaS は `public_network_access`、既定の拒否、データベースのファイアウォール規則。NSG が無ければ全ポートが通る | そのまま使える |
+| `exposure`、`internet-access` | 経路 + SG + アドレス | 公開 IP + NIC とサブネットの NSG。PaaS は `public_network_access`、既定の拒否、データベースのファイアウォール規則。NSG が無ければ全ポートが通る。NSG とファイアウォールの規則の値が未確定、入口の公開 IP が plan の外なら `unknown` | そのまま使える |
 | `route-table`、`route` | サブネットごとの表 | 既定の経路は plan に現れない | 使わない。無ければ `Subnet` と表示する |
 | `role: internet-gateway` | IGW | リソースが無い | 使わない。線は `Internet` から直接引く |
 
@@ -185,6 +185,10 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `allowBlobPublicAccess` | 許可しない。REST API の説明どおりで、Terraform の既定（許可）とは逆 |
 | コンテナグループの `ipAddress` | 公開 IP なし。Terraform の既定（Public）とは逆 |
 
+**上限:** `copy` は ARM の 800 件、`range` は 10000 件。リソースの総数は 4000 件、評価は 300 万回、1 つの値の大きさは 100 万まで。超えた分と、自分を呼ぶ関数は `meta.unreadModules` に残し、値は未確定にする。
+
+**機密の値:** 属性の名前で伏せる（`resources.mjs` の `SENSITIVE_ATTR`）。azurerm 5.12 の schema の sensitive の属性と照らした。ブロックの中はすべて伏せる。`value`、`key`、`data` のように名前だけでは決まらない属性は、種類かブロックで決まるものだけを伏せる。
+
 **読めないもの:**
 
 - 値: `resourceGroup().location`、既定値の無い `parameters`、`@secure()` の値、`uniqueString`、`guid` は未確定。パラメータの既定値は定数として読む
@@ -211,12 +215,12 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 抽出器の内側の形は `terraform show -json` の部分集合にそろえる。`type` は Terraform の種類名を共通の語彙として使い、属性名も Terraform にそろえる。Terraform 以外の入口は `extract/iac/intermediate.mjs` で組み立てて渡す。こうすると、同じ実体が IaC によらず同じ事実になる。
 
-複数のスタックは `mergeStacks` がモジュールとして 1 つにまとめる。スタックをまたぐ参照は、次の順で解決する。
+複数のスタックは `mergeStacks` がモジュールとして 1 つにまとめ、リソースに `stack` を付ける。スタックをまたぐ参照は、次の順で解決する。
 
 1. スタックの `inputs`（呼び出しの式）に書かれた参照をたどる。値によらず解決できる
-2. 適用済みの ID（`vpc-0abc...`）と ARN の、文字列の一致。リストは要素ごとに比べる
+2. 適用済みの ID（`vpc-0abc...`）、ARN、GCP の URL とメールアドレスの、文字列の完全一致。リストは要素ごとに比べる
 
-どちらでも解決できなければ線は出ず、`exposure` は `unknown` になる。
+どちらでも解決できなければ線は出ず、`exposure` は `unknown` になる。名前の文字列はスタックの中でだけ解決する。dev と prod に同じ名前のロールがあっても、別の実体。
 
 ## 入口: Terraform の仲間
 
@@ -265,6 +269,8 @@ OpenTofu、Terragrunt、CDK for Terraform の出力は、どれも `terraform sh
 表（`extract/iac/pulumi/tables/`）は `scripts/pulumi-tables.mjs` が、プロバイダの `get-mapping`、`get-schema`、`bridge-metadata.json` から生成する（いずれも Apache-2.0）。pulumi-aws 7.52.1、pulumi-gcp 10.2.0、pulumi-azure 6.40.2。
 
 `model/fixtures/pulumi/` は実際の出力。`base` は `style/base` と同じ構成で、Terraform と同じ指摘と公開の状態になることをテストで固定している。適用前の preview は、ポリシーの値が未確定で読めるソースも無いので、ソースを読まない Terraform の plan と同じ結果になる。
+
+Pulumi が古い名前を残すために作った `<種類>_legacy`（`BucketAclV2` など）は Terraform に無いので、生成のときに本来の種類にそろえる。
 
 **未対応:** `aws-native:*`、`azure-native:*` は `translate.mjs` に変換が無く、未対応の件数として残る。invoke（`getPolicyDocument` など）は状態に残らないので、結果の値だけが読める。
 

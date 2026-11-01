@@ -3,6 +3,11 @@
 // 種類や属性の意味は知らない。式の評価はここで終え、後の段は Open と定数だけを見る。dependsOn は順番の指定なので読まない。
 import { evaluateText, isOpen, Open, Ref, Reference } from './expressions.mjs';
 
+// ARM の copy の上限
+const MAX_COPIES = 800;
+// 展開するリソースの上限。ネストしたデプロイを含む全体で、1 つのテンプレートの上限 800 の数倍
+const MAX_INSTANCES = 4000;
+
 const DEPLOYMENT = 'Microsoft.Resources/deployments';
 const GROUP = 'Microsoft.Resources/resourceGroups';
 // リソースグループを指定しないデプロイの、デプロイ先の名前。テンプレートからは読めない
@@ -45,8 +50,16 @@ function variablesOf(template) {
   return [...Object.entries(named), ...copied];
 }
 
-function copied({ name, count, input }, ctx) {
+/** copy の件数。読めても上限の外なら、読めない件数と同じにする */
+function copyCount(count, name, ctx) {
   const total = evaluate(count, ctx);
+  if (Number.isInteger(total) && total >= 0 && total <= MAX_COPIES) return total;
+  ctx.state.notes.push(`件数の読めない copy: ${name}`);
+  return isOpen(total) ? total : new Open(`copy(${name})`);
+}
+
+function copied({ name, count, input }, ctx) {
+  const total = copyCount(count, name, ctx);
   if (isOpen(total)) return new Open(`copy(${name})`, total.refs);
   return Array.from({ length: total }, (_, i) => evaluate(input, { ...ctx, copies: { ...ctx.copies, [name]: i } }));
 }
@@ -96,6 +109,9 @@ function scopeOfDeclared(raw, ctx) {
 function expand({ symbol, raw }, ctx, parent = null) {
   const type = parent && !raw.type.startsWith('Microsoft.') ? `${parent.type}/${raw.type}` : raw.type;
   const instances = (index) => {
+    ctx.state.expanded += 1;
+    if (ctx.state.expanded === MAX_INSTANCES + 1) ctx.state.notes.push(`上限超えのリソース: ${raw.type} 以降`);
+    if (ctx.state.expanded > MAX_INSTANCES) return [];
     const local = index === null ? ctx : { ...ctx, copies: { ...ctx.copies, '': index, ...(raw.copy?.name ? { [raw.copy.name]: index } : {}) } };
     const name = evaluate(raw.name, local);
     const names = [...(parent?.names ?? []), ...namesOf(name)];
@@ -103,11 +119,8 @@ function expand({ symbol, raw }, ctx, parent = null) {
     return [item, ...(raw.resources ?? []).flatMap((child) => expand({ symbol: '', raw: child }, local, item))];
   };
   if (!raw.copy) return instances(null);
-  const count = evaluate(raw.copy.count, ctx);
-  if (isOpen(count)) {
-    ctx.state.notes.push(`件数の読めない copy: ${raw.copy.name ?? raw.type}`);
-    return instances(new Open(`copyIndex(${raw.copy.name ?? ''})`));
-  }
+  const count = copyCount(raw.copy.count, raw.copy.name ?? raw.type, ctx);
+  if (isOpen(count)) return instances(new Open(`copyIndex(${raw.copy.name ?? ''})`));
   return Array.from({ length: count }, (_, i) => instances(i)).flat();
 }
 
@@ -211,10 +224,20 @@ function contextOf(template, { scope, passed, state }) {
       };
     },
     userFunction(name, args) {
-      const fn = functions.get(name.toLowerCase());
+      const key = name.toLowerCase();
+      const fn = functions.get(key);
       if (!fn) return new Open(`${name}()`);
+      if (state.calling.includes(key)) {
+        state.notes.push(`自分を呼ぶ関数: ${name}`);
+        return new Open(`${name}()`);
+      }
       const bound = Object.fromEntries((fn.parameters ?? []).map((p, i) => [p.name.toLowerCase(), args[i]]));
-      return evaluate(fn.output.value, { ...ctx, parameter: (p) => bound[String(p).toLowerCase()] });
+      state.calling.push(key);
+      try {
+        return evaluate(fn.output.value, { ...ctx, parameter: (p) => bound[String(p).toLowerCase()] });
+      } finally {
+        state.calling.pop();
+      }
     },
   };
   const functions = new Map(userFunctions(template));
@@ -243,7 +266,7 @@ function deploy(template, ctx) {
  * @returns {{ instances: object[], notes: string[] }} notes は読めなかった箇所
  */
 export function readTemplate(doc) {
-  const state = { instances: [], notes: [], deployments: new Map(), groups: new Map() };
+  const state = { instances: [], notes: [], deployments: new Map(), groups: new Map(), calling: [], expanded: 0, steps: 0 };
   deploy(doc, contextOf(doc, { scope: scopeOfSchema(doc, ''), state }));
-  return state;
+  return { ...state, notes: [...new Set(state.notes)] };
 }

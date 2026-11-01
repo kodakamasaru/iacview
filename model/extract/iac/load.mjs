@@ -53,7 +53,7 @@ function mergeScanned(stacks) {
 
 /**
  * 複数のスタックを 1 つの中間形にまとめる。各スタックはモジュール（module.<name>）として入れる。
- * スタックをまたぐ参照は、inputs に書かれていればそれをたどり、無ければ ID や ARN の文字列の一致で解決される
+ * スタックをまたぐ参照は、inputs に書かれていればそれをたどり、無ければ ID や ARN の文字列の完全一致で解決される。名前では解決しない
  * @param {Array<{ name: string, plan: object, sources?: object, inputs?: Record<string, object>, unreadModules?: string[] }>} stacks
  *   inputs はスタックの変数に渡す式（module.<name>.<output> で別のスタックを指す）
  */
@@ -64,7 +64,7 @@ export function mergeStacks(stacks) {
   }
   const invalid = stacks.map((s) => s.name).find((name, i, names) => !/^[\w-]+$/.test(name) || names.indexOf(name) !== i);
   if (invalid !== undefined) throw new Error(`スタックの名前が重複または不正: ${invalid}`);
-  const prefixed = (name, r) => ({ ...r, address: nested(name, r.address), module_address: nested(name, r.module_address) });
+  const prefixed = (name, r) => ({ ...r, stack: name, address: nested(name, r.address), module_address: nested(name, r.module_address) });
   const prefixModule = (name, mod) => ({
     ...mod,
     address: nested(name, mod?.address),

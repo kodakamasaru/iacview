@@ -2,7 +2,7 @@
 // VM は「外部アドレスがある」かつ「サブネットと NIC の両方の NSG が許可している」ときに届く。NSG が付いていなければ全ポートが通る。
 // PaaS は public_network_access と既定の拒否、データベースはファイアウォールの規則で読む。
 // どれかが読めなければ unknown にする。良し悪しは決めない（evaluate/ が決める）。
-import { allRefsOf, referencing, refsOfType, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
+import { allRefsOf, referencing, refsOfType, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
 import { nicsOf, normalizeNsgRules, nsgLevels, subnetsOf, unreadNsgs } from './network.mjs';
 
 const PUBLIC_IP = 'azurerm_public_ip';
@@ -48,7 +48,8 @@ function nicAddress(nic, index) {
   if (hasPublicIpRef(nic, index)) return true;
   const configs = nic.values.ip_configuration ?? [];
   if (configs.some((c) => typeof c.public_ip_address_id === 'string')) return true;
-  return (nic.unknown.ip_configuration ?? []).some?.((c) => c?.public_ip_address_id === true) ? null : false;
+  const unknown = nic.unknown.ip_configuration ?? [];
+  return unknown === true || unknown.some((c) => c?.public_ip_address_id === true) ? null : false;
 }
 
 /** NAT Gateway の公開 IP は別のリソースで関連付ける */
@@ -177,22 +178,32 @@ function webAppAccess(r, index) {
 const WIDE_START = '0.0.0.0';
 const WIDE_END = '255.255.255.255';
 
-/** 全アドレスを許可するファイアウォールの規則か。0.0.0.0 だけの規則は Azure 内のサービスの許可で、インターネットは含まない */
-const isWideRule = (rule) => (rule.values.start_ip_address ?? rule.values.start_ip) === WIDE_START && (rule.values.end_ip_address ?? rule.values.end_ip) === WIDE_END;
+/** 範囲の端の値が expected か。true / false / null（読めない） */
+function boundIs(rule, attrs, expected) {
+  const value = attrs.map((attr) => valueAt(rule, attr)).find((v) => v != null);
+  return value === UNKNOWN ? null : value === expected;
+}
 
-/** ファイアウォールの規則の親の書き方は、ID の参照か、名前の文字列 */
+/** 全アドレスを許可するファイアウォールの規則か。true / false / null（読めない）。0.0.0.0 だけの規則は Azure 内のサービスの許可で、インターネットは含まない */
+const isWideRule = (rule) => allOf([boundIs(rule, ['start_ip_address', 'start_ip'], WIDE_START), boundIs(rule, ['end_ip_address', 'end_ip'], WIDE_END)]);
+
+/** ファイアウォールの規則の親の書き方は、ID の参照か、名前の文字列。名前はスタックとリソースグループの中でだけ一意 */
 function rulesOf(r, index, type, nameAttr) {
-  const byName = nameAttr ? resourcesOfType(index, type).filter((rule) => rule.values[nameAttr] === r.values.name) : [];
+  const sameGroup = (rule) => sameStack(rule, r) && rule.values.resource_group_name === r.values.resource_group_name;
+  const byName = nameAttr ? resourcesOfType(index, type).filter((rule) => rule.values[nameAttr] === r.values.name && sameGroup(rule)) : [];
   return [...new Map([...referencing(index, r.address, type), ...byName].map((rule) => [rule.address, rule])).values()];
 }
 
 /** 既定で閉じていて、規則で開ける種類 */
 function firewallRuleAccess(type, nameAttr) {
   return (r, index) => {
-    if (publicAccessFlag(r) === false) return closed();
+    const access = publicAccessFlag(r);
+    if (access === false) return closed();
     if (r.values.delegated_subnet_id != null || r.unknown.delegated_subnet_id === true) return closed();
-    const wide = rulesOf(r, index, type, nameAttr).find(isWideRule);
-    return wide ? opened(r, 'policy', 'ファイアウォール規則の全開放', { address: wide.address }) : closed();
+    const rules = rulesOf(r, index, type, nameAttr);
+    const wide = rules.find((rule) => isWideRule(rule) === true);
+    if (!wide) return closed(rules.some((rule) => isWideRule(rule) === null) ? 'unknown' : 'private');
+    return access === null ? closed('unknown') : opened(r, 'policy', 'ファイアウォール規則の全開放', { address: wide.address });
   };
 }
 
@@ -202,7 +213,9 @@ function redisAccess(r, index) {
   const network = serviceAccess(r, index);
   if (network.state !== 'public') return network;
   const rules = rulesOf(r, index, 'azurerm_redis_firewall_rule', 'redis_cache_name');
-  return !rules.length || rules.some(isWideRule) ? network : closed();
+  if (!rules.length) return network;
+  const wide = anyOf(rules.map(isWideRule));
+  return wide === null ? closed('unknown') : wide ? network : closed();
 }
 
 function cosmosAccess(r, index) {
@@ -246,9 +259,30 @@ function containerGroupAccess(r) {
   return { state: 'public', accesses: [{ target: r.address, via: ports.length ? 'network' : 'endpoint', ports, basis: 'declared', evidence: [{ text: '公開 IP', address: r.address }] }] };
 }
 
-/** 入口の種類。外部アドレスの参照があれば届く。無ければ内部向け */
+// 外部アドレスを指す属性と、それを持つブロック
+const PUBLIC_IP_ATTRS = new Set(['public_ip_address_id', 'public_ip_prefix_id']);
+const FRONTEND_BLOCKS = ['frontend_ip_configuration', 'ip_configuration'];
+
+/** 値か式の木の中で、外部アドレスの属性に書かれたもの。prefix は書かなくても未確定になるので、未確定の印は見ない */
+function publicIpsWritten(tree) {
+  if (Array.isArray(tree)) return tree.flatMap(publicIpsWritten);
+  if (tree == null || typeof tree !== 'object') return [];
+  return Object.entries(tree).flatMap(([key, value]) => (PUBLIC_IP_ATTRS.has(key) ? [value] : publicIpsWritten(value)));
+}
+
+const isWrittenExpr = (expr) => 'references' in (expr ?? {}) || Boolean(expr?.constant_value);
+
+/** plan の中の外部アドレスの ID か。ID は大文字と小文字を区別しない */
+function isPlannedPublicIp(text, index) {
+  return [PUBLIC_IP, PUBLIC_IP_PREFIX].flatMap((type) => resourcesOfType(index, type)).some((ip) => String(ip.values.id).toLowerCase() === text.toLowerCase());
+}
+
+/** 入口の種類。plan の中の外部アドレスを指していれば届く。書かれていなければ内部向け。plan の外の ID や読めない値は、どちらとも言えない */
 function frontendAccess(r, index) {
-  return hasPublicIpRef(r, index) ? opened(r, 'endpoint', '公開 IP', { basis: 'resolved' }) : closed();
+  const texts = publicIpsWritten(r.values).filter((v) => typeof v === 'string' && v !== '');
+  if (hasPublicIpRef(r, index) || texts.some((text) => isPlannedPublicIp(text, index))) return opened(r, 'endpoint', '公開 IP', { basis: 'resolved' });
+  const unread = FRONTEND_BLOCKS.some((block) => r.unknown[block] === true) || publicIpsWritten(r.expressions).some(isWrittenExpr);
+  return closed(texts.length || unread ? 'unknown' : 'private');
 }
 
 const alwaysPublic = (r) => opened(r, 'endpoint', '公開エンドポイント', { basis: 'resolved' });

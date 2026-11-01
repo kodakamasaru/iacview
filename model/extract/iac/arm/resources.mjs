@@ -12,7 +12,10 @@ const ROLE_DEFINITION = 'Microsoft.Authorization/roleDefinitions';
 const GUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 // 文字列の ID の、プロバイダより後ろ
 const RESOURCE_ID = /\/providers\/([\w.]+)\/([^|]+)$/;
-const SENSITIVE_ATTR = /password|secret|private_key/;
+// 値を伏せる属性。azurerm の schema の sensitive の名前に合わせる。ブロックならその中のすべて
+const SENSITIVE_ATTR = /password|passphrase|secret|private_key|(?<!public|shard|ssh|reuse)_key$|(?:^|_)token|connection_string|sas_|signature|credential|secure_value|secure_environment|sensitive_environment|protected_settings|custom_data|kube_config|base64|pfx|(?:^|_)certificate(?:$|_pem|_content)|script_content|magic_code|auth_code|trigger_url|custom_keys|trusted_ca|root_ca/;
+// 属性の名前が value だけで、種類で秘密と決まるもの
+const SENSITIVE_VALUE_TYPES = new Set(['azurerm_key_vault_secret', 'azurerm_api_management_named_value']);
 
 const safeName = (text) => text.replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'resource';
 const lastName = ({ name, names }) => (isOpen(name) ? name : names.at(-1));
@@ -279,22 +282,24 @@ const isBlock = (value) => value !== null && typeof value === 'object' && !Array
 /** 属性の木を plan の values / expressions / after_unknown に分ける */
 function splitter(addressesOf, addressOf, self) {
   const references = (open) => ({ references: addressesOf(open).filter((d) => d !== self).map((d) => `${addressOf(d)}.id`) });
+  const isSensitive = (attr) => SENSITIVE_ATTR.test(attr) || (attr === 'value' && SENSITIVE_VALUE_TYPES.has(self.type));
 
-  function splitValue(value, attr) {
+  /** hidden は秘密の属性の中か */
+  function splitValue(value, attr, hidden = false) {
     if (value instanceof Named) return { value: value.value, expr: references(value), unknown: false };
     if (isOpen(value)) return { expr: references(value), unknown: true };
     if (Array.isArray(value)) {
-      const items = value.map((item) => splitValue(item, attr));
+      const items = value.map((item) => splitValue(item, attr, hidden));
       if (value.length && value.every(isBlock)) return { value: items.map((i) => i.value), expr: items.map((i) => i.expr), unknown: items.map((i) => i.unknown) };
       const refs = items.flatMap((i) => i.expr.references ?? []);
       return { value: items.map((i) => i.value ?? null), expr: refs.length ? { references: refs } : { constant_value: value }, unknown: items.map((i) => i.unknown) };
     }
     if (isBlock(value)) {
-      const parts = Object.entries(value).filter(([, v]) => v !== undefined).map(([k, v]) => [k, splitValue(v, k)]);
+      const parts = Object.entries(value).filter(([, v]) => v !== undefined).map(([k, v]) => [k, splitValue(v, k, hidden || isSensitive(k))]);
       const merged = (pick) => Object.fromEntries(parts.flatMap(([k, part]) => (pick(part) === undefined ? [] : [[k, pick(part)]])));
       return { value: merged((p) => p.value), expr: merged((p) => p.expr), unknown: merged((p) => p.unknown || undefined) };
     }
-    if (SENSITIVE_ATTR.test(attr ?? '')) return { value: '(sensitive)', expr: {}, unknown: false };
+    if (hidden && typeof value === 'string') return { value: '(sensitive)', expr: {}, unknown: false };
     return { value, expr: { constant_value: value }, unknown: false };
   }
   return splitValue;

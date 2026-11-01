@@ -1,6 +1,6 @@
 // 抽出（Azure）: 中間形を Azure の実体として解釈し、正本の関係を作る。形は clouds.mjs の説明どおり。
 import { resourcesOfType } from '../plan.mjs';
-import { relation } from '../relation.mjs';
+import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { referenceFlows, tableFlows } from '../links.mjs';
 import { CONNECTIONS } from './services.mjs';
 import { displayName, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, readsType, roleOf } from './catalog.mjs';
@@ -44,12 +44,13 @@ function firewallRelations(index) {
 
 function permissionRelations(index, nodes) {
   const bindings = identityBindings(nodes, index).map((b) => relation({ type: 'runs-as', from: b.compute, to: b.identity, detail: { as: b.as }, evidence: [{ text: b.as, address: b.compute }] }));
-  const grants = roleGrants(index).map(({ principal, target, address, scope, actions, services, access, known }) =>
+  const grants = roleGrants(index).map(({ principal, target, address, scope, actions, services, access, known, inferred }) =>
     relation({
       type: 'grant',
       from: principal,
       to: target,
-      basis: 'resolved',
+      basis: inferred ? 'inferred' : 'resolved',
+      ...(inferred ? { rule: EXTRACT_RULES.nameWithoutOwner } : {}),
       detail: { scope, actions, services, ...(access ? { access } : {}), ...(known !== undefined ? { known } : {}) },
       evidence: [{ text: '役割の割り当て', address }],
       key: address,

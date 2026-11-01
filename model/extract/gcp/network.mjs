@@ -1,11 +1,11 @@
 // 抽出（ネットワーク、GCP）: 置き場所と、ファイアウォールの読み解き。
 // ファイアウォールはリソースを直接指さず、タグかサービスアカウントで当たる先を決める。
 // どちらも書かれていなければ、ネットワークのすべてのインスタンスが対象になる。
-import { allRefsOf, refsOf, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
+import { allRefsOf, refsOf, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
 import { relation } from '../relation.mjs';
 import { rowOf } from './catalog.mjs';
 import { accountEmailsOf, serviceAccountsOf, shapesOf } from './iam.mjs';
-import { anyUnknown } from './values.mjs';
+import { anyUnknown, matchesEmail } from './values.mjs';
 
 const NETWORK = 'google_compute_network';
 const SUBNET = 'google_compute_subnetwork';
@@ -52,14 +52,14 @@ function portsOf(blocks) {
 /** 文字列の並びと、そこに書かれた参照 */
 const accountsIn = (r, attr, index) => allRefsOf(r.expressions[attr], index).filter((a) => index.get(a).type === 'google_service_account');
 
-/** サービスアカウントのメールの値を、plan の中のサービスアカウントに突き合わせる */
-function accountsByEmail(values, index) {
-  const names = (values ?? []).filter((v) => typeof v === 'string').map((v) => v.split('@')[0]);
-  return resourcesOfType(index, 'google_service_account').filter((s) => names.includes(s.values.account_id)).map((s) => s.address);
+/** サービスアカウントのメールの値を、同じスタックのサービスアカウントに突き合わせる。プロジェクトが違えば別の実体 */
+function accountsByEmail(values, index, from) {
+  const emails = (values ?? []).filter((v) => typeof v === 'string');
+  return resourcesOfType(index, 'google_service_account').filter((s) => sameStack(s, from) && emails.some((email) => matchesEmail(s, email) !== false)).map((s) => s.address);
 }
 
 function ruleOf(r, index) {
-  const account = (attr) => [...new Set([...accountsIn(r, attr, index), ...accountsByEmail(r.values[attr], index)])];
+  const account = (attr) => [...new Set([...accountsIn(r, attr, index), ...accountsByEmail(r.values[attr], index, r)])];
   const network = managedRefs(r.expressions.network, index, NETWORK)[0];
   // 参照で書いたサービスアカウントは、値が未確定でも読める
   const unread = (attr) => anyUnknown(r.unknown?.[attr]) && !accountsIn(r, attr, index).length;
