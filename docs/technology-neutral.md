@@ -114,6 +114,64 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `extract/clouds.mjs` | 種類の頭でクラウドを選ぶ |
 | `extract/links.mjs` | 読み方を個別に持たない種類の、既定の読み方 |
 
+## 入口: ARM と Bicep
+
+`extract/iac/arm/` が ARM テンプレートの JSON を中間形にする。`$schema` が `deploymentTemplate.json` で終わるものを読む（リソースグループ、サブスクリプション、管理グループ、テナント）。
+
+`.bicep` は `bicep build main.bicep --outfile main.json` の出力を読む。`.bicep` を渡すと手順を示すエラーにする。子プロセスを実行しないのは、plan を読むのと同じ形にそろえ、CLI とレジストリの module の解決を入口の依存にしないため。
+
+| 場所 | 持つもの |
+|---|---|
+| `expressions.mjs` | 式の解釈。確定する値は定数、読めない値は `Open`。`resourceId` は `Ref`、`reference` は参照先を持つ |
+| `template.mjs` | 配列とシンボリック名の `resources`、子リソース、`copy`、ネストしたデプロイ。種類の意味は知らない |
+| `types.mjs` | ARM の種類 → Terraform の種類。`kind` や属性で分かれるものは関数 |
+| `attributes.mjs` | 属性の読み替え。既定は camelCase → snake_case で、合わないものだけ表に書く |
+| `resources.mjs` | 分解と、ID からアドレスへの解決 |
+| `roles.mjs` | 組み込みロールの GUID → 名前。Microsoft の built-in-roles の全件 |
+
+**分解:** ARM で本体に書かれ、Terraform で別のリソースになるものは、Terraform と同じリソースにする。本体に書いても子リソースで書いても、同じ事実になる。
+
+| ARM | 中間形 |
+|---|---|
+| VNet の `subnets` | `azurerm_subnet` |
+| NSG の `securityRules` | `azurerm_network_security_rule` |
+| ロードバランサーの `backendAddressPools` | `azurerm_lb_backend_address_pool` |
+| サブネットの `networkSecurityGroup`、`natGateway`、`routeTable` | それぞれの関連付け |
+| NIC の `networkSecurityGroup`、プール、ASG | それぞれの関連付け |
+| NAT Gateway の `publicIpAddresses` | 関連付け |
+| AKS の 2 つ目以降の `agentPoolProfiles` | `azurerm_kubernetes_cluster_node_pool` |
+| `Microsoft.Web/sites/config` | 本体の `site_config` と `app_settings` |
+
+**既定値の違い:** ARM には provider の既定値が入らない。
+
+| 属性 | 書かれていないときの扱い |
+|---|---|
+| `publicNetworkAccess` | schema に公開の属性がある種類は開いている。azurerm 5.12 の schema で種類を確かめた |
+| `allowBlobPublicAccess` | 許可しない。REST API の説明どおりで、Terraform の既定（許可）とは逆 |
+| コンテナグループの `ipAddress` | 公開 IP なし。Terraform の既定（Public）とは逆 |
+
+**読めないもの:**
+
+- 値: `resourceGroup().location`、既定値の無い `parameters`、`@secure()` の値、`uniqueString`、`guid` は未確定。パラメータの既定値は定数として読む
+- 名前が式のリソース: 同じ式の ID で指せる。値は未確定で、表示は読める部分だけ
+- リソースグループの名前: 指定の無いデプロイでは読めないので、デプロイ先を 1 つの実体にする
+- テンプレートの外の実体: Terraform のデータソースと同じ形で残す
+- 件数の読めない `copy`、条件の読めないリソース、`templateLink`: `meta.unreadModules` に残す
+- 表に無い種類: `arm_` を付けて残し、`meta.unsupported` の `arm` の件数に出す
+- `dependsOn`: 順番の指定なので配線にしない
+
+**確認:** `model/fixtures/arm/` の `.bicep` を CLI 0.48.1 で build した実出力を置いた。`main.json` と `modular/main.json` は `model/fixtures/azure/main.tf` と同じ構成で、Terraform の plan と指摘・公開の状態・実体が一致する（`extract/iac/arm/arm.test.mjs`）。`paas.json` は既定値と PaaS の読み方を確かめる。実際の Azure にはデプロイしていない。
+
+**Terraform との差:** Bicep の `storage.name` は build で文字列になり、ARM に参照が残らない。`dependsOn` は読まないので、`app_settings` に名前で書いた線 1 本が出ない。
+
+**未対応:**
+
+- パラメータファイル（`*.parameters.json`、`.bicepparam`）
+- コメント付きの JSON
+- `templateLink` の外部テンプレート
+- VM の中に書いた NIC（`networkInterfaceConfigurations`）。VM の `exposure` は `unknown`
+- サブスクリプションの ID は読めないので、`account` は付かない
+
 ## 中間形
 
 抽出器の内側の形は `terraform show -json` の部分集合にそろえる。`type` は Terraform の種類名を共通の語彙として使い、属性名も Terraform にそろえる。Terraform 以外の入口は `extract/iac/intermediate.mjs` で組み立てて渡す。こうすると、同じ実体が IaC によらず同じ事実になる。

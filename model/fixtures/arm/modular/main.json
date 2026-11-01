@@ -1,0 +1,1002 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#",
+  "languageVersion": "2.0",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.48.1.52935",
+      "templateHash": "14682131064934385554"
+    }
+  },
+  "definitions": {
+    "placement": {
+      "type": "object",
+      "properties": {
+        "group": {
+          "type": "string"
+        },
+        "location": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "parameters": {
+    "naming": {
+      "$ref": "#/definitions/placement",
+      "defaultValue": {
+        "group": "demo-rg",
+        "location": "japaneast"
+      }
+    },
+    "adminPassword": {
+      "type": "securestring"
+    }
+  },
+  "variables": {
+    "contributor": "b24988ac-6180-42a0-ab88-20f7382dd24c"
+  },
+  "resources": {
+    "group": {
+      "type": "Microsoft.Resources/resourceGroups",
+      "apiVersion": "2024-03-01",
+      "name": "[parameters('naming').group]",
+      "location": "[parameters('naming').location]"
+    },
+    "publicContributor": {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "name": "[guid(subscription().id, 'public-vm', variables('contributor'))]",
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('contributor'))]",
+        "principalId": "[reference('compute').outputs.publicVmPrincipalId.value]"
+      },
+      "dependsOn": [
+        "compute"
+      ]
+    },
+    "network": {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "network",
+      "resourceGroup": "[parameters('naming').group]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.48.1.52935",
+              "templateHash": "16819218154021846789"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string",
+              "defaultValue": "[resourceGroup().location]"
+            }
+          },
+          "variables": {
+            "subnets": [
+              {
+                "name": "web",
+                "prefix": "10.0.1.0/24",
+                "delegated": false,
+                "nsg": true
+              },
+              {
+                "name": "app",
+                "prefix": "10.0.2.0/24",
+                "delegated": false,
+                "nsg": false
+              },
+              {
+                "name": "integration",
+                "prefix": "10.0.3.0/24",
+                "delegated": true,
+                "nsg": false
+              },
+              {
+                "name": "AzureBastionSubnet",
+                "prefix": "10.0.4.0/26",
+                "delegated": false,
+                "nsg": false
+              },
+              {
+                "name": "aks",
+                "prefix": "10.0.8.0/22",
+                "delegated": false,
+                "nsg": false
+              }
+            ]
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Network/networkSecurityGroups",
+              "apiVersion": "2024-05-01",
+              "name": "web-nsg",
+              "location": "[parameters('location')]",
+              "properties": {
+                "securityRules": [
+                  {
+                    "name": "ssh",
+                    "properties": {
+                      "priority": 100,
+                      "direction": "Inbound",
+                      "access": "Allow",
+                      "protocol": "Tcp",
+                      "sourcePortRange": "*",
+                      "destinationPortRange": "22",
+                      "sourceAddressPrefix": "Internet",
+                      "destinationAddressPrefix": "*"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "Microsoft.Network/networkSecurityGroups",
+              "apiVersion": "2024-05-01",
+              "name": "app-nsg",
+              "location": "[parameters('location')]",
+              "properties": {
+                "securityRules": [
+                  {
+                    "name": "deny-ssh",
+                    "properties": {
+                      "priority": 100,
+                      "direction": "Inbound",
+                      "access": "Deny",
+                      "protocol": "Tcp",
+                      "sourcePortRange": "*",
+                      "destinationPortRange": "22",
+                      "sourceAddressPrefix": "*",
+                      "destinationAddressPrefix": "*"
+                    }
+                  },
+                  {
+                    "name": "ssh",
+                    "properties": {
+                      "priority": 200,
+                      "direction": "Inbound",
+                      "access": "Allow",
+                      "protocol": "Tcp",
+                      "sourcePortRange": "*",
+                      "destinationPortRange": "22",
+                      "sourceAddressPrefix": "0.0.0.0/0",
+                      "destinationAddressPrefix": "*"
+                    }
+                  },
+                  {
+                    "name": "https",
+                    "properties": {
+                      "priority": 300,
+                      "direction": "Inbound",
+                      "access": "Allow",
+                      "protocol": "Tcp",
+                      "sourcePortRange": "*",
+                      "destinationPortRange": "443",
+                      "sourceAddressPrefix": "*",
+                      "destinationAddressPrefix": "*"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "Microsoft.Network/virtualNetworks",
+              "apiVersion": "2024-05-01",
+              "name": "demo-vnet",
+              "location": "[parameters('location')]",
+              "properties": {
+                "copy": [
+                  {
+                    "name": "subnets",
+                    "count": "[length(variables('subnets'))]",
+                    "input": {
+                      "name": "[variables('subnets')[copyIndex('subnets')].name]",
+                      "properties": {
+                        "addressPrefix": "[variables('subnets')[copyIndex('subnets')].prefix]",
+                        "networkSecurityGroup": "[if(variables('subnets')[copyIndex('subnets')].nsg, createObject('id', resourceId('Microsoft.Network/networkSecurityGroups', 'web-nsg')), null())]",
+                        "delegations": "[if(variables('subnets')[copyIndex('subnets')].delegated, createArray(createObject('name', 'web', 'properties', createObject('serviceName', 'Microsoft.Web/serverFarms'))), createArray())]"
+                      }
+                    }
+                  }
+                ],
+                "addressSpace": {
+                  "addressPrefixes": [
+                    "10.0.0.0/16"
+                  ]
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/networkSecurityGroups', 'web-nsg')]"
+              ]
+            }
+          ],
+          "outputs": {
+            "subnetIds": {
+              "type": "object",
+              "value": {
+                "web": "[reference(resourceId('Microsoft.Network/virtualNetworks', 'demo-vnet'), '2024-05-01').subnets[0].id]",
+                "app": "[reference(resourceId('Microsoft.Network/virtualNetworks', 'demo-vnet'), '2024-05-01').subnets[1].id]",
+                "integration": "[reference(resourceId('Microsoft.Network/virtualNetworks', 'demo-vnet'), '2024-05-01').subnets[2].id]",
+                "AzureBastionSubnet": "[resourceId('Microsoft.Network/virtualNetworks/subnets', 'demo-vnet', 'AzureBastionSubnet')]",
+                "aks": "[resourceId('Microsoft.Network/virtualNetworks/subnets', 'demo-vnet', 'aks')]"
+              }
+            },
+            "appNsgId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Network/networkSecurityGroups', 'app-nsg')]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "group"
+      ]
+    },
+    "edge": {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "edge",
+      "resourceGroup": "[parameters('naming').group]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "bastionSubnetId": {
+            "value": "[reference('network').outputs.subnetIds.value.AzureBastionSubnet]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.48.1.52935",
+              "templateHash": "16254633607079233388"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string",
+              "defaultValue": "[resourceGroup().location]"
+            },
+            "bastionSubnetId": {
+              "type": "string"
+            }
+          },
+          "variables": {
+            "addresses": [
+              "vm",
+              "lb",
+              "bastion"
+            ]
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Network/loadBalancers/backendAddressPools",
+              "apiVersion": "2024-05-01",
+              "name": "[format('{0}/{1}', 'public-lb', 'backend')]",
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/loadBalancers', 'public-lb')]"
+              ]
+            },
+            {
+              "copy": {
+                "name": "pips",
+                "count": "[length(variables('addresses'))]"
+              },
+              "type": "Microsoft.Network/publicIPAddresses",
+              "apiVersion": "2024-05-01",
+              "name": "[format('{0}-pip', variables('addresses')[copyIndex()])]",
+              "location": "[parameters('location')]",
+              "sku": {
+                "name": "Standard"
+              },
+              "properties": {
+                "publicIPAllocationMethod": "Static"
+              }
+            },
+            {
+              "type": "Microsoft.Network/loadBalancers",
+              "apiVersion": "2024-05-01",
+              "name": "public-lb",
+              "location": "[parameters('location')]",
+              "sku": {
+                "name": "Standard"
+              },
+              "properties": {
+                "frontendIPConfigurations": [
+                  {
+                    "name": "frontend",
+                    "properties": {
+                      "publicIPAddress": {
+                        "id": "[resourceId('Microsoft.Network/publicIPAddresses', format('{0}-pip', variables('addresses')[1]))]"
+                      }
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/publicIPAddresses', format('{0}-pip', variables('addresses')[1]))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Network/bastionHosts",
+              "apiVersion": "2024-05-01",
+              "name": "demo-bastion",
+              "location": "[parameters('location')]",
+              "properties": {
+                "ipConfigurations": [
+                  {
+                    "name": "ipconfig",
+                    "properties": {
+                      "subnet": {
+                        "id": "[parameters('bastionSubnetId')]"
+                      },
+                      "publicIPAddress": {
+                        "id": "[resourceId('Microsoft.Network/publicIPAddresses', format('{0}-pip', variables('addresses')[2]))]"
+                      }
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/publicIPAddresses', format('{0}-pip', variables('addresses')[2]))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "vmPipId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Network/publicIPAddresses', format('{0}-pip', variables('addresses')[0]))]"
+            },
+            "backendPoolId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Network/loadBalancers/backendAddressPools', 'public-lb', 'backend')]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "group",
+        "network"
+      ]
+    },
+    "compute": {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "compute",
+      "resourceGroup": "[parameters('naming').group]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "adminPassword": {
+            "value": "[parameters('adminPassword')]"
+          },
+          "webSubnetId": {
+            "value": "[reference('network').outputs.subnetIds.value.web]"
+          },
+          "appSubnetId": {
+            "value": "[reference('network').outputs.subnetIds.value.app]"
+          },
+          "aksSubnetId": {
+            "value": "[reference('network').outputs.subnetIds.value.aks]"
+          },
+          "appNsgId": {
+            "value": "[reference('network').outputs.appNsgId.value]"
+          },
+          "vmPipId": {
+            "value": "[reference('edge').outputs.vmPipId.value]"
+          },
+          "backendPoolId": {
+            "value": "[reference('edge').outputs.backendPoolId.value]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.48.1.52935",
+              "templateHash": "9662483238063658021"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string",
+              "defaultValue": "[resourceGroup().location]"
+            },
+            "adminPassword": {
+              "type": "securestring"
+            },
+            "webSubnetId": {
+              "type": "string"
+            },
+            "appSubnetId": {
+              "type": "string"
+            },
+            "aksSubnetId": {
+              "type": "string"
+            },
+            "appNsgId": {
+              "type": "string"
+            },
+            "vmPipId": {
+              "type": "string"
+            },
+            "backendPoolId": {
+              "type": "string"
+            }
+          },
+          "variables": {
+            "vmSettings": {
+              "hardwareProfile": {
+                "vmSize": "Standard_B2s"
+              },
+              "storageProfile": {
+                "imageReference": {
+                  "publisher": "Canonical",
+                  "offer": "ubuntu-24_04-lts",
+                  "sku": "server",
+                  "version": "latest"
+                },
+                "osDisk": {
+                  "createOption": "FromImage",
+                  "caching": "ReadWrite",
+                  "managedDisk": {
+                    "storageAccountType": "Standard_LRS"
+                  }
+                }
+              }
+            }
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Network/networkInterfaces",
+              "apiVersion": "2024-05-01",
+              "name": "public-nic",
+              "location": "[parameters('location')]",
+              "properties": {
+                "ipConfigurations": [
+                  {
+                    "name": "ipconfig",
+                    "properties": {
+                      "subnet": {
+                        "id": "[parameters('webSubnetId')]"
+                      },
+                      "privateIPAllocationMethod": "Dynamic",
+                      "publicIPAddress": {
+                        "id": "[parameters('vmPipId')]"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "Microsoft.Compute/virtualMachines",
+              "apiVersion": "2024-07-01",
+              "name": "public-vm",
+              "location": "[parameters('location')]",
+              "identity": {
+                "type": "SystemAssigned"
+              },
+              "properties": "[union(variables('vmSettings'), createObject('osProfile', createObject('computerName', 'public-vm', 'adminUsername', 'azureuser', 'adminPassword', parameters('adminPassword'), 'linuxConfiguration', createObject('disablePasswordAuthentication', false())), 'networkProfile', createObject('networkInterfaces', createArray(createObject('id', resourceId('Microsoft.Network/networkInterfaces', 'public-nic'))))))]",
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/networkInterfaces', 'public-nic')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Network/networkInterfaces",
+              "apiVersion": "2024-05-01",
+              "name": "private-nic",
+              "location": "[parameters('location')]",
+              "properties": {
+                "networkSecurityGroup": {
+                  "id": "[parameters('appNsgId')]"
+                },
+                "ipConfigurations": [
+                  {
+                    "name": "ipconfig",
+                    "properties": {
+                      "subnet": {
+                        "id": "[parameters('appSubnetId')]"
+                      },
+                      "privateIPAllocationMethod": "Dynamic",
+                      "loadBalancerBackendAddressPools": [
+                        {
+                          "id": "[parameters('backendPoolId')]"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+              "apiVersion": "2023-01-31",
+              "name": "worker-id",
+              "location": "[parameters('location')]"
+            },
+            {
+              "type": "Microsoft.Compute/virtualMachines",
+              "apiVersion": "2024-07-01",
+              "name": "private-vm",
+              "location": "[parameters('location')]",
+              "identity": {
+                "type": "UserAssigned",
+                "userAssignedIdentities": {
+                  "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'worker-id'))]": {}
+                }
+              },
+              "properties": "[union(variables('vmSettings'), createObject('osProfile', createObject('computerName', 'private-vm', 'adminUsername', 'azureuser', 'adminPassword', parameters('adminPassword'), 'linuxConfiguration', createObject('disablePasswordAuthentication', false())), 'networkProfile', createObject('networkInterfaces', createArray(createObject('id', resourceId('Microsoft.Network/networkInterfaces', 'private-nic'))))))]",
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/networkInterfaces', 'private-nic')]",
+                "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'worker-id')]"
+              ]
+            },
+            {
+              "type": "Microsoft.ContainerService/managedClusters",
+              "apiVersion": "2024-09-01",
+              "name": "demo-aks",
+              "location": "[parameters('location')]",
+              "identity": {
+                "type": "SystemAssigned"
+              },
+              "properties": {
+                "dnsPrefix": "demo",
+                "agentPoolProfiles": [
+                  {
+                    "name": "default",
+                    "count": 1,
+                    "vmSize": "Standard_D2s_v3",
+                    "mode": "System",
+                    "vnetSubnetID": "[parameters('aksSubnetId')]"
+                  }
+                ],
+                "networkProfile": {
+                  "networkPlugin": "azure"
+                }
+              }
+            }
+          ],
+          "outputs": {
+            "publicVmPrincipalId": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.Compute/virtualMachines', 'public-vm'), '2024-07-01', 'full').identity.principalId]"
+            },
+            "workerPrincipalId": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'worker-id'), '2023-01-31').principalId]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "edge",
+        "group",
+        "network"
+      ]
+    },
+    "data": {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "data",
+      "resourceGroup": "[parameters('naming').group]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "adminPassword": {
+            "value": "[parameters('adminPassword')]"
+          },
+          "appSubnetId": {
+            "value": "[reference('network').outputs.subnetIds.value.app]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.48.1.52935",
+              "templateHash": "4295091538743292715"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string",
+              "defaultValue": "[resourceGroup().location]"
+            },
+            "adminPassword": {
+              "type": "securestring"
+            },
+            "appSubnetId": {
+              "type": "string"
+            }
+          },
+          "variables": {
+            "servers": [
+              {
+                "name": "demo-sql-open",
+                "rule": "all",
+                "last": "255.255.255.255"
+              },
+              {
+                "name": "demo-sql-internal",
+                "rule": "azure",
+                "last": "0.0.0.0"
+              }
+            ]
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Storage/storageAccounts",
+              "apiVersion": "2023-05-01",
+              "name": "demopublicsa",
+              "location": "[parameters('location')]",
+              "kind": "StorageV2",
+              "sku": {
+                "name": "Standard_LRS"
+              },
+              "properties": {
+                "allowBlobPublicAccess": true
+              }
+            },
+            {
+              "type": "Microsoft.Storage/storageAccounts/blobServices",
+              "apiVersion": "2023-05-01",
+              "name": "[format('{0}/{1}', 'demopublicsa', 'default')]",
+              "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts', 'demopublicsa')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+              "apiVersion": "2023-05-01",
+              "name": "[format('{0}/{1}/{2}', 'demopublicsa', 'default', 'assets')]",
+              "properties": {
+                "publicAccess": "Blob"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts/blobServices', 'demopublicsa', 'default')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Storage/storageAccounts",
+              "apiVersion": "2023-05-01",
+              "name": "democlosedsa",
+              "location": "[parameters('location')]",
+              "kind": "StorageV2",
+              "sku": {
+                "name": "Standard_LRS"
+              },
+              "properties": {
+                "publicNetworkAccess": "Disabled",
+                "allowBlobPublicAccess": false
+              }
+            },
+            {
+              "type": "Microsoft.Network/privateEndpoints",
+              "apiVersion": "2024-05-01",
+              "name": "storage-pe",
+              "location": "[parameters('location')]",
+              "properties": {
+                "subnet": {
+                  "id": "[parameters('appSubnetId')]"
+                },
+                "privateLinkServiceConnections": [
+                  {
+                    "name": "storage",
+                    "properties": {
+                      "privateLinkServiceId": "[resourceId('Microsoft.Storage/storageAccounts', 'democlosedsa')]",
+                      "groupIds": [
+                        "blob"
+                      ]
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts', 'democlosedsa')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Storage/storageAccounts",
+              "apiVersion": "2023-05-01",
+              "name": "demoruledsa",
+              "location": "[parameters('location')]",
+              "kind": "StorageV2",
+              "sku": {
+                "name": "Standard_LRS"
+              },
+              "properties": {
+                "networkAcls": {
+                  "defaultAction": "Deny"
+                }
+              }
+            },
+            {
+              "copy": {
+                "name": "sqlServers",
+                "count": "[length(variables('servers'))]"
+              },
+              "type": "Microsoft.Sql/servers",
+              "apiVersion": "2023-08-01-preview",
+              "name": "[variables('servers')[copyIndex()].name]",
+              "location": "[parameters('location')]",
+              "properties": {
+                "version": "12.0",
+                "administratorLogin": "sqladmin",
+                "administratorLoginPassword": "[parameters('adminPassword')]"
+              }
+            },
+            {
+              "copy": {
+                "name": "rules",
+                "count": "[length(variables('servers'))]"
+              },
+              "type": "Microsoft.Sql/servers/firewallRules",
+              "apiVersion": "2023-08-01-preview",
+              "name": "[format('{0}/{1}', variables('servers')[copyIndex()].name, variables('servers')[copyIndex()].rule)]",
+              "properties": {
+                "startIpAddress": "0.0.0.0",
+                "endIpAddress": "[variables('servers')[copyIndex()].last]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Sql/servers', variables('servers')[copyIndex()].name)]"
+              ]
+            },
+            {
+              "type": "Microsoft.Sql/servers/databases",
+              "apiVersion": "2023-08-01-preview",
+              "name": "[format('{0}/{1}', variables('servers')[1].name, 'app')]",
+              "location": "[parameters('location')]",
+              "dependsOn": [
+                "[resourceId('Microsoft.Sql/servers', variables('servers')[1].name)]"
+              ]
+            }
+          ],
+          "outputs": {
+            "publicStorageName": {
+              "type": "string",
+              "value": "demopublicsa"
+            },
+            "closedStorageName": {
+              "type": "string",
+              "value": "democlosedsa"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "group",
+        "network"
+      ]
+    },
+    "web": {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "web",
+      "resourceGroup": "[parameters('naming').group]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "integrationSubnetId": {
+            "value": "[reference('network').outputs.subnetIds.value.integration]"
+          },
+          "storageName": {
+            "value": "[reference('data').outputs.publicStorageName.value]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.48.1.52935",
+              "templateHash": "1536788579880708650"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string",
+              "defaultValue": "[resourceGroup().location]"
+            },
+            "integrationSubnetId": {
+              "type": "string"
+            },
+            "storageName": {
+              "type": "string"
+            }
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Web/sites/config",
+              "apiVersion": "2023-12-01",
+              "name": "[format('{0}/{1}', 'demo-web', 'appsettings')]",
+              "properties": {
+                "STORAGE_ACCOUNT": "[parameters('storageName')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/sites', 'demo-web')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Web/serverfarms",
+              "apiVersion": "2023-12-01",
+              "name": "demo-plan",
+              "location": "[parameters('location')]",
+              "kind": "linux",
+              "sku": {
+                "name": "P1v3"
+              },
+              "properties": {
+                "reserved": true
+              }
+            },
+            {
+              "type": "Microsoft.Web/sites",
+              "apiVersion": "2023-12-01",
+              "name": "demo-web",
+              "location": "[parameters('location')]",
+              "kind": "app,linux",
+              "identity": {
+                "type": "SystemAssigned"
+              },
+              "properties": {
+                "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', 'demo-plan')]",
+                "virtualNetworkSubnetId": "[parameters('integrationSubnetId')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/serverfarms', 'demo-plan')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Web/sites",
+              "apiVersion": "2023-12-01",
+              "name": "demo-admin",
+              "location": "[parameters('location')]",
+              "kind": "app,linux",
+              "properties": {
+                "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', 'demo-plan')]",
+                "publicNetworkAccess": "Disabled"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/serverfarms', 'demo-plan')]"
+              ]
+            }
+          ],
+          "outputs": {
+            "principalId": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.Web/sites', 'demo-web'), '2023-12-01', 'full').identity.principalId]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "data",
+        "group",
+        "network"
+      ]
+    },
+    "roles": {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "roles",
+      "resourceGroup": "[parameters('naming').group]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "workerPrincipalId": {
+            "value": "[reference('compute').outputs.workerPrincipalId.value]"
+          },
+          "webPrincipalId": {
+            "value": "[reference('web').outputs.principalId.value]"
+          },
+          "closedStorageName": {
+            "value": "[reference('data').outputs.closedStorageName.value]"
+          },
+          "publicStorageName": {
+            "value": "[reference('data').outputs.publicStorageName.value]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.48.1.52935",
+              "templateHash": "6199435257487615208"
+            }
+          },
+          "parameters": {
+            "workerPrincipalId": {
+              "type": "string"
+            },
+            "webPrincipalId": {
+              "type": "string"
+            },
+            "closedStorageName": {
+              "type": "string"
+            },
+            "publicStorageName": {
+              "type": "string"
+            }
+          },
+          "variables": {
+            "contributor": "b24988ac-6180-42a0-ab88-20f7382dd24c",
+            "reader": "acdd72a7-3385-48ef-bd42-f606fba81ae7",
+            "blobReader": "2a2b9908-6ea1-4ae2-8e65-a410df84e7d1"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.Storage/storageAccounts', parameters('closedStorageName'))]",
+              "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', parameters('closedStorageName')), parameters('workerPrincipalId'), variables('blobReader'))]",
+              "properties": {
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('blobReader'))]",
+                "principalId": "[parameters('workerPrincipalId')]"
+              }
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.Storage/storageAccounts', parameters('publicStorageName'))]",
+              "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', parameters('publicStorageName')), parameters('webPrincipalId'), variables('contributor'))]",
+              "properties": {
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('contributor'))]",
+                "principalId": "[parameters('webPrincipalId')]"
+              }
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "name": "[guid(resourceGroup().id, variables('reader'))]",
+              "properties": {
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('reader'))]",
+                "principalId": "11111111-1111-1111-1111-111111111111"
+              }
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "compute",
+        "data",
+        "group",
+        "web"
+      ]
+    }
+  }
+}

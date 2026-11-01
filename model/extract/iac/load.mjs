@@ -2,9 +2,10 @@
 //   入口の形: { id, detect({ path, text, doc }), read({ path, text, doc, dir }) → { plan, sources, ...scanned } }
 //   doc は JSON として読めたときの中身。読めなければ null（YAML などは text から読む）
 import { readFileSync } from 'node:fs';
+import { arm } from './arm/index.mjs';
 import { terraform } from './terraform.mjs';
 
-export const FRONTENDS = Object.freeze([terraform]);
+export const FRONTENDS = Object.freeze([terraform, arm]);
 
 function parseJson(text) {
   try {
