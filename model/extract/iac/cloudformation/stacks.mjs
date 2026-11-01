@@ -12,7 +12,7 @@ import { policyAttribute } from './policies.mjs';
 import { shapeResource } from './resources.mjs';
 import { expandSam } from './sam.mjs';
 import { isTemplate, parseTemplate, writtenForms } from './template.mjs';
-import { isResource, LAMBDA_VERSION, snake, terraformType } from './types.mjs';
+import { isResource, LAMBDA_ALIAS, LAMBDA_VERSION, snake, terraformType } from './types.mjs';
 
 // Ref が名前を返す種類と、名前の Properties。名前が書かれていれば値が確定する
 const NAME_PROPERTY = Object.freeze({
@@ -54,16 +54,23 @@ const NESTED_STACK = 'AWS::CloudFormation::Stack';
 const SAM_APPLICATION = 'AWS::Serverless::Application';
 // 読めるテンプレートの加工。ほかの Transform（マクロなど）は結果が読めない
 const READABLE_TRANSFORMS = new Set(['AWS::Serverless-2016-10-31', 'AWS::LanguageExtensions', 'AWS::CodeDeployBlueGreen']);
+// 関数の版とエイリアス。別の実体ではなく、参照は関数を指す
+const FUNCTION_QUALIFIERS = new Set([LAMBDA_VERSION, LAMBDA_ALIAS]);
 
 /** 複数のスタックで共有するもの: スタックの一覧と未読の記録 */
 class World {
   stacks = [];
   unread = [];
   region;
+  resolving = new Set();
 
   /** 名前が完全に一致する Export は確定。確定しない部分のある名前に 1 つだけ合うなら推定。それ以外は読めない */
   importValue(name) {
+    // Export の名前の中の ImportValue が自分に戻る循環は読めない
+    if (this.resolving.has(name)) return unknownExpr();
+    this.resolving.add(name);
     const exported = this.stacks.flatMap((stack) => stack.exports());
+    this.resolving.delete(name);
     const exact = exported.find((e) => summarize(e.name).known && plain(e.name) === name);
     if (exact) return exact.value();
     const partial = exported.filter((e) => partlyNamed(e.name, name));
@@ -90,21 +97,30 @@ function partlyNamed(exported, name) {
 class Stack {
   constructor({ world, name, file, parsed, overrides = {}, region, account, stackName, version }) {
     world.region ??= region;
-    const { template, unread } = expandSam(parsed.template);
+    const { template, unread } = expandSam(parsed.template, dirname(file));
     world.unread.push(...[...parsed.unread, ...unread].map((item) => `${name}: ${item}`));
-    Object.assign(this, { world, name, file, template, overrides, region, account, stackName, version, sources: parsed.sources, mappings: template.Mappings, prefix: '', memo: new Map(), children: new Map() });
+    Object.assign(this, { world, name, file, template, overrides, region, account, stackName, version, sources: parsed.sources, mappings: template.Mappings, prefix: '', memo: new Map(), computing: new Set(), children: new Map() });
     world.stacks.push(this);
     const transforms = [...arr(template.Transform), ...(template.Resources?.['Fn::Transform'] ? [template.Resources['Fn::Transform']] : [])];
     transforms.filter((t) => typeof t !== 'string' || !READABLE_TRANSFORMS.has(t)).forEach((t) => world.unread.push(`${name}: Transform ${typeof t === 'string' ? t : (t?.Name ?? '')}`.trim()));
   }
 
-  once(key, compute) {
-    if (!this.memo.has(key)) this.memo.set(key, compute());
+  /** 1 度だけ計算する。計算が自分に戻る循環は onCycle の値にして、未読に記録する */
+  once(key, compute, onCycle) {
+    if (this.computing.has(key)) {
+      this.world.unread.push(`${this.name}: 循環 ${key}`);
+      return onCycle;
+    }
+    if (!this.memo.has(key)) {
+      this.computing.add(key);
+      this.memo.set(key, compute());
+      this.computing.delete(key);
+    }
     return this.memo.get(key);
   }
 
   get resources() {
-    return this.once('resources', () => Object.fromEntries(Object.entries(this.template.Resources ?? {}).filter(([, r]) => typeof r?.Type === 'string' && (!r.Condition || this.condition(r.Condition) !== false))));
+    return this.once('resources', () => Object.fromEntries(Object.entries(this.template.Resources ?? {}).filter(([, r]) => typeof r?.Type === 'string' && (!r.Condition || this.condition(r.Condition) !== false))), {});
   }
 
   hasParameter(name) {
@@ -116,7 +132,7 @@ class Stack {
       const spec = this.template.Parameters[name] ?? {};
       const value = this.parameterValue(name, spec);
       return String(spec.NoEcho).toLowerCase() === 'true' ? secretly(value) : value;
-    });
+    }, unknownExpr());
   }
 
   /** 渡された値か既定値。SSM のパラメータの値は、デプロイ時に読まれる */
@@ -129,7 +145,7 @@ class Stack {
 
   condition(name) {
     if (typeof name !== 'string') return conditionValue(name, this);
-    return this.once(`condition:${name}`, () => (name in (this.template.Conditions ?? {}) ? conditionValue(this.template.Conditions[name], this) : null));
+    return this.once(`condition:${name}`, () => (name in (this.template.Conditions ?? {}) ? conditionValue(this.template.Conditions[name], this) : null), null);
   }
 
   pseudo(name) {
@@ -143,7 +159,7 @@ class Stack {
 
   /** リソースの properties（評価済み） */
   properties(id) {
-    return this.once(`properties:${id}`, () => evaluate(this.resources[id].Properties ?? {}, this));
+    return this.once(`properties:${id}`, () => evaluate(this.resources[id].Properties ?? {}, this), {});
   }
 
   typeOf(id) {
@@ -161,9 +177,13 @@ class Stack {
     return property ? this.properties(id)[property] : undefined;
   }
 
+  functionOf(id) {
+    return this.properties(id).FunctionName ?? unknownExpr();
+  }
+
   reference(id, attr = 'id') {
     if (!this.resources[id]) return unknownExpr();
-    if (this.resources[id].Type === LAMBDA_VERSION) return this.properties(id).FunctionName;
+    if (FUNCTION_QUALIFIERS.has(this.resources[id].Type)) return this.functionOf(id);
     const refs = [`${this.address(id)}.${attr}`];
     const name = this.nameOf(id);
     if (name === undefined) return unknownExpr(refs);
@@ -172,7 +192,7 @@ class Stack {
 
   attribute(id, attr) {
     if (!this.resources[id]) return unknownExpr();
-    if (this.resources[id].Type === LAMBDA_VERSION) return this.properties(id).FunctionName;
+    if (FUNCTION_QUALIFIERS.has(this.resources[id].Type)) return this.functionOf(id);
     const child = this.children.get(id);
     if (child && attr.startsWith('Outputs.')) return child.output(attr.slice('Outputs.'.length));
     return unknownExpr([`${this.address(id)}.${snake(attr)}`]);
@@ -180,7 +200,7 @@ class Stack {
 
   output(name) {
     const spec = this.template.Outputs?.[name];
-    return spec ? this.once(`output:${name}`, () => evaluate(spec.Value, this)) : unknownExpr();
+    return spec ? this.once(`output:${name}`, () => evaluate(spec.Value, this), unknownExpr()) : unknownExpr();
   }
 
   importValue(name) {
@@ -193,12 +213,13 @@ class Stack {
   }
 
   /** ネストしたスタックを読む。テンプレートが読めなければ未読に記録する */
-  loadChildren() {
+  loadChildren(ancestors = [resolve(this.file)]) {
     Object.entries(this.resources).forEach(([id, r]) => {
       if (r.Type !== NESTED_STACK && r.Type !== SAM_APPLICATION) return;
       const url = r.Metadata?.['aws:asset:path'] ?? r.Properties?.TemplateURL ?? r.Properties?.Location;
       const path = typeof url === 'string' && !/^(https?|s3):/.test(url) ? resolve(dirname(this.file), url) : null;
-      const parsed = path && existsSync(path) ? parseTemplate(readFileSync(path, 'utf8')) : null;
+      // 親をたどって同じテンプレートに戻るネストは展開が終わらないので、読めないものにする
+      const parsed = path && existsSync(path) && !ancestors.includes(path) ? parseTemplate(readFileSync(path, 'utf8')) : null;
       if (!parsed || !isTemplate(parsed.template)) {
         this.world.unread.push(`${this.name}/${id}`);
         return;
@@ -207,7 +228,7 @@ class Stack {
       const overrides = Object.fromEntries(Object.keys(parameters).map((key) => [key, () => evaluate(parameters[key], this)]));
       const child = new Stack({ world: this.world, name: moduleName(`${this.name}-${id}`), file: path, parsed, overrides, region: this.region, account: this.account });
       this.children.set(id, child);
-      child.loadChildren();
+      child.loadChildren([...ancestors, path]);
     });
   }
 
@@ -227,6 +248,7 @@ class Stack {
           return `${this.prefix}data.${data.type}.${data.name}`;
         }),
         emitted: (type, name) => unknownExpr([`${this.prefix}${type}.${name}.id`]),
+        unread: (item) => this.world.unread.push(`${this.name}: ${item}`),
         zoneNamed: (name) => this.zoneNamed(name),
       };
       const properties = this.properties(id);
@@ -303,5 +325,5 @@ export function buildStacks(inputs) {
     // 読み込みの間に評価した値は、アドレスの頭が付いていない
     stack.memo.clear();
   });
-  return { stacks: world.stacks.map((stack) => stack.toStack()), unread: world.unread };
+  return { stacks: world.stacks.map((stack) => stack.toStack()), unread: [...new Set(world.unread)] };
 }

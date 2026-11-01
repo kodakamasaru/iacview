@@ -1,11 +1,15 @@
 // 入口（CloudFormation）: SAM の種類を、展開後の CloudFormation の種類にする。論理 ID は SAM の変換と同じ決まりにそろえる
 // （関数 Fn の暗黙のロールは FnRole、イベント E のルールは FnE、許可は FnEPermission）。
 // sam-policy-templates.json は aws-sam-translator（Apache-2.0）の policy_templates.json の Definition だけを抜いたもの。
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { expandConnectors, hasConnectors } from './sam-connectors.mjs';
+import { parseTemplate } from './template.mjs';
 
 const TEMPLATES = JSON.parse(readFileSync(new URL('./sam-policy-templates.json', import.meta.url), 'utf8'));
 const PREFIX = 'AWS::Serverless::';
 const SAM_APPLICATION = `${PREFIX}Application`;
+const CONNECTOR = 'Connector';
 const IMPLICIT_REST_API = 'ServerlessRestApi';
 const IMPLICIT_HTTP_API = 'ServerlessHttpApi';
 
@@ -28,6 +32,13 @@ function merge(base, override) {
 
 const isIntrinsic = (v) => isObject(v) && Object.keys(v).length === 1 && (Object.keys(v)[0] === 'Ref' || Object.keys(v)[0].startsWith('Fn::'));
 
+/** 木の中の値を読む。途中が組み込み関数なら展開の時点では中身が読めないので、その先はすべて同じ関数になる */
+const at = (tree, ...path) => path.reduce((node, key) => (isIntrinsic(node) ? node : node?.[key]), tree);
+
+const NO_VALUE = ref('AWS::NoValue');
+const isNoValue = (v) => v?.Ref === 'AWS::NoValue';
+const ifOf = (condition, whenTrue, whenFalse) => ({ 'Fn::If': [condition, whenTrue, whenFalse] });
+
 /** ポリシーのテンプレートの中の { Ref: パラメータ } を、渡された値にする */
 function fillTemplate(node, values) {
   if (Array.isArray(node)) return node.map((item) => fillTemplate(item, values));
@@ -38,20 +49,46 @@ function fillTemplate(node, values) {
 
 const managedNamed = (name) => (name.startsWith('arn:') ? name : managedArn(name));
 
+/** 1 つのポリシーを管理ポリシーと文書に分ける。Fn::If は枝ごとに分け、同じ条件の If のまま残す（SAM の変換と同じ） */
+function readPolicy(policy, unread) {
+  if (isNoValue(policy)) return {};
+  if (policy?.['Fn::If']) {
+    const [condition, ...branches] = policy['Fn::If'];
+    const [whenTrue, whenFalse] = branches.map((branch) => readPolicy(branch, unread));
+    const wrapped = (kind) => (whenTrue[kind] || whenFalse[kind] ? ifOf(condition, whenTrue[kind] ?? NO_VALUE, whenFalse[kind] ?? NO_VALUE) : undefined);
+    return { managed: wrapped('managed'), document: wrapped('document') };
+  }
+  if (typeof policy === 'string') return { managed: managedNamed(policy) };
+  if (isIntrinsic(policy)) return { managed: policy };
+  if (isObject(policy) && policy.Statement) return { document: policy };
+  if (isObject(policy) && TEMPLATES[Object.keys(policy)[0]]) {
+    const [name, values] = Object.entries(policy)[0];
+    return { document: fillTemplate(TEMPLATES[name], isObject(values) ? values : {}) };
+  }
+  unread.push(`SAM ポリシー ${isObject(policy) ? Object.keys(policy)[0] : policy}`);
+  return {};
+}
+
+/** 枝がリストの If は、項目ごとの If にする */
+function policyItems(policies) {
+  const [condition, ...branches] = policies?.['Fn::If'] ?? [];
+  if (!branches.some(Array.isArray)) return arr(policies);
+  const [whenTrue, whenFalse] = branches.map((branch) => (isNoValue(branch) ? [] : arr(branch)));
+  return [...whenTrue.map((item) => ifOf(condition, item, NO_VALUE)), ...whenFalse.map((item) => ifOf(condition, NO_VALUE, item))];
+}
+
 /** SAM の Policies を、ロールの ManagedPolicyArns と Policies に分ける */
 function readPolicies(policies, unread) {
-  const managed = [];
-  const documents = [];
-  arr(policies).forEach((policy) => {
-    if (typeof policy === 'string') managed.push(managedNamed(policy));
-    else if (isIntrinsic(policy)) managed.push(policy);
-    else if (isObject(policy) && policy.Statement) documents.push(policy);
-    else if (isObject(policy) && TEMPLATES[Object.keys(policy)[0]]) {
-      const [name, values] = Object.entries(policy)[0];
-      documents.push(fillTemplate(TEMPLATES[name], isObject(values) ? values : {}));
-    } else unread.push(`SAM ポリシー ${isObject(policy) ? Object.keys(policy)[0] : policy}`);
-  });
-  return { managed, documents };
+  const parts = policyItems(policies).map((policy) => readPolicy(policy, unread));
+  return { managed: parts.flatMap((p) => p.managed ?? []), documents: parts.flatMap((p) => p.document ?? []) };
+}
+
+/** 文書に名前を付ける。If は枝ごとに付ける */
+function namedPolicy(document, PolicyName) {
+  if (isNoValue(document)) return document;
+  if (!document['Fn::If']) return { PolicyName, PolicyDocument: document };
+  const [condition, ...branches] = document['Fn::If'];
+  return { 'Fn::If': [condition, ...branches.map((branch) => namedPolicy(branch, PolicyName))] };
 }
 
 function implicitRole(id, service, { managed, documents }) {
@@ -59,8 +96,8 @@ function implicitRole(id, service, { managed, documents }) {
     Type: 'AWS::IAM::Role',
     Properties: {
       AssumeRolePolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: ['sts:AssumeRole'], Principal: { Service: [service] } }] },
-      ManagedPolicyArns: managed,
-      Policies: documents.map((PolicyDocument, i) => ({ PolicyName: `${id}Policy${i}`, PolicyDocument })),
+      ManagedPolicyArns: [...new Map(managed.map((arn) => [JSON.stringify(arn), arn])).values()],
+      Policies: documents.map((document, i) => namedPolicy(document, `${id}Policy${i}`)),
     },
   };
 }
@@ -76,15 +113,28 @@ function codeOf(p) {
 
 const permission = (FunctionName, Principal, extra = {}) => ({ Type: 'AWS::Lambda::Permission', Properties: { Action: 'lambda:InvokeFunction', FunctionName, Principal, ...extra } });
 
+/** Schedule の Enabled は、ルールの State になる */
+function stateOf(enabled) {
+  if (typeof enabled === 'boolean') return enabled ? 'ENABLED' : 'DISABLED';
+  return enabled;
+}
+
 const ruleOf = (p, target) => ({
   Type: 'AWS::Events::Rule',
-  Properties: defined({ Name: p.Name, Description: p.Description, State: p.State, EventBusName: p.EventBusName, ScheduleExpression: p.Schedule, EventPattern: p.Pattern, Targets: [target] }),
+  Properties: defined({ Name: p.Name, Description: p.Description, State: p.State ?? stateOf(p.Enabled), EventBusName: p.EventBusName, ScheduleExpression: p.Schedule, EventPattern: p.Pattern, Targets: [target] }),
 });
+
+/** メソッドの認証。イベントの指定、API の既定の順。名前のオーソライザーは定義から種類を読む */
+function authorizationOf(p, auth) {
+  const name = at(p, 'Auth', 'Authorizer') ?? at(auth, 'DefaultAuthorizer') ?? 'NONE';
+  if (isIntrinsic(name) || ['NONE', 'AWS_IAM'].includes(name)) return name;
+  return at(auth, 'Authorizers', name, 'UserPoolArn') ? 'COGNITO_USER_POOLS' : 'CUSTOM';
+}
 
 function apiEvent(id, name, p, out) {
   const api = p.RestApiId ?? out.useImplicitApi(IMPLICIT_REST_API);
   const apiId = isObject(api) ? api : ref(api);
-  out.add(`${id}${name}Method`, { Type: 'AWS::ApiGateway::Method', Properties: { RestApiId: apiId, HttpMethod: String(p.Method).toUpperCase(), Path: p.Path, AuthorizationType: 'NONE', Integration: { Type: 'AWS_PROXY', IntegrationHttpMethod: 'POST', Uri: invocationUri(id) } } });
+  out.add(`${id}${name}Method`, { Type: 'AWS::ApiGateway::Method', Properties: { RestApiId: apiId, HttpMethod: String(p.Method).toUpperCase(), Path: p.Path, AuthorizationType: authorizationOf(p, out.apiAuth(api)), Integration: { Type: 'AWS_PROXY', IntegrationHttpMethod: 'POST', Uri: invocationUri(id) } } });
   out.add(`${id}${name}Permission`, permission(ref(id), 'apigateway.amazonaws.com', { SourceArn: { 'Fn::Sub': ['arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*', { Api: apiId }] } }));
 }
 
@@ -111,9 +161,31 @@ function s3Event(id, name, p, out) {
   return out.add(`${id}${name}Permission`, permission(ref(id), 's3.amazonaws.com', { SourceAccount: ref('AWS::AccountId') }));
 }
 
-function snsEvent(id, name, p, out) {
+const SQS_EXECUTION_POLICY = 'AWSLambdaSQSQueueExecutionRole';
+
+/** SNS → SQS → 関数。キューを書かなければ SAM が作る */
+function snsThroughQueue(id, name, p, out, role) {
+  const rule = `${id}${name}`;
+  const existing = isObject(p.SqsSubscription) ? p.SqsSubscription : {};
+  const queue = `${rule}Queue`;
+  if (!existing.QueueArn) out.add(queue, { Type: 'AWS::SQS::Queue', Properties: {} });
+  const queueArn = existing.QueueArn ?? arnOf(queue);
+  out.add(`${rule}QueuePolicy`, {
+    Type: 'AWS::SQS::QueuePolicy',
+    Properties: {
+      Queues: [existing.QueueUrl ?? ref(queue)],
+      PolicyDocument: { Version: '2012-10-17', Statement: [{ Action: 'sqs:SendMessage', Effect: 'Allow', Principal: '*', Resource: queueArn, Condition: { ArnEquals: { 'aws:SourceArn': p.Topic } } }] },
+    },
+  });
+  out.add(rule, { Type: 'AWS::SNS::Subscription', Properties: defined({ Endpoint: queueArn, Protocol: 'sqs', TopicArn: p.Topic, FilterPolicy: p.FilterPolicy, Region: p.Region }) });
+  out.add(`${rule}EventSourceMapping`, { Type: 'AWS::Lambda::EventSourceMapping', Properties: defined({ BatchSize: existing.BatchSize ?? 10, Enabled: existing.Enabled ?? true, EventSourceArn: queueArn, FunctionName: ref(id) }) });
+  role.managed.push(managedArn(`service-role/${SQS_EXECUTION_POLICY}`));
+}
+
+function snsEvent(id, name, p, out, role) {
+  if (p.SqsSubscription) return snsThroughQueue(id, name, p, out, role);
   out.add(`${id}${name}`, { Type: 'AWS::SNS::Subscription', Properties: defined({ Endpoint: arnOf(id), Protocol: 'lambda', TopicArn: p.Topic, FilterPolicy: p.FilterPolicy, Region: p.Region }) });
-  out.add(`${id}${name}Permission`, permission(ref(id), 'sns.amazonaws.com', { SourceArn: p.Topic }));
+  return out.add(`${id}${name}Permission`, permission(ref(id), 'sns.amazonaws.com', { SourceArn: p.Topic }));
 }
 
 function sourceEvent(sourceProperty, policy) {
@@ -137,7 +209,7 @@ const FUNCTION_EVENTS = Object.freeze({
   EventBridgeRule: ruleEvent,
   S3: s3Event,
   SNS: snsEvent,
-  SQS: sourceEvent('Queue', 'AWSLambdaSQSQueueExecutionRole'),
+  SQS: sourceEvent('Queue', SQS_EXECUTION_POLICY),
   Kinesis: sourceEvent('Stream', 'AWSLambdaKinesisExecutionRole'),
   DynamoDB: sourceEvent('Stream', 'AWSLambdaDynamoDBExecutionRole'),
   CloudWatchLogs: logsEvent,
@@ -146,30 +218,78 @@ const FUNCTION_EVENTS = Object.freeze({
 function deadLetterStatement(queue) {
   if (!queue) return [];
   const action = queue.Type === 'SNS' ? 'sns:Publish' : 'sqs:SendMessage';
-  return [{ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: action, Resource: queue.TargetArn }] }];
+  return [{ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: action, Resource: at(queue, 'TargetArn') }] }];
+}
+
+// EventInvokeConfig の宛先に送るために、SAM がロールへ足す権限
+const DESTINATION_ACTIONS = Object.freeze({ SQS: 'sqs:SendMessage', SNS: 'sns:publish', EventBridge: 'events:PutEvents', Lambda: 'lambda:InvokeFunction' });
+
+function destinationStatements(type, Resource) {
+  if (type === 'S3Bucket') return [{ Action: 's3:ListBucket', Effect: 'Allow', Resource }, { Action: 's3:PutObject', Effect: 'Allow', Resource: { 'Fn::Sub': ['${Bucket}/*', { Bucket: Resource }] } }];
+  return DESTINATION_ACTIONS[type] ? [{ Action: DESTINATION_ACTIONS[type], Effect: 'Allow', Resource }] : [];
+}
+
+/** 宛先。Destination を書かない SQS と SNS は SAM が作る */
+function destinationOf(config, logicalId, out) {
+  if (config.Destination !== undefined) return config.Destination;
+  if (config.Type === 'SQS') out.add(`${logicalId}Queue`, { Type: 'AWS::SQS::Queue', Properties: {} });
+  if (config.Type === 'SNS') out.add(`${logicalId}Topic`, { Type: 'AWS::SNS::Topic', Properties: {} });
+  return { SQS: arnOf(`${logicalId}Queue`), SNS: ref(`${logicalId}Topic`) }[config.Type];
+}
+
+function eventInvokeConfig(id, config, out, role) {
+  const logicalId = `${id}EventInvokeConfig`;
+  const destinations = Object.entries(at(config, 'DestinationConfig') ?? {}).flatMap(([event, destination]) => {
+    if (!isObject(destination) || isIntrinsic(destination)) {
+      out.unread.push(`SAM ${logicalId}.${event}`);
+      return [];
+    }
+    const Destination = destinationOf(destination, `${logicalId}${event}`, out);
+    const Statement = destinationStatements(destination.Type, Destination);
+    if (Statement.length) role.documents.push({ Version: '2012-10-17', Statement });
+    return [[event, { Destination }]];
+  });
+  out.add(logicalId, {
+    Type: 'AWS::Lambda::EventInvokeConfig',
+    Properties: defined({ FunctionName: ref(id), Qualifier: '$LATEST', MaximumEventAgeInSeconds: config.MaximumEventAgeInSeconds, MaximumRetryAttempts: config.MaximumRetryAttempts, DestinationConfig: destinations.length ? Object.fromEntries(destinations) : undefined }),
+  });
 }
 
 function expandFunction(id, p, out) {
   const role = readPolicies(p.Policies, out.unread);
   role.managed.unshift(managedArn('service-role/AWSLambdaBasicExecutionRole'));
   if (p.VpcConfig) role.managed.push(managedArn('service-role/AWSLambdaVPCAccessExecutionRole'));
-  if (p.Tracing === 'Active') role.managed.push(managedArn('AWSXRayDaemonWriteAccess'));
+  if (p.Tracing && p.Tracing !== 'Disabled') role.managed.push(managedArn('AWSXrayWriteOnlyAccess'));
   role.documents.push(...deadLetterStatement(p.DeadLetterQueue));
+  if (p.EventInvokeConfig) eventInvokeConfig(id, p.EventInvokeConfig, out, role);
   Object.entries(p.Events ?? {}).forEach(([name, event]) => {
     const expand = FUNCTION_EVENTS[event.Type];
     if (expand) expand(id, name, event.Properties ?? {}, out, role);
     else out.unread.push(`SAM イベント ${event.Type}`);
   });
   if (p.FunctionUrlConfig) {
-    out.add(`${id}Url`, { Type: 'AWS::Lambda::Url', Properties: defined({ TargetFunctionArn: ref(id), AuthType: p.FunctionUrlConfig.AuthType, Cors: p.FunctionUrlConfig.Cors }) });
-    if (p.FunctionUrlConfig.AuthType === 'NONE') out.add(`${id}UrlPublicPermissions`, { Type: 'AWS::Lambda::Permission', Properties: { Action: 'lambda:InvokeFunctionUrl', FunctionName: ref(id), Principal: '*', FunctionUrlAuthType: 'NONE' } });
+    const authType = at(p.FunctionUrlConfig, 'AuthType');
+    out.add(`${id}Url`, { Type: 'AWS::Lambda::Url', Properties: defined({ TargetFunctionArn: ref(id), AuthType: authType, Cors: at(p.FunctionUrlConfig, 'Cors') }) });
+    if (authType === 'NONE') out.add(`${id}UrlPublicPermissions`, { Type: 'AWS::Lambda::Permission', Properties: { Action: 'lambda:InvokeFunctionUrl', FunctionName: ref(id), Principal: '*', FunctionUrlAuthType: 'NONE' } });
   }
   if (p.Role === undefined) out.add(`${id}Role`, implicitRole(id, 'lambda.amazonaws.com', role));
   const { CodeUri, InlineCode, Events, Policies, Tracing, DeadLetterQueue, FunctionUrlConfig, AutoPublishAlias, DeploymentPreference, ProvisionedConcurrencyConfig, EventInvokeConfig, RolePath, PermissionsBoundary, AssumeRolePolicyDocument, Role, ...rest } = p;
   out.add(id, {
     Type: 'AWS::Lambda::Function',
-    Properties: defined({ ...rest, ImageUri: undefined, Code: codeOf(p), Role: Role ?? arnOf(`${id}Role`), TracingConfig: Tracing ? { Mode: Tracing } : undefined, DeadLetterConfig: DeadLetterQueue ? { TargetArn: DeadLetterQueue.TargetArn } : undefined }),
+    Properties: defined({ ...rest, ImageUri: undefined, Code: codeOf(p), Role: Role ?? arnOf(`${id}Role`), TracingConfig: Tracing ? { Mode: Tracing } : undefined, DeadLetterConfig: DeadLetterQueue ? { TargetArn: at(DeadLetterQueue, 'TargetArn') } : undefined }),
   });
+}
+
+/** DefinitionUri。ローカルのファイルは定義として読む。読めなければ未読に記録する */
+function definitionFrom(id, uri, out) {
+  if (uri === undefined || isObject(uri)) return { DefinitionS3Location: uri };
+  const s3 = typeof uri === 'string' ? uri.match(/^s3:\/\/([^/]+)\/(.+)$/) : null;
+  if (s3) return { DefinitionS3Location: { Bucket: s3[1], Key: s3[2] } };
+  const path = typeof uri === 'string' && out.dir ? resolve(out.dir, uri) : null;
+  const definition = path && existsSync(path) && statSync(path).isFile() ? parseTemplate(readFileSync(path, 'utf8'))?.template : null;
+  if (isObject(definition)) return { Definition: definition };
+  out.unread.push(`SAM ${id}.DefinitionUri`);
+  return {};
 }
 
 function expandStateMachine(id, p, out) {
@@ -188,7 +308,7 @@ function expandStateMachine(id, p, out) {
   });
   out.add(id, {
     Type: 'AWS::StepFunctions::StateMachine',
-    Properties: defined({ StateMachineName: p.Name, StateMachineType: p.Type, Definition: p.Definition, DefinitionSubstitutions: p.DefinitionSubstitutions, DefinitionS3Location: isObject(p.DefinitionUri) ? p.DefinitionUri : undefined, RoleArn: p.Role ?? arnOf(`${id}Role`), LoggingConfiguration: p.Logging, TracingConfiguration: p.Tracing, Tags: p.Tags }),
+    Properties: defined({ StateMachineName: p.Name, StateMachineType: p.Type, Definition: p.Definition, DefinitionSubstitutions: p.DefinitionSubstitutions, ...definitionFrom(id, p.DefinitionUri, out), RoleArn: p.Role ?? arnOf(`${id}Role`), LoggingConfiguration: p.Logging, TracingConfiguration: p.Tracing, Tags: p.Tags }),
   });
 }
 
@@ -210,12 +330,12 @@ function expandTable(id, p, out) {
 }
 
 function expandApi(id, p, out) {
-  const types = isObject(p.EndpointConfiguration) ? p.EndpointConfiguration.Type : p.EndpointConfiguration;
-  out.add(id, { Type: 'AWS::ApiGateway::RestApi', Properties: defined({ Name: p.Name, Body: p.DefinitionBody, EndpointConfiguration: types ? { Types: arr(types) } : undefined, Tags: p.Tags }) });
+  const types = isObject(p.EndpointConfiguration) ? at(p.EndpointConfiguration, 'Type') : p.EndpointConfiguration;
+  out.add(id, { Type: 'AWS::ApiGateway::RestApi', Properties: defined({ Name: p.Name, Body: p.DefinitionBody, EndpointConfiguration: types ? { Types: arr(types) } : undefined, DisableExecuteApiEndpoint: p.DisableExecuteApiEndpoint, Tags: p.Tags }) });
 }
 
 function expandHttpApi(id, p, out) {
-  out.add(id, { Type: 'AWS::ApiGatewayV2::Api', Properties: defined({ Name: p.Name, ProtocolType: 'HTTP', Body: p.DefinitionBody, Tags: p.Tags }) });
+  out.add(id, { Type: 'AWS::ApiGatewayV2::Api', Properties: defined({ Name: p.Name, ProtocolType: 'HTTP', Body: p.DefinitionBody, DisableExecuteApiEndpoint: p.DisableExecuteApiEndpoint, Tags: p.Tags }) });
 }
 
 function expandLayer(id, p, out) {
@@ -233,24 +353,35 @@ const EXPANSIONS = Object.freeze({
   LayerVersion: ['LayerVersion', expandLayer],
 });
 
-/** 暗黙の API は、イベントが使うときだけ作る */
+/** 暗黙の API は、イベントが使うときだけ作る。Globals は書かれた API と同じように効く */
 const IMPLICIT_APIS = Object.freeze({
-  [IMPLICIT_REST_API]: { Type: 'AWS::ApiGateway::RestApi', Properties: {} },
-  [IMPLICIT_HTTP_API]: { Type: 'AWS::ApiGatewayV2::Api', Properties: { ProtocolType: 'HTTP' } },
+  [IMPLICIT_REST_API]: ['Api', expandApi],
+  [IMPLICIT_HTTP_API]: ['HttpApi', expandHttpApi],
 });
+
+/** 暗黙の API の条件。すべてのイベントに条件があるときだけ、そのどれかが成り立つときに作る（SAM の変換と同じ） */
+function implicitCondition(conditions) {
+  if (conditions.some((c) => c === undefined)) return {};
+  const unique = [...new Set(conditions)];
+  return { Condition: unique.length === 1 ? unique[0] : { 'Fn::Or': unique.map((Condition) => ({ Condition })) } };
+}
 
 /**
  * @param {object} template テンプレート
+ * @param {string} [dir] テンプレートのディレクトリ。ローカルの DefinitionUri を読む
  * @returns {{ template: object, unread: string[] }} SAM の種類を展開したテンプレートと、読めなかった SAM の記述
  */
-export function expandSam(template) {
+export function expandSam(template, dir) {
   const entries = Object.entries(template.Resources ?? {});
-  const isSam = ([, r]) => r.Type?.startsWith(PREFIX) && r.Type !== SAM_APPLICATION;
-  if (!entries.some(isSam)) return { template, unread: [] };
+  const isSam = ([, r]) => r?.Type?.startsWith(PREFIX) && r.Type !== SAM_APPLICATION;
+  if (!entries.some(isSam) && !hasConnectors(entries)) return { template, unread: [] };
   const resources = Object.fromEntries(entries.filter((entry) => !isSam(entry)));
   const unread = [];
+  const implicitApis = new Map();
+  const propertiesOf = (r, globals) => merge(template.Globals?.[globals] ?? {}, r.Properties ?? {});
   entries.filter(isSam).forEach(([id, r]) => {
     const kind = r.Type.slice(PREFIX.length);
+    if (kind === CONNECTOR) return;
     const [globals, expand] = EXPANSIONS[kind] ?? [];
     if (!expand) {
       resources[id] = r;
@@ -259,12 +390,18 @@ export function expandSam(template) {
     const inherit = (resource) => ({ ...(r.Condition ? { Condition: r.Condition } : {}), ...resource });
     const out = {
       unread,
+      dir,
       add: (logicalId, resource) => {
         resources[logicalId] = inherit(resource);
       },
       useImplicitApi: (logicalId) => {
-        resources[logicalId] ??= IMPLICIT_APIS[logicalId];
+        implicitApis.set(logicalId, [...(implicitApis.get(logicalId) ?? []), r.Condition]);
         return logicalId;
+      },
+      /** API の Auth。暗黙の API は Globals だけ、書かれた API はその定義に重ねる */
+      apiAuth: (api) => {
+        const target = template.Resources[api?.Ref ?? api];
+        return propertiesOf(target?.Type === `${PREFIX}Api` ? target : {}, 'Api').Auth;
       },
       addNotification: (bucket, notification) => {
         const target = resources[bucket] ?? template.Resources[bucket];
@@ -272,7 +409,13 @@ export function expandSam(template) {
         resources[bucket] = { ...target, Properties: { ...target?.Properties, NotificationConfiguration: { ...config, LambdaConfigurations: [...(config.LambdaConfigurations ?? []), notification] } } };
       },
     };
-    expand(id, merge(template.Globals?.[globals] ?? {}, r.Properties ?? {}), out);
+    expand(id, propertiesOf(r, globals), out);
   });
+  implicitApis.forEach((conditions, id) => {
+    if (resources[id]) return;
+    const [globals, expand] = IMPLICIT_APIS[id];
+    expand(id, propertiesOf({}, globals), { add: (logicalId, resource) => { resources[logicalId] = { ...implicitCondition(conditions), ...resource }; } });
+  });
+  expandConnectors(entries, resources, unread);
   return { template: { ...template, Resources: resources }, unread };
 }

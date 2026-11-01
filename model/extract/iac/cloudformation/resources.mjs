@@ -4,7 +4,7 @@
 //   shape  : 属性の組み立て。(properties, 文脈) → 属性。null なら本体を作らない
 //   defaults : 書かなかったときに AWS が決める値。Terraform の plan には値として現れるので、同じ値を入れる
 //   インラインで書くもの（S3 の公開ブロック、ロールのポリシーなど）は、文脈の emit で別のリソースにする
-import { arr, defined, isObject, mapValue, toAttrs, toBlocks, Whole } from './attributes.mjs';
+import { arr, at, attrsOf, block, blocks, defined, findIn, isObject, mapValue, toAttrs, toBlocks, Whole } from './attributes.mjs';
 import { concat, Expr, jsonOf, plain, unknownExpr } from './intrinsics.mjs';
 import { snake } from './types.mjs';
 
@@ -35,19 +35,13 @@ function firewallRule(rule) {
   return Object.fromEntries(Object.entries(blocks).map(([k, v]) => [k, ['from_port', 'to_port'].includes(k) ? mapValue(v, Number) : v]));
 }
 
-/** ルールの列。読めない式（!If など）は、列ごとでも要素ごとでも未確定のまま残す */
-function firewallRules(list) {
-  if (list instanceof Expr) return list;
-  return arr(list).map((rule) => (rule instanceof Expr ? rule : firewallRule(rule)));
-}
-
 function instanceShape(p) {
   const interfaces = arr(p.NetworkInterfaces);
-  const primary = interfaces.find((n) => plain(n?.DeviceIndex) == 0) ?? interfaces[0] ?? {};
+  const primary = findIn(interfaces, (n) => plain(n?.DeviceIndex) == 0) ?? interfaces[0];
   return {
-    subnet_id: p.SubnetId ?? primary.SubnetId,
-    vpc_security_group_ids: p.SecurityGroupIds ?? primary.GroupSet,
-    associate_public_ip_address: primary.AssociatePublicIpAddress,
+    subnet_id: p.SubnetId ?? at(primary, 'SubnetId'),
+    vpc_security_group_ids: p.SecurityGroupIds ?? at(primary, 'GroupSet'),
+    associate_public_ip_address: at(primary, 'AssociatePublicIpAddress'),
   };
 }
 
@@ -57,11 +51,13 @@ const ACTION_NAMES = Object.freeze({ RedirectConfig: 'redirect', ForwardConfig: 
 const LB_ATTRIBUTES = Object.freeze({ 'idle_timeout.timeout_seconds': 'idle_timeout', 'deletion_protection.enabled': 'enable_deletion_protection', 'routing.http.drop_invalid_header_fields.enabled': 'drop_invalid_header_fields' });
 
 function loadBalancerAttributes(list) {
-  return Object.fromEntries(arr(list).filter((a) => LB_ATTRIBUTES[plain(a?.Key)]).map((a) => [LB_ATTRIBUTES[plain(a.Key)], a.Value]));
+  const written = Object.fromEntries(arr(list).filter((a) => LB_ATTRIBUTES[plain(a?.Key)]).map((a) => [LB_ATTRIBUTES[plain(a.Key)], a.Value]));
+  // 読めない項目があれば、どの属性を書いたかも読めない
+  return { ...attrsOf(arr(list).find((a) => a instanceof Expr), Object.values(LB_ATTRIBUTES)), ...written };
 }
 
 function targetGroupShape(p, x) {
-  arr(p.Targets).forEach((target, i) => x.emit('aws_lb_target_group_attachment', `${x.id}_${i}`, { target_group_arn: x.self('arn'), target_id: target.Id, port: target.Port }));
+  arr(p.Targets).forEach((target, i) => x.emit('aws_lb_target_group_attachment', `${x.id}_${i}`, { target_group_arn: x.self('arn'), target_id: at(target, 'Id'), port: at(target, 'Port') }));
   const health = defined({
     path: p.HealthCheckPath,
     protocol: p.HealthCheckProtocol,
@@ -70,7 +66,7 @@ function targetGroupShape(p, x) {
     timeout: p.HealthCheckTimeoutSeconds,
     healthy_threshold: p.HealthyThresholdCount,
     unhealthy_threshold: p.UnhealthyThresholdCount,
-    matcher: p.Matcher?.HttpCode ?? p.Matcher?.GrpcCode,
+    matcher: at(p.Matcher, 'HttpCode') ?? at(p.Matcher, 'GrpcCode'),
     enabled: p.HealthCheckEnabled,
   });
   return Object.keys(health).length ? { health_check: [health] } : {};
@@ -79,94 +75,101 @@ function targetGroupShape(p, x) {
 // ---------- コンピュート ----------
 
 function ecsServiceShape(p) {
-  const vpc = p.NetworkConfiguration?.AwsvpcConfiguration;
-  const breaker = p.DeploymentConfiguration?.DeploymentCircuitBreaker;
+  const vpc = at(p.NetworkConfiguration, 'AwsvpcConfiguration');
   return {
-    network_configuration: vpc ? [defined({ subnets: vpc.Subnets, security_groups: vpc.SecurityGroups, assign_public_ip: mapValue(vpc.AssignPublicIp, (v) => v === 'ENABLED') })] : undefined,
+    network_configuration: vpc ? [defined({ subnets: at(vpc, 'Subnets'), security_groups: at(vpc, 'SecurityGroups'), assign_public_ip: mapValue(at(vpc, 'AssignPublicIp'), (v) => v === 'ENABLED') })] : undefined,
     load_balancer: p.LoadBalancers === undefined ? undefined : toBlocks(p.LoadBalancers),
-    deployment_circuit_breaker: breaker ? [toAttrs(breaker)] : undefined,
-    deployment_maximum_percent: p.DeploymentConfiguration?.MaximumPercent,
-    deployment_minimum_healthy_percent: p.DeploymentConfiguration?.MinimumHealthyPercent,
+    deployment_circuit_breaker: block(at(p.DeploymentConfiguration, 'DeploymentCircuitBreaker')),
+    deployment_maximum_percent: at(p.DeploymentConfiguration, 'MaximumPercent'),
+    deployment_minimum_healthy_percent: at(p.DeploymentConfiguration, 'MinimumHealthyPercent'),
   };
 }
 
 function lambdaShape(p) {
-  const { ZipFile, ...code } = p.Code ?? {};
-  return { ...toAttrs(code), environment: p.Environment ? [{ variables: p.Environment.Variables }] : undefined };
+  const code = attrsOf(p.Code, ['s3_bucket'], ({ ZipFile, ...rest }) => toAttrs(rest));
+  return { ...code, environment: p.Environment ? [{ variables: at(p.Environment, 'Variables') }] : undefined };
 }
 
 // ---------- データ ----------
 
 function dynamoShape(p) {
-  const keys = arr(p.KeySchema);
-  const keyOf = (kind) => keys.find((k) => plain(k?.KeyType) === kind)?.AttributeName;
+  const keyOf = (kind) => at(findIn(p.KeySchema, (k) => plain(k?.KeyType) === kind), 'AttributeName');
   return {
     hash_key: keyOf('HASH'),
     range_key: keyOf('RANGE'),
     attribute: p.AttributeDefinitions && toBlocks(p.AttributeDefinitions, { AttributeName: 'name', AttributeType: 'type' }),
-    read_capacity: p.ProvisionedThroughput?.ReadCapacityUnits,
-    write_capacity: p.ProvisionedThroughput?.WriteCapacityUnits,
-    point_in_time_recovery: p.PointInTimeRecoverySpecification ? [{ enabled: p.PointInTimeRecoverySpecification.PointInTimeRecoveryEnabled }] : undefined,
-    server_side_encryption: p.SSESpecification ? [defined({ enabled: p.SSESpecification.SSEEnabled, kms_key_arn: p.SSESpecification.KMSMasterKeyId })] : undefined,
-    stream_enabled: p.StreamSpecification ? true : undefined,
-    stream_view_type: p.StreamSpecification?.StreamViewType,
+    read_capacity: at(p.ProvisionedThroughput, 'ReadCapacityUnits'),
+    write_capacity: at(p.ProvisionedThroughput, 'WriteCapacityUnits'),
+    point_in_time_recovery: p.PointInTimeRecoverySpecification ? [{ enabled: at(p.PointInTimeRecoverySpecification, 'PointInTimeRecoveryEnabled') }] : undefined,
+    server_side_encryption: p.SSESpecification ? [defined({ enabled: at(p.SSESpecification, 'SSEEnabled'), kms_key_arn: at(p.SSESpecification, 'KMSMasterKeyId') })] : undefined,
+    stream_enabled: mapValue(p.StreamSpecification, () => true),
+    stream_view_type: at(p.StreamSpecification, 'StreamViewType'),
   };
 }
 
 /** S3 のイベント通知。Terraform では別のリソースのブロック */
 function notificationBlocks(list, attr, target) {
-  const blocks = arr(list).map((item) => {
-    const rules = arr(item.Filter?.S3Key?.Rules);
-    const rule = (name) => rules.find((r) => String(plain(r.Name)).toLowerCase() === name)?.Value;
+  const read = blocks(list, (item) => {
+    const rule = (name) => at(findIn(at(item, 'Filter', 'S3Key', 'Rules'), (r) => String(plain(r.Name)).toLowerCase() === name), 'Value');
     return defined({ [attr]: item[target], events: [item.Event], filter_prefix: rule('prefix'), filter_suffix: rule('suffix') });
   });
-  return blocks.length ? blocks : undefined;
+  return read.length === 0 ? undefined : read;
 }
+
+const PUBLIC_ACCESS_BLOCKS = Object.freeze(['block_public_acls', 'block_public_policy', 'ignore_public_acls', 'restrict_public_buckets']);
 
 function bucketShape(p, x) {
   const bucket = x.self('bucket');
   const part = (type, attrs) => x.emit(type, x.id, { bucket, ...attrs });
-  if (p.PublicAccessBlockConfiguration) part('aws_s3_bucket_public_access_block', toAttrs(p.PublicAccessBlockConfiguration));
-  if (p.VersioningConfiguration) part('aws_s3_bucket_versioning', { versioning_configuration: [toAttrs(p.VersioningConfiguration)] });
+  if (p.PublicAccessBlockConfiguration) part('aws_s3_bucket_public_access_block', attrsOf(p.PublicAccessBlockConfiguration, PUBLIC_ACCESS_BLOCKS));
+  if (p.VersioningConfiguration) part('aws_s3_bucket_versioning', { versioning_configuration: block(p.VersioningConfiguration) });
   if (p.BucketEncryption) {
     part('aws_s3_bucket_server_side_encryption_configuration', {
-      rule: arr(p.BucketEncryption.ServerSideEncryptionConfiguration).map((rule) => ({
-        apply_server_side_encryption_by_default: [toAttrs(rule.ServerSideEncryptionByDefault ?? {}, { SSEAlgorithm: 'sse_algorithm', KMSMasterKeyID: 'kms_master_key_id' })],
+      rule: blocks(at(p.BucketEncryption, 'ServerSideEncryptionConfiguration'), (rule) => ({
+        apply_server_side_encryption_by_default: block(rule.ServerSideEncryptionByDefault ?? {}, (byDefault) => toAttrs(byDefault, { SSEAlgorithm: 'sse_algorithm', KMSMasterKeyID: 'kms_master_key_id' })),
         bucket_key_enabled: rule.BucketKeyEnabled,
       })),
     });
   }
-  if (p.LifecycleConfiguration) part('aws_s3_bucket_lifecycle_configuration', { rule: toBlocks(p.LifecycleConfiguration.Rules) });
+  if (p.LifecycleConfiguration) part('aws_s3_bucket_lifecycle_configuration', { rule: toBlocks(at(p.LifecycleConfiguration, 'Rules')) });
   if (p.NotificationConfiguration) {
     const n = p.NotificationConfiguration;
     part('aws_s3_bucket_notification', {
-      queue: notificationBlocks(n.QueueConfigurations, 'queue_arn', 'Queue'),
-      topic: notificationBlocks(n.TopicConfigurations, 'topic_arn', 'Topic'),
-      lambda_function: notificationBlocks(n.LambdaConfigurations, 'lambda_function_arn', 'Function'),
+      queue: notificationBlocks(at(n, 'QueueConfigurations'), 'queue_arn', 'Queue'),
+      topic: notificationBlocks(at(n, 'TopicConfigurations'), 'topic_arn', 'Topic'),
+      lambda_function: notificationBlocks(at(n, 'LambdaConfigurations'), 'lambda_function_arn', 'Function'),
     });
   }
-  if (p.ReplicationConfiguration) part('aws_s3_bucket_replication_configuration', { role: p.ReplicationConfiguration.Role, rule: toBlocks(p.ReplicationConfiguration.Rules) });
+  if (p.ReplicationConfiguration) part('aws_s3_bucket_replication_configuration', { role: at(p.ReplicationConfiguration, 'Role'), rule: toBlocks(at(p.ReplicationConfiguration, 'Rules')) });
   return { acl: mapValue(p.AccessControl, (v) => ACL[v] ?? v) };
 }
 
 // ---------- 権限 ----------
 
-function attachPolicies(arns, x, role) {
-  arr(arns).forEach((arn, i) => x.emit('aws_iam_role_policy_attachment', `${x.id}_managed_${i}`, { role, policy_arn: arn }));
+/** ポリシーの ARN が読めるか。定数か、スタックの中のポリシーへの参照だけで決まるものは読める */
+function policyArnRead(arn) {
+  return !(arn instanceof Expr) || arn.known || (!arn.open && arn.refs.some((ref) => /(?:^|\.)aws_iam_policy\./.test(ref)));
 }
 
-/** ユーザーとグループのポリシー。Terraform の aws_iam_user_policy などと同じ種類にする */
-const identityPolicies = (kind) => (p, x) => {
+/** 持ち主のポリシー。Terraform の aws_iam_role_policy などと同じ種類にする。読めない項目はポリシーの未読の経路に渡し、権限があったことを残す */
+function ownedPolicies(p, x, kind) {
   const owner = x.self('name');
-  arr(p.Policies).forEach((policy, i) => x.emit(`aws_iam_${kind}_policy`, `${x.id}_${i}`, { [kind]: owner, name: policy.PolicyName, policy: x.policy(policy.PolicyDocument, `${x.id}_${i}`) }));
-  arr(p.ManagedPolicyArns).forEach((arn, i) => x.emit(`aws_iam_${kind}_policy_attachment`, `${x.id}_managed_${i}`, { [kind]: owner, policy_arn: arn }));
+  const inline = (name, attrs, document) => x.emit(`aws_iam_${kind}_policy`, name, { [kind]: owner, ...attrs, policy: x.policy(document, name) });
+  arr(p.Policies).forEach((policy, i) => inline(`${x.id}_${i}`, { name: at(policy, 'PolicyName') }, at(policy, 'PolicyDocument')));
+  arr(p.ManagedPolicyArns).forEach((arn, i) => {
+    const name = `${x.id}_managed_${i}`;
+    x.emit(`aws_iam_${kind}_policy_attachment`, name, { [kind]: owner, policy_arn: arn });
+    if (!policyArnRead(arn)) inline(name, {}, unknownExpr());
+  });
+}
+
+const identityPolicies = (kind) => (p, x) => {
+  ownedPolicies(p, x, kind);
   return {};
 };
 
 function roleShape(p, x) {
-  const role = x.self('name');
-  arr(p.Policies).forEach((policy, i) => x.emit('aws_iam_role_policy', `${x.id}_${i}`, { role, name: policy.PolicyName, policy: x.policy(policy.PolicyDocument, `${x.id}_${i}`) }));
-  attachPolicies(p.ManagedPolicyArns, x, role);
+  ownedPolicies(p, x, 'role');
   return { assume_role_policy: x.policy(p.AssumeRolePolicyDocument, `${x.id}_trust`) };
 }
 
@@ -203,19 +206,17 @@ function perOwner(type, ownersProperty, ownerAttr) {
 // ---------- イベント・API ----------
 
 function ruleShape(p, x) {
-  arr(p.Targets).forEach((target) => {
-    const { EcsParameters, ...rest } = target;
-    x.emit('aws_cloudwatch_event_target', `${x.id}_${plain(target.Id)}`, {
-      ...toAttrs(rest, { Id: 'target_id' }),
+  arr(p.Targets).forEach((target, i) => {
+    x.emit('aws_cloudwatch_event_target', `${x.id}_${plain(target.Id) ?? i}`, {
+      ...attrsOf(target, ['arn'], ({ EcsParameters, ...rest }) => ({ ...toAttrs(rest, { Id: 'target_id' }), ecs_target: block(EcsParameters) })),
       rule: x.self('name'),
-      ecs_target: EcsParameters ? [toAttrs(EcsParameters)] : undefined,
     });
   });
   return { event_pattern: p.EventPattern === undefined ? undefined : jsonOf(p.EventPattern) };
 }
 
 function topicShape(p, x) {
-  arr(p.Subscription).forEach((subscription, i) => x.emit('aws_sns_topic_subscription', `${x.id}_${i}`, { topic_arn: x.self('arn'), endpoint: subscription.Endpoint, protocol: subscription.Protocol }));
+  arr(p.Subscription).forEach((subscription, i) => x.emit('aws_sns_topic_subscription', `${x.id}_${i}`, { topic_arn: x.self('arn'), endpoint: at(subscription, 'Endpoint'), protocol: at(subscription, 'Protocol') }));
   return {};
 }
 
@@ -223,37 +224,45 @@ const upper = (tree) => mapValue(tree, (v) => String(v).toUpperCase());
 
 const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'any', 'x-amazon-apigateway-any-method']);
 
+// OpenAPI の定義の中で、既定のエンドポイントを切る拡張
+const OPENAPI_ENDPOINT = 'x-amazon-apigateway-endpoint-configuration';
+
+/** map の項目。式は項目が読めないので、すべてに合う 1 項目にする */
+const entriesOf = (tree, all) => (tree instanceof Expr ? [[all, tree]] : Object.entries(isObject(tree) ? tree : {}));
+
 /** OpenAPI の定義に書かれた統合。REST API では aws_api_gateway_integration、HTTP API では aws_apigatewayv2_integration と同じ事実 */
 function openApiIntegrations(body) {
-  return Object.entries(isObject(body?.paths) ? body.paths : {}).flatMap(([path, methods]) =>
-    Object.entries(isObject(methods) ? methods : {})
-      .filter(([method, spec]) => HTTP_METHODS.has(method.toLowerCase()) && isObject(spec?.['x-amazon-apigateway-integration']))
-      .map(([method, spec]) => ({ path: path.replace('/$default', '$default'), method: method.toUpperCase().replace('X-AMAZON-APIGATEWAY-ANY-METHOD', 'ANY'), integration: spec['x-amazon-apigateway-integration'] })),
+  return entriesOf(at(body, 'paths'), '$default').flatMap(([path, methods]) =>
+    entriesOf(methods, 'any')
+      .map(([method, spec]) => [method, at(spec, 'x-amazon-apigateway-integration')])
+      .filter(([method, integration]) => HTTP_METHODS.has(method.toLowerCase()) && (integration instanceof Expr || isObject(integration)))
+      .map(([method, integration]) => ({ path: path.replace('/$default', '$default'), method: method.toUpperCase().replace('X-AMAZON-APIGATEWAY-ANY-METHOD', 'ANY'), integration })),
   );
 }
 
 function restApiShape(p, x) {
   openApiIntegrations(p.Body).forEach(({ path, method, integration }, i) => {
-    x.emit('aws_api_gateway_integration', `${x.id}_${i}`, { rest_api_id: x.self('id'), http_method: method, resource_path: path, type: upper(integration.type), uri: integration.uri });
+    x.emit('aws_api_gateway_integration', `${x.id}_${i}`, { rest_api_id: x.self('id'), http_method: method, resource_path: path, type: upper(at(integration, 'type')), uri: at(integration, 'uri') });
   });
-  return {};
+  return { disable_execute_api_endpoint: p.DisableExecuteApiEndpoint ?? at(p.Body, OPENAPI_ENDPOINT, 'disableExecuteApiEndpoint') };
 }
 
 function httpApiShape(p, x) {
   const api = x.self('id');
   openApiIntegrations(p.Body).forEach(({ path, method, integration }, i) => {
-    x.emit('aws_apigatewayv2_integration', `${x.id}_${i}`, { api_id: api, integration_type: upper(integration.type), integration_uri: integration.uri });
+    x.emit('aws_apigatewayv2_integration', `${x.id}_${i}`, { api_id: api, integration_type: upper(at(integration, 'type')), integration_uri: at(integration, 'uri') });
     x.emit('aws_apigatewayv2_route', `${x.id}_${i}`, { api_id: api, route_key: `${method} ${path}`.replace('ANY $default', '$default'), target: x.emitted('aws_apigatewayv2_integration', `${x.id}_${i}`) });
   });
   if (p.Target !== undefined) x.emit('aws_apigatewayv2_integration', `${x.id}_target`, { api_id: api, integration_type: 'AWS_PROXY', integration_uri: p.Target });
   // Body で定義する API は HTTP API
-  return { protocol_type: p.Body === undefined ? undefined : (p.ProtocolType ?? 'HTTP') };
+  const server = at(p.Body, 'servers');
+  return { protocol_type: p.Body === undefined ? undefined : (p.ProtocolType ?? 'HTTP'), disable_execute_api_endpoint: p.DisableExecuteApiEndpoint ?? at(server instanceof Expr ? server : arr(server)[0], OPENAPI_ENDPOINT, 'disableExecuteApiEndpoint') };
 }
 
 function methodShape(p, x) {
   if (p.Integration) {
     x.emit('aws_api_gateway_integration', x.id, {
-      ...toAttrs(p.Integration, { IntegrationHttpMethod: 'integration_http_method' }),
+      ...attrsOf(p.Integration, ['type', 'uri'], (integration) => toAttrs(integration, { IntegrationHttpMethod: 'integration_http_method' })),
       rest_api_id: p.RestApiId,
       resource_id: p.ResourceId,
       http_method: p.HttpMethod,
@@ -264,6 +273,8 @@ function methodShape(p, x) {
 
 /** 定義の ${名前} を DefinitionSubstitutions で埋める */
 function substitute(definition, substitutions) {
+  // 埋める値が読めなければ、定義も読めない
+  if (substitutions instanceof Expr && definition !== undefined) return substitutions;
   if (!isObject(substitutions) || typeof definition !== 'string') return definition;
   return concat(definition.split(/(\$\{[^}]+\})/).filter(Boolean).map((part) => {
     const name = part.match(/^\$\{(.+)\}$/)?.[1];
@@ -271,11 +282,15 @@ function substitute(definition, substitutions) {
   }));
 }
 
-function stateMachineShape(p) {
+function stateMachineShape(p, x) {
   const text = p.Definition === undefined ? p.DefinitionString : jsonOf(p.Definition);
   const raw = text instanceof Expr && text.known ? text.value : text;
   const filled = substitute(raw, p.DefinitionSubstitutions);
-  if (filled === undefined) return {};
+  if (filled === undefined) {
+    // 定義が S3 にあれば、配線が読めない
+    if (p.DefinitionS3Location !== undefined) x.unread(`${x.id}.DefinitionS3Location`);
+    return {};
+  }
   // Definition の中の参照は値が確定しなくても、ステートマシンの配線として読む
   return { definition: filled instanceof Expr || typeof filled === 'string' ? filled : jsonOf(filled) };
 }
@@ -289,65 +304,69 @@ function recordAttrs(record, x) {
     zone_id: zone,
     zone_name: zone === undefined ? record.HostedZoneName : undefined,
     records: record.ResourceRecords,
-    alias: record.AliasTarget ? [{ name: record.AliasTarget.DNSName, zone_id: record.AliasTarget.HostedZoneId, evaluate_target_health: record.AliasTarget.EvaluateTargetHealth }] : undefined,
+    alias: record.AliasTarget ? [{ name: at(record.AliasTarget, 'DNSName'), zone_id: at(record.AliasTarget, 'HostedZoneId'), evaluate_target_health: at(record.AliasTarget, 'EvaluateTargetHealth') }] : undefined,
   });
 }
 
 function recordSetGroupShape(p, x) {
-  arr(p.RecordSets).forEach((record, i) => x.emit('aws_route53_record', `${x.id}_${i}`, recordAttrs({ HostedZoneId: p.HostedZoneId, HostedZoneName: p.HostedZoneName, ...record }, x)));
+  const zone = { HostedZoneId: p.HostedZoneId, HostedZoneName: p.HostedZoneName };
+  const fields = (record) => (record instanceof Expr ? { Name: record, ResourceRecords: record, AliasTarget: record } : record);
+  arr(p.RecordSets).forEach((record, i) => x.emit('aws_route53_record', `${x.id}_${i}`, recordAttrs({ ...zone, ...fields(record) }, x)));
   return null;
 }
 
 function distributionShape(p) {
-  const { Origins, CacheBehaviors, DefaultCacheBehavior, WebACLId, Logging, ...config } = p.DistributionConfig ?? {};
+  const config = p.DistributionConfig;
+  const cacheBehaviors = at(config, 'CacheBehaviors');
   return {
-    ...toAttrs(config),
-    origin: toBlocks(Origins, { Id: 'origin_id' }),
-    default_cache_behavior: DefaultCacheBehavior ? [toAttrs(DefaultCacheBehavior)] : undefined,
-    ordered_cache_behavior: CacheBehaviors && toBlocks(CacheBehaviors),
-    web_acl_id: WebACLId,
-    logging_config: Logging ? [toAttrs(Logging)] : undefined,
+    ...attrsOf(config, ['enabled', 'viewer_certificate'], ({ Origins, CacheBehaviors, DefaultCacheBehavior, WebACLId, Logging, ...rest }) => toAttrs(rest)),
+    origin: toBlocks(at(config, 'Origins'), { Id: 'origin_id' }),
+    default_cache_behavior: block(at(config, 'DefaultCacheBehavior')),
+    ordered_cache_behavior: cacheBehaviors && toBlocks(cacheBehaviors),
+    web_acl_id: at(config, 'WebACLId'),
+    logging_config: block(at(config, 'Logging')),
   };
 }
 
 function codeBuildShape(p) {
-  const { EnvironmentVariables, ...environment } = p.Environment ?? {};
-  return { environment: p.Environment ? [{ ...toAttrs(environment), environment_variable: toBlocks(EnvironmentVariables) }] : undefined };
+  return { environment: block(p.Environment, ({ EnvironmentVariables, ...rest }) => ({ ...toAttrs(rest), environment_variable: toBlocks(EnvironmentVariables) })) };
 }
 
 function emrShape(p) {
-  const i = p.Instances ?? {};
+  const i = p.Instances;
   return {
     ec2_attributes: [defined({
-      subnet_id: i.Ec2SubnetId,
-      emr_managed_master_security_group: i.EmrManagedMasterSecurityGroup,
-      emr_managed_slave_security_group: i.EmrManagedSlaveSecurityGroup,
-      additional_master_security_groups: i.AdditionalMasterSecurityGroups,
+      subnet_id: at(i, 'Ec2SubnetId'),
+      emr_managed_master_security_group: at(i, 'EmrManagedMasterSecurityGroup'),
+      emr_managed_slave_security_group: at(i, 'EmrManagedSlaveSecurityGroup'),
+      additional_master_security_groups: at(i, 'AdditionalMasterSecurityGroups'),
       instance_profile: p.JobFlowRole,
     })],
   };
 }
 
 function crawlerShape(p) {
-  const t = p.Targets ?? {};
-  return { s3_target: t.S3Targets && toBlocks(t.S3Targets), dynamodb_target: t.DynamoDBTargets && toBlocks(t.DynamoDBTargets), jdbc_target: t.JdbcTargets && toBlocks(t.JdbcTargets) };
+  const targets = (name) => {
+    const list = at(p.Targets, name);
+    return list && toBlocks(list);
+  };
+  return { s3_target: targets('S3Targets'), dynamodb_target: targets('DynamoDBTargets'), jdbc_target: targets('JdbcTargets') };
 }
 
 const TOPIC_RULE_ACTIONS = Object.freeze({ DynamoDB: 'dynamodb', DynamoDBv2: 'dynamodbv2' });
 
 /** IoT ルールの Actions は、Terraform では行き先ごとのブロック */
 function topicRuleShape(p) {
-  const payload = p.TopicRulePayload ?? {};
-  const actions = arr(payload.Actions).flatMap((action) => Object.entries(action).map(([key, value]) => [TOPIC_RULE_ACTIONS[key] ?? snake(key), toAttrs(value)]));
+  const payload = p.TopicRulePayload;
+  const actions = arr(at(payload, 'Actions')).flatMap((action) => (action instanceof Expr ? [['action', action]] : Object.entries(action).map(([key, value]) => [TOPIC_RULE_ACTIONS[key] ?? snake(key), value instanceof Expr ? value : toAttrs(value)])));
   const blocks = Map.groupBy(actions, ([attr]) => attr);
-  return { sql: payload.Sql, sql_version: payload.AwsIotSqlVersion, enabled: mapValue(payload.RuleDisabled, (v) => !v), ...Object.fromEntries([...blocks].map(([attr, list]) => [attr, list.map(([, block]) => block)])) };
+  return { sql: at(payload, 'Sql'), sql_version: at(payload, 'AwsIotSqlVersion'), enabled: mapValue(at(payload, 'RuleDisabled'), (v) => !v), ...Object.fromEntries([...blocks].map(([attr, list]) => [attr, list.map(([, block]) => block)])) };
 }
 
 function dataSourceShape(p) {
-  const { RdsHttpEndpointConfig, ...database } = p.RelationalDatabaseConfig ?? {};
   return {
-    lambda_config: p.LambdaConfig ? [{ function_arn: p.LambdaConfig.LambdaFunctionArn }] : undefined,
-    relational_database_config: p.RelationalDatabaseConfig ? [{ ...toAttrs(database), http_endpoint_config: RdsHttpEndpointConfig ? [toAttrs(RdsHttpEndpointConfig)] : undefined }] : undefined,
+    lambda_config: p.LambdaConfig ? [{ function_arn: at(p.LambdaConfig, 'LambdaFunctionArn') }] : undefined,
+    relational_database_config: block(p.RelationalDatabaseConfig, ({ RdsHttpEndpointConfig, ...database }) => ({ ...toAttrs(database), http_endpoint_config: block(RdsHttpEndpointConfig) })),
   };
 }
 
@@ -378,7 +397,7 @@ export const RESOURCES = Object.freeze({
   'AWS::EC2::SecurityGroup': {
     rename: { GroupName: 'name', GroupDescription: 'description' },
     omit: ['SecurityGroupIngress', 'SecurityGroupEgress'],
-    shape: (p) => ({ ingress: new Whole(firewallRules(p.SecurityGroupIngress)), egress: new Whole(firewallRules(p.SecurityGroupEgress)) }),
+    shape: (p) => ({ ingress: new Whole(blocks(p.SecurityGroupIngress, firewallRule)), egress: new Whole(blocks(p.SecurityGroupEgress, firewallRule)) }),
   },
   'AWS::EC2::SecurityGroupIngress': { rename: { GroupId: 'security_group_id', CidrIp: 'cidr_ipv4', CidrIpv6: 'cidr_ipv6', SourceSecurityGroupId: 'referenced_security_group_id', SourcePrefixListId: 'prefix_list_id' } },
   'AWS::EC2::SecurityGroupEgress': { rename: { GroupId: 'security_group_id', CidrIp: 'cidr_ipv4', CidrIpv6: 'cidr_ipv6', DestinationSecurityGroupId: 'referenced_security_group_id', DestinationPrefixListId: 'prefix_list_id' } },
@@ -514,7 +533,7 @@ export const RESOURCES = Object.freeze({
     shape: dataSourceShape,
   },
   'AWS::ApiGateway::RestApi': { omit: ['Body'], shape: restApiShape },
-  'AWS::ApiGateway::Method': { omit: ['Integration'], shape: methodShape },
+  'AWS::ApiGateway::Method': { rename: { AuthorizationType: 'authorization' }, omit: ['Integration'], shape: methodShape },
   'AWS::ApiGatewayV2::Api': { omit: ['Body', 'Target'], shape: httpApiShape },
   'AWS::Cognito::UserPool': { rename: { UserPoolName: 'name' } },
   'AWS::Cognito::UserPoolClient': { rename: { ClientName: 'name' } },
