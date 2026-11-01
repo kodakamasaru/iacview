@@ -5,7 +5,7 @@
 //
 // facts = {
 //   schema: 'infralens.facts/2',
-//   meta:      { region, accounts, prefix, generatedFrom, toolVersion, unsupported },  unsupported はプロバイダごとの読めなかった件数
+//   meta:      { region, accounts, prefix, generatedFrom, toolVersion, unsupported, unreadModules },  unsupported はプロバイダごとの読めなかった件数、unreadModules は中身を読めなかったモジュール
 //   resources: [{ id, type, managed, name, nameHints, node, displayName, values, service, role?, variant?, networkOnly?, offPath?, exposure?, region?, account?, summary?, settings?, attrs?, related?, uses? }],
 //   relations: [{ id, type, from, to, basis, detail, evidence }],
 //   sources:   { [address]: { file, code } },
@@ -358,7 +358,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
 
   return {
     schema: FACTS_SCHEMA,
-    meta: { region: regionOf(plan, index), accounts: accountAliases(plan), prefix, generatedFrom: 'terraform show -json', toolVersion: plan.terraform_version, unsupported: unsupportedResources(index) },
+    meta: { region: regionOf(plan, index), accounts: accountAliases(plan), prefix, generatedFrom: 'terraform show -json', toolVersion: plan.terraform_version, unsupported: unsupportedResources(index), unreadModules: scanned.unreadModules ?? [] },
     resources,
     relations,
     sources,

@@ -25,6 +25,7 @@ function extract(planPath, tfDir) {
   const facts = extractFacts(readJson(planPath), sources, scanned);
   const unsupported = Object.entries(facts.meta.unsupported).map(([provider, count]) => `${provider} ${count} 件`);
   if (unsupported.length) console.error(`infralens: 未対応のリソース（${unsupported.join('、')}）`);
+  if (facts.meta.unreadModules.length) console.error(`infralens: 未読のモジュール（${facts.meta.unreadModules.join('、')}）`);
   return facts;
 }
 

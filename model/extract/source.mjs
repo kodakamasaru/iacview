@@ -3,7 +3,7 @@
 //   - locals の各値が参照しているもの（plan JSON の configuration には locals の中身が無いので、参照を辿るのに使う）
 // モジュールのコードは terraform init が .terraform/modules/ に置くので、modules.json を見て一緒に読む。
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 
 const BLOCK_START = /^(resource|data)\s+"([\w-]+)"\s+"([\w-]+)"\s*\{/;
 // module の呼び出しブロック（引数のコードを、モジュールの中のポリシーなどを読むのに使う）
@@ -341,22 +341,46 @@ function tfFiles(dir) {
   return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.tf')).sort() : [];
 }
 
-/** terraform init が書く modules.json から「モジュールのアドレス → ディレクトリ」を作る */
-function moduleDirs(stackDir) {
-  const manifest = join(stackDir, '.terraform/modules/modules.json');
-  const entries = existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')).Modules ?? [] : [];
-  const fromManifest = entries
-    .filter((m) => m.Key)
-    .map((m) => [m.Key.split('.').map((k) => `module.${k}`).join('.'), join(stackDir, m.Dir)]);
-  return [['', stackDir], ...fromManifest];
+/** module ブロックの名前と source */
+export function moduleCalls(text) {
+  const lines = text.split('\n');
+  return lines.flatMap((line, i) => {
+    const name = line.match(/^\s*module\s+"([\w-]+)"\s*\{/)?.[1];
+    if (!name) return [];
+    const source = lines.slice(i, blockEnd(lines, i) + 1).join('\n').match(/(?:^|[\s{])source\s*=\s*"([^"]+)"/)?.[1];
+    return source ? [{ name, source }] : [];
+  });
 }
 
 /**
- * @returns {{ sources: Record<string, object>, locals: Record<string, Record<string, string[]>>, dynamics: Record<string, object> }}
+ * モジュールのアドレス → ディレクトリ。terraform init が書く modules.json を優先し、無いものは .tf の source をたどる。
+ * リモートのモジュールは modules.json が無いと中身が手元に無いので、読めなかったものとして返す
+ */
+function moduleDirs(stackDir) {
+  const manifest = join(stackDir, '.terraform/modules/modules.json');
+  const entries = existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')).Modules ?? [] : [];
+  const known = new Map(entries.filter((m) => m.Key).map((m) => [m.Key.split('.').map((k) => `module.${k}`).join('.'), join(stackDir, m.Dir)]));
+  const unread = [];
+  const walk = (dir, prefix) =>
+    tfFiles(dir).flatMap((f) => moduleCalls(readFileSync(join(dir, f), 'utf8'))).flatMap(({ name, source }) => {
+      const address = `${prefix}module.${name}`;
+      const child = known.get(address) ?? (/^\.\.?\//.test(source) ? resolve(dir, source) : null);
+      if (!child || !existsSync(child)) {
+        unread.push(address);
+        return [];
+      }
+      return [[address, child], ...walk(child, `${address}.`)];
+    });
+  return { dirs: [['', stackDir], ...new Map([...known, ...walk(stackDir, '')])], unread };
+}
+
+/**
+ * @returns {{ sources: Record<string, object>, locals: Record<string, Record<string, string[]>>, dynamics: Record<string, object>, unreadModules: string[] }}
  *   locals のキーはモジュールのアドレス（ルートは ""）。dynamics のキーはブロックのアドレス
  */
 export function scanStack(stackDir) {
-  return moduleDirs(stackDir).reduce(
+  const { dirs, unread } = moduleDirs(stackDir);
+  const scanned = dirs.reduce(
     (acc, [modulePath, dir]) => {
       const prefix = modulePath ? `${modulePath}.` : '';
       const files = tfFiles(dir).map((f) => ({ f, text: readFileSync(join(dir, f), 'utf8') }));
@@ -389,6 +413,7 @@ export function scanStack(stackDir) {
     },
     { sources: {}, locals: {}, localMaps: {}, localMapLiterals: {}, dynamics: {}, dynamicGuards: {}, indexTemplates: {}, indirectIndexes: {}, inlineForEach: {}, moduleMapArgs: {}, moduleMapLiterals: {} },
   );
+  return { ...scanned, unreadModules: unread };
 }
 
 /** 互換用: ルートモジュールのコード片だけ */

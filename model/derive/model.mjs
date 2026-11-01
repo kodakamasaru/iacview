@@ -196,7 +196,7 @@ export function deriveModel(facts, findings = []) {
   // 読めなかったものがあって図が空なら、問題が無いのではなく未対応だと示す
   const unified = nodeResources.length === 0 && unsupported ? { ...builtUnified, nodes: [], parents: {}, edges: [], empty: `未対応のリソース（${unsupported}）` } : builtUnified;
   return {
-    meta: { prefix, region, generatedFrom: facts.meta.generatedFrom, toolVersion: facts.meta.toolVersion, unsupported: facts.meta.unsupported },
+    meta: { prefix, region, generatedFrom: facts.meta.generatedFrom, toolVersion: facts.meta.toolVersion, unsupported: facts.meta.unsupported, unreadModules: facts.meta.unreadModules ?? [] },
     nodes: [...nodes, ...extraNodes].map(withDisplay),
     sources: facts.sources,
     sourceAliases: facts.sourceAliases,
