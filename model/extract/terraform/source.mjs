@@ -2,8 +2,10 @@
 //   - 各 resource / data ブロックの位置とコード片（詳細パネルで「ここに書いてある」を出すため）
 //   - locals の各値が参照しているもの（plan JSON の configuration には locals の中身が無いので、参照を辿るのに使う）
 // モジュールのコードは terraform init が .terraform/modules/ に置くので、modules.json を見て一緒に読む。
+// JSON 構文（*.tf.json、CDK for Terraform の cdk.tf.json）は HCL の形にしてから同じように読む。
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { jsonBlockLine, jsonToHcl } from './json-syntax.mjs';
 
 const BLOCK_START = /^(resource|data)\s+"([\w-]+)"\s+"([\w-]+)"\s*\{/;
 // module の呼び出しブロック（引数のコードを、モジュールの中のポリシーなどを読むのに使う）
@@ -55,7 +57,7 @@ function bracketDelta(line) {
 }
 
 /** 開き括弧の行から、対応する閉じ括弧の行までを返す（文字列中の括弧も ${} で対になるので数えるだけで足りる） */
-function blockEnd(lines, start) {
+export function blockEnd(lines, start) {
   let depth = 0;
   for (let i = start; i < lines.length; i += 1) {
     depth += bracketDelta(lines[i]);
@@ -226,6 +228,13 @@ export function parseLocalMaps(text, extract = refsInText) {
   return result;
 }
 
+/** ファイルの直下の map（start に合う行から始まる）の、キーごとの extract の結果 */
+export function parseTopLevelMap(text, start, extract) {
+  const lines = text.split('\n');
+  const line = lines.findIndex((l) => start.test(l));
+  return line < 0 ? {} : Object.fromEntries(keyedEntries(lines, { start: line, end: blockEnd(lines, line) }, extract));
+}
+
 /** map の範囲（childBlocks の1件）の [キー, extract の結果] */
 function keyedEntries(lines, map, extract) {
   const entries = [];
@@ -337,8 +346,22 @@ export function parseLocals(text) {
   return result;
 }
 
+const isJsonSyntax = (f) => f.endsWith('.tf.json');
+
 function tfFiles(dir) {
-  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.tf')).sort() : [];
+  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.tf') || isJsonSyntax(f)).sort() : [];
+}
+
+/** ファイルの内容を HCL の形で返す */
+function hclText(path) {
+  const text = readFileSync(path, 'utf8');
+  return isJsonSyntax(path) ? jsonToHcl(text) : text;
+}
+
+/** JSON 構文のコード片の行番号は、形を変える前のファイルのものにする */
+function withJsonLines(sources, path, prefix) {
+  const text = readFileSync(path, 'utf8');
+  return Object.fromEntries(Object.entries(sources).map(([address, source]) => [address, { ...source, line: jsonBlockLine(text, address.slice(prefix.length)) }]));
 }
 
 /** module ブロックの名前と source */
@@ -362,7 +385,7 @@ function moduleDirs(stackDir) {
   const known = new Map(entries.filter((m) => m.Key).map((m) => [m.Key.split('.').map((k) => `module.${k}`).join('.'), join(stackDir, m.Dir)]));
   const unread = [];
   const walk = (dir, prefix) =>
-    tfFiles(dir).flatMap((f) => moduleCalls(readFileSync(join(dir, f), 'utf8'))).flatMap(({ name, source }) => {
+    tfFiles(dir).flatMap((f) => moduleCalls(hclText(join(dir, f)))).flatMap(({ name, source }) => {
       const address = `${prefix}module.${name}`;
       const child = known.get(address) ?? (/^\.\.?\//.test(source) ? resolve(dir, source) : null);
       if (!child || !existsSync(child)) {
@@ -383,9 +406,10 @@ export function scanStack(stackDir) {
   const scanned = dirs.reduce(
     (acc, [modulePath, dir]) => {
       const prefix = modulePath ? `${modulePath}.` : '';
-      const files = tfFiles(dir).map((f) => ({ f, text: readFileSync(join(dir, f), 'utf8') }));
+      const files = tfFiles(dir).map((f) => ({ f, text: hclText(join(dir, f)) }));
       const label = (f) => relative(stackDir, join(dir, f)).replace(/^\.terraform\/modules\//, '');
-      const sources = files.reduce((s, { f, text }) => ({ ...s, ...scanSource(label(f), text, prefix) }), {});
+      const sourcesOf = (f, text) => (isJsonSyntax(f) ? withJsonLines(scanSource(label(f), text, prefix), join(dir, f), prefix) : scanSource(label(f), text, prefix));
+      const sources = files.reduce((s, { f, text }) => ({ ...s, ...sourcesOf(f, text) }), {});
       const locals = files.reduce((l, { text }) => ({ ...l, ...parseLocals(text) }), {});
       const localMaps = files.reduce((l, { text }) => ({ ...l, ...parseLocalMaps(text) }), {});
       const localMapLiterals = files.reduce((l, { text }) => ({ ...l, ...parseLocalMapLiterals(text) }), {});
