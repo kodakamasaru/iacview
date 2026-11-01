@@ -14,11 +14,11 @@ export const VIEWS = Object.freeze({
     ja: '処理フロー',
     kinds: { flow: '依存' },
   },
-  iam: {
+  permission: {
     key: '3',
     layout: { direction: 'RIGHT', layerGap: 190, nodeGap: 24 },
-    ja: 'IAM',
-    kinds: { assume: 'AssumeRole', allow: '許可', 'resource-policy': 'リソースベースポリシー', 'allow-broad': '全リソース許可' },
+    ja: '権限',
+    kinds: { assume: '権限の主体', allow: '許可', 'resource-policy': 'リソースベースポリシー', 'allow-broad': '全リソース許可' },
   },
 });
 
@@ -26,12 +26,12 @@ export const VIEW_NAMES = Object.keys(VIEWS);
 
 // 統合ビューの線のレイヤー。色は各視点の色（--view-*）を使う
 export const LAYERS = Object.freeze({
-  network: { label: 'ネットワーク', note: 'SG・ルート' },
+  network: { label: 'ネットワーク', note: '通信許可・経路' },
   data: { label: '依存' },
-  iam: { label: 'IAM 許可' },
+  permission: { label: '権限' },
 });
 export const LAYER_NAMES = Object.keys(LAYERS);
-// IAM の線は「誰に許可があるか」で、図の上下（処理の順）とは別の軸なので、既定では出さない
+// 権限の線は「誰に許可があるか」で、図の上下（処理の順）とは別の軸なので、既定では出さない
 export const DEFAULT_LAYERS = Object.freeze(['network', 'data']);
 
 // 線種の凡例はどの視点でも共通（線種は「事実か推定か」だけを表す。cyStyle.js）

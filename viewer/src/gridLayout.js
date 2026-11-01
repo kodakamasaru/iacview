@@ -1,5 +1,5 @@
 // 構成図の配置の規則（DOM に依存しない純粋関数）。レイアウトの計算に頼らず、規則どおりに座標を決める。
-//   行 = 分類 : 入口 → 起動・連携 → 処理 → 保存 → 支援（種類の表で決め、表に無い種類はカテゴリで決める）。
+//   行 = 分類 : 入口 → 起動・連携 → 処理 → 保存 → 支援（表示器が決めた stage に従う）。
 //               VPC の中でも外でも、同じ分類は同じ高さ。図全体で行の高さをそろえる
 //   枠 = ブロック : Region / VPC / サブネット / サービスの枠は、中身のある行だけを占める。
 //               兄弟の枠どうしで、同じ行を使うものは横に並べ、使う行が重ならないものは同じ x に縦に積む
@@ -11,54 +11,6 @@ import { NODE_BOX, GROUP_PADDING } from './cyStyle.js';
 
 export const STAGES = Object.freeze(['entry', 'trigger', 'compute', 'storage', 'support']);
 
-const STAGE_OF_TYPE = Object.freeze({
-  internet: 'entry',
-  aws_cloudfront_distribution: 'entry',
-  aws_lb: 'entry',
-  aws_apigatewayv2_api: 'entry',
-  aws_api_gateway_rest_api: 'entry',
-  aws_wafv2_web_acl: 'entry',
-  aws_cognito_user_pool: 'entry',
-  aws_internet_gateway: 'entry',
-  aws_nat_gateway: 'entry',
-  aws_vpc_endpoint: 'entry',
-  aws_scheduler_schedule: 'trigger',
-  aws_cloudwatch_event_rule: 'trigger',
-  aws_cloudwatch_event_bus: 'trigger',
-  aws_pipes_pipe: 'trigger',
-  aws_sqs_queue: 'trigger',
-  aws_sns_topic: 'trigger',
-  aws_sfn_state_machine: 'trigger',
-  aws_kinesis_stream: 'trigger',
-  aws_kinesis_firehose_delivery_stream: 'trigger',
-  aws_batch_job_queue: 'trigger',
-  aws_lambda_function: 'compute',
-  aws_ecs_service: 'compute',
-  aws_ecs_task_definition: 'compute',
-  aws_batch_compute_environment: 'compute',
-  aws_instance: 'compute',
-  aws_db_instance: 'storage',
-  aws_rds_cluster: 'storage',
-  aws_db_proxy: 'storage',
-  aws_dynamodb_table: 'storage',
-  aws_elasticache_replication_group: 'storage',
-  aws_elasticache_cluster: 'storage',
-  aws_s3_bucket: 'storage',
-  aws_efs_file_system: 'storage',
-  aws_ecr_repository: 'support',
-  aws_codebuild_project: 'support',
-  aws_codepipeline: 'support',
-  aws_secretsmanager_secret: 'support',
-  aws_kms_key: 'support',
-});
-
-const STAGE_OF_CATEGORY = Object.freeze({ network: 'entry', messaging: 'trigger', compute: 'compute', database: 'storage', storage: 'storage', security: 'support' });
-
-/** 段。種類の表 → 種類の頭（aws_lb.application → aws_lb）→ カテゴリ → 支援 の順に決める */
-export function stageOf(type, category) {
-  return STAGE_OF_TYPE[type] ?? STAGE_OF_TYPE[type?.split('.')[0]] ?? STAGE_OF_CATEGORY[category] ?? 'support';
-}
-
 // 1つのノードが占める大きさ（アイコン + 3行のキャプション）
 const CELL_W = NODE_BOX.captionWidth + 16;
 const CELL_H = NODE_BOX.icon + 88;
@@ -68,9 +20,6 @@ const UNIT_GAP = 24;
 const ROW_GAP = 40;
 // 重心で並べ直すとき、行を上から下（または下から上）へ掃く回数（数回で落ち着く）
 const ORDER_PASSES = 4;
-
-// 自分の行を持たない配管（入っている枠の一番上の行に置く）
-const PLUMBING_TYPES = new Set(['aws_internet_gateway', 'aws_egress_only_internet_gateway', 'aws_nat_gateway', 'aws_vpc_endpoint', 'aws_vpn_gateway', 'aws_ec2_transit_gateway_vpc_attachment']);
 
 /**
  * 依存の起点からの距離（幅優先）。起点 = 入ってくる線が無いもの。循環だけでできた塊は最後
@@ -97,8 +46,8 @@ function structure(elements) {
   const kids = (id) => (childrenOf.get(id) ?? []).map((d) => d.id);
   const isContainer = (id) => childrenOf.has(id);
   const leaves = nodes.filter((d) => !isContainer(d.id) && d.id !== 'internet');
-  const isPlumbing = (d) => PLUMBING_TYPES.has(d.type?.split('.')[0]);
-  const stageIndex = (d) => STAGES.indexOf(stageOf(d.type, d.category));
+  const isPlumbing = (d) => d.plumbing === true;
+  const stageIndex = (d) => STAGES.indexOf(d.stage);
 
   // 配管以外の葉が占める分類の範囲（枠ごと）。配管は、入っている枠の一番上の分類に置く（配管だけなら入口）
   const ownStages = new Map();

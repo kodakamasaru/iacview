@@ -9,9 +9,9 @@
 //   向きは、リクエストかメッセージの進む向き。読み取りも書き込みも呼ぶ側 → 相手（読み書きは action のラベルで分かる）。
 //   キュー・ストリームからのメッセージの受け取りだけは、メッセージの進む向き（キュー → 受け取る側）。
 // 組み合わせた線の確度は、組み合わせた事実のうち不確かなほうに合わせ、根拠にした正本の関係を via に残す。
-import { INTERNET_ID, edge, mergeEdges, actionLabel, weakerBasis } from '../catalog.mjs';
+import { INTERNET_ID, edge, mergeEdges, actionLabel, weakerBasis } from '../common.mjs';
 
-// メタデータの取得（中身は読まない）。IAM 視点には出すが、データの流れにはしない
+// メタデータの取得（中身は読まない）。権限視点には出すが、データの流れにはしない
 const METADATA_OP = /^(GetQueueAttributes|GetQueueUrl|GetBucketLocation|GetBucketAcl|GetBucketPolicy|GetBucketVersioning|GetEncryptionConfiguration|GetAuthorizationToken|Describe|List)/;
 // メッセージの受け取りと、その後処理（受け取ったメッセージの削除・可視性の延長）。線はキュー・ストリーム → 受け取る側
 const CONSUMER_OP = /^(ReceiveMessage|DeleteMessage|DeleteMessageBatch|ChangeMessageVisibility|GetRecords|GetShardIterator|SubscribeToShard)/;
@@ -47,9 +47,9 @@ const knows = (known, compute, target) => known.get(compute)?.targets.has(target
  */
 function wildcardToKnown(p, known, f) {
   return [...(known.get(p.compute)?.targets.keys() ?? [])].flatMap((target) => {
-    const service = f.resource(target)?.iamService;
+    const service = f.resource(target)?.service;
     const actions = p.actions.filter((a) => a === '*' || a.split(':')[0] === service);
-    return service && actions.length ? [{ ...p, target, actions, evidence: p.evidence.map((ev) => ({ ...ev, text: `${ev.text}（Resource: *）` })) }] : [];
+    return service && actions.length ? [{ ...p, target, actions, evidence: p.evidence.map((ev) => ({ ...ev, text: `${ev.text}（全リソース）` })) }] : [];
   });
 }
 
@@ -73,7 +73,7 @@ function dependency(common, actions) {
 
 /** 参照 × 権限: ロールを使う側が参照していて、ロールにその相手への操作が許可されている */
 function permissionDependencies(f, nodeIds, known, explicitPairs) {
-  const roleOwners = Map.groupBy(f.relations('assume'), (b) => b.to);
+  const roleOwners = Map.groupBy(f.relations('runs-as'), (b) => b.to);
   return f
     .relations('allow')
     .flatMap((allow) =>
@@ -101,7 +101,7 @@ function permissionDependencies(f, nodeIds, known, explicitPairs) {
 
 /** 参照 × リソースベースポリシー: 相手のポリシーが、参照元そのもの、または参照元が使うロールを許可している */
 function resourcePolicyDependencies(f, nodeIds, known, explicitPairs) {
-  const usersOf = Map.groupBy(f.relations('assume'), (b) => b.to);
+  const usersOf = Map.groupBy(f.relations('runs-as'), (b) => b.to);
   return f
     .relations('resource-policy')
     .flatMap((policy) => {

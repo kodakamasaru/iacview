@@ -25,7 +25,7 @@ function compareById(before, after, signature) {
 }
 
 const relationSignature = (r) => ({ from: r.from, to: r.to, basis: r.basis, rule: r.rule, detail: r.detail });
-const resourceSignature = (r) => ({ type: r.type, values: r.values, summary: r.summary, settings: r.settings });
+const resourceSignature = (r) => ({ type: r.type, role: r.role, variant: r.variant, values: r.values, summary: r.summary, settings: r.settings });
 
 /**
  * 正本どうしの差分

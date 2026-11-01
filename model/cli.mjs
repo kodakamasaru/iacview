@@ -6,20 +6,26 @@
 //   node model/cli.mjs derive <facts.json>            > model.json   正本を評価して、モデルを作る（plan は読まない）
 //   node model/cli.mjs diff <before.facts.json> <after.facts.json> > model.json   2つの時点の差分を付けたモデルを作る
 // tf-dir（plan を取ったディレクトリ）を渡すと、ソースのコード片と locals（モジュールの中も含む）を読んで参照の解決に使う。
-import { readFileSync } from 'node:fs';
+// 評価の設定は --config <path>。無ければカレントディレクトリの infralens.json を読む（evaluate/config.mjs）。
+import { existsSync, readFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
 import { extractFacts, FACTS_SCHEMA } from './extract/facts.mjs';
 import { evaluate } from './evaluate/evaluate.mjs';
 import { deriveModel } from './derive/model.mjs';
 import { deriveDiffModel } from './derive/diff.mjs';
 import { scanStack } from './extract/source.mjs';
 
-const USAGE = 'usage: infralens [extract] <plan.json> [tf-dir] | infralens evaluate <facts.json> | infralens derive <facts.json> | infralens diff <before.facts.json> <after.facts.json>';
+const USAGE = 'usage: infralens [extract] <plan.json> [tf-dir] | infralens evaluate <facts.json> | infralens derive <facts.json> | infralens diff <before.facts.json> <after.facts.json> [--config <path>]';
+const DEFAULT_CONFIG = 'infralens.json';
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
 function extract(planPath, tfDir) {
   const { sources, ...scanned } = tfDir ? scanStack(tfDir) : { sources: {} };
-  return extractFacts(readJson(planPath), sources, scanned);
+  const facts = extractFacts(readJson(planPath), sources, scanned);
+  const unsupported = Object.entries(facts.meta.unsupported).map(([provider, count]) => `${provider} ${count} 件`);
+  if (unsupported.length) console.error(`infralens: 未対応のリソース（${unsupported.join('、')}）`);
+  return facts;
 }
 
 function readFacts(path) {
@@ -28,21 +34,27 @@ function readFacts(path) {
   return facts;
 }
 
-const toModel = (facts) => deriveModel(facts, evaluate(facts));
+function readConfig(path) {
+  if (path) return readJson(path);
+  return existsSync(DEFAULT_CONFIG) ? readJson(DEFAULT_CONFIG) : {};
+}
+
+const toModel = (facts, configPath) => deriveModel(facts, evaluate(facts, readConfig(configPath)));
 
 const COMMANDS = Object.freeze({
   extract: ([planPath, tfDir]) => planPath && extract(planPath, tfDir),
-  evaluate: ([factsPath]) => factsPath && evaluate(readFacts(factsPath)),
-  derive: ([factsPath]) => factsPath && toModel(readFacts(factsPath)),
+  evaluate: ([factsPath], configPath) => factsPath && evaluate(readFacts(factsPath), readConfig(configPath)),
+  derive: ([factsPath], configPath) => factsPath && toModel(readFacts(factsPath), configPath),
   diff: ([beforePath, afterPath]) => beforePath && afterPath && deriveDiffModel(readFacts(beforePath), readFacts(afterPath)),
 });
 
-const [first, ...rest] = process.argv.slice(2);
-const command = COMMANDS[first] ?? ((args) => args[0] && toModel(extract(...args)));
-const args = first in COMMANDS ? rest : [first, ...rest];
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { config: { type: 'string' } } });
+const [first, ...rest] = positionals;
+const command = COMMANDS[first] ?? (([planPath, tfDir], configPath) => planPath && toModel(extract(planPath, tfDir), configPath));
+const args = first in COMMANDS ? rest : positionals;
 
 try {
-  const output = command(args);
+  const output = command(args, values.config);
   if (!output) {
     console.error(USAGE);
     process.exit(1);

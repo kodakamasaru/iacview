@@ -1,22 +1,22 @@
 // 統合ビュー: 配置は1つにして、視点の違いは「線のレイヤー」で表す。
 //   - 配置   : NW 視点の枠（Region / VPC / サブネット層）。VPC の外のリソースは Region の枠に入れる
-//   - 線     : network（SG・経路）、data（データの流れ）、iam（権限）の3レイヤー
+//   - 線     : network（SG・経路）、data（データの流れ）、permission（権限）の3レイヤー
 //   - 権限   : ロールはノードにせず、「ロールを使う側 → 許可された相手」の線に畳む（ロールとポリシーは根拠に残す）
 // タブを切り替えても配置が変わらないので、同じリソースを探し直さなくてよい。
 
-import { strongerBasis, weakerBasis } from '../catalog.mjs';
+import { strongerBasis, weakerBasis } from '../common.mjs';
 
-// ノードにしない種類（IAM の主体や管理ポリシー。権限の線の根拠として詳細パネルに出す）
-const NOT_A_RESOURCE = new Set(['aws_iam_role', 'managed-policy', 'principal', 'wildcard']);
+// ノードにしない種類（権限の主体や管理ポリシー。権限の線の根拠として詳細パネルに出す）
+const NOT_A_RESOURCE = new Set(['managed-policy', 'principal', 'wildcard']);
 
-const isResource = (n) => n && !NOT_A_RESOURCE.has(n.type) && !n.id.startsWith('any:');
+const isResource = (n) => n && n.role !== 'identity' && !NOT_A_RESOURCE.has(n.type) && !n.id.startsWith('any:');
 // 全リソース許可の行き先（サービス全体 / AWS 全体）。使われたものだけを置く
 const isScope = (id) => id.startsWith('all:');
 
 /** 「コンピュート → ロール」と「ロール → 相手」をつないで「コンピュート → 相手」にする */
-function permissionEdges(iam, isKept) {
-  const usersOf = iam.edges.filter((e) => e.kind === 'assume').reduce((acc, e) => acc.set(e.target, [...(acc.get(e.target) ?? []), e]), new Map());
-  const viaRole = iam.edges
+function permissionEdges(permission, isKept) {
+  const usersOf = permission.edges.filter((e) => e.kind === 'assume').reduce((acc, e) => acc.set(e.target, [...(acc.get(e.target) ?? []), e]), new Map());
+  const viaRole = permission.edges
     .filter((e) => e.kind === 'allow')
     .flatMap((allow) =>
       (usersOf.get(allow.source) ?? []).map((assume) => ({
@@ -30,7 +30,7 @@ function permissionEdges(iam, isKept) {
         via: [...assume.via, ...allow.via],
       })),
     );
-  const resourcePolicies = iam.edges.filter((e) => e.kind === 'resource-policy').map((e) => ({ ...e, id: `rp:${e.source}->${e.target}` }));
+  const resourcePolicies = permission.edges.filter((e) => e.kind === 'resource-policy').map((e) => ({ ...e, id: `rp:${e.source}->${e.target}` }));
   // 同じ組（2つのロール経由など）はまとめる
   const merged = [...viaRole, ...resourcePolicies]
     .filter((e) => e.source !== e.target && isKept(e.source) && isKept(e.target))
@@ -50,7 +50,7 @@ function permissionEdges(iam, isKept) {
           : e,
       );
     }, new Map());
-  return [...merged.values()].map((e) => ({ ...e, layer: 'iam' }));
+  return [...merged.values()].map((e) => ({ ...e, layer: 'permission' }));
 }
 
 /**
@@ -59,12 +59,12 @@ function permissionEdges(iam, isKept) {
  * 図に無いサービスと AWS 全体は行き先が描けないので線にしない（許可の指摘は評価器が出す）
  * @param {(scope: string) => string[]} targetsOf サービス全体のノード ID → 線の行き先
  */
-function broadEdges(iam, isKept, targetsOf, parents) {
+function broadEdges(permission, isKept, targetsOf, parents) {
   const usersOf = Map.groupBy(
-    iam.edges.filter((e) => e.kind === 'assume' && isKept(e.source)),
+    permission.edges.filter((e) => e.kind === 'assume' && isKept(e.source)),
     (e) => e.target,
   );
-  const edges = iam.edges
+  const edges = permission.edges
     .filter((e) => e.kind === 'allow-broad')
     .flatMap((grant) =>
       (usersOf.get(grant.source) ?? []).flatMap((assume) =>
@@ -77,7 +77,7 @@ function broadEdges(iam, isKept, targetsOf, parents) {
             source: assume.source,
             target,
             // IAM 許可と同じレイヤー（線の太さだけ変える）
-            layer: 'iam',
+            layer: 'permission',
             basis: weakerBasis(assume.basis, grant.basis),
             inferred: assume.inferred || grant.inferred,
             via: [...assume.via, ...grant.via],
@@ -152,7 +152,7 @@ function serviceFrames(leaves, placement, byId, connected) {
 }
 
 /**
- * @param {{ network: object, iam: object, data: object }} views 各視点
+ * @param {{ network: object, permission: object, data: object }} views 各視点
  * @param {object[]} nodes モデルのノード
  * @param {string} regionId 主リージョンの枠のノード ID
  * @param {{ sgs?: Record<string, string[]>, roles?: Record<string, string[]>, regionOf?: (id: string) => string }} [facets]
@@ -163,7 +163,7 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
   const groups = new Set(Object.values(views.network.parents));
   const isKept = (id) => id === 'internet' || groups.has(id) || isResource(byId.get(id));
 
-  const iamEdges = permissionEdges(views.iam, isKept);
+  const iamEdges = permissionEdges(views.permission, isKept);
   const dataEdges = views.data.edges.filter((e) => isKept(e.source) && isKept(e.target)).map((e) => ({ ...e, layer: 'data' }));
   const edges = withCoverage([...views.network.edges.map((e) => ({ ...e, layer: 'network' })), ...dataEdges, ...iamEdges]);
 
@@ -200,7 +200,7 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
     if (members.length === 0) return [scope];
     return [...new Set(members.map((id) => (parents[id]?.startsWith('svc:') ? parents[id] : id)))];
   };
-  const broad = broadEdges(views.iam, isKept, targetsOf, parents);
+  const broad = broadEdges(views.permission, isKept, targetsOf, parents);
   // extraNodes（サービスの枠）は model.nodes に足す。nodes の順番が並び順（ELK に入力順を尊重させる）
   return {
     nodes: [...ordered, ...service.extraNodes.map((n) => n.id)],

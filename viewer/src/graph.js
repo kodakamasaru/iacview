@@ -82,11 +82,13 @@ export function projectView(model, viewName, collapsed = new Set(), { focus = nu
         name: n.name,
         type: n.type,
         category: n.category,
+        stage: n.stage,
+        plumbing: n.plumbing,
         summary: isCollapsed ? collapsedSummary(n, counts[id]) : role === 'group' ? (n.summary ?? '') : '',
         ...(role === 'group' ? {} : findingCounts(inside, model.findings)),
         role,
       },
-      classes: [`cat-${n.category}`, role, n.type?.replaceAll('.', '-'), status ? `diff-${status}` : '']
+      classes: [`cat-${n.category}`, role, n.role ? `role-${n.role}` : '', status ? `diff-${status}` : '']
         .filter(Boolean)
         .join(' '),
     };
@@ -201,9 +203,9 @@ export function edgeSummary(edges) {
   };
 }
 
-/** ロールと、それを使うノード（IAM の視点の assume の線）。構成図には線もノードも無いので関連に出す */
+/** ロールと、それを使うノード（権限の視点の assume の線）。構成図には線もノードも無いので関連に出す */
 export function assumeNeighbors(model, id) {
-  const edges = (model.views.iam?.edges ?? []).filter((e) => e.kind === 'assume');
+  const edges = (model.views.permission?.edges ?? []).filter((e) => e.kind === 'assume');
   return [...new Set(edges.flatMap((e) => (e.source === id ? [e.target] : e.target === id ? [e.source] : [])))];
 }
 

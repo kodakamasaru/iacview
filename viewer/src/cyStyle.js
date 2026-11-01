@@ -30,7 +30,7 @@ export function readTokens() {
     inkSoft: color('--ink-soft'),
     edge: color('--edge'),
     font: raw('--font-ui').replaceAll("'", ''),
-    views: { network: color('--view-network'), iam: color('--view-iam'), data: color('--view-data'), flow: color('--view-flow'), unified: color('--view-unified') },
+    views: { network: color('--view-network'), permission: color('--view-permission'), data: color('--view-data'), flow: color('--view-flow'), unified: color('--view-unified') },
     diff: { added: color('--diff-added'), removed: color('--diff-removed'), changed: color('--diff-changed'), unchanged: color('--diff-unchanged') },
     aws: {
       account: color('--aws-account'),
@@ -89,7 +89,7 @@ function nodeStyles(t) {
     },
     { selector: 'node.group.account', style: { 'border-color': t.aws.account } },
     { selector: 'node.group.region', style: { 'border-style': 'dashed', 'border-color': t.aws.region } },
-    { selector: 'node.group.aws_vpc', style: { 'border-color': t.aws.vpc } },
+    { selector: 'node.group.role-network', style: { 'border-color': t.aws.vpc } },
     { selector: 'node.group.public-subnet', style: { 'border-width': 0, 'background-color': t.aws.publicFill, 'background-opacity': 1 } },
     { selector: 'node.group.private-subnet', style: { 'border-width': 0, 'background-color': t.aws.privateFill, 'background-opacity': 1 } },
     { selector: 'node.collapsed', style: { 'border-width': 1.5, 'border-style': 'dashed', 'border-color': t.inkSoft } },
@@ -133,7 +133,7 @@ function edgeStyles(t, viewName) {
     // ほかのノードの上を通る・重なる線は、edgeRouting.js が決めた量だけ曲げる
     { selector: 'edge.curved', style: { 'curve-style': 'unbundled-bezier', 'control-point-distances': 'data(curve)', 'control-point-weights': 0.5 } },
     // IAM はロールからリソースへの線が交差しやすいので、ラベルを線に沿わせて重なりを減らす
-    ...(viewName === 'iam' ? [{ selector: 'edge', style: { 'text-rotation': 'autorotate', 'text-margin-y': -8, 'text-background-opacity': 0 } }] : []),
+    ...(viewName === 'permission' ? [{ selector: 'edge', style: { 'text-rotation': 'autorotate', 'text-margin-y': -8, 'text-background-opacity': 0 } }] : []),
     // 処理フローの全体では線のラベルを出さない（選んだ範囲だけ）
     ...(viewName === 'flow' ? [{ selector: 'edge', style: { 'text-opacity': 0 } }, { selector: 'edge.neighbor, edge.selected', style: { 'text-opacity': 1 } }] : []),
 
@@ -157,13 +157,13 @@ function layerStyles(t) {
     colored('network', { 'text-opacity': 0 }),
     // 線のラベルは数が多いと重なって読めないので、選んだノードの周りだけに出す
     colored('data', { 'text-opacity': 0 }),
-    colored('iam', { 'text-opacity': 0, 'text-rotation': 'autorotate' }),
+    colored('permission', { 'text-opacity': 0, 'text-rotation': 'autorotate' }),
     { selector: 'edge.neighbor, edge.selected', style: { 'text-opacity': 1 } },
     // 選んだときもレイヤーの色のまま太くする（どのレイヤーの線か分かるように）
     { selector: 'edge.neighbor', style: { width: 3 } },
     { selector: 'edge.layer-network.neighbor', style: { 'line-color': t.views.network, 'target-arrow-color': t.views.network, 'source-arrow-color': t.views.network } },
     { selector: 'edge.layer-data.neighbor', style: { 'line-color': t.views.data, 'target-arrow-color': t.views.data, 'source-arrow-color': t.views.data } },
-    { selector: 'edge.layer-iam.neighbor', style: { 'line-color': t.views.iam, 'target-arrow-color': t.views.iam, 'source-arrow-color': t.views.iam } },
+    { selector: 'edge.layer-permission.neighbor', style: { 'line-color': t.views.permission, 'target-arrow-color': t.views.permission, 'source-arrow-color': t.views.permission } },
     { selector: 'edge.layer-off', style: { display: 'none' } },
   ];
 }

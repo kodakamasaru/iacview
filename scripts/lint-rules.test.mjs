@@ -38,6 +38,8 @@ const VIOLATIONS = [
   ['表示器のテンプレート文字列に判定の語彙を書く', 'model/derive/x.mjs', 'export const text = (s) => `⚠ ${s}`;\n'],
   ['表示器で重大度を決める', 'model/derive/x.mjs', "export const f = { severity: 'error' };\n"],
   ['抽出器で重大度を決める', 'model/extract/x.mjs', "export const f = { severity: 'warning' };\n"],
+  ['評価器が種類名を読む', 'model/evaluate/x.mjs', "export const type = 'aws_lb';\n"],
+  ['評価器が固有の関係を読む', 'model/evaluate/x.mjs', "export const type = 'firewall-allow';\n"],
   ['表示器で警告のカテゴリを付ける', 'model/derive/x.mjs', "export const f = { category: 'warning' };\n"],
   // 過去に指摘された文言
   ['文言が敬体', 'model/evaluate/x.mjs', "export const m = 'AWS 全体を操作できる権限があります';\n"],

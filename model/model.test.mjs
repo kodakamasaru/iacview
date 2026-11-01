@@ -2,12 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { toAddress, allRefsOf, indexPlan } from './extract/plan.mjs';
-import { commonPrefix, compactActions, mergeEdges, edge } from './catalog.mjs';
+import { commonPrefix, compactActions, mergeEdges, edge } from './common.mjs';
 import { classifyActions } from './derive/dataflow.mjs';
 import { scanSource } from './extract/source.mjs';
 import { buildModel } from './model.mjs';
 import { scanSourceDir } from './extract/source.mjs';
 import { envFromSource } from './extract/settings.mjs';
+import { isOffPath } from './extract/aws/catalog.mjs';
 
 const plan = JSON.parse(readFileSync(new URL('../infra/plan.json', import.meta.url), 'utf8'));
 const model = buildModel(plan, scanSourceDir(new URL('../infra/', import.meta.url).pathname));
@@ -86,10 +87,10 @@ test('NW 視点: リソースは Tier タグでまとめたサブネット層に
   assert.equal(parents['tier:aws_vpc.main:app'], 'aws_vpc.main');
 });
 
-test('IAM 視点: ロールの権限が actions 付きで出る', () => {
-  const e = model.views.iam.edges.find((x) => x.source === 'aws_iam_role.thumbnail' && x.target === 'aws_dynamodb_table.photos');
+test('権限視点: ロールの権限が actions 付きで出る', () => {
+  const e = model.views.permission.edges.find((x) => x.source === 'aws_iam_role.thumbnail' && x.target === 'aws_dynamodb_table.photos');
   assert.equal(e.label, 'dynamodb:PutItem/UpdateItem');
-  assert.ok(edgesOf('iam').includes('aws_s3_bucket.uploads -> aws_sqs_queue.uploaded'));
+  assert.ok(edgesOf('permission').includes('aws_s3_bucket.uploads -> aws_sqs_queue.uploaded'));
 });
 
 test('データフロー視点: 明示的な配線は推定扱いにしない', () => {
@@ -169,4 +170,11 @@ test('主要な設定: apply まで決まらない値は「未確定」と明示
 test('主要な設定: ノードの下に出す要約を作る', () => {
   assert.equal(nodeOf('aws_db_instance.main').summary, 'postgres 16.4 · db.t4g.medium · Multi-AZ');
   assert.equal(nodeOf('aws_lb.public').summary, 'internet-facing · HTTP:80, HTTPS:443');
+});
+
+test('処理フローは Internet と、実行時にリクエストが通らないリソースを出さない', () => {
+  assert.ok(edgesOf('data').some((e) => e.startsWith('internet ->')));
+  assert.ok(!model.views.flow.nodes.includes('internet'));
+  ['aws_codepipeline', 'aws_codebuild_project', 'aws_ecr_repository', 'aws_route53_zone'].forEach((type) => assert.equal(isOffPath({ type }), true));
+  assert.equal(isOffPath({ type: 'aws_lb' }), false);
 });

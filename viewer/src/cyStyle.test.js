@@ -10,7 +10,7 @@ const TOKENS = Object.freeze({
   inkSoft: color,
   edge: color,
   font: 'sans-serif',
-  views: { network: color, iam: color, data: color, unified: color },
+  views: { network: color, permission: color, data: color, unified: color },
   diff: { added: 'rgb(0, 128, 0)', removed: 'rgb(200, 0, 0)', changed: 'rgb(200, 140, 0)', unchanged: 'rgb(180, 180, 180)' },
   aws: { region: color, vpc: color, publicLine: color, publicFill: color, privateLine: color, privateFill: color, warning: color },
 });
@@ -35,7 +35,7 @@ test('選択と差分のほかは、線の太さが 1 種類だけ', () => {
 });
 
 test('矢じりの形と太さは線の種類で変えない', () => {
-  const rules = edgeRules('iam');
+  const rules = edgeRules('permission');
   assert.deepEqual([...new Set(rules.map((r) => r.style['target-arrow-shape']).filter(Boolean))], ['triangle']);
   assert.deepEqual([...new Set(rules.map((r) => r.style['source-arrow-shape']).filter(Boolean))], ['triangle']);
   assert.ok(!rules.some((r) => /allow-broad|assume|resource-policy|route/.test(r.selector)));

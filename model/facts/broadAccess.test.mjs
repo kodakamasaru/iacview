@@ -1,23 +1,16 @@
-// 全リソース許可: 全リソース許可（Resource: * と、全リソースが対象の AWS 管理ポリシー）
+// 無制限の権限: 抽出器が解決した範囲を、ロールごと・サービスごとにまとめる
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lookup } from './lookup.mjs';
-import { broadGrants } from './broadAccess.mjs';
+import { broadGrants, wideActionGrants } from './broadAccess.mjs';
 
 const rel = (type, from, to, detail = {}) => ({ id: `${type}:${from}->${to}`, type, from, to, basis: 'resolved', detail, evidence: [{ address: from }] });
+const facts = (relations) => ({ resources: [], relations });
+const action = (a) => ({ service: a === '*' ? '*' : a.split(':')[0], action: a });
+const allow = (role, target, actions) => rel('allow', role, target, { actions, unrestricted: actions.map(action) });
 
-function facts(relations) {
-  return { resources: [], relations };
-}
-
-test('Resource: * の許可を、ロールごと・サービスごとにまとめる（ログ出力などの基本の実行権限は外す）', () => {
-  const f = lookup(
-    facts([
-      rel('allow', 'role', 'any:*', { actions: ['s3:GetObject', 's3:PutObject', 'logs:PutLogEvents'] }),
-      rel('allow', 'role', 'any:*', { actions: ['sqs:SendMessage'] }),
-      rel('allow', 'other', 'any:*', { actions: ['logs:CreateLogStream', 'ec2:CreateNetworkInterface'] }),
-    ]),
-  );
+test('全リソースへの許可を、ロールごと・サービスごとにまとめる', () => {
+  const f = lookup(facts([allow('role', 'any:*', ['s3:GetObject', 's3:PutObject']), allow('role', 'any:*', ['sqs:SendMessage'])]));
   const grants = broadGrants(f);
   assert.deepEqual(
     grants.map((g) => [g.role, g.service, g.label]),
@@ -30,17 +23,16 @@ test('Resource: * の許可を、ロールごと・サービスごとにまと�
 });
 
 test('Action も Resource も * なら、すべてのサービスへの許可にする', () => {
-  const grants = broadGrants(lookup(facts([rel('allow', 'role', 'any:*', { actions: ['*'] })])));
+  const grants = broadGrants(lookup(facts([allow('role', 'any:*', ['*'])])));
   assert.deepEqual(grants.map((g) => [g.service, g.label]), [['*', '*:*']]);
 });
 
-test('全リソースが対象の AWS 管理ポリシーは全リソース許可にする。サービス用の基本のポリシーと、知らないポリシーは全リソース許可にしない', () => {
+test('範囲が分かっている管理ポリシーだけを全リソースへの許可にする', () => {
   const f = lookup(
     facts([
-      rel('managed-policy', 'admin', 'managed:AdministratorAccess'),
-      rel('managed-policy', 'reader', 'managed:AmazonS3ReadOnlyAccess'),
-      rel('managed-policy', 'fn', 'managed:AWSLambdaBasicExecutionRole'),
-      rel('managed-policy', 'fn', 'managed:SomethingCustomByAws'),
+      rel('managed-policy', 'admin', 'managed:AdministratorAccess', { scope: { service: '*', access: 'all' } }),
+      rel('managed-policy', 'reader', 'managed:AmazonS3ReadOnlyAccess', { scope: { service: 's3', access: 'read' } }),
+      rel('managed-policy', 'fn', 'managed:SomethingCustomByAws', { scope: null }),
     ]),
   );
   assert.deepEqual(
@@ -52,9 +44,8 @@ test('全リソースが対象の AWS 管理ポリシーは全リソース許可
   );
 });
 
-test('基本の実行権限だけの管理ポリシーは「何を許可しているか分かっている」ものとして扱う', async () => {
-  const { isKnownManagedPolicy } = await import('./broadAccess.mjs');
-  assert.equal(isKnownManagedPolicy('AmazonECSTaskExecutionRolePolicy'), true);
-  assert.equal(isKnownManagedPolicy('AmazonS3ReadOnlyAccess'), true);
-  assert.equal(isKnownManagedPolicy('SomethingCustomByAws'), false);
+test('個別のリソースへの無制限の操作は、全リソースへの許可と分けて読む', () => {
+  const f = lookup(facts([allow('role', 'bucket', ['s3:*']), rel('allow', 'role', 'queue', { actions: ['sqs:SendMessage'], unrestricted: [] })]));
+  assert.deepEqual(broadGrants(f), []);
+  assert.deepEqual(wideActionGrants(f).map((g) => [g.role, g.label]), [['role', 's3:*']]);
 });

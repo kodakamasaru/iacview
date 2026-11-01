@@ -48,7 +48,7 @@ test('ownersOf はリソースだけで持ち主を決める', () => {
   const m = {
     nodes: [{ id: 'svc', uses: ['task', 'sg'] }, { id: 'db' }, { id: 'role' }],
     configs: { task: { refs: ['db', 'role'] }, sg: { refs: [] }, rule: { refs: ['sg'] }, policy: { refs: ['role', 'doc'] }, doc: { refs: [] } },
-    views: { unified: { nodes: ['svc', 'db'] }, iam: { nodes: ['svc', 'role'], edges: [{ kind: 'assume', source: 'svc', target: 'role' }] } },
+    views: { unified: { nodes: ['svc', 'db'] }, permission: { nodes: ['svc', 'role'], edges: [{ kind: 'assume', source: 'svc', target: 'role' }] } },
   };
   assert.deepEqual(ownersOf(m, 'task'), ['svc']);
   assert.deepEqual(ownersOf(m, 'rule'), ['svc']);
@@ -62,20 +62,20 @@ test('selectableOn は今の視点に出ているものを、自分 → 持ち�
   const m = {
     nodes: [{ id: 'svc', uses: ['task'] }, { id: 'role' }],
     configs: { task: { refs: [] }, policy: { refs: ['role'] } },
-    views: { unified: { nodes: ['svc'] }, iam: { nodes: ['svc', 'role'], edges: [{ kind: 'assume', source: 'svc', target: 'role' }] } },
+    views: { unified: { nodes: ['svc'] }, permission: { nodes: ['svc', 'role'], edges: [{ kind: 'assume', source: 'svc', target: 'role' }] } },
   };
   assert.deepEqual(selectableOn(m, 'unified', 'svc'), ['svc']);
   assert.deepEqual(selectableOn(m, 'unified', 'task'), ['svc']);
   assert.deepEqual(selectableOn(m, 'unified', 'role'), ['svc']);
   assert.deepEqual(selectableOn(m, 'unified', 'policy'), ['svc']);
-  assert.deepEqual(selectableOn(m, 'iam', 'policy'), ['role']);
+  assert.deepEqual(selectableOn(m, 'permission', 'policy'), ['role']);
   assert.deepEqual(selectableOn(m, 'unified', 'none'), []);
 });
 
 test('connectionView は今の視点に無いノードの線を、出ている視点から取る', () => {
-  const m = { views: { unified: { nodes: ['svc'] }, iam: { nodes: ['svc', 'role'] } } };
-  assert.equal(connectionView(m, ['unified', 'iam'], 'unified', 'role'), 'iam');
-  assert.equal(connectionView(m, ['unified', 'iam'], 'iam', 'svc'), 'iam');
+  const m = { views: { unified: { nodes: ['svc'] }, permission: { nodes: ['svc', 'role'] } } };
+  assert.equal(connectionView(m, ['unified', 'permission'], 'unified', 'role'), 'permission');
+  assert.equal(connectionView(m, ['unified', 'permission'], 'permission', 'svc'), 'permission');
 });
 
 test('図のノードには要約を出さず、枠の要約は出す', () => {
@@ -139,9 +139,9 @@ test('projectView は推定エッジに inferred クラスを付け、事実の�
 });
 
 test('viewsContaining はノードが出てくる視点を返す', () => {
-  assert.deepEqual(viewsContaining(model, 'aws_ecs_service.api'), ['network', 'iam', 'data', 'flow', 'unified']);
+  assert.deepEqual(viewsContaining(model, 'aws_ecs_service.api'), ['network', 'permission', 'data', 'flow', 'unified']);
   // 統合ビューはロールを箱にしない
-  assert.deepEqual(viewsContaining(model, 'aws_iam_role.api_task'), ['iam']);
+  assert.deepEqual(viewsContaining(model, 'aws_iam_role.api_task'), ['permission']);
 });
 
 // ---------- 往復の線と、選んだノードの線 ----------
@@ -250,7 +250,7 @@ test('データの流れの線に含まれる線（coveredBy）には covered �
         ...m.views.unified,
         edges: [
           ...m.views.unified.edges,
-          { id: 'perm', source: 'fn', target: 'table', label: 'dynamodb:PutItem', kind: 'allow', layer: 'iam', coveredBy: ['w'] },
+          { id: 'perm', source: 'fn', target: 'table', label: 'dynamodb:PutItem', kind: 'allow', layer: 'permission', coveredBy: ['w'] },
           { id: 'sg1', source: 'fn', target: 'queue', label: 'tcp/443', kind: 'sg', layer: 'network', coveredBy: ['x'] },
           { id: 'sg2', source: 'queue', target: 'fn', label: 'tcp/80', kind: 'sg', layer: 'network' },
         ],

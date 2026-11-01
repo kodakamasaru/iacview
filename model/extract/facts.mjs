@@ -4,24 +4,28 @@
 // 「危ない」という判定も入れない（evaluate/ が正本を評価する）。
 //
 // facts = {
-//   schema: 'infralens.facts/1',
-//   meta:      { region, accounts, prefix, generatedFrom, terraformVersion },
-//   resources: [{ id, type, mode, name, modulePath, node, displayName, values, iamService, region?, account?, summary?, settings?, attrs?, related?, uses? }],
+//   schema: 'infralens.facts/2',
+//   meta:      { region, accounts, prefix, generatedFrom, toolVersion, unsupported },  unsupported はプロバイダごとの読めなかった件数
+//   resources: [{ id, type, managed, name, nameHints, node, displayName, values, service, role?, variant?, networkOnly?, offPath?, exposure?, region?, account?, summary?, settings?, attrs?, related?, uses? }],
 //   relations: [{ id, type, from, to, basis, detail, evidence }],
 //   sources:   { [address]: { file, code } },
+//   sourceAliases: { [インスタンスの ID]: sources のキー },
 // }
 //
 // relation.type:
-//   in-vpc / in-subnet / has-sg   置き場所           route-table / route   経路
-//   sg-ingress                    SG の受信ルール     assume / allow / managed-policy / resource-policy   IAM
+//   in-vpc / in-subnet / in-firewall   置き場所           route-table / route   経路
+//   firewall-allow                    SG の受信ルール     runs-as / allow / managed-policy / resource-policy   権限
 //   flow                          IaC に書かれた配線  references            コンピュートが参照している
+//   internet-access               インターネットから届く（detail.via: network / policy / acl / endpoint）
+// resource.exposure（解決できる種類だけ）: public / private / unknown（読めない値があり、決まらない）
 // relation.basis:
 //   declared  コードに直接書かれている（属性の参照など）
 //   resolved  決まった手順で解決した（ポリシーの ARN をリソースに突き合わせる、メインルートテーブル など）
 //   inferred  値が未確定のため、ソースの文字列などから推定した（rule に推定の規則の名前を入れる）
-import { indexPlan, allRefsOf, refsOfType, resourcesOfType, sensitiveStrings } from './plan.mjs';
+import { indexPlan, allRefsOf, refsOfType, resourcesOfType, sensitiveStrings, stripIndex } from './plan.mjs';
 import { maskLiterals } from './source.mjs';
-import { displayName, isNodeResource, commonPrefix } from '../catalog.mjs';
+import { displayName, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, roleOf } from './aws/catalog.mjs';
+import { INTERNET_ID, commonPrefix } from '../common.mjs';
 import { settingsOf } from './settings.mjs';
 import { configOf, maskText } from './config.mjs';
 import { policyContext } from './policy.mjs';
@@ -30,8 +34,10 @@ import { explicitFlows } from './wiring.mjs';
 import { subnetsOf, securityGroupsOf, subnetTables, normalizeSgRules, routesOf } from './network.mjs';
 import { roleBindings, rolePermissions, resourcePolicies, trustedBy } from './iam.mjs';
 import { knownTargets } from './references.mjs';
+import { managedPolicyScope, unrestrictedActions } from './grants.mjs';
+import { exposureOf } from './exposure.mjs';
 
-export const FACTS_SCHEMA = 'infralens.facts/1';
+export const FACTS_SCHEMA = 'infralens.facts/2';
 
 const MAX_ATTR_LENGTH = 80;
 const HIDDEN_ATTRS = new Set(['tags', 'tags_all', 'filename', 'force_destroy']);
@@ -74,7 +80,7 @@ function placementRelations(index, nodeResources) {
     .filter((r) => vpcOf(r))
     .map((r) => relation({ type: 'in-vpc', from: r.address, to: vpcOf(r), evidence: [{ address: r.address }] }));
   const inSubnet = nodeResources.flatMap((r) => subnetsOf(r, index).map((s) => relation({ type: 'in-subnet', from: r.address, to: s, evidence: [{ address: r.address }] })));
-  const hasSg = nodeResources.flatMap((r) => securityGroupsOf(r, index).map((sg) => relation({ type: 'has-sg', from: r.address, to: sg, evidence: [{ address: r.address }] })));
+  const hasSg = nodeResources.flatMap((r) => securityGroupsOf(r, index).map((sg) => relation({ type: 'in-firewall', from: r.address, to: sg, evidence: [{ address: r.address }] })));
   return [...inVpc, ...inSubnet, ...hasSg];
 }
 
@@ -109,7 +115,7 @@ function sgRelations(index) {
   return normalizeSgRules(index).flatMap((rule) => {
     const others = rule.sourceSgs.filter((sg) => sg !== rule.target);
     const sourceSgs = others.length ? others : rule.sourceSgs;
-    const common = { type: 'sg-ingress', to: rule.target, evidence: [{ address: rule.address }], key: rule.key };
+    const common = { type: 'firewall-allow', to: rule.target, evidence: [{ address: rule.address }], key: rule.key };
     return [
       ...sourceSgs.map((sg) => relation({ ...common, from: sg, detail: { rule: rule.key, ports: rule.ports } })),
       ...rule.cidrs.map((cidr) => relation({ ...common, from: `cidr:${cidr}`, detail: { rule: rule.key, ports: rule.ports, cidr } })),
@@ -119,22 +125,23 @@ function sgRelations(index) {
 
 // ---------- IAM ----------
 
-function iamRelations(index, ctx) {
+function permissionRelations(index, ctx) {
   const assume = roleBindings(index).map((b) =>
-    relation({ type: 'assume', from: b.compute, to: b.role, detail: { as: b.as }, evidence: [{ text: b.as, address: b.evidence }] }),
+    relation({ type: 'runs-as', from: b.compute, to: b.role, detail: { as: b.as }, evidence: [{ text: b.as, address: b.evidence }] }),
   );
-  const permissions = rolePermissions(index, ctx).map((p) =>
-    relation({
-      type: p.target.startsWith('managed:') ? 'managed-policy' : 'allow',
+  const permissions = rolePermissions(index, ctx).map((p) => {
+    const managed = p.target.startsWith('managed:');
+    return relation({
+      type: managed ? 'managed-policy' : 'allow',
       from: p.role,
       to: p.target,
       basis: p.estimated ? 'inferred' : 'resolved',
       rule: p.estimated ? EXTRACT_RULES.policyInSource : null,
-      detail: { actions: p.actions },
+      detail: { actions: p.actions, ...(managed ? managedPolicyScope(p.target.slice('managed:'.length)) : { unrestricted: unrestrictedActions(p.target, p.actions) }) },
       evidence: p.evidence,
       key: p.evidence[0]?.address,
-    }),
-  );
+    });
+  });
   const resourcePolicyRelations = resourcePolicies(index, ctx).flatMap((rp) => {
     const callers = rp.callers.length ? rp.callers : rp.principals.filter((pr) => pr !== '*').map((pr) => `principal:${pr}`);
     return callers.map((caller) =>
@@ -197,17 +204,9 @@ function relatedResources(address, index) {
   return { uses: [...new Set(referenced)], related: [...new Set([...referenced, ...referencing.map((r) => r.address)])] };
 }
 
-/** 導出で使う値だけを残す（名前・CIDR・AZ・Tier タグ・LB の種類・NAT として使う EC2 か） */
+/** 導出で使う値だけを、クラウドによらない名前で残す（名前・CIDR・ゾーン・層のタグ・表示名のタグ） */
 function factValues(v) {
-  const tags = v.tags?.Name !== undefined || v.tags?.Tier !== undefined ? { Name: v.tags.Name, Tier: v.tags.Tier } : undefined;
-  const picked = {
-    name: v.name,
-    cidr_block: v.cidr_block,
-    availability_zone: v.availability_zone,
-    load_balancer_type: v.load_balancer_type,
-    source_dest_check: v.source_dest_check,
-    tags,
-  };
+  const picked = { name: v.name, cidr: v.cidr_block, zone: v.availability_zone, tier: v.tags?.Tier, label: v.tags?.Name };
   return Object.fromEntries(Object.entries(picked).filter(([, x]) => x !== undefined));
 }
 
@@ -217,26 +216,57 @@ function maskSetting(setting, secrets) {
   return { ...setting, value, ...(setting.items ? { items: setting.items.map((item) => maskText(item, secrets)) } : {}) };
 }
 
-function resourceFact(r, { index, ctx, sources, prefix, isNode, plan, secrets }) {
+/** 名前が重なったときに補う手がかり（インスタンスのキー → モジュール名 → ブロック名） */
+function nameHints(r) {
+  const key = r.address.match(/\[(?:"([^"]+)"|(\d+))\]$/);
+  const moduleName = r.modulePath?.split('.').filter((p) => p !== 'module').at(-1);
+  return [key?.[1] ?? key?.[2], moduleName, r.name].filter(Boolean);
+}
+
+/** 種類の中の区別。図の見せ方が変わるもの */
+const variantOf = (r) => (r.type === 'aws_lb' ? r.values.load_balancer_type ?? 'application' : undefined);
+
+/** count / for_each のインスタンスは、ブロックのソースを使う */
+function sourceAliases(index, sources) {
+  return Object.fromEntries([...index.keys()].filter((a) => !sources[a] && sources[stripIndex(a)]).map((a) => [a, stripIndex(a)]));
+}
+
+function internetRelations(accesses) {
+  return accesses.map((a) => relation({ type: 'internet-access', from: INTERNET_ID, to: a.target, basis: a.basis, rule: a.rule ?? (a.basis === 'inferred' ? EXTRACT_RULES.policyInSource : null), detail: { via: a.via, ports: a.ports }, evidence: a.evidence, key: a.evidence[0]?.address }));
+}
+
+function resourceFact(r, { index, ctx, sources, prefix, isNode, plan, exposure, secrets }) {
   const region = resourceRegion(r, plan);
   const account = providerAccount(plan, r.providerKey);
+  const role = roleOf(r);
+  const variant = variantOf(r);
   const base = {
     id: r.address,
     type: r.type,
-    mode: r.mode,
+    managed: r.mode === 'managed',
     name: r.name,
-    modulePath: r.modulePath,
+    nameHints: nameHints(r),
     node: isNode,
     displayName: displayName(r),
     values: factValues(r.values),
-    iamService: iamServiceOf(r.type),
+    service: iamServiceOf(r.type),
+    ...(role ? { role } : {}),
+    ...(variant ? { variant } : {}),
+    ...(isNetworkOnly(r) ? { networkOnly: true } : {}),
+    ...(isOffPath(r) ? { offPath: true } : {}),
     ...(region ? { region } : {}),
     ...(account ? { account } : {}),
   };
   if (!isNode) return base;
   const extra = r.type === 'aws_iam_role' ? { trustedBy: trustedBy(r, index, ctx) } : {};
   const { summary, settings } = settingsOf(r, { index, sources, prefix, ...extra });
-  return { ...base, summary, settings: settings.map((s) => maskSetting(s, secrets)), attrs: { ...primitiveAttrs(r.values), ...extra }, ...relatedResources(r.address, index) };
+  return { ...base, ...(exposure.has(r.address) ? { exposure: exposure.get(r.address) } : {}), summary, settings: settings.map((s) => maskSetting(s, secrets)), attrs: { ...primitiveAttrs(r.values), ...extra }, ...relatedResources(r.address, index) };
+}
+
+/** 読めなかった種類のリソースの、プロバイダごとの件数 */
+function unsupportedResources(index) {
+  const unread = [...index.values()].filter((r) => r.mode === 'managed' && !isSupportedType(r.type));
+  return Object.fromEntries([...Map.groupBy(unread, (r) => r.type.split('_')[0]).entries()].map(([provider, list]) => [provider, list.length]));
 }
 
 /** provider の region。定数ならそれ、変数ならその値 */
@@ -307,31 +337,32 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const prefix = commonPrefix(nodeResources.map(displayName));
   const ctx = policyContext(index, sources);
 
-  const relations = uniqueIds(
-    withKeyNameBasis(
-      [
-        ...placementRelations(index, nodeResources),
-        ...routeRelations(index),
-        ...sgRelations(index),
-        ...iamRelations(index, ctx),
-        ...dataRelations(index, ctx),
-      ],
-      index,
-    ),
+  const written = withKeyNameBasis(
+    [
+      ...placementRelations(index, nodeResources),
+      ...routeRelations(index),
+      ...sgRelations(index),
+      ...permissionRelations(index, ctx),
+      ...dataRelations(index, ctx),
+    ],
+    index,
   );
+  const { states, accesses } = exposureOf(nodeResources, index, written, resourcePolicies(index, ctx));
+  const relations = uniqueIds([...written, ...internetRelations(accesses)]);
 
   // ノードと、関係の端点・置き場所として出てくるリソース（サブネット、SG、ルートテーブルなど）を正本に残す
   const mentioned = new Set(relations.flatMap((r) => [r.from, r.to]));
   const resources = [...index.values()]
     .filter((r) => nodeIds.has(r.address) || mentioned.has(r.address) || (r.mode === 'managed' && STRUCTURAL_TYPES.has(r.type)))
-    .map((r) => resourceFact(r, { index, ctx, sources, prefix, isNode: nodeIds.has(r.address), plan, secrets }));
+    .map((r) => resourceFact(r, { index, ctx, sources, prefix, isNode: nodeIds.has(r.address), plan, exposure: states, secrets }));
 
   return {
     schema: FACTS_SCHEMA,
-    meta: { region: regionOf(plan, index), accounts: accountAliases(plan), prefix, generatedFrom: 'terraform show -json', terraformVersion: plan.terraform_version },
+    meta: { region: regionOf(plan, index), accounts: accountAliases(plan), prefix, generatedFrom: 'terraform show -json', toolVersion: plan.terraform_version, unsupported: unsupportedResources(index) },
     resources,
     relations,
     sources,
+    sourceAliases: sourceAliases(index, sources),
     // 図にノードが無いリソースも詳細を開けるよう、すべてのリソースの設定を持つ
     configs: Object.fromEntries([...index.values()].map((r) => [r.address, { type: r.type, name: displayName(r), config: configOf(r, secrets), refs: allRefsOf(r.expressions, index) }])),
   };

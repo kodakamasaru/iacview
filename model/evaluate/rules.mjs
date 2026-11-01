@@ -1,89 +1,53 @@
-// 評価のルール。正本の事実を読んで「AWS 的に危ない」ものを指摘する。
+// 評価のルール。正本の事実を読んで「危ない」ものを指摘する。
 // ルールは { id, severity, check(f) } の形で、check は { target, message, evidence } の配列を返す。
 // 図の形（枠や線）には触れないので、プロジェクトごとのルールに差し替えられる。
-import { broadGrants } from '../facts/broadAccess.mjs';
-import { publicSubnets } from '../facts/subnets.mjs';
-
-const EVERYWHERE = new Set(['cidr:0.0.0.0/0', 'cidr:::/0']);
-// インターネットから受けるのが役割のリソース
-const PUBLIC_ENTRY_TYPES = new Set(['aws_lb']);
-const DATABASE_TYPES = new Set([
-  'aws_db_instance',
-  'aws_rds_cluster',
-  'aws_elasticache_cluster',
-  'aws_elasticache_replication_group',
-  'aws_redshift_cluster',
-  'aws_opensearch_domain',
-]);
-
-/**
- * 全リソース許可を、ロールを使う側に向けた指摘にする。使う側が分からなければロールに付ける。
- * 同じ相手の同じサービスへの許可（複数のポリシー、複数のロール経由）は1件にまとめる
- */
-function grantFindings(f, grants, messageOf) {
-  const assumes = f.relations('assume');
-  const entries = grants.flatMap((grant) => {
-    const users = assumes.filter((a) => a.to === grant.role).map((a) => a.from);
-    return (users.length ? users : [grant.role]).map((target) => ({ target, grant }));
-  });
-  const groups = Map.groupBy(entries, ({ target, grant }) => `${target}|${grant.service}`);
-  return [...groups.values()].map((group) => {
-    const labels = [...new Set(group.map(({ grant }) => grant.label))].join(', ');
-    return { target: group[0].target, message: messageOf({ ...group[0].grant, label: labels }), evidence: group.flatMap(({ grant }) => grant.evidence) };
-  });
-}
-
-const isAdmin = (grant) => grant.service === '*' && grant.access !== 'read';
-
-export const adminAccess = Object.freeze({
-  id: 'admin-access',
-  severity: 'error',
-  check: (f) => grantFindings(f, broadGrants(f).filter(isAdmin), (g) => `AWS 全体への権限（${g.label}）`),
-});
-
-export const broadAccess = Object.freeze({
-  id: 'broad-access',
-  severity: 'warning',
-  check: (f) =>
-    grantFindings(f, broadGrants(f).filter((g) => !isAdmin(g)), (g) => `${g.service === '*' ? 'AWS 全体' : g.service} の全リソース許可（${g.label}）`),
-});
-
-export const publicDatabase = Object.freeze({
-  id: 'public-database',
-  severity: 'error',
-  check: (f) => {
-    const isPublic = publicSubnets(f);
-    return [...DATABASE_TYPES].flatMap((type) => f.resourcesOfType(type)).flatMap((r) => {
-      const inPublicSubnet = f.out('in-subnet', r.id).some((s) => isPublic.has(s.to));
-      if (!inPublicSubnet && r.attrs?.publicly_accessible !== true) return [];
-      const reason = inPublicSubnet ? 'public サブネットの DB' : '外部公開の DB';
-      return [{ target: r.id, message: reason, evidence: [{ text: 'データベース', address: r.id }] }];
-    });
-  },
-});
+// IaC もクラウドも知らない。種類名や SG・ロールなどの固有の概念は読まず、抽出器が解決した事実だけを読む。
+import { broadGrants, wideActionGrants } from '../facts/broadAccess.mjs';
 
 function portText({ protocol, from, to }) {
   if (protocol === '-1' || protocol === 'all') return '全ポート';
   return from === to ? `${protocol}/${from}` : `${protocol}/${from}-${to}`;
 }
 
-const isSinglePort = ({ protocol, from, to }) => protocol !== '-1' && protocol !== 'all' && from === to;
+const ACCESS_TEXT = Object.freeze({ policy: '公開ポリシー', acl: '公開 ACL', endpoint: '公開エンドポイント' });
 
-export const openIngress = Object.freeze({
-  id: 'open-ingress',
+function accessText({ detail }) {
+  return ACCESS_TEXT[detail.via] ?? detail.ports.map(portText).join(', ');
+}
+
+/** インターネットから届く、入口以外のリソース。読めず決まらないものは未評価として返す */
+export const internetReachable = Object.freeze({
+  id: 'internet-reachable',
   severity: 'warning',
   check: (f) => {
-    const usersOfSg = Map.groupBy(f.relations('has-sg'), (r) => r.to);
-    return f
-      .relations('sg-ingress')
-      .filter((r) => EVERYWHERE.has(r.from))
-      .flatMap((r) =>
-        (usersOfSg.get(r.to) ?? [])
-          // 公開が役割のリソースが、待ち受ける 1 ポートだけを開くのは正常。それ以外はポートに関係なく指摘する
-          .filter((user) => !(PUBLIC_ENTRY_TYPES.has(f.typeOf(user.from)) && isSinglePort(r.detail.ports)))
-          .map((user) => ({ target: user.from, message: `${portText(r.detail.ports)} インターネット公開`, evidence: r.evidence })),
-      );
+    const isEntry = (id) => f.resource(id)?.role === 'entry';
+    const groups = Map.groupBy(f.relations('internet-access').filter((r) => !isEntry(r.to)), (r) => r.to);
+    const reachable = [...groups.entries()].map(([target, accesses]) => ({
+      target,
+      message: `インターネットから到達（${[...new Set(accesses.map(accessText))].join(', ')}）`,
+      evidence: accesses.flatMap((r) => r.evidence),
+    }));
+    const unknown = f
+      .resources()
+      .filter((r) => r.exposure === 'unknown' && !isEntry(r.id))
+      .map((r) => ({ target: r.id, severity: 'unevaluated', message: '到達性 未評価', evidence: [{ text: '対象', address: r.id }] }));
+    return [...reachable, ...unknown];
   },
 });
 
-export const DEFAULT_RULES = Object.freeze([adminAccess, broadAccess, publicDatabase, openIngress]);
+/** 操作か対象が無制限の権限。権限を使う主体ごとに 1 件。使う側が分からなければ権限の持ち主に付ける */
+export const broadPermission = Object.freeze({
+  id: 'broad-permission',
+  severity: 'warning',
+  check: (f) => {
+    const users = Map.groupBy(f.relations('runs-as'), (r) => r.to);
+    const entries = [...broadGrants(f), ...wideActionGrants(f)].flatMap((grant) => (users.get(grant.role) ?? [{ from: grant.role }]).map(({ from }) => ({ target: from, grant })));
+    return [...Map.groupBy(entries, (e) => e.target).entries()].map(([target, group]) => ({
+      target,
+      message: `無制限の権限（${[...new Set(group.map(({ grant }) => grant.label))].join(', ')}）`,
+      evidence: group.flatMap(({ grant }) => grant.evidence),
+    }));
+  },
+});
+
+export const DEFAULT_RULES = Object.freeze([internetReachable, broadPermission]);

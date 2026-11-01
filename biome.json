@@ -20,6 +20,7 @@
   },
   "plugins": [
     "./biome/no-judgement-in-display.grit",
+    "./biome/no-cloud-vocabulary.grit",
     "./biome/no-dynamic-import.grit",
     "./biome/no-sentence-in-text.grit"
   ],

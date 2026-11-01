@@ -23,7 +23,7 @@
   --card: oklch(99.2% 0.004 85);
 
   --view-network: oklch(50% 0.17 285);
-  --view-iam: oklch(52% 0.18 25);
+  --view-permission: oklch(52% 0.18 25);
   --view-data: oklch(52% 0.11 185);
   --view-flow: var(--view-data);
   --view-unified: oklch(30% 0.03 260);
@@ -66,7 +66,7 @@
 }
 
 body[data-view='network'] { --accent: var(--view-network); }
-body[data-view='iam'] { --accent: var(--view-iam); }
+body[data-view='permission'] { --accent: var(--view-permission); }
 body[data-view='data'] { --accent: var(--view-data); }
 body[data-view='flow'] { --accent: var(--view-flow); }
 body[data-view='unified'] { --accent: var(--view-unified); }
@@ -285,6 +285,7 @@ kbd {
 .finding-count { display: inline-flex; gap: var(--space-2); padding: 4px 10px; border: 1px solid var(--ink-soft); border-radius: 12px; background: var(--paper, #fff); font: inherit; cursor: pointer; }
 .finding-error, .conn .dir.finding-error { color: var(--finding-error); font-weight: 700; }
 .finding-warning, .conn .dir.finding-warning { color: #9a6700; font-weight: 700; }
+.finding-unevaluated, .conn .dir.finding-unevaluated { color: var(--ink-faint); font-weight: 700; }
 .ov-caption.is-selected .ov-name { color: var(--accent); }
 
 .ov-group { display: flex; align-items: flex-start; gap: 8px; white-space: nowrap; }
@@ -312,7 +313,7 @@ kbd {
 .ov-toggle[hidden] { display: none; }
 .ov-group.account .ov-group-kind { color: var(--aws-account); }
 .ov-group.region .ov-group-kind { color: var(--aws-region); }
-.ov-group.aws_vpc .ov-group-kind { color: var(--aws-vpc); }
+.ov-group.role-network .ov-group-kind { color: var(--aws-vpc); }
 .ov-group.public-subnet .ov-group-kind { color: var(--aws-public); }
 .ov-group.private-subnet .ov-group-kind { color: var(--aws-private); }
 .is-faded { opacity: 0.18; }

@@ -1,9 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gridLayout, stageOf } from './gridLayout.js';
+import { gridLayout } from './gridLayout.js';
+import { withDisplay } from '../../model/derive/display.mjs';
 import { NODE_BOX, GROUP_PADDING } from './cyStyle.js';
 
-const n = (id, type, parent, extra = {}) => ({ group: 'nodes', data: { id, type, parent, category: extra.category ?? 'compute', role: extra.role ?? 'leaf' } });
+const n = (id, type, parent, extra = {}) => {
+  const category = extra.category ?? 'compute';
+  const { stage, plumbing } = withDisplay({ type, category });
+  return { group: 'nodes', data: { id, type, parent, category, stage, plumbing, role: extra.role ?? 'leaf' } };
+};
 const group = (id, type, parent, category = 'group') => n(id, type, parent, { role: 'group', category });
 const flow = (source, target) => ({ group: 'edges', data: { id: `${source}->${target}`, source, target }, classes: 'flow layer-data' });
 
@@ -60,15 +65,6 @@ function siblingOverlaps(els, pos) {
     kids.flatMap((a, i) => kids.slice(i + 1).filter((b) => intersects(box(a.id), box(b.id))).map((b) => `${a.id}/${b.id}`)),
   );
 }
-
-test('stageOf は種類の表で段を決め、表に無い種類はカテゴリで決める', () => {
-  assert.equal(stageOf('aws_wafv2_web_acl', 'security'), 'entry');
-  assert.equal(stageOf('aws_kinesis_stream', 'messaging'), 'trigger');
-  assert.equal(stageOf('aws_codepipeline', 'compute'), 'support');
-  assert.equal(stageOf('aws_lb.application', 'network'), 'entry');
-  assert.equal(stageOf('aws_something_new', 'database'), 'storage');
-  assert.equal(stageOf('aws_unknown', undefined), 'support');
-});
 
 test('行 = 分類。VPC の中でも外でも、同じ分類は同じ高さ（入口 < 起動・連携 < 処理 < 保存）', () => {
   const pos = gridLayout(elements());

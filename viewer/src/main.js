@@ -213,11 +213,13 @@ function findingCount() {
   const findings = model.findings ?? [];
   if (findings.length === 0) return [];
   const count = (severity) => findings.filter((x) => x.severity === severity).length;
-  const label = `問題（エラー ${count('error')} 件、警告 ${count('warning')} 件）`;
+  const unevaluated = count('unevaluated');
+  const label = `問題（エラー ${count('error')} 件、警告 ${count('warning')} 件、未評価 ${unevaluated} 件）`;
   return [
     h('button', { type: 'button', class: 'finding-count', 'aria-label': label, 'aria-expanded': String(state.selection?.type === 'problems'), title: label, onClick: () => actions.toggleProblems() }, [
       h('span', { class: 'finding-error' }, `✕ ${count('error')}`),
       h('span', { class: 'finding-warning' }, `▲ ${count('warning')}`),
+      unevaluated ? h('span', { class: 'finding-unevaluated' }, `？ ${unevaluated}`) : null,
     ]),
   ];
 }

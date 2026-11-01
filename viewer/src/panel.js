@@ -13,8 +13,7 @@ function nameOf(model, id) {
 }
 
 function codeBlock(model, address) {
-  // count / for_each のインスタンス（aws_subnet.private[0]）は、ブロック（aws_subnet.private）のコードを出す
-  const src = model.sources[address] ?? model.sources[address.replace(/\[[^\]]*\]/g, '')];
+  const src = model.sources[model.sourceAliases?.[address] ?? address];
   if (!src) return h('p', { class: 'address' }, `${address}（ソースなし）`);
   return h('div', {}, [
     h('div', { class: 'code-head' }, [h('span', {}, address), h('span', {}, `${src.file}:${src.line}`)]),
@@ -70,7 +69,7 @@ function ownerLink(model, state, actions, id) {
 
 function resourceRow(model, address, actions) {
   const r = model.configs[address];
-  return linkRow({ service: (r?.type ?? '').replace(/^aws_/, ''), name: r?.name ?? address, onClick: () => actions.openResource(address) });
+  return linkRow({ service: r?.kind, name: r?.name ?? address, onClick: () => actions.openResource(address) });
 }
 
 function edgeLines(row, view) {
@@ -183,7 +182,7 @@ function resourceDetail(model, state, actions, address) {
   const users = model.nodes.filter((n) => n.related?.includes(address));
   return h('div', {}, [
     ownerLink(model, state, actions, address),
-    h('span', { class: 'panel-kind' }, r.type.replace(/^aws_/, '')),
+    h('span', { class: 'panel-kind' }, r.kind),
     h('h2', { class: 'title' }, r.name),
     h('p', { class: 'address' }, address),
     r.config.length ? section('設定', configTree(r.config)) : null,
@@ -220,8 +219,11 @@ function diffSection(model, state, items) {
   );
 }
 
-const SEVERITY_MARK = Object.freeze({ error: '✕', warning: '▲' });
-const bySeverity = (a, b) => (a.severity === b.severity ? 0 : a.severity === 'error' ? -1 : 1);
+const SEVERITY_MARK = Object.freeze({ error: '✕', warning: '▲', unevaluated: '？' });
+const SEVERITY_ORDER = Object.keys(SEVERITY_MARK);
+const bySeverity = (a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity);
+/** 未評価は問題の件数に入れない */
+const problemTitle = (rows) => `問題（${rows.filter((x) => x.severity !== 'unevaluated').length} 件）`;
 
 /** 指摘 1 件（マーク、内容、根拠のコード） */
 function findingRow(finding, onClick, subject) {
@@ -241,14 +243,14 @@ function findingList(model, state, actions, id) {
   const rows = (model.findings ?? []).filter((x) => isInside(x.target)).toSorted(bySeverity);
   if (rows.length === 0) return null;
   const show = (x) => () => (x.target === id ? actions.openResource(x.evidence?.[0]?.address ?? x.target) : actions.selectNode(x.target));
-  return section(`問題（${rows.length} 件）`, h('ul', { class: 'conn' }, rows.map((x) => findingRow(x, show(x), x.target === id ? null : nameOf(model, x.target)))));
+  return section(problemTitle(rows), h('ul', { class: 'conn' }, rows.map((x) => findingRow(x, show(x), x.target === id ? null : nameOf(model, x.target)))));
 }
 
 /** 図全体の指摘の一覧（エディタの「問題」パネルに当たる） */
 function problemList(model, actions) {
   const rows = (model.findings ?? []).toSorted(bySeverity);
   if (rows.length === 0) return emptyState();
-  return h('div', {}, section(`問題（${rows.length} 件）`, h('ul', { class: 'conn' }, rows.map((x) => findingRow(x, () => actions.selectNode(x.target), nameOf(model, x.target))))));
+  return h('div', {}, section(problemTitle(rows), h('ul', { class: 'conn' }, rows.map((x) => findingRow(x, () => actions.selectNode(x.target), nameOf(model, x.target))))));
 }
 
 /** Terraform で参照しているが、個別の許可が見つからない相手（図には線を引かず、理由付きでここに出す） */

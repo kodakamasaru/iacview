@@ -3,7 +3,8 @@
     "prefix": "photo-share-",
     "region": "ap-northeast-1",
     "generatedFrom": "terraform show -json",
-    "terraformVersion": "1.5.7"
+    "toolVersion": "1.5.7",
+    "unsupported": {}
   },
   "nodes": [
     {
@@ -90,7 +91,10 @@
       "uses": [
         "aws_db_subnet_group.main",
         "aws_security_group.db"
-      ]
+      ],
+      "stage": "storage",
+      "icon": "rds",
+      "plumbing": false
     },
     {
       "id": "aws_dynamodb_table.photos",
@@ -134,7 +138,10 @@
         "data.aws_iam_policy_document.thumbnail",
         "aws_ecs_task_definition.api"
       ],
-      "uses": []
+      "uses": [],
+      "stage": "storage",
+      "icon": "dynamodb",
+      "plumbing": false
     },
     {
       "id": "aws_ecs_service.api",
@@ -235,12 +242,16 @@
         "aws_subnet.app_a",
         "aws_subnet.app_c",
         "aws_ecs_task_definition.api"
-      ]
+      ],
+      "stage": "compute",
+      "icon": "ecs",
+      "plumbing": false
     },
     {
       "id": "aws_iam_role.api_exec",
       "address": "aws_iam_role.api_exec",
       "type": "aws_iam_role",
+      "role": "identity",
       "summary": "trust: ecs-tasks",
       "settings": [
         {
@@ -278,12 +289,16 @@
       ],
       "uses": [
         "data.aws_iam_policy_document.ecs_tasks_assume"
-      ]
+      ],
+      "stage": "support",
+      "icon": "iam-role",
+      "plumbing": false
     },
     {
       "id": "aws_iam_role.api_task",
       "address": "aws_iam_role.api_task",
       "type": "aws_iam_role",
+      "role": "identity",
       "summary": "trust: ecs-tasks",
       "settings": [
         {
@@ -321,12 +336,16 @@
       ],
       "uses": [
         "data.aws_iam_policy_document.ecs_tasks_assume"
-      ]
+      ],
+      "stage": "support",
+      "icon": "iam-role",
+      "plumbing": false
     },
     {
       "id": "aws_iam_role.thumbnail",
       "address": "aws_iam_role.thumbnail",
       "type": "aws_iam_role",
+      "role": "identity",
       "summary": "trust: lambda",
       "settings": [
         {
@@ -363,12 +382,16 @@
       ],
       "uses": [
         "data.aws_iam_policy_document.lambda_assume"
-      ]
+      ],
+      "stage": "support",
+      "icon": "iam-role",
+      "plumbing": false
     },
     {
       "id": "aws_internet_gateway.main",
       "address": "aws_internet_gateway.main",
       "type": "aws_internet_gateway",
+      "role": "internet-gateway",
       "summary": "",
       "settings": [],
       "kind": "Internet Gateway",
@@ -379,7 +402,10 @@
       "related": [
         "aws_route_table.public"
       ],
-      "uses": []
+      "uses": [],
+      "stage": "entry",
+      "icon": "internet-gateway",
+      "plumbing": true
     },
     {
       "id": "aws_lambda_function.thumbnail",
@@ -445,12 +471,16 @@
       "related": [
         "aws_lambda_event_source_mapping.uploaded"
       ],
-      "uses": []
+      "uses": [],
+      "stage": "compute",
+      "icon": "lambda",
+      "plumbing": false
     },
     {
       "id": "aws_lb.public",
       "address": "aws_lb.public",
       "type": "aws_lb.application",
+      "role": "entry",
       "summary": "internet-facing · HTTP:80, HTTPS:443",
       "settings": [
         {
@@ -508,12 +538,16 @@
         "aws_security_group.alb",
         "aws_subnet.public_a",
         "aws_subnet.public_c"
-      ]
+      ],
+      "stage": "entry",
+      "icon": "alb",
+      "plumbing": false
     },
     {
       "id": "aws_nat_gateway.main",
       "address": "aws_nat_gateway.main",
       "type": "aws_nat_gateway",
+      "role": "nat",
       "summary": "ap-northeast-1a（単一 AZ）",
       "settings": [
         {
@@ -548,7 +582,10 @@
       "uses": [
         "aws_eip.nat",
         "aws_subnet.public_a"
-      ]
+      ],
+      "stage": "entry",
+      "icon": "nat-gateway",
+      "plumbing": true
     },
     {
       "id": "aws_s3_bucket.thumbnails",
@@ -591,7 +628,10 @@
         "aws_s3_bucket_public_access_block.thumbnails",
         "aws_s3_bucket_server_side_encryption_configuration.thumbnails"
       ],
-      "uses": []
+      "uses": [],
+      "stage": "storage",
+      "icon": "s3",
+      "plumbing": false
     },
     {
       "id": "aws_s3_bucket.uploads",
@@ -636,7 +676,10 @@
         "aws_s3_bucket_server_side_encryption_configuration.uploads",
         "aws_s3_bucket_versioning.uploads"
       ],
-      "uses": []
+      "uses": [],
+      "stage": "storage",
+      "icon": "s3",
+      "plumbing": false
     },
     {
       "id": "aws_secretsmanager_secret.db",
@@ -665,7 +708,10 @@
         "data.aws_iam_policy_document.api_exec",
         "aws_ecs_task_definition.api"
       ],
-      "uses": []
+      "uses": [],
+      "stage": "support",
+      "icon": "secrets-manager",
+      "plumbing": false
     },
     {
       "id": "aws_sqs_queue.uploaded",
@@ -719,7 +765,10 @@
         "aws_s3_bucket_notification.uploads",
         "aws_sqs_queue_policy.uploaded"
       ],
-      "uses": []
+      "uses": [],
+      "stage": "trigger",
+      "icon": "sqs",
+      "plumbing": false
     },
     {
       "id": "aws_sqs_queue.uploaded_dlq",
@@ -761,12 +810,16 @@
         "visibility_timeout_seconds": 30
       },
       "related": [],
-      "uses": []
+      "uses": [],
+      "stage": "trigger",
+      "icon": "sqs",
+      "plumbing": false
     },
     {
       "id": "aws_vpc.main",
       "address": "aws_vpc.main",
       "type": "aws_vpc",
+      "role": "network",
       "summary": "10.0.0.0/16",
       "settings": [
         {
@@ -806,7 +859,10 @@
         "aws_subnet.public_a",
         "aws_subnet.public_c"
       ],
-      "uses": []
+      "uses": [],
+      "stage": "entry",
+      "icon": "vpc",
+      "plumbing": false
     },
     {
       "id": "region:ap-northeast-1",
@@ -818,7 +874,10 @@
       "settings": [],
       "attrs": {},
       "related": [],
-      "address": null
+      "address": null,
+      "stage": "support",
+      "icon": "region",
+      "plumbing": false
     },
     {
       "id": "tier:aws_vpc.main:app",
@@ -844,7 +903,10 @@
         ]
       },
       "settings": [],
-      "address": null
+      "address": null,
+      "stage": "support",
+      "icon": "private-subnet",
+      "plumbing": false
     },
     {
       "id": "tier:aws_vpc.main:db",
@@ -870,7 +932,10 @@
         ]
       },
       "settings": [],
-      "address": null
+      "address": null,
+      "stage": "support",
+      "icon": "private-subnet",
+      "plumbing": false
     },
     {
       "id": "tier:aws_vpc.main:public",
@@ -896,7 +961,10 @@
         ]
       },
       "settings": [],
-      "address": null
+      "address": null,
+      "stage": "support",
+      "icon": "public-subnet",
+      "plumbing": false
     },
     {
       "summary": "",
@@ -907,7 +975,10 @@
       "id": "internet",
       "type": "internet",
       "kind": "Internet",
-      "name": "Internet"
+      "name": "Internet",
+      "stage": "entry",
+      "icon": "internet",
+      "plumbing": false
     },
     {
       "id": "svc:region:ap-northeast-1:aws_s3_bucket",
@@ -917,7 +988,10 @@
       "category": "storage",
       "summary": "",
       "attrs": {},
-      "settings": []
+      "settings": [],
+      "stage": "storage",
+      "icon": "s3",
+      "plumbing": false
     },
     {
       "id": "svc:region:ap-northeast-1:aws_sqs_queue",
@@ -927,7 +1001,10 @@
       "category": "messaging",
       "summary": "",
       "attrs": {},
-      "settings": []
+      "settings": [],
+      "stage": "trigger",
+      "icon": "sqs",
+      "plumbing": false
     }
   ],
   "sources": {
@@ -1237,6 +1314,7 @@
       "code": "resource \"aws_lambda_event_source_mapping\" \"uploaded\" {\n  event_source_arn                   = aws_sqs_queue.uploaded.arn\n  function_name                      = aws_lambda_function.thumbnail.arn\n  batch_size                         = 10\n  maximum_batching_window_in_seconds = 5\n  function_response_types            = [\"ReportBatchItemFailures\"]\n  scaling_config {\n    maximum_concurrency = 20\n  }\n}"
     }
   },
+  "sourceAliases": {},
   "configs": {
     "data.aws_iam_policy_document.api_exec": {
       "type": "aws_iam_policy_document",
@@ -1264,7 +1342,8 @@
       ],
       "refs": [
         "aws_secretsmanager_secret.db"
-      ]
+      ],
+      "kind": "iam_policy_document"
     },
     "data.aws_iam_policy_document.api_task": {
       "type": "aws_iam_policy_document",
@@ -1337,7 +1416,8 @@
         "aws_s3_bucket.uploads",
         "aws_dynamodb_table.photos",
         "aws_s3_bucket.thumbnails"
-      ]
+      ],
+      "kind": "iam_policy_document"
     },
     "data.aws_iam_policy_document.thumbnail": {
       "type": "aws_iam_policy_document",
@@ -1430,7 +1510,8 @@
         "aws_s3_bucket.uploads",
         "aws_s3_bucket.thumbnails",
         "aws_dynamodb_table.photos"
-      ]
+      ],
+      "kind": "iam_policy_document"
     },
     "data.aws_iam_policy_document.uploaded_queue": {
       "type": "aws_iam_policy_document",
@@ -1495,7 +1576,8 @@
       "refs": [
         "aws_s3_bucket.uploads",
         "aws_sqs_queue.uploaded"
-      ]
+      ],
+      "kind": "iam_policy_document"
     },
     "aws_cloudwatch_log_group.api": {
       "type": "aws_cloudwatch_log_group",
@@ -1510,7 +1592,8 @@
           "value": "30"
         }
       ],
-      "refs": []
+      "refs": [],
+      "kind": "cloudwatch_log_group"
     },
     "aws_db_instance.main": {
       "type": "aws_db_instance",
@@ -1625,7 +1708,8 @@
       "refs": [
         "aws_db_subnet_group.main",
         "aws_security_group.db"
-      ]
+      ],
+      "kind": "RDS"
     },
     "aws_db_subnet_group.main": {
       "type": "aws_db_subnet_group",
@@ -1648,7 +1732,8 @@
       "refs": [
         "aws_subnet.db_a",
         "aws_subnet.db_c"
-      ]
+      ],
+      "kind": "db_subnet_group"
     },
     "aws_dynamodb_table.photos": {
       "type": "aws_dynamodb_table",
@@ -1702,7 +1787,8 @@
           ]
         }
       ],
-      "refs": []
+      "refs": [],
+      "kind": "DynamoDB"
     },
     "aws_ecs_cluster.main": {
       "type": "aws_ecs_cluster",
@@ -1726,7 +1812,8 @@
           ]
         }
       ],
-      "refs": []
+      "refs": [],
+      "kind": "ecs_cluster"
     },
     "aws_ecs_service.api": {
       "type": "aws_ecs_service",
@@ -1844,7 +1931,8 @@
         "aws_subnet.app_a",
         "aws_subnet.app_c",
         "aws_ecs_task_definition.api"
-      ]
+      ],
+      "kind": "ECS Service"
     },
     "aws_ecs_task_definition.api": {
       "type": "aws_ecs_task_definition",
@@ -1908,7 +1996,8 @@
         "aws_cloudwatch_log_group.api",
         "aws_iam_role.api_exec",
         "aws_iam_role.api_task"
-      ]
+      ],
+      "kind": "ECS タスク"
     },
     "aws_eip.nat": {
       "type": "aws_eip",
@@ -1919,7 +2008,8 @@
           "value": "vpc"
         }
       ],
-      "refs": []
+      "refs": [],
+      "kind": "eip"
     },
     "aws_iam_role.api_exec": {
       "type": "aws_iam_role",
@@ -1971,7 +2061,8 @@
       ],
       "refs": [
         "data.aws_iam_policy_document.ecs_tasks_assume"
-      ]
+      ],
+      "kind": "IAM Role"
     },
     "aws_iam_role.api_task": {
       "type": "aws_iam_role",
@@ -2023,7 +2114,8 @@
       ],
       "refs": [
         "data.aws_iam_policy_document.ecs_tasks_assume"
-      ]
+      ],
+      "kind": "IAM Role"
     },
     "aws_iam_role.thumbnail": {
       "type": "aws_iam_role",
@@ -2075,7 +2167,8 @@
       ],
       "refs": [
         "data.aws_iam_policy_document.lambda_assume"
-      ]
+      ],
+      "kind": "IAM Role"
     },
     "aws_iam_role_policy.api_exec": {
       "type": "aws_iam_role_policy",
@@ -2095,7 +2188,8 @@
       "refs": [
         "data.aws_iam_policy_document.api_exec",
         "aws_iam_role.api_exec"
-      ]
+      ],
+      "kind": "iam_role_policy"
     },
     "aws_iam_role_policy.api_task": {
       "type": "aws_iam_role_policy",
@@ -2115,7 +2209,8 @@
       "refs": [
         "data.aws_iam_policy_document.api_task",
         "aws_iam_role.api_task"
-      ]
+      ],
+      "kind": "iam_role_policy"
     },
     "aws_iam_role_policy.thumbnail": {
       "type": "aws_iam_role_policy",
@@ -2135,7 +2230,8 @@
       "refs": [
         "data.aws_iam_policy_document.thumbnail",
         "aws_iam_role.thumbnail"
-      ]
+      ],
+      "kind": "iam_role_policy"
     },
     "aws_internet_gateway.main": {
       "type": "aws_internet_gateway",
@@ -2158,7 +2254,8 @@
       ],
       "refs": [
         "aws_vpc.main"
-      ]
+      ],
+      "kind": "Internet Gateway"
     },
     "aws_lambda_event_source_mapping.uploaded": {
       "type": "aws_lambda_event_source_mapping",
@@ -2203,7 +2300,8 @@
       "refs": [
         "aws_sqs_queue.uploaded",
         "aws_lambda_function.thumbnail"
-      ]
+      ],
+      "kind": "lambda_event_source_mapping"
     },
     "aws_lambda_function.thumbnail": {
       "type": "aws_lambda_function",
@@ -2287,7 +2385,8 @@
         "aws_s3_bucket.thumbnails",
         "aws_dynamodb_table.photos",
         "aws_iam_role.thumbnail"
-      ]
+      ],
+      "kind": "Lambda"
     },
     "aws_lb.public": {
       "type": "aws_lb",
@@ -2368,7 +2467,8 @@
         "aws_security_group.alb",
         "aws_subnet.public_a",
         "aws_subnet.public_c"
-      ]
+      ],
+      "kind": "ALB"
     },
     "aws_lb_listener.http": {
       "type": "aws_lb_listener",
@@ -2428,7 +2528,8 @@
       ],
       "refs": [
         "aws_lb.public"
-      ]
+      ],
+      "kind": "lb_listener"
     },
     "aws_lb_listener.https": {
       "type": "aws_lb_listener",
@@ -2473,7 +2574,8 @@
       "refs": [
         "aws_lb_target_group.api",
         "aws_lb.public"
-      ]
+      ],
+      "kind": "lb_listener"
     },
     "aws_lb_target_group.api": {
       "type": "aws_lb_target_group",
@@ -2556,7 +2658,8 @@
       ],
       "refs": [
         "aws_vpc.main"
-      ]
+      ],
+      "kind": "lb_target_group"
     },
     "aws_nat_gateway.main": {
       "type": "aws_nat_gateway",
@@ -2589,7 +2692,8 @@
       "refs": [
         "aws_eip.nat",
         "aws_subnet.public_a"
-      ]
+      ],
+      "kind": "NAT Gateway"
     },
     "aws_route_table.app": {
       "type": "aws_route_table",
@@ -2622,7 +2726,8 @@
       "refs": [
         "aws_nat_gateway.main",
         "aws_vpc.main"
-      ]
+      ],
+      "kind": "route_table"
     },
     "aws_route_table.public": {
       "type": "aws_route_table",
@@ -2655,7 +2760,8 @@
       "refs": [
         "aws_internet_gateway.main",
         "aws_vpc.main"
-      ]
+      ],
+      "kind": "route_table"
     },
     "aws_route_table_association.app_a": {
       "type": "aws_route_table_association",
@@ -2675,7 +2781,8 @@
       "refs": [
         "aws_route_table.app",
         "aws_subnet.app_a"
-      ]
+      ],
+      "kind": "route_table_association"
     },
     "aws_route_table_association.app_c": {
       "type": "aws_route_table_association",
@@ -2695,7 +2802,8 @@
       "refs": [
         "aws_route_table.app",
         "aws_subnet.app_c"
-      ]
+      ],
+      "kind": "route_table_association"
     },
     "aws_route_table_association.public_a": {
       "type": "aws_route_table_association",
@@ -2715,7 +2823,8 @@
       "refs": [
         "aws_route_table.public",
         "aws_subnet.public_a"
-      ]
+      ],
+      "kind": "route_table_association"
     },
     "aws_route_table_association.public_c": {
       "type": "aws_route_table_association",
@@ -2735,7 +2844,8 @@
       "refs": [
         "aws_route_table.public",
         "aws_subnet.public_c"
-      ]
+      ],
+      "kind": "route_table_association"
     },
     "aws_s3_bucket.thumbnails": {
       "type": "aws_s3_bucket",
@@ -2746,7 +2856,8 @@
           "value": "photo-share-thumbnails"
         }
       ],
-      "refs": []
+      "refs": [],
+      "kind": "S3"
     },
     "aws_s3_bucket.uploads": {
       "type": "aws_s3_bucket",
@@ -2757,7 +2868,8 @@
           "value": "photo-share-uploads"
         }
       ],
-      "refs": []
+      "refs": [],
+      "kind": "S3"
     },
     "aws_s3_bucket_lifecycle_configuration.thumbnails": {
       "type": "aws_s3_bucket_lifecycle_configuration",
@@ -2797,7 +2909,8 @@
       ],
       "refs": [
         "aws_s3_bucket.thumbnails"
-      ]
+      ],
+      "kind": "s3_bucket_lifecycle_configuration"
     },
     "aws_s3_bucket_notification.uploads": {
       "type": "aws_s3_bucket_notification",
@@ -2834,7 +2947,8 @@
       "refs": [
         "aws_s3_bucket.uploads",
         "aws_sqs_queue.uploaded"
-      ]
+      ],
+      "kind": "s3_bucket_notification"
     },
     "aws_s3_bucket_public_access_block.thumbnails": {
       "type": "aws_s3_bucket_public_access_block",
@@ -2864,7 +2978,8 @@
       ],
       "refs": [
         "aws_s3_bucket.thumbnails"
-      ]
+      ],
+      "kind": "s3_bucket_public_access_block"
     },
     "aws_s3_bucket_public_access_block.uploads": {
       "type": "aws_s3_bucket_public_access_block",
@@ -2894,7 +3009,8 @@
       ],
       "refs": [
         "aws_s3_bucket.uploads"
-      ]
+      ],
+      "kind": "s3_bucket_public_access_block"
     },
     "aws_s3_bucket_server_side_encryption_configuration.thumbnails": {
       "type": "aws_s3_bucket_server_side_encryption_configuration",
@@ -2922,7 +3038,8 @@
       ],
       "refs": [
         "aws_s3_bucket.thumbnails"
-      ]
+      ],
+      "kind": "s3_bucket_server_side_encryption_configuration"
     },
     "aws_s3_bucket_server_side_encryption_configuration.uploads": {
       "type": "aws_s3_bucket_server_side_encryption_configuration",
@@ -2950,7 +3067,8 @@
       ],
       "refs": [
         "aws_s3_bucket.uploads"
-      ]
+      ],
+      "kind": "s3_bucket_server_side_encryption_configuration"
     },
     "aws_s3_bucket_versioning.uploads": {
       "type": "aws_s3_bucket_versioning",
@@ -2973,7 +3091,8 @@
       ],
       "refs": [
         "aws_s3_bucket.uploads"
-      ]
+      ],
+      "kind": "s3_bucket_versioning"
     },
     "aws_secretsmanager_secret.db": {
       "type": "aws_secretsmanager_secret",
@@ -2988,7 +3107,8 @@
           "value": "7"
         }
       ],
-      "refs": []
+      "refs": [],
+      "kind": "Secrets Manager"
     },
     "aws_security_group.alb": {
       "type": "aws_security_group",
@@ -3010,7 +3130,8 @@
       ],
       "refs": [
         "aws_vpc.main"
-      ]
+      ],
+      "kind": "security_group"
     },
     "aws_security_group.api": {
       "type": "aws_security_group",
@@ -3032,7 +3153,8 @@
       ],
       "refs": [
         "aws_vpc.main"
-      ]
+      ],
+      "kind": "security_group"
     },
     "aws_security_group.db": {
       "type": "aws_security_group",
@@ -3054,7 +3176,8 @@
       ],
       "refs": [
         "aws_vpc.main"
-      ]
+      ],
+      "kind": "security_group"
     },
     "aws_sqs_queue.uploaded": {
       "type": "aws_sqs_queue",
@@ -3108,7 +3231,8 @@
       ],
       "refs": [
         "aws_sqs_queue.uploaded_dlq"
-      ]
+      ],
+      "kind": "SQS"
     },
     "aws_sqs_queue.uploaded_dlq": {
       "type": "aws_sqs_queue",
@@ -3147,7 +3271,8 @@
           "value": "30"
         }
       ],
-      "refs": []
+      "refs": [],
+      "kind": "SQS"
     },
     "aws_sqs_queue_policy.uploaded": {
       "type": "aws_sqs_queue_policy",
@@ -3167,7 +3292,8 @@
       "refs": [
         "data.aws_iam_policy_document.uploaded_queue",
         "aws_sqs_queue.uploaded"
-      ]
+      ],
+      "kind": "sqs_queue_policy"
     },
     "aws_subnet.app_a": {
       "type": "aws_subnet",
@@ -3226,7 +3352,8 @@
       ],
       "refs": [
         "aws_vpc.main"
-      ]
+      ],
+      "kind": "subnet"
     },
     "aws_subnet.app_c": {
       "type": "aws_subnet",
@@ -3285,7 +3412,8 @@
       ],
       "refs": [
         "aws_vpc.main"
-      ]
+      ],
+      "kind": "subnet"
     },
     "aws_subnet.db_a": {
       "type": "aws_subnet",
@@ -3344,7 +3472,8 @@
       ],
       "refs": [
         "aws_vpc.main"
-      ]
+      ],
+      "kind": "subnet"
     },
     "aws_subnet.db_c": {
       "type": "aws_subnet",
@@ -3403,7 +3532,8 @@
       ],
       "refs": [
         "aws_vpc.main"
-      ]
+      ],
+      "kind": "subnet"
     },
     "aws_subnet.public_a": {
       "type": "aws_subnet",
@@ -3462,7 +3592,8 @@
       ],
       "refs": [
         "aws_vpc.main"
-      ]
+      ],
+      "kind": "subnet"
     },
     "aws_subnet.public_c": {
       "type": "aws_subnet",
@@ -3521,7 +3652,8 @@
       ],
       "refs": [
         "aws_vpc.main"
-      ]
+      ],
+      "kind": "subnet"
     },
     "aws_vpc.main": {
       "type": "aws_vpc",
@@ -3553,7 +3685,8 @@
           ]
         }
       ],
-      "refs": []
+      "refs": [],
+      "kind": "VPC"
     },
     "aws_vpc_security_group_ingress_rule.alb_http": {
       "type": "aws_vpc_security_group_ingress_rule",
@@ -3583,7 +3716,8 @@
       ],
       "refs": [
         "aws_security_group.alb"
-      ]
+      ],
+      "kind": "vpc_security_group_ingress_rule"
     },
     "aws_vpc_security_group_ingress_rule.alb_https": {
       "type": "aws_vpc_security_group_ingress_rule",
@@ -3613,7 +3747,8 @@
       ],
       "refs": [
         "aws_security_group.alb"
-      ]
+      ],
+      "kind": "vpc_security_group_ingress_rule"
     },
     "aws_vpc_security_group_ingress_rule.api_from_alb": {
       "type": "aws_vpc_security_group_ingress_rule",
@@ -3645,7 +3780,8 @@
       "refs": [
         "aws_security_group.alb",
         "aws_security_group.api"
-      ]
+      ],
+      "kind": "vpc_security_group_ingress_rule"
     },
     "aws_vpc_security_group_ingress_rule.db_from_api": {
       "type": "aws_vpc_security_group_ingress_rule",
@@ -3677,7 +3813,8 @@
       "refs": [
         "aws_security_group.api",
         "aws_security_group.db"
-      ]
+      ],
+      "kind": "vpc_security_group_ingress_rule"
     },
     "data.aws_iam_policy_document.ecs_tasks_assume": {
       "type": "aws_iam_policy_document",
@@ -3718,7 +3855,8 @@
           "value": "2012-10-17"
         }
       ],
-      "refs": []
+      "refs": [],
+      "kind": "iam_policy_document"
     },
     "data.aws_iam_policy_document.lambda_assume": {
       "type": "aws_iam_policy_document",
@@ -3759,7 +3897,8 @@
           "value": "2012-10-17"
         }
       ],
-      "refs": []
+      "refs": [],
+      "kind": "iam_policy_document"
     }
   },
   "findings": [],
@@ -3797,11 +3936,11 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "SG ルール tcp/80",
+              "text": "通信許可 tcp/80",
               "address": "aws_vpc_security_group_ingress_rule.alb_http"
             },
             {
-              "text": "SG ルール tcp/443",
+              "text": "通信許可 tcp/443",
               "address": "aws_vpc_security_group_ingress_rule.alb_https"
             }
           ],
@@ -3809,9 +3948,9 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "sg-ingress:cidr:0.0.0.0/0->aws_security_group.alb@aws_vpc_security_group_ingress_rule.alb_http",
-            "has-sg:aws_lb.public->aws_security_group.alb",
-            "sg-ingress:cidr:0.0.0.0/0->aws_security_group.alb@aws_vpc_security_group_ingress_rule.alb_https"
+            "firewall-allow:cidr:0.0.0.0/0->aws_security_group.alb@aws_vpc_security_group_ingress_rule.alb_http",
+            "in-firewall:aws_lb.public->aws_security_group.alb",
+            "firewall-allow:cidr:0.0.0.0/0->aws_security_group.alb@aws_vpc_security_group_ingress_rule.alb_https"
           ],
           "id": "sg:aws_internet_gateway.main->aws_lb.public",
           "label": "tcp/80, tcp/443"
@@ -3823,7 +3962,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "SG ルール tcp/8080",
+              "text": "通信許可 tcp/8080",
               "address": "aws_vpc_security_group_ingress_rule.api_from_alb"
             }
           ],
@@ -3831,9 +3970,9 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "sg-ingress:aws_security_group.alb->aws_security_group.api@aws_vpc_security_group_ingress_rule.api_from_alb",
-            "has-sg:aws_ecs_service.api->aws_security_group.api",
-            "has-sg:aws_lb.public->aws_security_group.alb"
+            "firewall-allow:aws_security_group.alb->aws_security_group.api@aws_vpc_security_group_ingress_rule.api_from_alb",
+            "in-firewall:aws_ecs_service.api->aws_security_group.api",
+            "in-firewall:aws_lb.public->aws_security_group.alb"
           ],
           "id": "sg:aws_lb.public->aws_ecs_service.api",
           "label": "tcp/8080"
@@ -3845,7 +3984,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "SG ルール tcp/5432",
+              "text": "通信許可 tcp/5432",
               "address": "aws_vpc_security_group_ingress_rule.db_from_api"
             }
           ],
@@ -3853,9 +3992,9 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "sg-ingress:aws_security_group.api->aws_security_group.db@aws_vpc_security_group_ingress_rule.db_from_api",
-            "has-sg:aws_db_instance.main->aws_security_group.db",
-            "has-sg:aws_ecs_service.api->aws_security_group.api"
+            "firewall-allow:aws_security_group.api->aws_security_group.db@aws_vpc_security_group_ingress_rule.db_from_api",
+            "in-firewall:aws_db_instance.main->aws_security_group.db",
+            "in-firewall:aws_ecs_service.api->aws_security_group.api"
           ],
           "id": "sg:aws_ecs_service.api->aws_db_instance.main",
           "label": "tcp/5432"
@@ -3948,7 +4087,7 @@
         }
       ]
     },
-    "iam": {
+    "permission": {
       "nodes": [
         "aws_lambda_function.thumbnail",
         "aws_iam_role.thumbnail",
@@ -3978,7 +4117,7 @@
           "bidirectional": false,
           "basis": "declared",
           "via": [
-            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail"
+            "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail"
           ],
           "id": "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
           "label": "実行ロール"
@@ -3998,7 +4137,7 @@
           "bidirectional": false,
           "basis": "declared",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_task"
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_task"
           ],
           "id": "assume:aws_ecs_service.api->aws_iam_role.api_task",
           "label": "タスクロール"
@@ -4018,7 +4157,7 @@
           "bidirectional": false,
           "basis": "declared",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_exec"
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_exec"
           ],
           "id": "assume:aws_ecs_service.api->aws_iam_role.api_exec",
           "label": "タスク実行ロール"
@@ -4426,7 +4565,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_exec",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_exec",
             "allow:aws_iam_role.api_exec->aws_secretsmanager_secret.db@aws_iam_role_policy.api_exec",
             "references:aws_ecs_service.api->aws_secretsmanager_secret.db"
           ],
@@ -4458,7 +4597,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_task",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
             "allow:aws_iam_role.api_task->aws_s3_bucket.uploads@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_s3_bucket.uploads"
           ],
@@ -4491,7 +4630,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_task",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
             "allow:aws_iam_role.api_task->aws_dynamodb_table.photos@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_dynamodb_table.photos"
           ],
@@ -4523,7 +4662,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_task",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
             "allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_s3_bucket.thumbnails"
           ],
@@ -4555,7 +4694,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
             "allow:aws_iam_role.thumbnail->aws_s3_bucket.uploads@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_s3_bucket.uploads"
           ],
@@ -4587,7 +4726,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
             "allow:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails"
           ],
@@ -4620,7 +4759,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
             "allow:aws_iam_role.thumbnail->aws_dynamodb_table.photos@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_dynamodb_table.photos"
           ],
@@ -4638,7 +4777,7 @@
               "address": "aws_ecs_task_definition.api"
             },
             {
-              "text": "SG ルール tcp/5432",
+              "text": "通信許可 tcp/5432",
               "address": "aws_vpc_security_group_ingress_rule.db_from_api"
             }
           ],
@@ -4647,9 +4786,9 @@
           "basis": "resolved",
           "via": [
             "references:aws_ecs_service.api->aws_db_instance.main",
-            "sg-ingress:aws_security_group.api->aws_security_group.db@aws_vpc_security_group_ingress_rule.db_from_api",
-            "has-sg:aws_db_instance.main->aws_security_group.db",
-            "has-sg:aws_ecs_service.api->aws_security_group.api"
+            "firewall-allow:aws_security_group.api->aws_security_group.db@aws_vpc_security_group_ingress_rule.db_from_api",
+            "in-firewall:aws_db_instance.main->aws_security_group.db",
+            "in-firewall:aws_ecs_service.api->aws_security_group.api"
           ],
           "id": "flow:aws_ecs_service.api->aws_db_instance.main",
           "label": "tcp/5432"
@@ -4780,7 +4919,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_exec",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_exec",
             "allow:aws_iam_role.api_exec->aws_secretsmanager_secret.db@aws_iam_role_policy.api_exec",
             "references:aws_ecs_service.api->aws_secretsmanager_secret.db"
           ],
@@ -4812,7 +4951,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_task",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
             "allow:aws_iam_role.api_task->aws_s3_bucket.uploads@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_s3_bucket.uploads"
           ],
@@ -4845,7 +4984,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_task",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
             "allow:aws_iam_role.api_task->aws_dynamodb_table.photos@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_dynamodb_table.photos"
           ],
@@ -4877,7 +5016,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_task",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
             "allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_s3_bucket.thumbnails"
           ],
@@ -4909,7 +5048,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
             "allow:aws_iam_role.thumbnail->aws_s3_bucket.uploads@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_s3_bucket.uploads"
           ],
@@ -4941,7 +5080,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
             "allow:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails"
           ],
@@ -4974,7 +5113,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
             "allow:aws_iam_role.thumbnail->aws_dynamodb_table.photos@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_dynamodb_table.photos"
           ],
@@ -4992,7 +5131,7 @@
               "address": "aws_ecs_task_definition.api"
             },
             {
-              "text": "SG ルール tcp/5432",
+              "text": "通信許可 tcp/5432",
               "address": "aws_vpc_security_group_ingress_rule.db_from_api"
             }
           ],
@@ -5001,9 +5140,9 @@
           "basis": "resolved",
           "via": [
             "references:aws_ecs_service.api->aws_db_instance.main",
-            "sg-ingress:aws_security_group.api->aws_security_group.db@aws_vpc_security_group_ingress_rule.db_from_api",
-            "has-sg:aws_db_instance.main->aws_security_group.db",
-            "has-sg:aws_ecs_service.api->aws_security_group.api"
+            "firewall-allow:aws_security_group.api->aws_security_group.db@aws_vpc_security_group_ingress_rule.db_from_api",
+            "in-firewall:aws_db_instance.main->aws_security_group.db",
+            "in-firewall:aws_ecs_service.api->aws_security_group.api"
           ],
           "id": "flow:aws_ecs_service.api->aws_db_instance.main",
           "label": "tcp/5432"
@@ -5061,11 +5200,11 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "SG ルール tcp/80",
+              "text": "通信許可 tcp/80",
               "address": "aws_vpc_security_group_ingress_rule.alb_http"
             },
             {
-              "text": "SG ルール tcp/443",
+              "text": "通信許可 tcp/443",
               "address": "aws_vpc_security_group_ingress_rule.alb_https"
             }
           ],
@@ -5073,9 +5212,9 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "sg-ingress:cidr:0.0.0.0/0->aws_security_group.alb@aws_vpc_security_group_ingress_rule.alb_http",
-            "has-sg:aws_lb.public->aws_security_group.alb",
-            "sg-ingress:cidr:0.0.0.0/0->aws_security_group.alb@aws_vpc_security_group_ingress_rule.alb_https"
+            "firewall-allow:cidr:0.0.0.0/0->aws_security_group.alb@aws_vpc_security_group_ingress_rule.alb_http",
+            "in-firewall:aws_lb.public->aws_security_group.alb",
+            "firewall-allow:cidr:0.0.0.0/0->aws_security_group.alb@aws_vpc_security_group_ingress_rule.alb_https"
           ],
           "id": "sg:aws_internet_gateway.main->aws_lb.public",
           "label": "tcp/80, tcp/443",
@@ -5088,7 +5227,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "SG ルール tcp/8080",
+              "text": "通信許可 tcp/8080",
               "address": "aws_vpc_security_group_ingress_rule.api_from_alb"
             }
           ],
@@ -5096,9 +5235,9 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "sg-ingress:aws_security_group.alb->aws_security_group.api@aws_vpc_security_group_ingress_rule.api_from_alb",
-            "has-sg:aws_ecs_service.api->aws_security_group.api",
-            "has-sg:aws_lb.public->aws_security_group.alb"
+            "firewall-allow:aws_security_group.alb->aws_security_group.api@aws_vpc_security_group_ingress_rule.api_from_alb",
+            "in-firewall:aws_ecs_service.api->aws_security_group.api",
+            "in-firewall:aws_lb.public->aws_security_group.alb"
           ],
           "id": "sg:aws_lb.public->aws_ecs_service.api",
           "label": "tcp/8080",
@@ -5111,7 +5250,7 @@
           "inferred": false,
           "evidence": [
             {
-              "text": "SG ルール tcp/5432",
+              "text": "通信許可 tcp/5432",
               "address": "aws_vpc_security_group_ingress_rule.db_from_api"
             }
           ],
@@ -5119,9 +5258,9 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "sg-ingress:aws_security_group.api->aws_security_group.db@aws_vpc_security_group_ingress_rule.db_from_api",
-            "has-sg:aws_db_instance.main->aws_security_group.db",
-            "has-sg:aws_ecs_service.api->aws_security_group.api"
+            "firewall-allow:aws_security_group.api->aws_security_group.db@aws_vpc_security_group_ingress_rule.db_from_api",
+            "in-firewall:aws_db_instance.main->aws_security_group.db",
+            "in-firewall:aws_ecs_service.api->aws_security_group.api"
           ],
           "id": "sg:aws_ecs_service.api->aws_db_instance.main",
           "label": "tcp/5432",
@@ -5357,7 +5496,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_exec",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_exec",
             "allow:aws_iam_role.api_exec->aws_secretsmanager_secret.db@aws_iam_role_policy.api_exec",
             "references:aws_ecs_service.api->aws_secretsmanager_secret.db"
           ],
@@ -5390,7 +5529,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_task",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
             "allow:aws_iam_role.api_task->aws_s3_bucket.uploads@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_s3_bucket.uploads"
           ],
@@ -5424,7 +5563,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_task",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
             "allow:aws_iam_role.api_task->aws_dynamodb_table.photos@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_dynamodb_table.photos"
           ],
@@ -5457,7 +5596,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_task",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
             "allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_s3_bucket.thumbnails"
           ],
@@ -5490,7 +5629,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
             "allow:aws_iam_role.thumbnail->aws_s3_bucket.uploads@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_s3_bucket.uploads"
           ],
@@ -5523,7 +5662,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
             "allow:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails"
           ],
@@ -5557,7 +5696,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
             "allow:aws_iam_role.thumbnail->aws_dynamodb_table.photos@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_dynamodb_table.photos"
           ],
@@ -5576,7 +5715,7 @@
               "address": "aws_ecs_task_definition.api"
             },
             {
-              "text": "SG ルール tcp/5432",
+              "text": "通信許可 tcp/5432",
               "address": "aws_vpc_security_group_ingress_rule.db_from_api"
             }
           ],
@@ -5585,9 +5724,9 @@
           "basis": "resolved",
           "via": [
             "references:aws_ecs_service.api->aws_db_instance.main",
-            "sg-ingress:aws_security_group.api->aws_security_group.db@aws_vpc_security_group_ingress_rule.db_from_api",
-            "has-sg:aws_db_instance.main->aws_security_group.db",
-            "has-sg:aws_ecs_service.api->aws_security_group.api"
+            "firewall-allow:aws_security_group.api->aws_security_group.db@aws_vpc_security_group_ingress_rule.db_from_api",
+            "in-firewall:aws_db_instance.main->aws_security_group.db",
+            "in-firewall:aws_ecs_service.api->aws_security_group.api"
           ],
           "id": "flow:aws_ecs_service.api->aws_db_instance.main",
           "label": "tcp/5432",
@@ -5618,12 +5757,12 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_exec",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_exec",
             "allow:aws_iam_role.api_exec->aws_secretsmanager_secret.db@aws_iam_role_policy.api_exec"
           ],
           "id": "perm:aws_ecs_service.api->aws_secretsmanager_secret.db",
           "label": "secretsmanager:GetSecretValue",
-          "layer": "iam",
+          "layer": "permission",
           "coveredBy": [
             "flow:aws_ecs_service.api->aws_secretsmanager_secret.db"
           ]
@@ -5653,12 +5792,12 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_task",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
             "allow:aws_iam_role.api_task->aws_s3_bucket.uploads@aws_iam_role_policy.api_task"
           ],
           "id": "perm:aws_ecs_service.api->aws_s3_bucket.uploads",
           "label": "s3:PutObject",
-          "layer": "iam",
+          "layer": "permission",
           "coveredBy": [
             "flow:aws_ecs_service.api->aws_s3_bucket.uploads"
           ]
@@ -5689,12 +5828,12 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_task",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
             "allow:aws_iam_role.api_task->aws_dynamodb_table.photos@aws_iam_role_policy.api_task"
           ],
           "id": "perm:aws_ecs_service.api->aws_dynamodb_table.photos",
           "label": "dynamodb:GetItem/Query",
-          "layer": "iam",
+          "layer": "permission",
           "coveredBy": [
             "flow:aws_ecs_service.api->aws_dynamodb_table.photos"
           ]
@@ -5724,12 +5863,12 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_ecs_service.api->aws_iam_role.api_task",
+            "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
             "allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails@aws_iam_role_policy.api_task"
           ],
           "id": "perm:aws_ecs_service.api->aws_s3_bucket.thumbnails",
           "label": "s3:GetObject",
-          "layer": "iam",
+          "layer": "permission",
           "coveredBy": [
             "flow:aws_ecs_service.api->aws_s3_bucket.thumbnails"
           ]
@@ -5761,12 +5900,12 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
             "allow:aws_iam_role.thumbnail->aws_sqs_queue.uploaded@aws_iam_role_policy.thumbnail"
           ],
           "id": "perm:aws_lambda_function.thumbnail->aws_sqs_queue.uploaded",
           "label": "sqs:ReceiveMessage/DeleteMessage/GetQueueAttributes",
-          "layer": "iam"
+          "layer": "permission"
         },
         {
           "source": "aws_lambda_function.thumbnail",
@@ -5793,12 +5932,12 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
             "allow:aws_iam_role.thumbnail->aws_s3_bucket.uploads@aws_iam_role_policy.thumbnail"
           ],
           "id": "perm:aws_lambda_function.thumbnail->aws_s3_bucket.uploads",
           "label": "s3:GetObject",
-          "layer": "iam",
+          "layer": "permission",
           "coveredBy": [
             "flow:aws_lambda_function.thumbnail->aws_s3_bucket.uploads"
           ]
@@ -5828,12 +5967,12 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
             "allow:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails@aws_iam_role_policy.thumbnail"
           ],
           "id": "perm:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails",
           "label": "s3:PutObject",
-          "layer": "iam",
+          "layer": "permission",
           "coveredBy": [
             "flow:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails"
           ]
@@ -5864,12 +6003,12 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "assume:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
+            "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
             "allow:aws_iam_role.thumbnail->aws_dynamodb_table.photos@aws_iam_role_policy.thumbnail"
           ],
           "id": "perm:aws_lambda_function.thumbnail->aws_dynamodb_table.photos",
           "label": "dynamodb:PutItem/UpdateItem",
-          "layer": "iam",
+          "layer": "permission",
           "coveredBy": [
             "flow:aws_lambda_function.thumbnail->aws_dynamodb_table.photos"
           ]
@@ -5899,7 +6038,7 @@
           ],
           "id": "rp:aws_s3_bucket.uploads->aws_sqs_queue.uploaded",
           "label": "sqs:SendMessage",
-          "layer": "iam"
+          "layer": "permission"
         }
       ],
       "collapsed": []
