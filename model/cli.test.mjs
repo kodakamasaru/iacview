@@ -50,6 +50,15 @@ test('plan だけで infralens.html を出し、出力先の絶対パスを表�
   assert.ok(html.includes('Content-Security-Policy'));
 });
 
+test('tf-dir が無いときは、線の精度の注意を標準エラーに出す', () => {
+  clean('infralens.html');
+  const res = run(['plan.json']);
+  assert.match(res.stderr, /tf-dir なし/);
+  assert.ok(!res.stdout.includes('tf-dir'));
+  mkdirSync(join(cwd, 'tf'), { recursive: true });
+  assert.ok(!run(['plan.json', 'tf', '-o', 'with-dir.html', '--force']).stderr.includes('tf-dir'));
+});
+
 test('既存の出力先は上書きせず、中身も変えない', () => {
   writeFileSync(join(cwd, 'kept.html'), 'kept');
   const res = run(['plan.json', '-o', 'kept.html']);
