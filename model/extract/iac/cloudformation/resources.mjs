@@ -146,21 +146,12 @@ function bucketShape(p, x) {
 
 // ---------- 権限 ----------
 
-/** ポリシーの ARN が読めるか。定数か、スタックの中のポリシーへの参照だけで決まるものは読める */
-function policyArnRead(arn) {
-  return !(arn instanceof Expr) || arn.known || (!arn.open && arn.refs.some((ref) => /(?:^|\.)aws_iam_policy\./.test(ref)));
-}
-
 /** 持ち主のポリシー。Terraform の aws_iam_role_policy などと同じ種類にする。読めない項目はポリシーの未読の経路に渡し、権限があったことを残す */
 function ownedPolicies(p, x, kind) {
   const owner = x.self('name');
   const inline = (name, attrs, document) => x.emit(`aws_iam_${kind}_policy`, name, { [kind]: owner, ...attrs, policy: x.policy(document, name) });
   arr(p.Policies).forEach((policy, i) => inline(`${x.id}_${i}`, { name: at(policy, 'PolicyName') }, at(policy, 'PolicyDocument')));
-  arr(p.ManagedPolicyArns).forEach((arn, i) => {
-    const name = `${x.id}_managed_${i}`;
-    x.emit(`aws_iam_${kind}_policy_attachment`, name, { [kind]: owner, policy_arn: arn });
-    if (!policyArnRead(arn)) inline(name, {}, unknownExpr());
-  });
+  arr(p.ManagedPolicyArns).forEach((arn, i) => x.emit(`aws_iam_${kind}_policy_attachment`, `${x.id}_managed_${i}`, { [kind]: owner, policy_arn: arn }));
 }
 
 const identityPolicies = (kind) => (p, x) => {

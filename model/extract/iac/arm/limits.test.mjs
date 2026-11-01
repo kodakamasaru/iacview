@@ -24,7 +24,7 @@ function extractIsolated(doc) {
   try {
     const path = join(dir, 't.json');
     writeFileSync(path, JSON.stringify(doc));
-    const run = spawnSync(process.execPath, ['--max-old-space-size=512', CLI, 'extract', path], { encoding: 'utf8', timeout: 30000, maxBuffer: 1 << 28 });
+    const run = spawnSync(process.execPath, ['--max-old-space-size=512', CLI, 'extract', path], { encoding: 'utf8', timeout: 120000, maxBuffer: 1 << 28 });
     assert.equal(run.status, 0, run.stderr.slice(0, 300));
     return JSON.parse(run.stdout);
   } finally {

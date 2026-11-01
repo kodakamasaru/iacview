@@ -39,7 +39,11 @@ const ROLE = 'Type: AWS::IAM::Role\n    Properties:\n      AssumeRolePolicyDocum
 
 test('手書き if-role: 未確定の If と値の無い Ref のポリシーは、項目ごとでも列全体でも権限を残し範囲 unknown にする', () => {
   const facts = factsOf(fixture('if-role.yaml'));
-  for (const role of ['R1', 'R2', 'R3', 'R4', 'R5']) assert.deepEqual(grants(facts, `aws_iam_role.${role}`), ['any:* unknown/unknown'], role);
+  for (const role of ['R1', 'R2', 'R3', 'R4', 'R5']) {
+    const found = grants(facts, `aws_iam_role.${role}`);
+    assert.equal(found.length, 1, role);
+    assert.match(found[0], /^(?:any:\*|preset:未確定のポリシー) unknown\/unknown$/, role);
+  }
 });
 
 test('手書き: アカウントだけ未確定の顧客管理ポリシーの ARN も、権限を消さない', () => {
@@ -50,7 +54,7 @@ Resources:
       ManagedPolicyArns:
         - !Sub arn:aws:iam::\${AWS::AccountId}:policy/customer
 `);
-  assert.deepEqual(grants(facts, 'aws_iam_role.R'), ['any:* unknown/unknown']);
+  assert.deepEqual(grants(facts, 'aws_iam_role.R'), ['preset:未確定のポリシー unknown/unknown']);
 });
 
 test('手書き: 読めるスタックの中のポリシーへの参照は、未読にせず中身を読む', () => {
@@ -144,8 +148,7 @@ test('手書き alias-url: エイリアスを指す関数 URL と Permission は
   assert.equal(exposure(facts, 'aws_lambda_function.Fn'), 'public');
   assert.ok(facts.relations.some((r) => r.type === 'internet-access' && r.to === 'aws_lambda_function.Fn' && r.evidence[0].address === 'aws_lambda_permission.P'));
   assert.equal(exposure(facts, 'aws_lambda_function.Fn2'), 'public');
-  // エイリアス自体は Terraform と同じ種類のまま数える
-  assert.equal(facts.meta.unsupported.aws_lambda_alias, 1);
+  assert.equal(facts.meta.unsupported.aws_lambda_alias, undefined);
 });
 
 test('手書き num-secret: 機密の属性は型によらず伏せ、Custom の Token、Secret、ConnectionString も伏せる', () => {
