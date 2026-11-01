@@ -56,7 +56,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `networkOnly` | 権限ではなく、ネットワークで届くかどうかで使える相手 |
 | `values` | `name`、`cidr`、`zone`、`tier`、`label` |
 | `nameHints` | 名前が重なったときに補う手がかり |
-| `meta.unsupported` | 読めなかったリソースの、プロバイダごとの件数 |
+| `meta.unsupported` | 読めなかったリソースの、種類ごとの件数 |
 | `sourceAliases` | インスタンスの ID → ソースのキー |
 
 `id` は文字列を分解しない。分けて使う情報は抽出器が別の項目で渡す。
@@ -85,4 +85,3 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 - 抽出器の既存のコード（`wiring.mjs`、`network.mjs`、`iam.mjs`、`policy.mjs`、`settings.mjs`、`arn.mjs` など）は、Terraform の読み取りと AWS の解釈が分かれていない。2 つ目の実装に着手するときに分ける。新しいコードは最初から `extract/aws/` と中立な仕組みに分ける
 - 表示器の種類の表はクラウドごとに選ばず、`derive/aws/display.mjs` を常に使う
 - `Public subnet` / `Private subnet` は AWS の経路の事実があるときだけ出る文言として残す
-- 読めないリソースの件数は、図が空のときだけ画面に出る。AWS と混在した plan では CLI の警告だけ
