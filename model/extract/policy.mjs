@@ -241,9 +241,13 @@ export function statementsOf(owner, attr, ctx) {
   return json ? fromJson(json, ctx, owner.address) : [];
 }
 
-/** ロールのインラインポリシー（inline_policy ブロック）は値として plan に入る */
+/** ロールのインラインポリシー（inline_policy ブロック）は値として plan に入る。ARN を参照すると値が未確定になるので、ソースから読む */
 export function inlinePoliciesOf(role, ctx) {
-  return arr(role.values.inline_policy).flatMap((p) => fromJson(parseJson(p.policy), ctx, role.address));
+  return arr(role.values.inline_policy).flatMap((p, i) => {
+    if (valueAt(role, `inline_policy.${i}.policy`) !== UNKNOWN) return fromJson(parseJson(p.policy), ctx, role.address);
+    const expressions = { ...role.expressions, policy: arr(role.expressions.inline_policy)[i]?.policy };
+    return fromUnknownJson({ ...role, expressions }, 'policy', ctx);
+  });
 }
 
 /** "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole" → "AWSLambdaBasicExecutionRole" */
