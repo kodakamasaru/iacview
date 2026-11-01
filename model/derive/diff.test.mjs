@@ -56,7 +56,7 @@ test('正本の関係とリソースを id で比べる（削除・追加・変�
 test('消えた線とノードも、削除として図に残す', () => {
   const before = infraFacts();
   const model = deriveDiffModel(before, changed(before));
-  const allow = edgeIn(model, 'iam', 'allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails');
+  const allow = edgeIn(model, 'permission', 'allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails');
   assert.equal(allow?.diff, 'removed');
   assert.equal(edgeIn(model, 'unified', 'perm:aws_ecs_service.api->aws_s3_bucket.thumbnails')?.diff, 'removed');
   // 許可から推定していたデータの流れも消える
@@ -74,7 +74,7 @@ test('追加した線とノードは追加、ラベルが変わった線は変�
   assert.equal(sg?.diff, 'changed');
   assert.equal(sg.label, 'tcp/9090');
   assert.deepEqual(sg.before, { label: 'tcp/8080' });
-  assert.equal(edgeIn(model, 'iam', 'assume:aws_ecs_service.api->aws_iam_role.api_task')?.diff, 'unchanged');
+  assert.equal(edgeIn(model, 'permission', 'assume:aws_ecs_service.api->aws_iam_role.api_task')?.diff, 'unchanged');
 });
 
 test('差分の件数を meta に持つ。同じ正本どうしなら、すべて変更なしでモデルは導出だけのものと同じ', () => {

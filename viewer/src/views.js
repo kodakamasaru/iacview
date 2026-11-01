@@ -8,7 +8,7 @@ export const VIEWS = Object.freeze({
     ja: '構成図',
     legend: [],
   },
-  iam: {
+  permission: {
     key: '2',
     layout: { direction: 'RIGHT', layerGap: 190, nodeGap: 24 },
     ja: '権限',
@@ -27,10 +27,10 @@ export const VIEW_NAMES = Object.keys(VIEWS);
 export const LAYERS = Object.freeze({
   network: { label: 'ネットワーク', note: '通信許可・経路' },
   data: { label: '依存' },
-  iam: { label: '権限' },
+  permission: { label: '権限' },
 });
 export const LAYER_NAMES = Object.keys(LAYERS);
-export const DEFAULT_LAYERS = Object.freeze(['network', 'data', 'iam']);
+export const DEFAULT_LAYERS = Object.freeze(['network', 'data', 'permission']);
 
 // 線種の凡例はどの視点でも共通（線種は「事実か推定か」だけを表す。cyStyle.js）
 export const CERTAINTY_LEGEND = Object.freeze([

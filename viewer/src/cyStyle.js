@@ -32,7 +32,7 @@ export function readTokens() {
     inkSoft: color('--ink-soft'),
     edge: color('--edge'),
     font: raw('--font-ui').replaceAll("'", ''),
-    views: { network: color('--view-network'), iam: color('--view-iam'), data: color('--view-data'), unified: color('--view-unified') },
+    views: { network: color('--view-network'), permission: color('--view-permission'), data: color('--view-data'), unified: color('--view-unified') },
     diff: { added: color('--diff-added'), removed: color('--diff-removed'), changed: color('--diff-changed'), unchanged: color('--diff-unchanged') },
     aws: {
       account: color('--aws-account'),
@@ -138,7 +138,7 @@ function edgeStyles(t, viewName) {
     // ほかのノードの上を通る・重なる線は、edgeRouting.js が決めた量だけ曲げる
     { selector: 'edge.curved', style: { 'curve-style': 'unbundled-bezier', 'control-point-distances': 'data(curve)', 'control-point-weights': 0.5 } },
     // IAM はロールからリソースへの線が交差しやすいので、ラベルを線に沿わせて重なりを減らす
-    ...(viewName === 'iam' ? [{ selector: 'edge', style: { 'text-rotation': 'autorotate', 'text-margin-y': -8, 'text-background-opacity': 0 } }] : []),
+    ...(viewName === 'permission' ? [{ selector: 'edge', style: { 'text-rotation': 'autorotate', 'text-margin-y': -8, 'text-background-opacity': 0 } }] : []),
 
     { selector: '.faded', style: { opacity: 0.14 } },
     { selector: 'node.selected', style: { 'underlay-color': accent, 'underlay-opacity': 0.14, 'underlay-padding': 6, 'underlay-shape': 'round-rectangle' } },
@@ -160,16 +160,16 @@ function layerStyles(t) {
     colored('network', { width: 1.3, 'text-opacity': 0 }),
     // 線のラベルは数が多いと重なって読めないので、選んだノードの周りだけに出す
     colored('data', { width: 2.4, 'text-opacity': 0 }),
-    colored('iam', { width: 1.4, 'text-opacity': 0, 'text-rotation': 'autorotate' }),
+    colored('permission', { width: 1.4, 'text-opacity': 0, 'text-rotation': 'autorotate' }),
     // 全リソース許可は IAM 許可と同じ色で、太さだけ変える
-    { selector: 'edge.layer-iam.allow-broad', style: { width: BROAD_WIDTH } },
+    { selector: 'edge.layer-permission.allow-broad', style: { width: BROAD_WIDTH } },
     { selector: 'edge.layer-data.inferred', style: { width: 1.8 } },
     { selector: 'edge.neighbor, edge.selected', style: { 'text-opacity': 1 } },
     // 選んだときもレイヤーの色のまま太くする（どのレイヤーの線か分かるように）
     { selector: 'edge.neighbor', style: { width: 3 } },
     { selector: 'edge.layer-network.neighbor', style: { 'line-color': t.views.network, 'target-arrow-color': t.views.network, 'source-arrow-color': t.views.network } },
     { selector: 'edge.layer-data.neighbor', style: { 'line-color': t.views.data, 'target-arrow-color': t.views.data, 'source-arrow-color': t.views.data } },
-    { selector: 'edge.layer-iam.neighbor', style: { 'line-color': t.views.iam, 'target-arrow-color': t.views.iam, 'source-arrow-color': t.views.iam } },
+    { selector: 'edge.layer-permission.neighbor', style: { 'line-color': t.views.permission, 'target-arrow-color': t.views.permission, 'source-arrow-color': t.views.permission } },
     { selector: 'edge.allow-broad.neighbor', style: { width: BROAD_WIDTH + 1 } },
     { selector: 'edge.layer-off', style: { display: 'none' } },
   ];

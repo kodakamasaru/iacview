@@ -9,7 +9,7 @@ function portText({ protocol, from, to }) {
   return from === to ? `${protocol}/${from}` : `${protocol}/${from}-${to}`;
 }
 
-const ACCESS_TEXT = Object.freeze({ policy: '公開ポリシー', endpoint: '公開エンドポイント' });
+const ACCESS_TEXT = Object.freeze({ policy: '公開ポリシー', acl: '公開 ACL', endpoint: '公開エンドポイント' });
 
 function accessText({ detail }) {
   return ACCESS_TEXT[detail.via] ?? detail.ports.map(portText).join(', ');
@@ -24,7 +24,7 @@ export const internetReachable = Object.freeze({
     const groups = Map.groupBy(f.relations('internet-access').filter((r) => !isEntry(r.to)), (r) => r.to);
     const reachable = [...groups.entries()].map(([target, accesses]) => ({
       target,
-      message: `インターネットから到達（${accesses.map(accessText).join(', ')}）`,
+      message: `インターネットから到達（${[...new Set(accesses.map(accessText))].join(', ')}）`,
       evidence: accesses.flatMap((r) => r.evidence),
     }));
     const unknown = f

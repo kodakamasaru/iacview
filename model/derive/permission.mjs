@@ -1,4 +1,4 @@
-// 導出（IAM 視点）: 「誰が（どのロールで）何に対して何をできるか」を、正本の IAM の関係から描く
+// 導出（権限視点）: 「誰が（どのロールで）何に対して何をできるか」を、正本の IAM の関係から描く
 import { edge, mergeEdges, actionLabel } from '../common.mjs';
 import { broadGrants, scopeNodeId } from '../facts/broadAccess.mjs';
 
@@ -8,7 +8,7 @@ const fromRelation = (r) => ({ source: r.from, target: r.to, basis: r.basis, rul
  * @param {ReturnType<import('../facts/lookup.mjs').lookup>} f 正本の索引
  * @param {Set<string>} nodeIds 図に出すリソースのアドレス
  */
-export function buildIamView(f, nodeIds) {
+export function buildPermissionView(f, nodeIds) {
   const bindings = f.relations('runs-as').map((r) => edge({ ...fromRelation(r), kind: 'assume', labels: [r.detail.as] }));
   // 許可とマネージドポリシーは、ロールに付いている順に並べる（正本でも同じ順に並んでいる）
   const permissions = [...f.relations('allow'), ...f.relations('managed-policy')]

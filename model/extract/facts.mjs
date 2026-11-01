@@ -16,7 +16,7 @@
 //   in-vpc / in-subnet / in-firewall   置き場所           route-table / route   経路
 //   firewall-allow                    SG の受信ルール     runs-as / allow / managed-policy / resource-policy   権限
 //   flow                          IaC に書かれた配線  references            コンピュートが参照している
-//   internet-access               インターネットから届く（detail.via: network / policy / endpoint）
+//   internet-access               インターネットから届く（detail.via: network / policy / acl / endpoint）
 // resource.exposure（解決できる種類だけ）: public / private / unknown（読めない値があり、決まらない）
 // relation.basis:
 //   declared  コードに直接書かれている（属性の参照など）
@@ -225,7 +225,7 @@ function sourceAliases(index, sources) {
 }
 
 function internetRelations(accesses) {
-  return accesses.map((a) => relation({ type: 'internet-access', from: INTERNET_ID, to: a.target, basis: a.basis, rule: a.rule, detail: { via: a.via, ports: a.ports }, evidence: a.evidence, key: a.evidence[0]?.address }));
+  return accesses.map((a) => relation({ type: 'internet-access', from: INTERNET_ID, to: a.target, basis: a.basis, rule: a.rule ?? (a.basis === 'inferred' ? EXTRACT_RULES.policyInSource : null), detail: { via: a.via, ports: a.ports }, evidence: a.evidence, key: a.evidence[0]?.address }));
 }
 
 function resourceFact(r, { index, ctx, sources, prefix, isNode, plan, exposure }) {

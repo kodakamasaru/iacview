@@ -10,7 +10,7 @@ const res = (id, type, service) => ({ id, type, managed: true, node: true, value
 
 function facts(relations) {
   return {
-    resources: [res('fn', 'aws_lambda_function', 'lambda'), res('role', 'aws_iam_role', 'iam'), res('queue', 'aws_sqs_queue', 'sqs'), res('topic', 'aws_sns_topic', 'sns'), res('table', 'aws_dynamodb_table', 'dynamodb')],
+    resources: [res('fn', 'aws_lambda_function', 'lambda'), res('role', 'aws_iam_role', 'permission'), res('queue', 'aws_sqs_queue', 'sqs'), res('topic', 'aws_sns_topic', 'sns'), res('table', 'aws_dynamodb_table', 'dynamodb')],
     relations: [rel('runs-as', 'fn', 'role', { as: '実行ロール' }), ...relations],
   };
 }

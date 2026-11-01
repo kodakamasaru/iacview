@@ -75,7 +75,7 @@ async function scenario(page) {
   await expectPanel(page, 'NW フローでのつながり');
   await page.waitForTimeout(1600);
 
-  // 2. 選択したまま IAM 視点へ → 同じ ECS が IAM の文脈で強調される
+  // 2. 選択したまま 権限視点へ → 同じ ECS が IAM の文脈で強調される
   await clickText(page, '.view-tab', 'IAM フロー');
   await waitIdle(page, 1400);
   await expectPanel(page, 'タスクロール');
@@ -115,7 +115,7 @@ async function stills(browser) {
   const shots = [
     ['view-network.png', '#view=network'],
     ['node-detail.png', '#view=network&node=aws_db_instance.main'],
-    ['view-iam.png', '#view=iam&node=aws_iam_role.thumbnail'],
+    ['view-iam.png', '#view=permission&node=aws_iam_role.thumbnail'],
     ['view-data.png', '#view=data'],
   ];
   for (const [file, hash] of shots) {

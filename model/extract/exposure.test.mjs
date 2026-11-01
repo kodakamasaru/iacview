@@ -26,14 +26,16 @@ const NETWORK = [
   resource('aws_security_group.closed', { vpc_id: ref('aws_vpc.v') }, { ingress: [{ cidr_blocks: ['10.0.0.0/16'], protocol: 'tcp', from_port: 22, to_port: 22 }] }),
 ];
 
-function factsOf(...resources) {
+function planOf(resources) {
   const all = [...NETWORK, ...resources];
-  return extractFacts({
+  return {
     configuration: { root_module: { resources: all.map((r) => r.cfg) } },
     planned_values: { root_module: { resources: all.map((r) => r.val) } },
     resource_changes: all.map((r) => r.change),
-  });
+  };
 }
+
+const factsOf = (...resources) => extractFacts(planOf(resources));
 
 const exposureOf = (facts, id) => facts.resources.find((r) => r.id === id).exposure;
 const accessesOf = (facts, id) => facts.relations.filter((r) => r.type === 'internet-access' && r.to === id);
@@ -130,4 +132,47 @@ test('認証なしの関数 URL は届く。IAM 認証の URL は届かない', 
   assert.equal(exposureOf(facts, 'aws_lambda_function.f'), 'public');
   assert.deepEqual(accessesOf(facts, 'aws_lambda_function.f')[0].detail, { via: 'endpoint', ports: [] });
   assert.deepEqual(accessesOf(factsOf(fn, url('AWS_IAM')), 'aws_lambda_function.f'), []);
+});
+
+// jsonencode の中で ARN を参照すると、plan では値が未確定になる
+const unknownPolicy = () => resource('aws_s3_bucket_policy.p', { bucket: ref('aws_s3_bucket.b'), policy: { references: ['aws_s3_bucket.b.arn', 'aws_s3_bucket.b'] } }, {}, { policy: true });
+const withCode = (code) => extractFacts(planOf([bucket, unknownPolicy()]), { 'aws_s3_bucket_policy.p': { file: 'main.tf', line: 1, code } });
+
+test('未確定のポリシーは、ソースに誰にでも許可と書かれていれば推定で届く', () => {
+  const facts = withCode('policy = jsonencode({ Statement = [{ Effect = "Allow", Principal = "*", Action = "s3:GetObject", Resource = "${aws_s3_bucket.b.arn}/*" }] })');
+  assert.equal(exposureOf(facts, 'aws_s3_bucket.b'), 'public');
+  const [access] = accessesOf(facts, 'aws_s3_bucket.b');
+  assert.equal(access.basis, 'inferred');
+  assert.equal(access.rule, 'policy-in-source');
+});
+
+test('未確定のポリシーでも、相手が限られているか条件があれば届かない', () => {
+  const limited = withCode('policy = jsonencode({ Statement = [{ Principal = { AWS = aws_iam_role.r.arn }, Action = "s3:GetObject" }] })');
+  assert.deepEqual(accessesOf(limited, 'aws_s3_bucket.b'), []);
+  assert.equal(exposureOf(limited, 'aws_s3_bucket.b'), undefined);
+  const conditional = withCode('policy = jsonencode({ Statement = [{ Principal = "*", Action = "s3:GetObject", Condition = { StringEquals = { "aws:PrincipalOrgID" = "o-1" } } }] })');
+  assert.deepEqual(accessesOf(conditional, 'aws_s3_bucket.b'), []);
+});
+
+test('未確定のポリシーの相手を読めなければ unknown にする。パブリックアクセスブロックがあれば読めなくてもよい', () => {
+  assert.equal(exposureOf(factsOf(bucket, unknownPolicy()), 'aws_s3_bucket.b'), 'unknown');
+  const fromVariable = withCode('policy = var.policy');
+  assert.equal(exposureOf(fromVariable, 'aws_s3_bucket.b'), 'unknown');
+  const block = resource('aws_s3_bucket_public_access_block.x', { bucket: ref('aws_s3_bucket.b') }, { block_public_policy: true });
+  assert.equal(exposureOf(factsOf(bucket, unknownPolicy(), block), 'aws_s3_bucket.b'), undefined);
+});
+
+test('同じ対象を公開する文が複数あっても 1 件にする', () => {
+  const doc = JSON.stringify({ Statement: [allowAll, { ...allowAll, Action: 's3:ListBucket' }] });
+  const policy = resource('aws_s3_bucket_policy.p', { bucket: ref('aws_s3_bucket.b') }, { policy: doc });
+  assert.equal(accessesOf(factsOf(bucket, policy), 'aws_s3_bucket.b').length, 1);
+});
+
+test('公開の文と条件が別の文に混ざっていたら、どちらの条件か分からないので unknown にする', () => {
+  const mixed = withCode(`policy = jsonencode({ Statement = [
+    { Principal = "*", Action = "s3:GetObject" },
+    { Principal = { AWS = aws_iam_role.r.arn }, Action = "s3:PutObject", Condition = { Bool = { "aws:SecureTransport" = "true" } } },
+  ] })`);
+  assert.equal(exposureOf(mixed, 'aws_s3_bucket.b'), 'unknown');
+  assert.deepEqual(accessesOf(mixed, 'aws_s3_bucket.b'), []);
 });

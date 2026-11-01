@@ -58,10 +58,13 @@ function fromJson(doc, ctx, source) {
     });
 }
 
+// Resource の式に参照が出ても、権限の対象にはならないもの（ARN の組み立てや、モジュールの出力の依存）
+const NOT_A_TARGET = new Set(['aws_s3_bucket_policy', 'aws_caller_identity', 'aws_region', 'aws_partition']);
+
 function fromPolicyDocument(doc, ctx) {
   const configStatements = (doc.expressions.statement ?? []).map((st) => ({
     actions: st.actions?.constant_value ?? [],
-    resources: refsOf(st.resources, ctx.index),
+    resources: refsOf(st.resources, ctx.index).filter((a) => !NOT_A_TARGET.has(ctx.index.get(a).type)),
     wildcard: (st.resources?.constant_value ?? []).includes('*'),
     principals: (st.principals ?? []).flatMap((p) => p.identifiers?.constant_value ?? []),
     conditional: (st.condition ?? []).length > 0,
@@ -72,6 +75,23 @@ function fromPolicyDocument(doc, ctx) {
   const json = valueAt(doc, 'json');
   const fromValues = json === UNKNOWN ? [] : fromJson(parseJson(json), ctx, doc.address);
   return [...configStatements, ...fromValues];
+}
+
+// 誰にでも許可する文（Principal = "*"、Principal = { AWS = "*" }）。Principal 自体が読めなければ、誰に許可したかは分からない
+const PUBLIC_PRINCIPAL = /\bPrincipal"?\s*[=:]\s*(?:"\*"|\{\s*"?AWS"?\s*[=:]\s*"\*")/;
+const ANY_PRINCIPAL = /\bprincipals?"?\s*[=:{]/gi;
+const ANY_CONDITION = /\bcondition"?\s*[=:{]/i;
+
+/**
+ * コードから読める、誰に許可したかの手がかり。文には分けず、コード全体で見る。
+ * 文が複数あって公開と条件の両方が書かれていると、条件が公開の文のものか分からないので、読めないものとして扱う
+ */
+function principalHints(code) {
+  const open = PUBLIC_PRINCIPAL.test(code);
+  const conditional = ANY_CONDITION.test(code);
+  const statements = code.match(ANY_PRINCIPAL)?.length ?? 0;
+  const mixed = open && conditional && statements > 1;
+  return { principals: open && !mixed ? ['*'] : [], conditional, unread: statements === 0 || mixed };
 }
 
 // 文の区切り（HCL の Action = / actions =、JSON の "Action":）と、コードに書かれた操作・参照
@@ -177,9 +197,10 @@ function fromUnknownJson(owner, attr, ctx) {
       .map((seg) => ({ actions: [...new Set([...seg.matchAll(ACTION_LITERAL)].map((m) => m[1]))].filter((a) => !a.startsWith('aws:')), seg, p, denies: text.includes('"Deny"') }))
       .filter((st) => st.actions.length),
   );
+  const hints = principalHints(code);
   if (segmented.length) {
     // 信頼ポリシーのプリンシパル（lambda.amazonaws.com など）は文に関係なくコード全体から拾う
-    const principals = [...new Set([...code.matchAll(/([a-z0-9-]+\.amazonaws\.com)/g)].map((m) => m[1]))];
+    const principals = [...new Set([...code.matchAll(/([a-z0-9-]+\.amazonaws\.com)/g)].map((m) => m[1])), ...hints.principals];
     /** コード片に書かれた参照を、var も呼び出し側までたどって、ポリシーの式が指しているリソースに当てる */
     const refsIn = (text, p) => [...new Set([...matchTextRefs(text, p, resolved), ...(p === prefix ? matchTextRefs(callArgsOf(text, callCode), parentPrefix(owner.modulePath), resolved) : [])])];
     return segmented.map(({ actions, seg, p, denies }) => ({
@@ -188,6 +209,8 @@ function fromUnknownJson(owner, attr, ctx) {
       certain: denies ? [] : matchTextRefs(arnRefsInResource(seg, (block) => forEachOfBlock(`${p}${block}`, ctx.sources)), p, resolved),
       wildcard: WILDCARD_RESOURCE.test(seg),
       principals,
+      conditional: hints.conditional,
+      unread: hints.unread,
       sourceArns: denies ? [] : refsIn([...seg.matchAll(SOURCE_ARN_VALUE)].map((m) => m[1]).join('\n'), p),
       source: owner.address,
       estimated: true,
@@ -199,9 +222,10 @@ function fromUnknownJson(owner, attr, ctx) {
 /** 文に分けられないときの推定: 参照しているノードと、ソースに書かれた Action / Service をまとめて使う */
 function fromWholeCode(owner, attr, ctx, code) {
   const actions = [...new Set([...code.matchAll(/"([a-z0-9-]+:[A-Za-z0-9*]+)"/g)].map((m) => m[1]))].filter((a) => !a.startsWith('aws:'));
-  const principals = [...new Set([...code.matchAll(/([a-z0-9-]+\.amazonaws\.com)/g)].map((m) => m[1]))];
+  const hints = principalHints(code);
+  const principals = [...new Set([...code.matchAll(/([a-z0-9-]+\.amazonaws\.com)/g)].map((m) => m[1])), ...hints.principals];
   const resources = refsOf(owner.expressions[attr], ctx.index).filter((a) => isNodeResource(ctx.index.get(a)));
-  return [{ actions, resources, wildcard: /"Resource"\s*:\s*"\*"|Resource\s*=\s*"\*"/.test(code), principals, sourceArns: [], source: owner.address, estimated: true }];
+  return [{ actions, resources, wildcard: /"Resource"\s*:\s*"\*"|Resource\s*=\s*"\*"/.test(code), principals, conditional: hints.conditional, unread: hints.unread, sourceArns: [], source: owner.address, estimated: true }];
 }
 
 /**

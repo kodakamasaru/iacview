@@ -38,9 +38,9 @@ test('projectView は推定エッジに inferred クラスを付け、事実の�
 });
 
 test('viewsContaining はノードが出てくる視点を返す', () => {
-  assert.deepEqual(viewsContaining(model, 'aws_ecs_service.api'), ['network', 'iam', 'data', 'unified']);
+  assert.deepEqual(viewsContaining(model, 'aws_ecs_service.api'), ['network', 'permission', 'data', 'unified']);
   // 統合ビューはロールを箱にしない
-  assert.deepEqual(viewsContaining(model, 'aws_iam_role.api_task'), ['iam']);
+  assert.deepEqual(viewsContaining(model, 'aws_iam_role.api_task'), ['permission']);
 });
 
 // ---------- 往復の線と、選んだノードの線 ----------
@@ -149,7 +149,7 @@ test('データの流れの線に含まれる線（coveredBy）には covered �
         ...m.views.unified,
         edges: [
           ...m.views.unified.edges,
-          { id: 'perm', source: 'fn', target: 'table', label: 'dynamodb:PutItem', kind: 'allow', layer: 'iam', coveredBy: ['w'] },
+          { id: 'perm', source: 'fn', target: 'table', label: 'dynamodb:PutItem', kind: 'allow', layer: 'permission', coveredBy: ['w'] },
           { id: 'sg1', source: 'fn', target: 'queue', label: 'tcp/443', kind: 'sg', layer: 'network', coveredBy: ['x'] },
           { id: 'sg2', source: 'queue', target: 'fn', label: 'tcp/80', kind: 'sg', layer: 'network' },
         ],

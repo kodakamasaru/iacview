@@ -1003,8 +1003,8 @@ test('依存: 権限だけ（接続先として参照していない）の相手
       val('aws_dynamodb_table.t', 'aws_dynamodb_table', { name: 't', arn: tableArn }),
     ],
   });
-  const { iam, data } = buildModel(plan).views;
-  assert.ok(edgesOf(iam.edges).includes('aws_iam_role.r -> aws_dynamodb_table.t'), '権限の線はある');
+  const { permission, data } = buildModel(plan).views;
+  assert.ok(edgesOf(permission.edges).includes('aws_iam_role.r -> aws_dynamodb_table.t'), '権限の線はある');
   assert.ok(!data.edges.some((e) => e.target === 'aws_dynamodb_table.t' || e.source === 'aws_dynamodb_table.t'), '依存の線は引かない');
 });
 
@@ -1081,5 +1081,5 @@ test('参照しているが個別の許可が見つからない相手は、理�
   const byTarget = Object.fromEntries(fn.unresolvedReferences.map((u) => [u.target, u.reason]));
   assert.deepEqual(byTarget, { 'aws_s3_bucket.b': 'broad', 'aws_dynamodb_table.t': 'none' });
   // 全リソース許可は、構成図で「使う側 → S3」の太い IAM 許可の線になる
-  assert.ok(model.views.unified.edges.some((e) => e.kind === 'allow-broad' && e.layer === 'iam' && e.source === 'aws_lambda_function.fn' && e.target === 'aws_s3_bucket.b'));
+  assert.ok(model.views.unified.edges.some((e) => e.kind === 'allow-broad' && e.layer === 'permission' && e.source === 'aws_lambda_function.fn' && e.target === 'aws_s3_bucket.b'));
 });

@@ -86,10 +86,10 @@ test('NW 視点: リソースは Tier タグでまとめたサブネット層に
   assert.equal(parents['tier:aws_vpc.main:app'], 'aws_vpc.main');
 });
 
-test('IAM 視点: ロールの権限が actions 付きで出る', () => {
-  const e = model.views.iam.edges.find((x) => x.source === 'aws_iam_role.thumbnail' && x.target === 'aws_dynamodb_table.photos');
+test('権限視点: ロールの権限が actions 付きで出る', () => {
+  const e = model.views.permission.edges.find((x) => x.source === 'aws_iam_role.thumbnail' && x.target === 'aws_dynamodb_table.photos');
   assert.equal(e.label, 'dynamodb:PutItem/UpdateItem');
-  assert.ok(edgesOf('iam').includes('aws_s3_bucket.uploads -> aws_sqs_queue.uploaded'));
+  assert.ok(edgesOf('permission').includes('aws_s3_bucket.uploads -> aws_sqs_queue.uploaded'));
 });
 
 test('データフロー視点: 明示的な配線は推定扱いにしない', () => {

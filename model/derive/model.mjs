@@ -5,7 +5,7 @@ import { INTERNET_ID } from '../common.mjs';
 import { resourceDisplay, withDisplay } from './display.mjs';
 import { lookup } from '../facts/lookup.mjs';
 import { buildNetworkView } from './network.mjs';
-import { buildIamView } from './iam.mjs';
+import { buildPermissionView } from './permission.mjs';
 import { buildDataView } from './dataflow.mjs';
 import { buildUnifiedView } from './unified.mjs';
 import { unresolvedReferences } from './unresolved.mjs';
@@ -49,7 +49,7 @@ function disambiguate(nodes, f) {
 
 const EMPTY_REASON = Object.freeze({
   network: 'VPC 内のリソースなし（VPC は別スタックの可能性）',
-  iam: '権限の定義なし',
+  permission: '権限の定義なし',
   data: '依存なし',
 });
 
@@ -102,7 +102,7 @@ function syntheticNode(id) {
   const base = { summary: '', settings: [], attrs: {}, related: [], category: 'external' };
   if (id === INTERNET_ID) return { ...base, id, type: 'internet', kind: 'Internet', name: 'Internet' };
   if (id === 'any:*') return { ...base, id, type: 'wildcard', kind: 'Wildcard', name: '全リソース', category: 'security' };
-  if (id.startsWith('principal:')) return { ...base, id, type: 'principal', kind: 'Service Principal', name: id.slice('principal:'.length) };
+  if (id.startsWith('principal:')) return { ...base, id, type: 'principal', kind: 'サービス', name: id.slice('principal:'.length) };
   if (id.startsWith('cidr:')) return { ...base, id, type: 'cidr', kind: 'CIDR', name: id.slice('cidr:'.length) };
   if (id.startsWith('all:')) {
     const service = id.slice('all:'.length);
@@ -150,11 +150,11 @@ export function deriveModel(facts, findings = []) {
   };
 
   const { groupNodes, notes, view: network } = buildNetworkView(f, nodeIds, regionIdOf, regionId);
-  const iam = buildIamView(f, nodeIds);
+  const permission = buildPermissionView(f, nodeIds);
   const data = dataParents(f, buildDataView(f, nodeIds, network.edges), network, regionIdOf, regionId, nodeIds);
 
   const groupIds = new Set([...regionFrames.map((frame) => frame.id), ...groupNodes.map((g) => g.id), ...[...nodeIds].filter((id) => f.roleOf(id) === 'network')]);
-  const views = Object.fromEntries(Object.entries({ network, iam, data }).map(([name, v]) => [name, withEmptyReason(name, v, groupIds)]));
+  const views = Object.fromEntries(Object.entries({ network, permission, data }).map(([name, v]) => [name, withEmptyReason(name, v, groupIds)]));
   const referenced = new Set(Object.values(views).flatMap((v) => v.nodes));
   const synthetic = [...referenced]
     .filter((id) => !nodeIds.has(id) && !id.startsWith('tier:') && !id.startsWith(REGION_PREFIX))
@@ -187,7 +187,7 @@ export function deriveModel(facts, findings = []) {
   const { extraNodes, ...builtUnified } = buildUnifiedView(views, nodes.filter((n) => n.type !== 'account'), regionId, facets);
   const unsupported = Object.entries(facts.meta.unsupported ?? {}).map(([provider, count]) => `${provider} ${count} 件`).join('、');
   // 読めなかったものがあって図が空なら、問題が無いのではなく未対応だと示す
-  const unified = nodeResources.length === 0 && unsupported ? { ...builtUnified, empty: `未対応のリソース（${unsupported}）` } : builtUnified;
+  const unified = nodeResources.length === 0 && unsupported ? { ...builtUnified, nodes: [], parents: {}, edges: [], empty: `未対応のリソース（${unsupported}）` } : builtUnified;
   return {
     meta: { prefix, region, generatedFrom: facts.meta.generatedFrom, toolVersion: facts.meta.toolVersion, unsupported: facts.meta.unsupported },
     nodes: [...nodes, ...extraNodes].map(withDisplay),

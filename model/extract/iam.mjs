@@ -127,6 +127,8 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
           actions: st.actions,
           principals: st.principals,
           conditional: st.conditional === true,
+          unread: st.unread === true,
+          fromSource: st.estimated === true,
           evidence: [{ text: 'リソースベースポリシー', address: p.address }, ...(st.source !== p.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])],
         };
       });

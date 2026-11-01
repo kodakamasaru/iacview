@@ -1433,7 +1433,7 @@
         }
       ]
     },
-    "iam": {
+    "permission": {
       "nodes": [
         "aws_lambda_function.thumbnail",
         "aws_iam_role.thumbnail",
@@ -2754,7 +2754,7 @@
           ],
           "id": "perm:aws_ecs_service.api->aws_secretsmanager_secret.db",
           "label": "secretsmanager:GetSecretValue",
-          "layer": "iam",
+          "layer": "permission",
           "coveredBy": [
             "flow:aws_ecs_service.api->aws_secretsmanager_secret.db"
           ]
@@ -2789,7 +2789,7 @@
           ],
           "id": "perm:aws_ecs_service.api->aws_s3_bucket.uploads",
           "label": "s3:PutObject",
-          "layer": "iam",
+          "layer": "permission",
           "coveredBy": [
             "flow:aws_ecs_service.api->aws_s3_bucket.uploads"
           ]
@@ -2825,7 +2825,7 @@
           ],
           "id": "perm:aws_ecs_service.api->aws_dynamodb_table.photos",
           "label": "dynamodb:GetItem/Query",
-          "layer": "iam",
+          "layer": "permission",
           "coveredBy": [
             "flow:aws_ecs_service.api->aws_dynamodb_table.photos"
           ]
@@ -2860,7 +2860,7 @@
           ],
           "id": "perm:aws_ecs_service.api->aws_s3_bucket.thumbnails",
           "label": "s3:GetObject",
-          "layer": "iam",
+          "layer": "permission",
           "coveredBy": [
             "flow:aws_ecs_service.api->aws_s3_bucket.thumbnails"
           ]
@@ -2897,7 +2897,7 @@
           ],
           "id": "perm:aws_lambda_function.thumbnail->aws_sqs_queue.uploaded",
           "label": "sqs:ReceiveMessage/DeleteMessage/GetQueueAttributes",
-          "layer": "iam"
+          "layer": "permission"
         },
         {
           "source": "aws_lambda_function.thumbnail",
@@ -2929,7 +2929,7 @@
           ],
           "id": "perm:aws_lambda_function.thumbnail->aws_s3_bucket.uploads",
           "label": "s3:GetObject",
-          "layer": "iam",
+          "layer": "permission",
           "coveredBy": [
             "flow:aws_lambda_function.thumbnail->aws_s3_bucket.uploads"
           ]
@@ -2964,7 +2964,7 @@
           ],
           "id": "perm:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails",
           "label": "s3:PutObject",
-          "layer": "iam",
+          "layer": "permission",
           "coveredBy": [
             "flow:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails"
           ]
@@ -3000,7 +3000,7 @@
           ],
           "id": "perm:aws_lambda_function.thumbnail->aws_dynamodb_table.photos",
           "label": "dynamodb:PutItem/UpdateItem",
-          "layer": "iam",
+          "layer": "permission",
           "coveredBy": [
             "flow:aws_lambda_function.thumbnail->aws_dynamodb_table.photos"
           ]
@@ -3030,7 +3030,7 @@
           ],
           "id": "rp:aws_s3_bucket.uploads->aws_sqs_queue.uploaded",
           "label": "sqs:SendMessage",
-          "layer": "iam"
+          "layer": "permission"
         }
       ],
       "collapsed": []

@@ -1,4 +1,4 @@
-// 統合ビュー: 配置は1つ（NW の枠）、線はレイヤー（network / data / iam）として重ねる
+// 統合ビュー: 配置は1つ（NW の枠）、線はレイヤー（network / data / permission）として重ねる
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildUnifiedView } from './unified.mjs';
@@ -34,7 +34,7 @@ function fixture() {
       parents: { vpc: REGION, 'tier:app': 'vpc', fn: 'tier:app', db: 'tier:app' },
       edges: [e('sg', 'fn', 'db', { label: 'tcp/5432' })],
     },
-    iam: {
+    permission: {
       nodes: ['fn', 'role', 'bucket', 'api', 'admin', 'managed:ReadOnlyAccess'],
       parents: {},
       edges: [
@@ -68,19 +68,19 @@ test('ロールと管理ポリシーはノードにせず、「使う側 → リ
   assert.ok(!u.nodes.includes('role'));
   assert.ok(!u.nodes.includes('admin'));
   assert.ok(!u.nodes.includes('managed:ReadOnlyAccess'));
-  const perm = u.edges.find((x) => x.layer === 'iam' && x.source === 'fn' && x.target === 'bucket');
+  const perm = u.edges.find((x) => x.layer === 'permission' && x.source === 'fn' && x.target === 'bucket');
   assert.ok(perm, 'fn -> bucket の権限の線');
   assert.equal(perm.label, 's3:PutObject');
   // 根拠には「どのロールで」と「どのポリシーで」の両方を残す
   assert.deepEqual(perm.evidence.map((ev) => ev.text), ['assume', 'allow']);
   // リソースベースポリシー（API Gateway → Lambda）は権限のレイヤーにそのまま出す
-  assert.ok(u.edges.some((x) => x.layer === 'iam' && x.source === 'api' && x.target === 'fn'));
+  assert.ok(u.edges.some((x) => x.layer === 'permission' && x.source === 'api' && x.target === 'fn'));
 });
 
 test('線にはレイヤーが付き、ID は重複しない', () => {
   const { nodes, views } = fixture();
   const u = buildUnifiedView(views, nodes, REGION);
-  assert.deepEqual([...new Set(u.edges.map((x) => x.layer))].sort(), ['data', 'iam', 'network']);
+  assert.deepEqual([...new Set(u.edges.map((x) => x.layer))].sort(), ['data', 'network', 'permission']);
   assert.equal(new Set(u.edges.map((x) => x.id)).size, u.edges.length);
   // 線の両端はすべてノードに含まれる
   assert.ok(u.edges.every((x) => u.nodes.includes(x.source) && u.nodes.includes(x.target)));
@@ -135,7 +135,7 @@ function groupingFixture() {
       parents: { vpc: R, 'tier:app': 'vpc', api: 'tier:app', worker: 'tier:app', batch: 'tier:app', db: 'tier:app' },
       edges: [],
     },
-    iam: { nodes: [], parents: {}, edges: [] },
+    permission: { nodes: [], parents: {}, edges: [] },
     data: {
       nodes: [],
       parents: {},
@@ -166,9 +166,9 @@ test('権限の線は「使う側 → ロール」と「ロール → 相手」�
   const { nodes, views } = fixture();
   const estimated = {
     ...views,
-    iam: {
-      ...views.iam,
-      edges: views.iam.edges.map((x) => (x.kind === 'allow' ? { ...x, basis: 'inferred', inferred: true } : x)),
+    permission: {
+      ...views.permission,
+      edges: views.permission.edges.map((x) => (x.kind === 'allow' ? { ...x, basis: 'inferred', inferred: true } : x)),
     },
   };
   const perm = buildUnifiedView(estimated, nodes, REGION).edges.find((x) => x.id === 'perm:fn->bucket');
@@ -208,17 +208,17 @@ test('全リソース許可は、枠があれば枠へ、1つだけならその�
   const broad = (target, label) => e('allow-broad', 'role', target, { label, layer: undefined });
   const withBroad = {
     ...views,
-    iam: {
-      ...views.iam,
-      nodes: [...views.iam.nodes, 'all:ecr', 'all:s3', 'all:ses', 'all:*'],
-      edges: [...views.iam.edges, broad('all:ecr', 'ecr:*'), broad('all:s3', 's3:GetObject'), broad('all:ses', 'ses:SendEmail'), broad('all:*', '*:*')],
+    permission: {
+      ...views.permission,
+      nodes: [...views.permission.nodes, 'all:ecr', 'all:s3', 'all:ses', 'all:*'],
+      edges: [...views.permission.edges, broad('all:ecr', 'ecr:*'), broad('all:s3', 's3:GetObject'), broad('all:ses', 'ses:SendEmail'), broad('all:*', '*:*')],
     },
   };
   const scopes = ['all:ecr', 'all:s3', 'all:ses', 'all:*'].map((id) => node(id, 'all-scope'));
   const services = { repo: 'ecr', repo2: 'ecr', bucket: 's3', fn: 'lambda' };
   const u = buildUnifiedView(withBroad, [...nodes, ...scopes], REGION, { services });
   const broadEdges = u.edges.filter((x) => x.kind === 'allow-broad');
-  assert.ok(broadEdges.every((x) => x.layer === 'iam'), 'IAM 許可と同じレイヤー');
+  assert.ok(broadEdges.every((x) => x.layer === 'permission'), 'IAM 許可と同じレイヤー');
   const ecrFrame = u.parents.repo;
   assert.ok(ecrFrame.startsWith('svc:'), 'ECR は2つあるので種類の枠に入る');
   assert.deepEqual(broadEdges.map((x) => `${x.source} -> ${x.target}`).sort(), [`fn -> ${ecrFrame}`, 'fn -> bucket'].sort());

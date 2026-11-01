@@ -66,10 +66,11 @@ test('入口の役割を持つリソースは、届いても指摘しない', ()
   assert.deepEqual(evaluate(reachFacts('lb', { role: 'entry' })), []);
 });
 
-test('公開ポリシーや公開エンドポイントで届くものも指摘する', () => {
+test('公開ポリシー・公開 ACL・公開エンドポイントで届くものも指摘する', () => {
   const reach = (via) => ({ resources: [resource('store')], relations: [relation('internet-access', 'internet', 'store', { detail: { via, ports: [] } })] });
   assert.match(evaluate(reach('policy'))[0].message, /公開ポリシー/);
   assert.match(evaluate(reach('endpoint'))[0].message, /公開エンドポイント/);
+  assert.match(evaluate(reach('acl'))[0].message, /公開 ACL/);
 });
 
 test('到達性が決まらないものは、問題とせず未評価として返す', () => {

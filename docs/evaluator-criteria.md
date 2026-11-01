@@ -92,7 +92,7 @@
 ### 抽出
 
 - [ ] `aws_ssm_parameter` をノードとして扱う
-- [ ] ポリシーの ARN が `aws_s3_bucket_policy` にも解決され、`allow` の行き先になる不具合を直す（`ecs-blueprints-queue` の `codepipeline_s3_bucket` で再現）
+- [x] ポリシーの ARN が `aws_s3_bucket_policy` にも解決され、`allow` の行き先になる不具合を直す
 - [ ] S3 のプレフィックス単位の分離を表現できるか調べる
 
 ### 引き継ぎ（2026-10-31）

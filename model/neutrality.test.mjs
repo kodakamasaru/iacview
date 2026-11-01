@@ -38,7 +38,7 @@ test('経路の事実が無いクラウドでは、public / private を言わな
 });
 
 test('「サービス:操作」の形でない権限の名前は、そのまま線のラベルにする', () => {
-  const labels = deriveModel(facts).views.iam.edges.map((e) => e.label);
+  const labels = deriveModel(facts).views.permission.edges.map((e) => e.label);
   assert.ok(labels.includes('roles/storage.objectAdmin'), labels.join(' | '));
 });
 
@@ -49,7 +49,9 @@ test('読めないプロバイダのリソースは件数を残し、空の図�
     planned_values: { root_module: { resources: [{ ...resource, values: {} }] } },
   });
   assert.deepEqual(extracted.meta.unsupported, { google: 1 });
-  assert.equal(deriveModel(extracted).views.unified.empty, '未対応のリソース（google 1 件）');
+  const { unified } = deriveModel(extracted).views;
+  assert.equal(unified.empty, '未対応のリソース（google 1 件）');
+  assert.deepEqual(unified.nodes, []);
 });
 
 test('AWS のリソースだけなら、未対応は無い', () => {

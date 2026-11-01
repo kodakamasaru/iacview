@@ -10,7 +10,7 @@
         "aws_nat_gateway.main -> aws_internet_gateway.main"
       ]
     },
-    "iam": {
+    "permission": {
       "edges": [
         "aws_ecs_service.api -> aws_iam_role.api_task",
         "aws_iam_role.api_task -> aws_s3_bucket.uploads",
@@ -40,7 +40,7 @@
         "module.vpc.aws_nat_gateway.this[0]"
       ]
     },
-    "iam": {
+    "permission": {
       "edges": [
         "module.ecs_service.aws_ecs_service.this[0] -> module.ecs_service.aws_iam_role.tasks[0]",
         "module.ecs_service.aws_ecs_service.this[0] -> module.ecs_service.aws_iam_role.task_exec[0]"
@@ -67,7 +67,7 @@
     }
   },
   "apigw-lambda-ddb/apigw-lambda-dynamodb-terraform": {
-    "iam": {
+    "permission": {
       "edges": [
         "aws_lambda_function.apigw_lambda_ddb -> aws_iam_role.lambda_exec",
         "aws_iam_role.lambda_exec -> aws_dynamodb_table.movie_table",
@@ -94,7 +94,7 @@
         "aws_db_proxy.mysql_proxy"
       ]
     },
-    "iam": {
+    "permission": {
       "edges": [
         "aws_db_proxy.mysql_proxy -> aws_iam_role.rds_proxy",
         "aws_iam_role.rds_proxy -> aws_secretsmanager_secret.aurora-mysql-secret"
@@ -108,7 +108,7 @@
     }
   },
   "apigw-lambda-rds-proxy/apigw-http-api-lambda-rds-proxy-terraform": {
-    "iam": {
+    "permission": {
       "edges": [
         "aws_lambda_function.rds_proxy_function -> aws_iam_role.lambda_exec",
         "aws_apigatewayv2_api.this -> aws_lambda_function.rds_proxy_function"
@@ -122,7 +122,7 @@
     }
   },
   "eventbridge-sns-lambda/eventbridge-sns-lambda-terraform": {
-    "iam": {
+    "permission": {
       "edges": [
         "aws_lambda_function.lambda_function -> aws_iam_role.lambda_iam_role",
         "aws_cloudwatch_event_rule.MyEventRule -> aws_sns_topic.MySNSTopic",
@@ -148,7 +148,7 @@
     }
   },
   "ecs-blueprints-queue/terraform/fargate-examples/queue-processing": {
-    "iam": {
+    "permission": {
       "edges": [
         "module.lambda_function.aws_lambda_function.this[0] -> module.lambda_function.aws_iam_role.lambda[0]",
         "module.lambda_function.aws_iam_role.lambda[0] -> module.sqs.aws_sqs_queue.this[0]",
@@ -175,7 +175,7 @@
         "module.networking.aws_nat_gateway.natgw -> module.networking.aws_internet_gateway.igw"
       ]
     },
-    "iam": {
+    "permission": {
       "edges": [
         "module.ecs_service_server.aws_ecs_service.ecs_service -> module.ecs_role.aws_iam_role.ecs_task_role[0]",
         "module.ecs_service_client.aws_ecs_service.ecs_service -> module.ecs_role.aws_iam_role.ecs_task_role[0]",
@@ -230,7 +230,7 @@
         "aws_lambda_function.fn[\"domain07-api\"] -> aws_dynamodb_table.domain[\"domain08\"]"
       ]
     },
-    "iam": {
+    "permission": {
       "edges": [
         "aws_lambda_function.fn[\"domain07-api\"] -> aws_iam_role.fn[\"domain07-api\"]"
       ],
@@ -309,7 +309,7 @@
         "module.main.aws_vpc.this -> module.partner.aws_vpc.this"
       ]
     },
-    "iam": {
+    "permission": {
       "edges": [
         "aws_iam_role.chain[\"orders\"] -> aws_lambda_function.fn[\"billing\"]",
         "aws_iam_role.chain[\"sync\"] -> aws_lambda_function.fn[\"orders\"]"
@@ -354,12 +354,12 @@
     }
   },
   "module-output/.": {
-    "iam": {
+    "permission": {
       "edges": ["aws_sns_topic.events -> aws_sqs_queue.jobs", "aws_sqs_queue.extra -> aws_sqs_queue.audit"]
     }
   },
   "module-output-applied/.": {
-    "iam": {
+    "permission": {
       "edges": ["aws_sns_topic.events -> aws_sqs_queue.jobs"],
       "absent": ["aws_sqs_queue.extra -> aws_sqs_queue.audit"]
     }

@@ -10,7 +10,7 @@ const TOKENS = Object.freeze({
   inkSoft: color,
   edge: color,
   font: 'sans-serif',
-  views: { network: color, iam: color, data: color, unified: color },
+  views: { network: color, permission: color, data: color, unified: color },
   diff: { added: 'rgb(0, 128, 0)', removed: 'rgb(200, 0, 0)', changed: 'rgb(200, 140, 0)', unchanged: 'rgb(180, 180, 180)' },
   aws: { region: color, vpc: color, publicLine: color, publicFill: color, privateLine: color, privateFill: color, warning: color },
 });
@@ -31,7 +31,7 @@ test('線種（実線/破線）は事実か推定かだけを表し、依存の�
 
 test('依存の細分類は矢じりの形で見分ける', () => {
   const heads = Object.fromEntries(
-    edgeRules('iam')
+    edgeRules('permission')
       .filter((r) => r.style['target-arrow-shape'])
       .map((r) => [r.selector, r.style['target-arrow-shape']]),
   );
@@ -57,8 +57,8 @@ test('全リソース許可は IAM 許可と同じ色・同じレイヤーで、
   const rules = cyStyle(TOKENS, 'unified');
   const widthOf = (selector) => rules.findLast((r) => r.selector === selector)?.style.width;
   const index = (selector) => rules.findLastIndex((r) => r.selector === selector);
-  assert.ok(widthOf('edge.layer-iam.allow-broad') > widthOf('edge.layer-iam'), 'IAM の線より太い');
-  assert.ok(index('edge.layer-iam.allow-broad') > index('edge.layer-iam'), 'IAM のレイヤーの太さに上書きされる');
+  assert.ok(widthOf('edge.layer-permission.allow-broad') > widthOf('edge.layer-permission'), 'IAM の線より太い');
+  assert.ok(index('edge.layer-permission.allow-broad') > index('edge.layer-permission'), 'IAM のレイヤーの太さに上書きされる');
   assert.ok(index('edge.allow-broad.neighbor') > index('edge.neighbor'), '選んだときに細くなる');
   assert.ok(rules.every((r) => !r.selector.includes('layer-broad')), '全リソース許可のレイヤーは無い');
 });

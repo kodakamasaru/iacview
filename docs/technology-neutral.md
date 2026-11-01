@@ -36,6 +36,8 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 `role` は実体の分類に限る。「公開してよいか」は持たせない。
 
+値が未確定のポリシーは、ソースの `Principal` から読んで `basis: 'inferred'` を付ける。読めなければ `exposure: 'unknown'` にする。
+
 ## 新しいクラウドや IaC を足すとき
 
 1. 抽出器が上の事実を作る
@@ -82,6 +84,5 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 - GCP の抽出器は試作だけで、製品には入っていない。plan を渡すと、未対応のリソースとして件数を出す
 - 抽出器は Terraform の読み取りと AWS の解釈が分かれていない。2 つ目の実装に着手するときに分ける
 - 表示器の種類の表はクラウドごとに選ばず、`derive/aws/display.mjs` を常に使う
-- 図の文言に AWS の語が残る（`Service Principal`、`Public subnet`）
-- コードの識別子の `iam`（視点の ID、ファイル名）は画面の文言と違い、そのまま
+- `Public subnet` / `Private subnet` は AWS の経路の事実があるときだけ出る文言として残す
 - 読めないリソースの件数は、図が空のときだけ画面に出る。AWS と混在した plan では CLI の警告だけ

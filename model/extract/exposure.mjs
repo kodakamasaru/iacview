@@ -99,11 +99,19 @@ function isBlocked(owner, index, attrs) {
   return referencing(index, owner, 'aws_s3_bucket_public_access_block').some((b) => attrs.some((attr) => flag(b, attr)));
 }
 
-/** 条件なしで誰にでも許可しているリソースポリシー */
+const POLICY_BLOCKS = ['block_public_policy', 'restrict_public_buckets'];
+
+/** 条件なしで誰にでも許可しているリソースポリシー。同じ対象の文は 1 件にまとめる */
 function policyAccess(policies, index) {
-  return policies
-    .filter((p) => p.principals.includes('*') && !p.conditional && !p.callers.length && !isBlocked(p.owner, index, ['block_public_policy', 'restrict_public_buckets']))
-    .map((p) => ({ target: p.owner, via: 'policy', ports: [], basis: p.estimated ? 'inferred' : 'resolved', evidence: p.evidence }));
+  const accesses = policies
+    .filter((p) => p.principals.includes('*') && !p.conditional && !p.callers.length && !isBlocked(p.owner, index, POLICY_BLOCKS))
+    .map((p) => ({ target: p.owner, via: 'policy', ports: [], basis: p.fromSource ? 'inferred' : 'resolved', evidence: p.evidence }));
+  return [...new Map(accesses.map((a) => [a.target, a])).values()];
+}
+
+/** 値が未確定で、誰に許可したかをソースからも読めないポリシーの持ち主 */
+function unreadPolicyOwners(policies, index) {
+  return policies.filter((p) => p.unread && !isBlocked(p.owner, index, POLICY_BLOCKS)).map((p) => p.owner);
 }
 
 const PUBLIC_ACLS = new Set(['public-read', 'public-read-write']);
@@ -118,7 +126,7 @@ function aclAccess(index) {
     .map((b) => ({ target: b.address, address: b.address }));
   return [...separate, ...inline]
     .filter(({ target }) => !isBlocked(target, index, ['block_public_acls', 'ignore_public_acls']))
-    .map(({ target, address }) => ({ target, via: 'policy', ports: [], basis: 'declared', evidence: [{ text: '公開 ACL', address }] }));
+    .map(({ target, address }) => ({ target, via: 'acl', ports: [], basis: 'declared', evidence: [{ text: '公開 ACL', address }] }));
 }
 
 /** 認証なしの Lambda 関数 URL */
@@ -145,7 +153,7 @@ export function exposureOf(nodeResources, index, relations, policies) {
   const direct = [...policyAccess(policies, index), ...aclAccess(index), ...functionUrlAccess(index)];
   const public_ = new Set(direct.map((a) => a.target));
   return {
-    states: new Map([...network.map(([id, { state }]) => [id, state]), ...[...public_].map((id) => [id, 'public'])]),
+    states: new Map([...network.map(([id, { state }]) => [id, state]), ...unreadPolicyOwners(policies, index).map((id) => [id, 'unknown']), ...[...public_].map((id) => [id, 'public'])]),
     accesses: [...network.flatMap(([, { access }]) => (access ? [access] : [])), ...direct],
   };
 }
