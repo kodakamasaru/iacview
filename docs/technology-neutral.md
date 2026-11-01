@@ -140,8 +140,8 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 | 場所 | 持つもの |
 |---|---|
-| `extract/iac/` | IaC ごとの入口。ファイルの判別と中間形への変換 |
-| `extract/terraform/` | Terraform のソースの読み取り |
+| `extract/iac/` | IaC ごとの入口。ファイルやディレクトリの判別と中間形への変換 |
+| `extract/terraform/` | Terraform のソースの読み取り（JSON 構文を含む） |
 | `extract/plan.mjs` | 中間形の索引と問い合わせ |
 | `extract/<クラウド>/` | 種類の表と、クラウドの解釈（`cloud.mjs` が入口） |
 | `extract/clouds.mjs` | 種類の頭でクラウドを選ぶ |
@@ -151,7 +151,37 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 抽出器の内側の形は `terraform show -json` の部分集合にそろえる。`type` は Terraform の種類名を共通の語彙として使い、属性名も Terraform にそろえる。Terraform 以外の入口は `extract/iac/intermediate.mjs` で組み立てて渡す。こうすると、同じ実体が IaC によらず同じ事実になる。
 
-複数のスタックは `mergeStacks` がモジュールとして 1 つにまとめる。スタックをまたぐ参照は、ID や ARN の文字列の一致で解決する。
+複数のスタックは `mergeStacks` がモジュールとして 1 つにまとめる。スタックをまたぐ参照は、次の順で解決する。
+
+1. スタックの `inputs`（呼び出しの式）に書かれた参照をたどる。値によらず解決できる
+2. 適用済みの ID（`vpc-0abc...`）と ARN の、文字列の一致。リストは要素ごとに比べる
+
+どちらでも解決できなければ線は出ず、`exposure` は `unknown` になる。
+
+## 入口: Terraform の仲間
+
+OpenTofu、Terragrunt、CDK for Terraform の出力は、どれも `terraform show -json` と同じ形。実ツールの出力で確かめた。
+
+| 入口 | 手順 | 読み方 | 確かめた版 |
+|---|---|---|---|
+| OpenTofu | `tofu plan -out=plan.out`、`tofu show -json plan.out` | Terraform と同じ。`meta.generatedFrom` は `tofu show -json` | 1.13.2 |
+| Terragrunt | `terragrunt run --all --non-interactive --out-dir . --json-out-dir . -- plan`。入力は親のディレクトリ | `extract/iac/terragrunt.mjs`。`terragrunt.hcl` のあるディレクトリをユニットとして読む | 1.2.1 |
+| CDK for Terraform | `cdktf synth`、`cdktf.out/stacks/<名前>` で `terraform plan`、`terraform show -json` | Terraform と同じ。ソースは `cdk.tf.json` | 0.21.0 |
+
+**OpenTofu の判別:** plan の形は同じで、`terraform_version` に OpenTofu の版が入る。区別できるのはプロバイダの取得元（`registry.opentofu.org`）だけ。プロバイダの無い plan や、`registry.terraform.io` を明示した plan は Terraform として記録する。事実はどちらでも同じ。
+
+**Terragrunt のユニット:** plan は `tfplan.json` か `plan.json`。ソースは `.terragrunt-cache` の中で `.terragrunt-module-manifest` のあるディレクトリ、無ければユニット自身。plan の無いユニットは `meta.unreadModules` に残す。
+
+**ユニットをまたぐ参照:** `terragrunt.hcl` の `dependency` と `inputs` から、スタックの `inputs` を作る。plan の文字列は見ないので、`mock_outputs` でも実際の ID でも、同じ相手に解決する。
+
+| 状況 | ディレクトリを渡す | `--stack` で渡す |
+|---|---|---|
+| `mock_outputs`（未適用） | 解決する | 解決しない。`unknown` |
+| 実際の ID と ARN（適用済み） | 解決する | ID と ARN の一致で解決する |
+
+`include` で親から受け取る `dependency` と `inputs`、`inputs = merge(...)` は読まない。適用済みなら ID の一致で解決する。
+
+**JSON 構文のソース:** `*.tf.json` と `cdk.tf.json` は `extract/terraform/json-syntax.mjs` が HCL の形にしてから、`.tf` と同じ読み方をする。plan で未確定のポリシーはソースの式から読むので、読めないと結果が変わる。コード片は HCL の形で、行番号は JSON のファイルのもの。属性とブロックは区別しない。CDK for Terraform のスタックをまたぐ参照は `terraform_remote_state` で、確かめていない。
 
 ## 入口: Pulumi
 
@@ -241,6 +271,7 @@ CloudFormation と Terraform の比較は `model/extract/iac/cloudformation/clou
 
 - `extract/plan.mjs` の `TYPE_ALIASES` は AWS の種類の別名で、中立な場所に残っている
 - `Public subnet` / `Private subnet` は AWS の経路の事実があるときだけ出る文言として残す
+- 1 行で書いた `locals { a = b }` はソースから読めない。複数行なら読める
 - 読めないリソースの件数は、図が空のときだけ画面に出る。AWS と混在した plan では CLI の警告だけ
 - GCP のファイアウォールで、優先する拒否に隠れた許可は、`exposure` では数えないが、線としては残る
 - GCP の VPC の枠の中では、サブネットのリージョンを描かない

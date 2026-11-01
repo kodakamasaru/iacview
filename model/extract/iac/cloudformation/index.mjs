@@ -67,5 +67,5 @@ export const cloudformation = Object.freeze({
     if (basename(path) === MANIFEST && doc?.artifacts) return true;
     return isTemplate(doc ?? parseTemplate(text)?.template);
   },
-  read: ({ path, isDirectory }) => ({ stacks: buildStacks(inputsOf(path, isDirectory)) }),
+  read: ({ path, isDirectory }) => buildStacks(inputsOf(path, isDirectory)),
 });

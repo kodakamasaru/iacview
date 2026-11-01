@@ -296,7 +296,5 @@ export function buildStacks(inputs) {
     // 読み込みの間に評価した値は、アドレスの頭が付いていない
     stack.memo.clear();
   });
-  const stacks = world.stacks.map((stack) => stack.toStack());
-  stacks[0].unreadModules = world.unread;
-  return stacks;
+  return { stacks: world.stacks.map((stack) => stack.toStack()), unread: world.unread };
 }
