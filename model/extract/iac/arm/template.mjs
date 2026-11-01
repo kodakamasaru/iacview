@@ -71,6 +71,7 @@ function userFunctions(template) {
 /** 式の値をすべて読む。読めない所は Open になる */
 export function evaluate(node, ctx) {
   if (typeof node === 'string') return evaluateText(node, ctx);
+  if (isOpen(node)) return node;
   if (Array.isArray(node)) return node.map((item) => evaluate(item, ctx));
   if (node === null || typeof node !== 'object') return node;
   const { copy, ...rest } = node;
@@ -107,6 +108,10 @@ function scopeOfDeclared(raw, ctx) {
 
 /** copy を広げ、名前と種類を決める。子リソースは親の名前の下に続ける */
 function expand({ symbol, raw }, ctx, parent = null) {
+  if (typeof raw?.type !== 'string') {
+    ctx.state.notes.push(`読めないリソース: ${symbol}`);
+    return [];
+  }
   const type = parent && !raw.type.startsWith('Microsoft.') ? `${parent.type}/${raw.type}` : raw.type;
   const instances = (index) => {
     ctx.state.expanded += 1;
@@ -115,8 +120,9 @@ function expand({ symbol, raw }, ctx, parent = null) {
     const local = index === null ? ctx : { ...ctx, copies: { ...ctx.copies, '': index, ...(raw.copy?.name ? { [raw.copy.name]: index } : {}) } };
     const name = evaluate(raw.name, local);
     const names = [...(parent?.names ?? []), ...namesOf(name)];
-    const item = { symbol, raw, type, names, name, ctx: local, index };
-    return [item, ...(raw.resources ?? []).flatMap((child) => expand({ symbol: '', raw: child }, local, item))];
+    const item = { symbol, raw, type, names, name, ctx: local, index, parent };
+    const children = Array.isArray(raw.resources) ? raw.resources : [];
+    return [item, ...children.flatMap((child) => expand({ symbol: '', raw: child }, local, item))];
   };
   if (!raw.copy) return instances(null);
   const count = copyCount(raw.copy.count, raw.copy.name ?? raw.type, ctx);
@@ -126,11 +132,24 @@ function expand({ symbol, raw }, ctx, parent = null) {
 
 const conditionOf = (item) => (item.raw.condition === undefined ? true : evaluate(item.raw.condition, item.ctx));
 
-function identityOf(raw, ctx) {
-  if (raw === undefined) return undefined;
-  const { type, userAssignedIdentities } = raw;
-  const ids = typeof userAssignedIdentities === 'string' ? evaluate(userAssignedIdentities, ctx) : Object.keys(userAssignedIdentities ?? {}).map((key) => evaluateText(key, ctx));
-  return { type: evaluate(type, ctx), ids };
+/** 親か自分の条件が読めず、あるとは言い切れないリソースか */
+const isConditional = (item) => item !== null && (isOpen(conditionOf(item)) || isConditional(item.parent));
+
+/** ID の定義。Open はそのまま渡す。type か割り当てた ID が読めなければ、未読に残す */
+function identityOf(raw, ctx, owner) {
+  const value = typeof raw === 'string' ? evaluate(raw, ctx) : raw;
+  if (value == null) return undefined;
+  const unread = () => ctx.state.notes.push(`読めない ID: ${owner}`);
+  if (isOpen(value)) {
+    unread();
+    return value;
+  }
+  const type = evaluate(value.type, ctx);
+  const written = value.userAssignedIdentities;
+  const assigned = typeof written === 'string' ? evaluate(written, ctx) : written;
+  const ids = isOpen(assigned) ? assigned : Object.keys(assigned ?? {}).map((key) => evaluateText(key, ctx));
+  if (isOpen(type) || isOpen(ids)) unread();
+  return { type, ids };
 }
 
 function targetOf(raw, ctx) {
@@ -138,10 +157,12 @@ function targetOf(raw, ctx) {
   return ctx.symbols.has(raw.scope) ? ctx.symbolRef(raw.scope) : evaluate(raw.scope, ctx);
 }
 
-function instanceOf(item) {
+function instanceOf(item, conditional) {
   const { raw, ctx: local } = item;
   const extension = extensionOf(item.type, item.names);
   const read = (key) => (raw[key] === undefined ? undefined : evaluate(raw[key], local));
+  const properties = read('properties') ?? {};
+  if (isOpen(properties)) local.state.notes.push(`本体の読めないリソース: ${item.names.join('/')}`);
   return {
     armType: extension?.type ?? item.type,
     names: extension?.names ?? item.names,
@@ -155,8 +176,9 @@ function instanceOf(item) {
     sku: read('sku'),
     kind: read('kind'),
     zones: read('zones'),
-    identity: identityOf(raw.identity, local),
-    properties: read('properties') ?? {},
+    identity: identityOf(raw.identity, local, item.names.join('/')),
+    properties,
+    conditional,
   };
 }
 
@@ -170,13 +192,15 @@ function registerDeployment(item, state) {
   const { raw, ctx } = item;
   const { template, parameters = {}, expressionEvaluationOptions, templateLink } = raw.properties ?? {};
   const key = String(item.names[0]).toLowerCase();
-  if (!template) {
+  if (template === null || typeof template !== 'object') {
     state.notes.push(`読めないネストのテンプレート: ${templateLink?.uri ?? templateLink?.relativePath ?? item.names[0]}`);
     state.deployments.set(key, { outputs: () => new Open(`outputs(${item.names[0]})`), run: () => {} });
     return;
   }
   const passed = (name) => {
+    if (typeof parameters === 'string') return new Open(`parameters('${name}')`);
     const entry = Object.entries(parameters).find(([k]) => sameText(k, name))?.[1];
+    if (typeof entry === 'string') return evaluate(entry, ctx);
     return entry?.value === undefined ? undefined : evaluate(entry.value, ctx);
   };
   const scope = scopeOfSchema(template, scopeOfDeclared(raw, ctx));
@@ -185,7 +209,7 @@ function registerDeployment(item, state) {
     const entries = Object.entries(template.outputs ?? {}).map(([name, output]) => [name, { value: output.copy ? copied({ name, ...output.copy }, inner) : evaluate(output.value, inner) }]);
     return Object.fromEntries(entries);
   };
-  state.deployments.set(key, { outputs, run: () => deploy(template, inner) });
+  state.deployments.set(key, { outputs, run: (conditional) => deploy(template, { ...inner, conditional }) });
 }
 
 function referenceOf(target, ctx) {
@@ -256,8 +280,9 @@ function deploy(template, ctx) {
     const condition = conditionOf(item);
     if (condition === false) return;
     if (isOpen(condition)) state.notes.push(`条件の読めないリソース: ${item.names.join('/')}`);
-    if (isDeployment(item)) state.deployments.get(String(item.names[0]).toLowerCase()).run();
-    else state.instances.push(instanceOf(item));
+    const conditional = Boolean(ctx.conditional) || isConditional(item);
+    if (isDeployment(item)) state.deployments.get(String(item.names[0]).toLowerCase()).run(conditional);
+    else state.instances.push(instanceOf(item, conditional));
   });
 }
 

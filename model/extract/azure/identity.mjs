@@ -18,7 +18,7 @@ const WHOLE_SCOPE_TYPES = new Set(['azurerm_subscription', 'azurerm_management_g
 
 const systemIdentityAddress = (address) => `${address}.identity`;
 
-const hasSystemIdentity = (r) => isNodeResource(r) && String(r.values.identity?.[0]?.type ?? '').includes('SystemAssigned');
+const hasSystemIdentity = (r) => isNodeResource(r) && String(r.values.identity?.[0]?.type ?? '').toLowerCase().includes('systemassigned');
 
 function syntheticResource({ address, type, values, location }) {
   const [name] = address.split('.').slice(-1);

@@ -1,0 +1,54 @@
+{
+ "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+ "contentVersion": "1.0.0.0",
+ "parameters": {
+  "pw": {
+   "type": "securestring"
+  },
+  "flag": {
+   "type": "bool"
+  },
+  "obj": {
+   "type": "object"
+  },
+  "arr": {
+   "type": "array"
+  },
+  "str": {
+   "type": "string"
+  }
+ },
+ "resources": [
+  {
+   "type": "Microsoft.Web/sites",
+   "apiVersion": "2023-01-01",
+   "name": "w",
+   "location": "japaneast",
+   "properties": {},
+   "identity": {
+    "type": "SystemAssigned"
+   }
+  },
+  {
+   "type": "Microsoft.Storage/storageAccounts",
+   "apiVersion": "2023-01-01",
+   "name": "st",
+   "location": "japaneast",
+   "properties": {},
+   "sku": {
+    "name": "Standard_LRS"
+   },
+   "kind": "StorageV2"
+  },
+  {
+   "type": "Microsoft.Authorization/roleAssignments",
+   "apiVersion": "2022-04-01",
+   "name": "[guid('a')]",
+   "properties": {
+    "principalId": "[reference(resourceId('Microsoft.Web/sites','w'),'2023-01-01','full').identity.principalId]",
+    "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions','b24988ac-6180-42a0-ab88-20f7382dd24c')]"
+   },
+   "scope": "[format('Microsoft.Storage/storageAccounts/{0}','st')]"
+  }
+ ]
+}

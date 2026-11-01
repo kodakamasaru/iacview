@@ -1,8 +1,8 @@
 // 入口（ARM）: 実体の一覧を中間形のリソースにする。ARM は 1 つの種類にまとまり、Terraform は別のリソースに分かれるものは、
 // Terraform と同じ事実になるように分解する（サブネット、NSG の規則、関連付けなど）。
 // 参照は ARM の ID をアドレスに解決する。テンプレートの外の実体は、Terraform のデータソースと同じ形で残す。
-import { attributesOf } from './attributes.mjs';
-import { isOpen, Named, Ref, Reference, SUBSCRIPTION } from './expressions.mjs';
+import { at, attributesOf, undecided } from './attributes.mjs';
+import { Default, isOpen, Named, Open, Ref, Reference, SUBSCRIPTION } from './expressions.mjs';
 import { BUILT_IN_ROLES } from './roles.mjs';
 import { DEPLOYMENT_GROUP } from './template.mjs';
 import { isContainer, rowOf, UNREAD_PREFIX } from '../../azure/arm-types.mjs';
@@ -43,6 +43,7 @@ function refFromText(text, scope = '') {
 // ---------- 分解 ----------
 
 const isList = (value) => Array.isArray(value);
+const isBlock = (value) => value !== null && typeof value === 'object' && !Array.isArray(value) && !isOpen(value);
 
 // 本体の中に書かれた子。子の種類と同じ扱いにするので、別に書いても同じ結果になる
 const INLINE_CHILDREN = Object.freeze({
@@ -53,13 +54,19 @@ const INLINE_CHILDREN = Object.freeze({
   'microsoft.containerservice/managedclusters': [['agentPoolProfiles', 'Microsoft.ContainerService/managedClusters/agentPools', (_, i) => i > 0]],
 });
 
+/** 子を書いた項目が Open なら、名前も中身も読めない子にする */
 function childOf(instance, armType, element) {
-  const { name, properties, ...rest } = element;
+  const { name, properties, ...rest } = isOpen(element) ? { name: element, properties: element } : element;
   return { ...instance, armType, names: [...instance.names, isOpen(name) ? name.text : String(name)], name, target: undefined, identity: undefined, tags: undefined, sku: undefined, kind: undefined, zones: undefined, location: undefined, symbol: '', properties: properties ?? rest };
 }
 
 /** 本体に書かれた子を分ける。子を書いた配列が読めなければ、未確定の属性として本体に残す */
 function splitChildren(instance, inlineIds) {
+  // 本体が読めなければ、本体を開ける規則があるかも読めない
+  if (isOpen(instance.properties)) {
+    const rules = `${instance.armType}/firewallRules`;
+    return { children: rowOf(rules) ? [childOf(instance, rules, instance.properties)] : [], body: instance };
+  }
   const rows = INLINE_CHILDREN[instance.armType.toLowerCase()] ?? [];
   const children = rows.flatMap(([prop, armType, keep = () => true]) => {
     const list = instance.properties[prop];
@@ -78,7 +85,9 @@ function splitChildren(instance, inlineIds) {
 }
 
 const association = (type, name, attrs) => ({ type, name, attrs });
-const idOf = (value) => value?.id;
+const idOf = (value) => (isOpen(value) ? value : value?.id);
+/** 付くかどうかが決まらない NSG の規則を、付いているものとして数えない */
+const nsgIdOf = (value) => undecided(idOf(value));
 
 function subnetParts(instance) {
   const { networkSecurityGroup, natGateway, routeTable, ...properties } = instance.properties;
@@ -87,7 +96,7 @@ function subnetParts(instance) {
   return {
     properties,
     parts: [
-      ...(networkSecurityGroup ? [association('azurerm_subnet_network_security_group_association', name, { subnet_id, network_security_group_id: idOf(networkSecurityGroup) })] : []),
+      ...(networkSecurityGroup ? [association('azurerm_subnet_network_security_group_association', name, { subnet_id, network_security_group_id: nsgIdOf(networkSecurityGroup) })] : []),
       ...(natGateway ? [association('azurerm_subnet_nat_gateway_association', name, { subnet_id, nat_gateway_id: idOf(natGateway) })] : []),
       ...(routeTable ? [association('azurerm_subnet_route_table_association', name, { subnet_id, route_table_id: idOf(routeTable) })] : []),
     ],
@@ -95,6 +104,7 @@ function subnetParts(instance) {
 }
 
 const POOLS = [['loadBalancerBackendAddressPools', 'azurerm_network_interface_backend_address_pool_association'], ['applicationGatewayBackendAddressPools', 'azurerm_network_interface_application_gateway_backend_address_pool_association']];
+const ASSOCIATED_KEYS = new Set([...POOLS.map(([prop]) => prop), 'applicationSecurityGroups']);
 
 /** NIC の関連付け。IP 構成の中に書かれたプールと ASG を、別の関連付けにする */
 function nicParts(instance) {
@@ -103,19 +113,20 @@ function nicParts(instance) {
   const name = addressName(instance);
   const configs = isList(ipConfigurations) ? ipConfigurations : [];
   const parts = configs.flatMap((config) => {
-    const inner = config.properties ?? {};
+    const inner = at(config, 'properties');
+    if (!isBlock(inner)) return [];
     const ip_configuration_name = config.name;
     const pools = POOLS.flatMap(([prop, type]) => (isList(inner[prop]) ? inner[prop] : []).map((pool, i) => association(type, `${name}_${i}`, { network_interface_id, ip_configuration_name, backend_address_pool_id: idOf(pool) })));
     const groups = (isList(inner.applicationSecurityGroups) ? inner.applicationSecurityGroups : []).map((group, i) => association('azurerm_network_interface_application_security_group_association', `${name}_${i}`, { network_interface_id, application_security_group_id: idOf(group) }));
     return [...pools, ...groups];
   });
   const stripped = configs.map((config) => {
-    const { loadBalancerBackendAddressPools, applicationGatewayBackendAddressPools, applicationSecurityGroups, ...inner } = config.properties ?? {};
-    return { ...config, properties: inner };
+    if (!isBlock(config.properties)) return config;
+    return { ...config, properties: Object.fromEntries(Object.entries(config.properties).filter(([key, value]) => !ASSOCIATED_KEYS.has(key) || !isList(value))) };
   });
   return {
     properties: { ...properties, ipConfigurations: isList(ipConfigurations) ? stripped : ipConfigurations },
-    parts: [...(networkSecurityGroup ? [association('azurerm_network_interface_security_group_association', name, { network_interface_id, network_security_group_id: idOf(networkSecurityGroup) })] : []), ...parts],
+    parts: [...(networkSecurityGroup ? [association('azurerm_network_interface_security_group_association', name, { network_interface_id, network_security_group_id: nsgIdOf(networkSecurityGroup) })] : []), ...parts],
   };
 }
 
@@ -128,7 +139,7 @@ function natParts(instance) {
     ...(isList(publicIpAddresses) ? publicIpAddresses : []).map((ip, i) => association('azurerm_nat_gateway_public_ip_association', `${name}_${i}`, { nat_gateway_id, public_ip_address_id: idOf(ip) })),
     ...(isList(publicIpPrefixes) ? publicIpPrefixes : []).map((prefix, i) => association('azurerm_nat_gateway_public_ip_prefix_association', `${name}_${i}`, { nat_gateway_id, public_ip_prefix_id: idOf(prefix) })),
   ];
-  return { properties, parts };
+  return { properties: { ...properties, ...(isOpen(publicIpAddresses) ? { publicIpAddresses } : {}), ...(isOpen(publicIpPrefixes) ? { publicIpPrefixes } : {}) }, parts };
 }
 
 const PARTS = Object.freeze({
@@ -158,7 +169,8 @@ function targetOf(instance) {
 
 /** 組み込みロールは名前に、テンプレートのロールは参照に、読めなければ未確定のまま */
 function roleAttrs({ properties }, customRoles) {
-  const { roleDefinitionId: id, principalId } = properties;
+  const id = at(properties, 'roleDefinitionId');
+  const principalId = at(properties, 'principalId');
   const text = id instanceof Ref ? id.names.at(-1) : isOpen(id) ? null : String(id);
   const guid = text?.match(GUID)?.[0].toLowerCase();
   const named = guid && !customRoles.has(guid) ? BUILT_IN_ROLES[guid] : undefined;
@@ -169,6 +181,7 @@ function roleAttrs({ properties }, customRoles) {
 
 function identityAttrs(identity) {
   if (identity === undefined) return {};
+  if (isOpen(identity)) return { identity };
   if (typeof identity.type === 'string' && identity.type.toLowerCase() === 'none') return {};
   const { type, ids } = identity;
   return { identity: [{ type, identity_ids: ids }] };
@@ -189,9 +202,19 @@ function commonAttrs(instance, row, type) {
   };
 }
 
-function parentAttrs(instance, { parent, up }) {
+/** 名前が読めず、親を決められない子か。同じ種類の親のどれかなので、そのすべてが候補になる */
+function parentCandidates(instance, row, { refsOfType }) {
+  if (!row.parent || !isOpen(instance.name)) return [];
+  const ref = ancestor(instance, row.up);
+  const candidates = refsOfType(ref.type);
+  return candidates.some((c) => referenceKey(c) === referenceKey(ref)) ? [] : candidates;
+}
+
+function parentAttrs(instance, row, candidates) {
+  const { parent, up } = row;
   if (!parent) return {};
   const ref = ancestor(instance, up);
+  if (candidates.length) return { [parent]: new Open(`parent(${ref.type})`.replaceAll('/', '|'), candidates) };
   return { [parent]: parent.endsWith('_name') ? new Named(ref.names.at(-1), ref) : ref };
 }
 
@@ -202,18 +225,20 @@ function convert(instance, context) {
   const name = addressName(instance);
   if (!row) return [{ type: `${UNREAD_PREFIX}${safeName(instance.armType).toLowerCase()}`, name, attrs: { name: lastName(instance) } }];
   const { children, body } = splitChildren(instance, context.inlineIds);
-  const { properties, parts = [] } = PARTS[instance.armType.toLowerCase()]?.(body) ?? { properties: body.properties };
+  const { properties, parts = [] } = (isBlock(body.properties) ? PARTS[instance.armType.toLowerCase()]?.(body) : null) ?? { properties: body.properties };
   const resolved = { ...body, properties };
   const type = typeof row.type === 'function' ? row.type(instance) : row.type;
   const targetAttr = TARGET_ATTRS[type];
+  const candidates = parentCandidates(instance, row, context);
   const attrs = {
     ...commonAttrs(instance, row, type),
-    ...parentAttrs(instance, row),
+    ...parentAttrs(instance, row, candidates),
     ...(type === 'azurerm_role_assignment' ? {} : attributesOf(type, resolved)),
     ...(type === 'azurerm_role_assignment' ? roleAttrs(instance, context.customRoles) : {}),
     ...(targetAttr ? { [targetAttr]: targetOf(instance) } : {}),
   };
-  return [{ type, name, attrs, id: selfRef(instance) }, ...parts, ...children.flatMap((child) => convert(child, context))];
+  const own = [{ type, name, attrs, id: selfRef(instance) }, ...parts].map((draft) => ({ ...draft, conditional: instance.conditional || candidates.length > 0 }));
+  return [...own, ...children.flatMap((child) => convert(child, context))];
 }
 
 /** Web App の設定は子リソースにも書ける。本体に書いたのと同じにする */
@@ -224,11 +249,24 @@ function withSiteSettings(instances) {
   return instances.filter((i) => !isConfig(i)).map((i) => {
     const own = configs.filter((c) => i.armType.toLowerCase() === 'microsoft.web/sites' && c.names[0] === i.names[0]);
     return own.reduce((site, config) => {
-      const siteConfig = site.properties.siteConfig ?? {};
-      const settings = config.names[1]?.toLowerCase() === 'appsettings' ? { appSettings: Object.entries(config.properties).map(([name, value]) => ({ name, value })) } : config.properties;
-      return { ...site, properties: { ...site.properties, siteConfig: { ...siteConfig, ...settings } } };
+      const siteConfig = at(site.properties, 'siteConfig') ?? {};
+      if (isOpen(siteConfig)) return site;
+      const settings = siteSettings(config);
+      return { ...site, properties: { ...site.properties, siteConfig: isOpen(settings) ? settings : { ...siteConfig, ...settings } } };
     }, i);
   });
+}
+
+/** 名前と値の組を書く設定は、本体の siteConfig の列と同じ形にする */
+const SITE_LISTS = Object.freeze({
+  appsettings: ['appSettings', (name, value) => ({ name, value })],
+  connectionstrings: ['connectionStrings', (name, value) => ({ name, type: at(value, 'type'), connectionString: at(value, 'value') })],
+});
+
+function siteSettings({ names, properties }) {
+  const [key, item] = SITE_LISTS[names[1]?.toLowerCase()] ?? [];
+  if (!key) return properties;
+  return { [key]: isOpen(properties) ? properties : Object.entries(properties).map(([name, value]) => item(name, value)) };
 }
 
 // ---------- 参照の解決 ----------
@@ -252,7 +290,11 @@ function addressBook(drafts, inlineIds) {
     const row = rowOf(ref.type);
     if (!row) return null;
     const key = referenceKey(ref);
-    if (!external.has(key)) external.set(key, { type: typeof row.type === 'function' ? row.type({ properties: {} }) : row.type, name: addressName({ names: ref.names, armType: ref.type }), mode: 'data', attrs: { name: ref.names.at(-1) } });
+    if (!external.has(key)) {
+      const type = typeof row.type === 'function' ? row.type({ properties: {} }) : row.type;
+      // テンプレートの外の実体は、本体が読めないのと同じ
+      external.set(key, { type, name: addressName({ names: ref.names, armType: ref.type }), mode: 'data', attrs: { ...attributesOf(type, { properties: new Open(`外部(${key})`) }), name: ref.names.at(-1) } });
+    }
     return external.get(key);
   }
 
@@ -277,20 +319,23 @@ function addressBook(drafts, inlineIds) {
 
 const ancestorOf = ({ type, names, scope }, up) => (up === 0 ? new Ref(type, names, scope) : new Ref(type.split('/').slice(0, -up).join('/'), names.slice(0, -up), scope));
 
-const isBlock = (value) => value !== null && typeof value === 'object' && !Array.isArray(value) && !isOpen(value);
-
 /** 属性の木を plan の values / expressions / after_unknown に分ける */
 function splitter(addressesOf, addressOf, self) {
-  const references = (open) => ({ references: addressesOf(open).filter((d) => d !== self).map((d) => `${addressOf(d)}.id`) });
+  // 条件の読めないリソースが関わる参照は、書かれた事実ではなく推定にする
+  const references = (open) => {
+    const targets = addressesOf(open).filter((d) => d !== self);
+    return { references: targets.map((d) => `${addressOf(d)}.id`), ...(self.conditional || targets.some((d) => d.conditional) ? { inferred: true } : {}) };
+  };
   const isSensitive = (attr) => SENSITIVE_ATTR.test(attr) || (attr === 'value' && SENSITIVE_VALUE_TYPES.has(self.type));
 
   /** hidden は秘密の属性の中か */
   function splitValue(value, attr, hidden = false) {
     if (value instanceof Named) return { value: value.value, expr: references(value), unknown: false };
     if (isOpen(value)) return { expr: references(value), unknown: true };
+    if (value instanceof Default) return { value: value.value, unknown: false };
     if (Array.isArray(value)) {
       const items = value.map((item) => splitValue(item, attr, hidden));
-      if (value.length && value.every(isBlock)) return { value: items.map((i) => i.value), expr: items.map((i) => i.expr), unknown: items.map((i) => i.unknown) };
+      if (value.some(isBlock) && value.every((item) => isBlock(item) || isOpen(item))) return { value: items.map((i) => i.value ?? {}), expr: items.map((i) => i.expr), unknown: items.map((i) => i.unknown) };
       const refs = items.flatMap((i) => i.expr.references ?? []);
       return { value: items.map((i) => i.value ?? null), expr: refs.length ? { references: refs } : { constant_value: value }, unknown: items.map((i) => i.unknown) };
     }
@@ -314,7 +359,9 @@ export function toResources(instances) {
   const inlineIds = new Map();
   const merged = withSiteSettings(instances);
   const customRoles = new Set(merged.filter((i) => i.armType.toLowerCase() === ROLE_DEFINITION.toLowerCase()).map((i) => i.names.at(-1).toLowerCase()));
-  const drafts = merged.flatMap((instance) => convert(instance, { inlineIds, customRoles }));
+  const byType = Map.groupBy(merged, (i) => i.armType.toLowerCase());
+  const refsOfType = (armType) => (byType.get(armType.toLowerCase()) ?? []).map(selfRef);
+  const drafts = merged.flatMap((instance) => convert(instance, { inlineIds, customRoles, refsOfType }));
   const { external, addressesOf } = addressBook(drafts, inlineIds);
 
   const taken = new Map();

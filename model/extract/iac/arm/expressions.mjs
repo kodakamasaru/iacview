@@ -38,9 +38,18 @@ export class Reference extends Open {
   }
 }
 
+/** 書かれていない値に補った既定。Terraform の computed と同じで、値はあるが式は無い */
+export class Default {
+  constructor(value) {
+    this.value = value;
+  }
+}
+
 export const isOpen = (value) => value instanceof Open;
+/** 指す先が決まっている値か。if の片方のように候補を持つだけの Open は、指しているとは言えない */
+export const pointsAt = (value) => value instanceof Ref || value instanceof Reference;
 export const SUBSCRIPTION = new Ref('Microsoft.Subscription/subscriptions', ['deployment'], 'tenant');
-const refsOf = (value) => {
+export const refsOf = (value) => {
   if (isOpen(value)) return value.refs;
   if (Array.isArray(value)) return value.flatMap(refsOf);
   return value && typeof value === 'object' ? Object.values(value).flatMap(refsOf) : [];

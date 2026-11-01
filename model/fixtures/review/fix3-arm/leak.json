@@ -1,0 +1,505 @@
+{
+ "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+ "contentVersion": "1.0.0.0",
+ "parameters": {
+  "pw": {
+   "type": "securestring"
+  },
+  "flag": {
+   "type": "bool"
+  },
+  "obj": {
+   "type": "object"
+  },
+  "arr": {
+   "type": "array"
+  },
+  "str": {
+   "type": "string"
+  },
+  "lit": {
+   "type": "string",
+   "defaultValue": "S3CRETparamDefault"
+  }
+ },
+ "resources": [
+  {
+   "type": "Microsoft.Web/sites",
+   "apiVersion": "2023-01-01",
+   "name": "w",
+   "location": "japaneast",
+   "properties": {
+    "siteConfig": {
+     "appSettings": [
+      {
+       "name": "DB_PASSWORD",
+       "value": "S3CRETappsetting"
+      },
+      {
+       "name": "Api-Key",
+       "value": "S3CRETapikey"
+      }
+     ],
+     "connectionStrings": [
+      {
+       "name": "c",
+       "connectionString": "S3CRETconn",
+       "type": "SQLAzure"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "type": "Microsoft.Web/sites/config",
+   "apiVersion": "2023-01-01",
+   "name": "w/connectionstrings",
+   "properties": {
+    "DB": {
+     "value": "S3CRETcfgconn",
+     "type": "SQLAzure"
+    }
+   }
+  },
+  {
+   "type": "Microsoft.Web/sites/config",
+   "apiVersion": "2023-01-01",
+   "name": "w/appsettings",
+   "properties": {
+    "TOKEN": "S3CRETcfgapp"
+   }
+  },
+  {
+   "type": "Microsoft.Web/sites/config",
+   "apiVersion": "2023-01-01",
+   "name": "w/authsettingsV2",
+   "properties": {
+    "identityProviders": {
+     "azureActiveDirectory": {
+      "registration": {
+       "clientSecretSettingName": "x"
+      }
+     }
+    }
+   }
+  },
+  {
+   "type": "Microsoft.Web/sites/config",
+   "apiVersion": "2023-01-01",
+   "name": "w/web",
+   "properties": {
+    "publishingPassword": "S3CRETpub",
+    "azureStorageAccounts": {
+     "a": {
+      "accessKey": "S3CRETaccess",
+      "accountName": "n"
+     }
+    }
+   }
+  },
+  {
+   "type": "Microsoft.ContainerInstance/containerGroups",
+   "apiVersion": "2023-01-01",
+   "name": "cg",
+   "location": "japaneast",
+   "properties": {
+    "containers": [
+     {
+      "name": "c",
+      "properties": {
+       "image": "x",
+       "resources": {
+        "requests": {
+         "cpu": 1,
+         "memoryInGB": 1
+        }
+       },
+       "environmentVariables": [
+        {
+         "name": "PW",
+         "value": "S3CRETenv"
+        },
+        {
+         "name": "P2",
+         "secureValue": "S3CRETsecval"
+        }
+       ]
+      }
+     }
+    ],
+    "imageRegistryCredentials": [
+     {
+      "server": "s",
+      "username": "u",
+      "password": "S3CRETreg"
+     }
+    ]
+   }
+  },
+  {
+   "type": "Microsoft.App/containerApps",
+   "apiVersion": "2023-01-01",
+   "name": "ca",
+   "location": "japaneast",
+   "properties": {
+    "configuration": {
+     "secrets": [
+      {
+       "name": "s",
+       "value": "S3CRETcasecret"
+      }
+     ],
+     "registries": [
+      {
+       "server": "s",
+       "username": "u",
+       "passwordSecretRef": "s"
+      }
+     ]
+    },
+    "template": {
+     "containers": [
+      {
+       "name": "c",
+       "image": "x",
+       "env": [
+        {
+         "name": "DB_PASS",
+         "value": "S3CRETcaenv"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "type": "Microsoft.KeyVault/vaults/secrets",
+   "apiVersion": "2023-01-01",
+   "name": "kv/s",
+   "location": "japaneast",
+   "properties": {
+    "value": "S3CRETkvsecret"
+   }
+  },
+  {
+   "type": "Microsoft.Compute/virtualMachines/extensions",
+   "apiVersion": "2023-01-01",
+   "name": "vm/e",
+   "location": "japaneast",
+   "properties": {
+    "publisher": "p",
+    "type": "CustomScript",
+    "typeHandlerVersion": "2",
+    "settings": {
+     "commandToExecute": "mysql -pS3CRETcmd"
+    },
+    "protectedSettings": {
+     "commandToExecute": "S3CRETprot"
+    }
+   }
+  },
+  {
+   "type": "Microsoft.Compute/virtualMachines",
+   "apiVersion": "2023-01-01",
+   "name": "vm",
+   "location": "japaneast",
+   "properties": {
+    "osProfile": {
+     "computerName": "c",
+     "adminUsername": "u",
+     "adminPassword": "S3CRETvmpw",
+     "customData": "S3CRETcustom",
+     "linuxConfiguration": {
+      "ssh": {
+       "publicKeys": [
+        {
+         "keyData": "ssh-rsa AAAA pub"
+        }
+       ]
+      }
+     }
+    },
+    "storageProfile": {
+     "osDisk": {
+      "createOption": "FromImage"
+     }
+    },
+    "networkProfile": {
+     "networkInterfaces": []
+    }
+   }
+  },
+  {
+   "type": "Microsoft.Sql/servers",
+   "apiVersion": "2023-01-01",
+   "name": "sql",
+   "location": "japaneast",
+   "properties": {
+    "administratorLogin": "adminS3CRETlogin",
+    "administratorLoginPassword": "[parameters('lit')]"
+   }
+  },
+  {
+   "type": "Microsoft.Network/virtualNetworkGateways/connections",
+   "apiVersion": "2023-01-01",
+   "name": "gw/c",
+   "location": "japaneast",
+   "properties": {
+    "sharedKey": "S3CRETshared"
+   }
+  },
+  {
+   "type": "Microsoft.Network/connections",
+   "apiVersion": "2023-01-01",
+   "name": "con",
+   "location": "japaneast",
+   "properties": {
+    "sharedKey": "S3CRETconnshared"
+   }
+  },
+  {
+   "type": "Microsoft.Storage/storageAccounts",
+   "apiVersion": "2023-01-01",
+   "name": "st",
+   "location": "japaneast",
+   "properties": {},
+   "sku": {
+    "name": "Standard_LRS"
+   },
+   "kind": "StorageV2",
+   "tags": {
+    "password": "S3CRETtag"
+   }
+  },
+  {
+   "type": "Microsoft.Network/applicationGateways",
+   "apiVersion": "2023-01-01",
+   "name": "ag",
+   "location": "japaneast",
+   "properties": {
+    "sslCertificates": [
+     {
+      "name": "s",
+      "properties": {
+       "data": "S3CRETpfxdata",
+       "password": "S3CRETpfxpw"
+      }
+     }
+    ],
+    "authenticationCertificates": [
+     {
+      "name": "a",
+      "properties": {
+       "data": "S3CRETauthcert"
+      }
+     }
+    ],
+    "frontendIPConfigurations": []
+   }
+  },
+  {
+   "type": "Microsoft.ApiManagement/service/namedValues",
+   "apiVersion": "2023-01-01",
+   "name": "ap/n",
+   "location": "japaneast",
+   "properties": {
+    "displayName": "n",
+    "value": "S3CRETnv",
+    "secret": true
+   }
+  },
+  {
+   "type": "Microsoft.ApiManagement/service/subscriptions",
+   "apiVersion": "2023-01-01",
+   "name": "ap/n",
+   "location": "japaneast",
+   "properties": {
+    "scope": "/x",
+    "primaryKey": "S3CRETsubkey"
+   }
+  },
+  {
+   "type": "Microsoft.ApiManagement/service/backends",
+   "apiVersion": "2023-01-01",
+   "name": "ap/b",
+   "location": "japaneast",
+   "properties": {
+    "url": "https://x",
+    "protocol": "http",
+    "credentials": {
+     "header": {
+      "x-functions-key": [
+       "S3CRETbackend"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "Microsoft.ContainerService/managedClusters",
+   "apiVersion": "2023-01-01",
+   "name": "k",
+   "location": "japaneast",
+   "properties": {
+    "servicePrincipalProfile": {
+     "clientId": "c",
+     "secret": "S3CRETspn"
+    },
+    "linuxProfile": {
+     "adminUsername": "a"
+    },
+    "windowsProfile": {
+     "adminUsername": "a",
+     "adminPassword": "S3CRETwin"
+    },
+    "addonProfiles": {
+     "a": {
+      "enabled": true,
+      "config": {
+       "key": "S3CRETaddon"
+      }
+     }
+    }
+   }
+  },
+  {
+   "type": "Microsoft.Logic/workflows",
+   "apiVersion": "2023-01-01",
+   "name": "la",
+   "location": "japaneast",
+   "properties": {
+    "definition": {
+     "actions": {
+      "h": {
+       "type": "Http",
+       "inputs": {
+        "headers": {
+         "Authorization": "Bearer S3CRETbearer"
+        }
+       }
+      }
+     }
+    },
+    "parameters": {
+     "p": {
+      "value": "S3CRETlaparam"
+     }
+    }
+   }
+  },
+  {
+   "type": "Microsoft.Web/connections",
+   "apiVersion": "2023-01-01",
+   "name": "cn",
+   "location": "japaneast",
+   "properties": {
+    "parameterValues": {
+     "password": "S3CRETconnpv",
+     "accessKey": "S3CRETconnak",
+     "sqlConnectionString": "S3CRETsqlcs"
+    }
+   }
+  },
+  {
+   "type": "Microsoft.DataFactory/factories/linkedservices",
+   "apiVersion": "2023-01-01",
+   "name": "df/l",
+   "location": "japaneast",
+   "properties": {
+    "type": "AzureSqlDatabase",
+    "typeProperties": {
+     "connectionString": "S3CRETadf"
+    }
+   }
+  },
+  {
+   "type": "Microsoft.Insights/components",
+   "apiVersion": "2023-01-01",
+   "name": "ai",
+   "location": "japaneast",
+   "properties": {
+    "Application_Type": "web"
+   }
+  },
+  {
+   "type": "Microsoft.ServiceBus/namespaces/AuthorizationRules",
+   "apiVersion": "2023-01-01",
+   "name": "sb/r",
+   "location": "japaneast",
+   "properties": {
+    "rights": [
+     "Send"
+    ],
+    "primaryKey": "S3CRETsb"
+   }
+  },
+  {
+   "type": "Microsoft.Automation/automationAccounts/variables",
+   "apiVersion": "2023-01-01",
+   "name": "aa/v",
+   "location": "japaneast",
+   "properties": {
+    "value": "\"S3CRETautovar\"",
+    "isEncrypted": false
+   }
+  },
+  {
+   "type": "Microsoft.Automation/automationAccounts/credentials",
+   "apiVersion": "2023-01-01",
+   "name": "aa/c",
+   "location": "japaneast",
+   "properties": {
+    "userName": "u",
+    "password": "S3CRETautocred"
+   }
+  },
+  {
+   "type": "Microsoft.Batch/batchAccounts/pools",
+   "apiVersion": "2023-01-01",
+   "name": "b/p",
+   "location": "japaneast",
+   "properties": {
+    "startTask": {
+     "commandLine": "S3CRETstart"
+    }
+   }
+  },
+  {
+   "type": "Microsoft.Compute/virtualMachineScaleSets",
+   "apiVersion": "2023-01-01",
+   "name": "ss",
+   "location": "japaneast",
+   "properties": {
+    "virtualMachineProfile": {
+     "osProfile": {
+      "computerNamePrefix": "c",
+      "adminUsername": "a",
+      "adminPassword": "S3CRETvmss",
+      "customData": "S3CRETvmssc",
+      "linuxConfiguration": {}
+     },
+     "extensionProfile": {
+      "extensions": [
+       {
+        "name": "e",
+        "properties": {
+         "publisher": "p",
+         "type": "t",
+         "typeHandlerVersion": "1",
+         "protectedSettings": {
+          "x": "S3CRETvmssext"
+         }
+        }
+       }
+      ]
+     }
+    }
+   },
+   "sku": {
+    "name": "x",
+    "capacity": 1
+   }
+  }
+ ]
+}
