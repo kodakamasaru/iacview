@@ -102,8 +102,10 @@ export function rolePermissions(index, ctx = policyContext(index)) {
       if (p.managed) return [{ role: role.address, target: `preset:${p.managed}`, actions: [], managed: p.managed, evidence: [p.evidence] }];
       return p.statements.flatMap((st) => {
         const evidence = [p.evidence, ...(st.source !== p.evidence.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])];
-        const targets = [...st.resources, ...(st.wildcard ? ['any:*'] : [])];
-        return targets.map((target) => ({ role: role.address, target, actions: st.actions, patterned: st.patterned, evidence, estimated: st.estimated && !st.certain?.includes(target) }));
+        // 対象が読めない文も、許可があったことは残す（対象は any:*、範囲は unknown）
+        const targetsUnread = st.targetsUnread === true && !st.wildcard;
+        const targets = [...st.resources, ...(st.wildcard || targetsUnread ? ['any:*'] : [])];
+        return targets.map((target) => ({ role: role.address, target, actions: st.actions, patterned: st.patterned, targetsUnread: targetsUnread && target === 'any:*', evidence, estimated: st.estimated && !st.certain?.includes(target) }));
       });
     }),
   );
@@ -122,7 +124,9 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
       ...refsOf(perm.expressions.source_arn, index).filter((a) => isNodeResource(index.get(a))),
       ...(typeof sourceArn === 'string' ? resourcesForArn(sourceArn, ctx.candidates) : []),
     ];
-    return [{ owner, callers: [...new Set(callers)], actions: [perm.values.action ?? 'lambda:InvokeFunction'], principals: [perm.values.principal].filter(Boolean), evidence: [{ text: 'Lambda の実行許可', address: perm.address }] }];
+    // リソースの属性を指す値は、未確定でも誰でも（*）にはならない
+    const unread = valueAt(perm, 'principal') === UNKNOWN && !refsOf(perm.expressions.principal, index).length;
+    return [{ owner, callers: [...new Set(callers)], actions: [perm.values.action ?? 'lambda:InvokeFunction'], principals: [perm.values.principal].filter(Boolean), unread, evidence: [{ text: 'Lambda の実行許可', address: perm.address }] }];
   });
   const policyResources = [
     ['aws_sqs_queue_policy', 'queue_url', 'aws_sqs_queue'],

@@ -7,11 +7,11 @@ import { maskText } from '../../config.mjs';
 import { sensitiveStrings } from '../../plan.mjs';
 import { toPlan } from '../intermediate.mjs';
 import { arr, defined, toResource } from './attributes.mjs';
-import { conditionValue, evaluate, Expr, knownExpr, NO_VALUE, plain, summarize, UNKNOWN_TEXT, unknownExpr } from './intrinsics.mjs';
+import { conditionValue, deployedExpr, evaluate, Expr, knownExpr, NO_VALUE, plain, secretly, summarize, UNKNOWN_TEXT, unknownExpr } from './intrinsics.mjs';
 import { policyAttribute } from './policies.mjs';
 import { shapeResource } from './resources.mjs';
 import { expandSam } from './sam.mjs';
-import { isTemplate, parseTemplate } from './template.mjs';
+import { isTemplate, parseTemplate, writtenForms } from './template.mjs';
 import { isResource, LAMBDA_VERSION, snake, terraformType } from './types.mjs';
 
 // Ref が名前を返す種類と、名前の Properties。名前が書かれていれば値が確定する
@@ -61,12 +61,15 @@ class World {
   unread = [];
   region;
 
+  /** 名前が完全に一致する Export は確定。確定しない部分のある名前に 1 つだけ合うなら推定。それ以外は読めない */
   importValue(name) {
-    for (const stack of this.stacks) {
-      const output = stack.exportNamed(name);
-      if (output) return output;
-    }
-    return unknownExpr();
+    const exported = this.stacks.flatMap((stack) => stack.exports());
+    const exact = exported.find((e) => summarize(e.name).known && plain(e.name) === name);
+    if (exact) return exact.value();
+    const partial = exported.filter((e) => partlyNamed(e.name, name));
+    if (partial.length !== 1) return unknownExpr();
+    const value = partial[0].value();
+    return value instanceof Expr ? new Expr({ ...value, inferred: true }) : unknownExpr();
   }
 
   /** 最初のスタックのリージョンを既定の provider にする。別のリージョンのスタックは別の provider */
@@ -75,11 +78,12 @@ class World {
   }
 }
 
-/** Export の名前の一致。確定しない部分（スタック名など）は何にでも合う */
-function sameExport(exported, name) {
-  const text = plain(exported);
-  if (text === name) return true;
-  const pattern = String(text).split(UNKNOWN_TEXT).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+');
+/** 確定しない部分（スタック名など）のある Export の名前に合うか。書かれた部分が無ければ、何の手がかりにもならない */
+function partlyNamed(exported, name) {
+  const { known } = summarize(exported);
+  const pieces = String(plain(exported)).split(UNKNOWN_TEXT);
+  if (known || !/[A-Za-z0-9]/.test(pieces.join(''))) return false;
+  const pattern = pieces.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+');
   return new RegExp(`^${pattern}$`).test(name);
 }
 
@@ -87,7 +91,7 @@ class Stack {
   constructor({ world, name, file, parsed, overrides = {}, region, account, stackName, version }) {
     world.region ??= region;
     const { template, unread } = expandSam(parsed.template);
-    world.unread.push(...unread.map((item) => `${name}: ${item}`));
+    world.unread.push(...[...parsed.unread, ...unread].map((item) => `${name}: ${item}`));
     Object.assign(this, { world, name, file, template, overrides, region, account, stackName, version, sources: parsed.sources, mappings: template.Mappings, prefix: '', memo: new Map(), children: new Map() });
     world.stacks.push(this);
     const transforms = [...arr(template.Transform), ...(template.Resources?.['Fn::Transform'] ? [template.Resources['Fn::Transform']] : [])];
@@ -110,11 +114,17 @@ class Stack {
   parameter(name) {
     return this.once(`parameter:${name}`, () => {
       const spec = this.template.Parameters[name] ?? {};
-      if (name in this.overrides) return this.overrides[name]();
-      if (spec.Default === undefined || SSM_PARAMETER.test(spec.Type ?? '')) return unknownExpr([], undefined, spec.NoEcho === true);
-      const value = LIST_PARAMETER.test(spec.Type ?? '') && typeof spec.Default === 'string' ? spec.Default.split(',').map((v) => v.trim()) : spec.Default;
-      return spec.NoEcho === true ? knownExpr(value, [], true) : value;
+      const value = this.parameterValue(name, spec);
+      return String(spec.NoEcho).toLowerCase() === 'true' ? secretly(value) : value;
     });
+  }
+
+  /** 渡された値か既定値。SSM のパラメータの値は、デプロイ時に読まれる */
+  parameterValue(name, spec) {
+    if (SSM_PARAMETER.test(spec.Type ?? '')) return unknownExpr();
+    const value = name in this.overrides ? this.overrides[name]() : spec.Default;
+    if (value === undefined) return unknownExpr();
+    return LIST_PARAMETER.test(spec.Type ?? '') && typeof value === 'string' ? value.split(',').map((v) => v.trim()) : value;
   }
 
   condition(name) {
@@ -125,8 +135,8 @@ class Stack {
   pseudo(name) {
     if (name === 'AWS::NoValue') return NO_VALUE;
     if (name in PSEUDO) return PSEUDO[name];
-    if (name === 'AWS::Region' && this.region) return this.region;
-    if (name === 'AWS::AccountId' && this.account) return this.account;
+    if (name === 'AWS::Region') return this.region ?? deployedExpr();
+    if (name === 'AWS::AccountId') return this.account ?? deployedExpr();
     if (name === 'AWS::StackName' && this.stackName) return this.stackName;
     return unknownExpr();
   }
@@ -157,7 +167,7 @@ class Stack {
     const refs = [`${this.address(id)}.${attr}`];
     const name = this.nameOf(id);
     if (name === undefined) return unknownExpr(refs);
-    return name instanceof Expr ? new Expr({ ...name, refs: [...refs, ...name.refs] }) : knownExpr(name, refs);
+    return name instanceof Expr ? new Expr({ ...name, refs: [...refs, ...name.refs], open: false }) : knownExpr(name, refs);
   }
 
   attribute(id, attr) {
@@ -177,12 +187,9 @@ class Stack {
     return this.world.importValue(name);
   }
 
-  exportNamed(name) {
-    const found = Object.entries(this.template.Outputs ?? {}).find(([, spec]) => {
-      if (!spec.Export) return false;
-      return sameExport(evaluate(spec.Export.Name, this), name);
-    });
-    return found ? this.output(found[0]) : null;
+  /** このスタックの Export。値は使うときに評価する */
+  exports() {
+    return Object.entries(this.template.Outputs ?? {}).filter(([, spec]) => spec.Export).map(([output, spec]) => ({ name: evaluate(spec.Export.Name, this), value: () => this.output(output) }));
   }
 
   /** ネストしたスタックを読む。テンプレートが読めなければ未読に記録する */
@@ -245,7 +252,7 @@ class Stack {
     const plan = toPlan({ resources: resources.map((r) => withLocalRefs(r, this.prefix)), generatedFrom: 'cloudformation', version: this.version ?? this.template.AWSTemplateFormatVersion, providers });
     // テンプレートの文字列は引用符が無いことも多いので、ここで伏せる
     const secrets = sensitiveStrings(plan);
-    const sourceOf = (r) => ({ file: basename(this.file), ...this.sources[r.name], code: maskText(this.sources[r.name].code, secrets) });
+    const sourceOf = (r) => ({ file: basename(this.file), ...this.sources[r.name], code: maskText(this.sources[r.name].code, [...writtenForms(this.sources[r.name].code, secrets), ...secrets]) });
     const sources = Object.fromEntries(resources.filter((r) => this.sources[r.name] && r.mode !== 'data').map((r) => [`${r.type}.${r.name}`, sourceOf(r)]));
     return { name: this.name, plan, sources };
   }

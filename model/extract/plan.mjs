@@ -439,7 +439,10 @@ function withInstances(expr, toInstances, each) {
   if (expr == null || typeof expr !== 'object') return expr;
   const { resolvedBlocks, resolvedRefs, ...rest } = expr;
   const mapped = Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, k === 'references' || k === 'constant_value' ? v : withInstances(v, toInstances, each)]));
-  return resolvedBlocks ? { ...mapped, resolved: narrowInstances(toInstances(resolvedBlocks), resolvedRefs, each) } : mapped;
+  const result = resolvedBlocks ? { ...mapped, resolved: narrowInstances(toInstances(resolvedBlocks), resolvedRefs, each) } : mapped;
+  // 入口が名前の一致で選んだ参照は、キー名の一致と同じく推定の関係になる
+  if (expr.inferred) result.resolved?.forEach((address) => each.keyNamed.add(address));
+  return result;
 }
 
 /** "a.0.b" のようなパスで expressions を辿る（ネストしたブロックは配列になっている） */

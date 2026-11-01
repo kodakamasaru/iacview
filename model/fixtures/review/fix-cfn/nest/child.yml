@@ -1,0 +1,4 @@
+Parameters:
+  Pw: {Type: String, NoEcho: true}
+Resources:
+  F: {Type: AWS::Lambda::Function, Properties: {Role: arn:aws:iam::1:role/r, Runtime: nodejs20.x, Handler: a.b, Code: {S3Bucket: x, S3Key: y}, Environment: {Variables: {A: !Ref Pw}}}}

@@ -1,7 +1,8 @@
 // 入口（CloudFormation）: Properties を Terraform の属性の形にする、種類によらない規則。
 //   既定は PascalCase → snake_case、ネストはブロック（1 要素の配列）、Tags は map
 //   中間形の values / expressions / unknown / sensitive への分解もここで行う
-import { Expr, jsonOf, knownExpr, summarize } from './intrinsics.mjs';
+import { readFileSync } from 'node:fs';
+import { Expr, jsonOf, summarize } from './intrinsics.mjs';
 import { snake } from './types.mjs';
 
 export const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
@@ -19,7 +20,11 @@ const NUMERIC_ATTRS = new Set([
 ]);
 // Tags 以外の名前のタグ
 const TAG_PROPERTIES = new Set(['Tags', 'FileSystemTags', 'HostedZoneTags']);
-const SENSITIVE_ATTRS = new Set(['auth_token', 'master_password', 'master_user_password', 'password', 'secret_string']);
+// 伏せる属性。種類ごとの属性は AWS プロバイダのスキーマの sensitive（sensitive-attributes.json）。
+// 名前が Terraform と違う属性や Terraform に無い種類のために、語尾でも決める（真偽値の manage_master_user_password などは文字列でないので当たらない）
+const SENSITIVE_OF_TYPE = JSON.parse(readFileSync(new URL('./sensitive-attributes.json', import.meta.url), 'utf8'));
+const SENSITIVE_NAME = /(?:^|_)(?:password|passphrase|pre_?shared_key|private_key|host_key_body|secret_key|secret_access_key|client_secret|auth_key|api_key|api_key_value|secret_string|token_value|(?:wallet|app|api_key|shared)_secret|(?:auth|access|refresh|api|bearer|jwt|sas|hec|secret|o_?auth)_token)$/;
+const isSensitive = (type, attr) => SENSITIVE_OF_TYPE[type]?.includes(attr) || SENSITIVE_NAME.test(attr ?? '');
 
 const coerceScalar = (value, attr) => {
   if (value === 'true') return true;
@@ -29,7 +34,7 @@ const coerceScalar = (value, attr) => {
 
 /** 確定する値に関数を当てる。確定しなければそのまま */
 export function mapValue(tree, fn) {
-  if (tree instanceof Expr) return tree.known ? knownExpr(fn(tree.value), tree.refs, tree.secret) : tree;
+  if (tree instanceof Expr) return tree.known ? new Expr({ ...tree, value: fn(tree.value), text: undefined }) : tree;
   return tree === undefined ? undefined : fn(tree);
 }
 
@@ -72,45 +77,53 @@ export class Whole {
   }
 }
 
-const leaf = (value, refs) => (refs.length ? { references: refs } : { constant_value: value });
+/** 式の葉。Export の名前の部分一致で選んだ参照は、推定の印を付ける */
+function leaf(value, tree) {
+  const { refs, inferred } = summarize(tree);
+  return refs.length ? { references: refs, ...(inferred ? { inferred } : {}) } : { constant_value: value };
+}
 
 const scalarList = (list) => list.every((item) => !isObject(item));
 
-/** 木を { value, expression, unknown, sensitive } に分ける */
-function decompose(tree, attr) {
+/**
+ * 木を { value, expression, unknown, sensitive } に分ける
+ * @param {boolean} hidden 上の属性が伏せる属性で、木の全体を伏せる
+ */
+function decompose(tree, type, attr, hidden = false) {
+  const secret = hidden || isSensitive(type, attr);
   if (tree instanceof Whole) {
-    const inner = decompose(tree.tree, attr);
-    return { ...inner, expression: leaf(inner.value, summarize(tree.tree).refs) };
+    const inner = decompose(tree.tree, type, attr, hidden);
+    return { ...inner, expression: leaf(inner.value, tree.tree) };
   }
   if (tree instanceof Expr) {
-    const sensitive = (tree.secret || SENSITIVE_ATTRS.has(attr)) && tree.known ? true : undefined;
-    return tree.known ? { value: tree.value, expression: leaf(tree.value, tree.refs), sensitive } : { expression: leaf(undefined, tree.refs), unknown: true };
+    const sensitive = (tree.secret || secret) && tree.known ? true : undefined;
+    return tree.known ? { value: tree.value, expression: leaf(tree.value, tree), sensitive } : { expression: leaf(undefined, tree), unknown: true };
   }
   if (Array.isArray(tree)) {
-    const parts = tree.map((item) => decompose(item, attr));
+    const parts = tree.map((item) => decompose(item, type, attr, hidden));
     const value = parts.map((p) => p.value ?? null);
     const unknown = parts.length && parts.every((p) => p.unknown === true) ? true : parts.some((p) => p.unknown) ? parts.map((p) => p.unknown ?? false) : undefined;
     const sensitive = parts.some((p) => p.sensitive) ? parts.map((p) => p.sensitive ?? false) : undefined;
     return {
       ...(unknown === true ? {} : { value }),
-      expression: scalarList(tree) ? leaf(value, summarize(tree).refs) : parts.map((p) => p.expression),
+      expression: scalarList(tree) ? leaf(value, tree) : parts.map((p) => p.expression),
       unknown,
       sensitive,
     };
   }
   if (isObject(tree)) {
-    const entries = Object.entries(tree).map(([key, item]) => [key, decompose(item, key)]);
+    const entries = Object.entries(tree).map(([key, item]) => [key, decompose(item, type, key, secret)]);
     const pick = (field) => {
       const picked = entries.filter(([, p]) => p[field] !== undefined).map(([key, p]) => [key, p[field]]);
       return picked.length ? Object.fromEntries(picked) : undefined;
     };
     return { value: pick('value') ?? {}, expression: pick('expression') ?? {}, unknown: pick('unknown'), sensitive: pick('sensitive') };
   }
-  return { value: tree, expression: { constant_value: tree }, sensitive: SENSITIVE_ATTRS.has(attr) && typeof tree === 'string' ? true : undefined };
+  return { value: tree, expression: { constant_value: tree }, sensitive: secret && typeof tree === 'string' ? true : undefined };
 }
 
 /** Terraform の属性の木を、中間形のリソースにする */
 export function toResource({ type, name, attrs, providerKey }) {
-  const { value, expression, unknown, sensitive } = decompose(defined(attrs));
+  const { value, expression, unknown, sensitive } = decompose(defined(attrs), type);
   return { type, name, providerKey, values: value, expressions: expression, ...(unknown ? { unknown } : {}), ...(sensitive ? { sensitive } : {}) };
 }

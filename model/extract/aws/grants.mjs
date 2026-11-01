@@ -57,7 +57,8 @@ function scopeOfActions(actions) {
   return actions.some((a) => a.includes('*')) ? 'pattern' : 'listed';
 }
 
-function scopeOfTargets(target, patterned) {
+function scopeOfTargets(target, patterned, targetsUnread) {
+  if (targetsUnread) return 'unknown';
   if (target === 'any:*') return 'all';
   return patterned ? 'pattern' : 'listed';
 }
@@ -78,7 +79,7 @@ function managedDetail(name) {
 }
 
 /** 権限 1 件を、クラウドによらない grant の detail にする */
-export function grantDetail({ target, actions, patterned, managed }) {
+export function grantDetail({ target, actions, patterned, managed, targetsUnread }) {
   if (managed) return managedDetail(managed);
-  return { scope: { targets: scopeOfTargets(target, patterned), actions: scopeOfActions(actions) }, actions, services: [...new Set(actions.map(serviceOf))] };
+  return { scope: { targets: scopeOfTargets(target, patterned, targetsUnread), actions: scopeOfActions(actions) }, actions, services: [...new Set(actions.map(serviceOf))] };
 }

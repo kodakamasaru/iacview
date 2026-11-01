@@ -1,19 +1,23 @@
 // 入口（CloudFormation）: 組み込み関数を評価する。結果は値の木で、確定しない部分や参照を持つ部分が Expr になる。
 //   確定する値      : そのままの値（参照から来た値は Expr に参照を添える）
 //   確定しない値    : plan の unknown と同じ。Expr の known が false
+//   open           : 確定しないうえに、参照でも相手が決まらない値（既定値の無いパラメータ、決まらない Fn::If など）
+//   inferred       : 名前の部分一致で選んだ値。参照の関係は推定になる
 // 参照は生成された中間形のアドレス（<種類>.<論理 ID>.<属性>。別のスタックなら module.<名前>. が付く）で持つ。
 
 /** 文字列の中で、確定しない部分の印。ARN の照合で 1 文字に合うだけなので、名前にはほぼ合わない */
 export const UNKNOWN_TEXT = '?';
 
 export class Expr {
-  constructor({ value, known, refs = [], text, secret = false }) {
-    Object.assign(this, { value, known, refs, secret, text: text ?? (known ? String(value) : UNKNOWN_TEXT) });
+  constructor({ value, known, refs = [], text, secret = false, open = !known && refs.length === 0, inferred = false }) {
+    Object.assign(this, { value, known, refs, secret, open, inferred, text: text ?? (known ? String(value) : UNKNOWN_TEXT) });
   }
 }
 
 export const knownExpr = (value, refs = [], secret = false) => new Expr({ value, known: true, refs, secret });
 export const unknownExpr = (refs = [], text = UNKNOWN_TEXT, secret = false) => new Expr({ known: false, refs, text, secret });
+/** デプロイ先で決まるだけの値（リージョン、アカウント）。確定しないが、何にでもなるわけではない */
+export const deployedExpr = () => new Expr({ known: false, open: false });
 
 /** AWS::NoValue。属性や要素ごと消す */
 export const NO_VALUE = Symbol('NoValue');
@@ -22,11 +26,28 @@ const isObject = (v) => v != null && typeof v === 'object' && !(v instanceof Exp
 
 /** 木の全体の状態 */
 export function summarize(tree) {
-  if (tree instanceof Expr) return { known: tree.known, refs: tree.refs, secret: tree.secret };
-  if (!isObject(tree)) return { known: true, refs: [], secret: false };
+  if (tree instanceof Expr) return { known: tree.known, refs: tree.refs, secret: tree.secret, open: tree.open, inferred: tree.inferred };
+  if (!isObject(tree)) return { known: true, refs: [], secret: false, open: false, inferred: false };
   const parts = Object.values(tree).map(summarize);
-  return { known: parts.every((p) => p.known), refs: [...new Set(parts.flatMap((p) => p.refs))], secret: parts.some((p) => p.secret) };
+  return {
+    known: parts.every((p) => p.known),
+    refs: [...new Set(parts.flatMap((p) => p.refs))],
+    secret: parts.some((p) => p.secret),
+    open: parts.some((p) => p.open),
+    inferred: parts.some((p) => p.inferred),
+  };
 }
+
+/** 木の全体に伏せる印を付ける。リストの要素にも付く */
+export function secretly(tree) {
+  if (tree instanceof Expr) return new Expr({ ...tree, secret: true, text: tree.known ? tree.text : UNKNOWN_TEXT });
+  if (Array.isArray(tree)) return tree.map(secretly);
+  if (isObject(tree)) return Object.fromEntries(Object.entries(tree).map(([k, v]) => [k, secretly(v)]));
+  return typeof tree === 'symbol' ? tree : knownExpr(tree, [], true);
+}
+
+/** 木の状態を引き継いだ、確定しない値。伏せる値の断片は text に残さない */
+const unknownOf = ({ refs, secret, open, inferred }, text = UNKNOWN_TEXT) => new Expr({ known: false, refs, secret, open, inferred, text: secret ? UNKNOWN_TEXT : text });
 
 /** 木から Expr を取り除く。確定しない値は UNKNOWN_TEXT を含む文字列になる */
 export function plain(tree) {
@@ -38,24 +59,31 @@ export function plain(tree) {
 /** 木を JSON の文字列の式にする（jsonencode と同じ）。文字列はそのまま */
 export function jsonOf(tree) {
   if (typeof tree === 'string' || tree instanceof Expr) return tree;
-  const { known, refs, secret } = summarize(tree);
-  return known ? knownExpr(JSON.stringify(plain(tree)), refs, secret) : unknownExpr(refs, UNKNOWN_TEXT, secret);
+  const state = summarize(tree);
+  return state.known ? new Expr({ ...state, value: JSON.stringify(plain(tree)) }) : unknownOf(state);
 }
 
 /** 文字列のつなぎ合わせ */
 export function concat(parts) {
-  const { known, refs, secret } = summarize(parts);
+  const state = summarize(parts);
   const text = parts.map((p) => (p instanceof Expr ? p.text : String(p))).join('');
-  if (!known) return unknownExpr(refs, text, secret);
-  return refs.length || secret ? knownExpr(text, refs, secret) : text;
+  if (!state.known) return unknownOf(state, text);
+  return state.refs.length || state.secret || state.inferred ? new Expr({ ...state, value: text }) : text;
 }
 
+/** 確定した値から派生した値。参照と伏せる印を引き継ぐ */
+const derived = (from, value) => (from instanceof Expr ? new Expr({ ...from, value, text: undefined }) : value);
+
 function listItems(value) {
-  if (value instanceof Expr && value.known && Array.isArray(value.value)) return value.value;
+  if (value instanceof Expr && value.known && Array.isArray(value.value)) return value.value.map((item) => derived(value, item));
   return value;
 }
 
-const unknownFrom = (...trees) => unknownExpr(summarize(trees).refs);
+/** 読めない計算の結果 */
+function unknownFrom(...trees) {
+  const state = summarize(trees);
+  return unknownOf({ ...state, open: state.open || !state.refs.length });
+}
 
 function join([delimiter, list], stack) {
   const items = listItems(evaluate(list, stack));
@@ -76,17 +104,17 @@ function split([delimiter, source], stack) {
   const text = evaluate(source, stack);
   const value = text instanceof Expr ? text.value : text;
   if (typeof value !== 'string') return unknownFrom(text);
-  const refs = text instanceof Expr ? text.refs : [];
-  return value.split(delimiter).map((part) => (refs.length ? knownExpr(part, refs) : part));
+  return value.split(delimiter).map((part) => derived(text, part));
 }
 
 function findInMap([map, first, second, ...rest], stack) {
   const keys = [map, first, second].map((k) => evaluate(k, stack));
   if (keys.some((k) => k instanceof Expr && !k.known)) return unknownFrom(...keys);
   const [m, a, b] = keys.map((k) => (k instanceof Expr ? k.value : k));
-  const found = stack.mappings?.[m]?.[a]?.[b];
-  if (found !== undefined) return evaluate(found, stack);
-  return rest[0]?.DefaultValue !== undefined ? evaluate(rest[0].DefaultValue, stack) : unknownExpr();
+  const found = stack.mappings?.[m]?.[a]?.[b] ?? rest[0]?.DefaultValue;
+  if (found === undefined) return unknownExpr();
+  const value = evaluate(found, stack);
+  return summarize(keys).secret ? secretly(value) : value;
 }
 
 /** ${名前} と ${論理 ID.属性} を埋める。${!x} は ${x} という文字列 */
@@ -124,8 +152,10 @@ function importValue(name, stack) {
 function ifBranch([condition, whenTrue, whenFalse], stack) {
   const state = stack.condition(condition);
   if (state !== null) return evaluate(state ? whenTrue : whenFalse, stack);
-  // 条件が決まらなければ、どちらの参照もありうる
-  return unknownFrom(evaluate(whenTrue, stack), evaluate(whenFalse, stack));
+  // 条件が決まらなければ、どちらの参照もありうる。参照でない枝があれば、値は読めない
+  const branches = [evaluate(whenTrue, stack), evaluate(whenFalse, stack)];
+  const isReference = (branch) => branch instanceof Expr && branch.refs.length > 0 && !branch.open;
+  return unknownOf({ ...summarize(branches), open: !branches.every(isReference) });
 }
 
 const INTRINSICS = Object.freeze({
@@ -142,7 +172,8 @@ const INTRINSICS = Object.freeze({
   'Fn::ToJsonString': (value, stack) => jsonOf(evaluate(value, stack)),
   'Fn::Length': (value, stack) => {
     const items = listItems(evaluate(value, stack));
-    return Array.isArray(items) ? items.length : unknownFrom(items);
+    if (!Array.isArray(items)) return unknownFrom(items);
+    return summarize(items).secret ? knownExpr(items.length, [], true) : items.length;
   },
 });
 

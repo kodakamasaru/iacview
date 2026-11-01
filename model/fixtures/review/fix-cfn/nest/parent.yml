@@ -1,0 +1,2 @@
+Resources:
+  Ch: {Type: AWS::CloudFormation::Stack, Properties: {TemplateURL: ./child.yml, Parameters: {Pw: PassedLiteralSecret9}}}
