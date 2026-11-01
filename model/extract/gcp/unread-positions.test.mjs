@@ -29,6 +29,6 @@ test('gcp/deep/plan.json の位置を after_unknown に変えても、落ちず�
   const base = summaryOf(extractFacts(plan));
   const all = [...planPositions(plan, 'after_unknown', extractFacts)];
   const positions = process.env.UNREAD_ALL_POSITIONS ? all : representatives(all);
-  assert.ok(positions.length > 200);
+  assert.ok(positions.length > 400);
   assert.deepEqual(positions.flatMap(({ label, value, extract }) => weakened(base, extract()).filter((found) => !namedByValue(found, value)).map((found) => `${label}: ${found}`)), []);
 });
