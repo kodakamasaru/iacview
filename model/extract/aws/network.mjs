@@ -129,7 +129,7 @@ export function normalizeSgRules(index) {
 function inlineRules(index) {
   return resourcesOfType(index, 'aws_security_group').flatMap((sg) => {
     const entries = Array.isArray(sg.values.ingress) ? sg.values.ingress : [];
-    const referenced = refsOfType(sg.expressions.ingress, index, 'aws_security_group').filter((a) => a !== sg.address);
+    const referenced = allRefsOf(sg.expressions.ingress, index).filter((a) => index.get(a).type === 'aws_security_group' && a !== sg.address);
     return entries.map((entry, i) => {
       const usesSg = sg.unknown.ingress?.[i]?.security_groups === true || (entry.security_groups ?? []).length > 0;
       return {

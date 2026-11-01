@@ -3,8 +3,9 @@
 //   doc は JSON として読めたときの中身。読めなければ null（YAML などは text から読む）
 import { readFileSync } from 'node:fs';
 import { terraform } from './terraform.mjs';
+import { pulumi } from './pulumi/index.mjs';
 
-export const FRONTENDS = Object.freeze([terraform]);
+export const FRONTENDS = Object.freeze([terraform, pulumi]);
 
 function parseJson(text) {
   try {

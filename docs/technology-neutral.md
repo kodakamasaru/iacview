@@ -96,6 +96,31 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 複数のスタックは `mergeStacks` がモジュールとして 1 つにまとめる。スタックをまたぐ参照は、ID や ARN の文字列の一致で解決する。
 
+## 入口: Pulumi
+
+`extract/iac/pulumi/` が `pulumi stack export` と `pulumi preview --json`（`--show-sames` を推奨）を中間形にする。
+
+| Pulumi | 中間形 |
+|---|---|
+| `aws:s3/bucket:Bucket`（aws、gcp、azure） | `aws_s3_bucket`。モジュールごとの頭 + 種類名の規則と、例外の表 |
+| `vpcId`、`routes` | `vpc_id`、`route`。`camelCase` → `snake_case` と、例外の表（複数形、`name` → `function_name` など） |
+| オブジェクトの値 | 1 要素の配列（`MaxItems 1` のブロック）。`tags` などの map はキーを変えない |
+| `outputs`、`inputs` | 値は出力を優先し、入力で補う。式は入力から作る |
+| `propertyDependencies` | 属性ごとの参照。ネストの中の位置は値の ID や ARN で決める。`dependencies` は使わない |
+| 秘密の目印、`[secret]` | `(sensitive)`。平文は入れない |
+| 未確定の目印 | `after_unknown` |
+| カスタムリソースの親（コンポーネント、`pulumi:pulumi:Stack`） | ノードにしない。子だけを残す |
+| `pulumi:providers:*`、preview の `config` | `provider_config`。リージョンとアカウントを読む |
+| `get` で読んだリソース（`external`） | データソース |
+
+アドレスは `<種類>.<論理名>`。使えない文字は `_` に置き換え、表示には元の名前を使う。
+
+表（`extract/iac/pulumi/tables/`）は `scripts/pulumi-tables.mjs` が、プロバイダの `get-mapping`、`get-schema`、`bridge-metadata.json` から生成する（いずれも Apache-2.0）。pulumi-aws 7.52.1、pulumi-gcp 10.2.0、pulumi-azure 6.40.2。
+
+`model/fixtures/pulumi/` は実際の出力。`base` は `style/base` と同じ構成で、Terraform と同じ指摘と公開の状態になることをテストで固定している。適用前の preview は、ポリシーの値が未確定で読めるソースも無いので、ソースを読まない Terraform の plan と同じ結果になる。
+
+**未対応:** `aws-native:*`、`azure-native:*` は `translate.mjs` に変換が無く、未対応の件数として残る。invoke（`getPolicyDocument` など）は状態に残らないので、結果の値だけが読める。
+
 ## 種類の扱い
 
 | 区分 | 意味 | 置き場所 |
