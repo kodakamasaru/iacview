@@ -1,6 +1,6 @@
 import cytoscape from 'cytoscape';
 import elk from 'cytoscape-elk';
-import { projectView, visibleOwner, orderByOrigin, rangeOf, selectableOn } from './graph.js';
+import { projectView, visibleOwner, orderByOrigin, rangeOf, selectableOn, withinRange } from './graph.js';
 import { cyStyle, readTokens, legendSwatch, layerSwatch, diffSwatch } from './cyStyle.js';
 import { renderPanel } from './panel.js';
 import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, DEFAULT_LAYERS, CERTAINTY_LEGEND, DIFF_LEGEND } from './views.js';
@@ -19,6 +19,8 @@ const SWITCH_FADE_MS = 160;
 const FOCUS_ZOOM = 1;
 // 寄せるときの倍率の上限。小さい枠を開いても、これ以上は大きくしない（アイコンと文字がちょうど読める大きさ）
 const READABLE_ZOOM = 1;
+// 処理フローの範囲を出すときの下限（文字が読める大きさ）
+const RANGE_MIN_ZOOM = 0.7;
 // 拡大・縮小ボタン（とキー）1回で変える倍率
 const ZOOM_STEP = 1.4;
 const ZOOM_MS = 180;
@@ -85,6 +87,7 @@ function writeHash(state) {
 let state = {
   ...parseHash(),
   collapsed: Object.fromEntries(VIEW_NAMES.map((v) => [v, new Set()])),
+  flowRoots: [],
 };
 
 // ---------- DOM ----------
@@ -151,9 +154,14 @@ const actions = {
   // 視点は変えない。図に出ていないものは、持ち主を選んだまま詳細だけ開く
   openResource: (address) => setState({ selection: model.nodes.some((n) => n.id === address) ? { type: 'node', id: address } : { type: 'resource', address } }),
   selectEdge: (ids) => setState({ selection: { type: 'edge', ids } }),
-  clear: () => setState({ selection: null }),
+  clear: () => setState({ selection: null, flowRoots: [] }),
+  // 処理フローを、選んだノードの上流と下流だけにする。自分で押したときだけ図を組み替える
+  toggleRange: () => {
+    if (state.flowRoots.length === 0) viewportBeforeRange = { zoom: cy.zoom(), pan: { ...cy.pan() } };
+    setState({ flowRoots: state.flowRoots.length ? [] : selectableOn(model, 'flow', state.selection?.id ?? state.selection?.address) });
+  },
   toggleProblems: () => setState({ selection: state.selection?.type === 'problems' ? null : { type: 'problems' } }),
-  switchView: (view) => setState({ view, selection: ['node', 'resource', 'problems'].includes(state.selection?.type) ? state.selection : null }),
+  switchView: (view) => setState({ view, flowRoots: [], selection: ['node', 'resource', 'problems'].includes(state.selection?.type) ? state.selection : null }),
   // 枠の開閉。開いたときは、その枠を選んで中が見える大きさまで寄る（1 つのサービスだけ中を見る操作）
   toggleCollapse: (id) => {
     const current = state.collapsed[state.view];
@@ -234,7 +242,9 @@ function renderChrome() {
   const legendItem = (item) => h('li', {}, [legendSwatch(item.kind, tokens), item.text]);
   const byView = state.view === 'unified' ? layerToggles() : [];
   els.findingCount.replaceChildren(...findingCount());
-  els.legend.replaceChildren(...diffLegend(), ...byView, ...CERTAINTY_LEGEND.map(legendItem));
+  const unread = model.meta?.unreadModules ?? [];
+  const unreadItem = unread.length ? [h('li', { class: 'legend-alert', title: unread.join('\n') }, `未読のモジュール ${unread.length} 件`)] : [];
+  els.legend.replaceChildren(...diffLegend(), ...byView, ...CERTAINTY_LEGEND.map(legendItem), ...unreadItem);
 }
 
 // ---------- 検索 ----------
@@ -319,13 +329,15 @@ function layerToggles() {
 // ---------- graph ----------
 
 function graphKey() {
-  return `${state.view}|${[...state.collapsed[state.view]].sort().join(',')}|${diffOn() ? 'diff' : ''}`;
+  return `${state.view}|${[...state.collapsed[state.view]].sort().join(',')}|${diffOn() ? 'diff' : ''}|${state.flowRoots.join()}`;
 }
 
 async function renderGraph() {
   const key = graphKey();
   if (key === renderedGraphKey) return;
   const viewChanged = renderedGraphKey?.split('|')[0] !== state.view;
+  const rangeChanged = renderedRange !== state.flowRoots.join();
+  renderedRange = state.flowRoots.join();
   renderedGraphKey = key;
   // 視点を変えたときだけ全体に合わせる（枠の開閉や差分の切り替えでは、見ている場所を保つ）
 
@@ -333,8 +345,7 @@ async function renderGraph() {
     els.canvas.classList.add('is-switching');
     await new Promise((r) => setTimeout(r, SWITCH_FADE_MS));
   }
-  const projected = projectView(model, state.view, state.collapsed[state.view], projectOptions());
-  const elements = state.view === 'flow' ? orderByOrigin(projected) : projected;
+  const elements = viewElements();
   renderedFocus = focusId();
   cy.batch(() => {
     cy.elements().remove();
@@ -348,17 +359,33 @@ async function renderGraph() {
   const done = layout.promiseOn('layoutstop');
   layout.run();
   await done;
-  if (viewChanged) fitTo(cy.elements(), { animate: false });
+  if (viewChanged || rangeChanged) fitTo(cy.elements(), { animate: false });
+  if (rangeChanged && state.flowRoots.length) readRange();
+  if (rangeChanged && state.flowRoots.length === 0 && viewportBeforeRange) cy.viewport(viewportBeforeRange);
   overlay.build();
   applySelection();
   els.canvas.classList.remove('is-switching');
+}
+
+/** 処理フローの範囲が長くて読めない倍率になるときは、全体を収めず、選んだノードを中心に読める倍率で出す */
+function readRange() {
+  if (cy.zoom() >= RANGE_MIN_ZOOM) return;
+  const root = cy.getElementById(state.flowRoots[0]);
+  cy.viewport({ zoom: RANGE_MIN_ZOOM, pan: centerViewport(root.position(), RANGE_MIN_ZOOM, viewport()) });
+}
+
+/** 今の視点の要素。処理フローは「範囲だけ表示」のとき、その上流と下流だけ */
+function viewElements() {
+  const projected = projectView(model, state.view, state.collapsed[state.view], projectOptions());
+  if (state.view !== 'flow') return projected;
+  return orderByOrigin(state.flowRoots.length ? withinRange(projected, rangeOf(model.views.flow.edges, state.flowRoots)) : projected);
 }
 
 /** 選ぶノードが変わったら、線だけ引き直す（配置はそのまま。選んだノードの往復の線は向きごとに分ける） */
 function refreshEdges() {
   if (renderedFocus === focusId()) return;
   renderedFocus = focusId();
-  const edges = projectView(model, state.view, state.collapsed[state.view], projectOptions()).filter((e) => e.group === 'edges');
+  const edges = viewElements().filter((e) => e.group === 'edges');
   cy.batch(() => {
     cy.edges().remove();
     cy.add(edges);
@@ -434,17 +461,7 @@ function applySelection() {
   cy.elements().not(keep).addClass('faded');
   target.addClass('selected');
   if (!isEdge) edges.addClass('neighbor');
-  if (focusRange(sel, focus)) return;
   keepVisible(target);
-}
-
-/** 処理フローでは、選んだノードの範囲に寄る。選択が変わったときだけ動かす */
-function focusRange(sel, focus) {
-  if (state.view !== 'flow' || sel.type === 'edge') return false;
-  const key = JSON.stringify([state.view, sel]);
-  if (key !== rangeKey) fitTo(focus);
-  rangeKey = key;
-  return true;
 }
 
 function initCy() {
@@ -489,7 +506,9 @@ function initCy() {
 // ---------- render ----------
 
 let panelTarget = null;
-let rangeKey = null;
+let renderedRange = '';
+// 「範囲だけ表示」を押す前の見え方。戻すときに使う
+let viewportBeforeRange = null;
 
 /** パネルを描き直す。同じ対象なら開いた見出しとスクロールを保ち、別の対象なら先頭から見せる */
 function renderDetail() {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { assumeNeighbors, connectionRows, connectionView, edgeSummary, edgesBetween, orderByOrigin, ownersOf, projectView, rangeOf, selectableOn, visibleOwner, viewsContaining } from './graph.js';
+import { assumeNeighbors, connectionRows, connectionView, edgeSummary, edgesBetween, orderByOrigin, ownersOf, projectView, rangeOf, selectableOn, withinRange, visibleOwner, viewsContaining } from './graph.js';
 
 const model = JSON.parse(readFileSync(new URL('../public/model.json', import.meta.url), 'utf8'));
 const ids = (els, group) => els.filter((e) => e.group === group).map((e) => e.data.id);
@@ -100,6 +100,17 @@ test('rangeOf は上流と下流だけをたどり、横の枝や別の塊には
   const { nodes, edges: lines } = rangeOf(edges, ['c']);
   assert.deepEqual(nodes.toSorted(), ['a', 'b', 'c', 'x']);
   assert.deepEqual(lines.toSorted(), ['a-b', 'b-c', 'x-b']);
+});
+
+test('withinRange は範囲の中のノードと線だけを残す', () => {
+  const els = [
+    { group: 'nodes', data: { id: 'a' } },
+    { group: 'nodes', data: { id: 'b' } },
+    { group: 'nodes', data: { id: 'c' } },
+    { group: 'edges', data: { id: 'x', edgeIds: ['1'] } },
+    { group: 'edges', data: { id: 'y', edgeIds: ['2'] } },
+  ];
+  assert.deepEqual(withinRange(els, { nodes: ['a', 'b'], edges: ['1'] }).map((e) => e.data.id), ['a', 'b', 'x']);
 });
 
 test('rangeOf は循環でも止まる', () => {

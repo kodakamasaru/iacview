@@ -280,6 +280,13 @@ export function orderByOrigin(elements) {
   return [...groups.flatMap((g) => g.group), ...elements.filter((e) => e.group === 'edges')];
 }
 
+/** 範囲の中のノードと線だけを残す */
+export function withinRange(elements, range) {
+  const nodes = new Set(range.nodes);
+  const edges = new Set(range.edges);
+  return elements.filter((e) => (e.group === 'nodes' ? nodes.has(e.data.id) : e.data.edgeIds.some((id) => edges.has(id))));
+}
+
 /** ノードが出てくる視点の一覧 */
 export function viewsContaining(model, id) {
   return Object.entries(model.views)

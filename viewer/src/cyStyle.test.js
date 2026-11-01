@@ -29,8 +29,8 @@ test('線種（実線/破線）は事実か推定かだけを表し、依存の�
   }
 });
 
-test('選択と差分のほかは、線の太さが 1 種類だけ', () => {
-  const rules = cyStyle(TOKENS, 'unified').filter((r) => r.selector.startsWith('edge') && !/neighbor|selected|diff-/.test(r.selector));
+test('差分のほかは、選択中も線の太さが 1 種類だけ', () => {
+  const rules = cyStyle(TOKENS, 'unified').filter((r) => r.selector.startsWith('edge') && !/diff-/.test(r.selector));
   assert.deepEqual([...new Set(rules.map((r) => r.style.width).filter(Boolean))], [1.3]);
 });
 

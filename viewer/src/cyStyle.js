@@ -96,7 +96,7 @@ function nodeStyles(t) {
   ];
 }
 
-// 線の太さは種類で変えない（種類は色、事実か推定かは線種で見分ける）。太くするのは選択と差分だけ
+// 線の太さは種類でも選択でも変えない（種類は色、事実か推定かは線種、選択は周りを薄くして見分ける）。太くするのは差分だけ
 const LINE_WIDTH = 1.3;
 
 function edgeStyles(t, viewName) {
@@ -139,8 +139,7 @@ function edgeStyles(t, viewName) {
 
     { selector: '.faded', style: { opacity: 0.14 } },
     { selector: 'node.selected', style: { 'underlay-color': accent, 'underlay-opacity': 0.14, 'underlay-padding': 6, 'underlay-shape': 'round-rectangle' } },
-    { selector: 'edge.neighbor, edge.selected', style: { 'line-color': accent, 'target-arrow-color': accent, 'source-arrow-color': accent, width: 2.6 } },
-    { selector: 'edge.selected', style: { width: 3.6 } },
+    { selector: 'edge.neighbor, edge.selected', style: { 'line-color': accent, 'target-arrow-color': accent, 'source-arrow-color': accent } },
   ];
 }
 
@@ -159,8 +158,7 @@ function layerStyles(t) {
     colored('data', { 'text-opacity': 0 }),
     colored('permission', { 'text-opacity': 0, 'text-rotation': 'autorotate' }),
     { selector: 'edge.neighbor, edge.selected', style: { 'text-opacity': 1 } },
-    // 選んだときもレイヤーの色のまま太くする（どのレイヤーの線か分かるように）
-    { selector: 'edge.neighbor', style: { width: 3 } },
+    // 選んだときもレイヤーの色のまま（どのレイヤーの線か分かるように）
     { selector: 'edge.layer-network.neighbor', style: { 'line-color': t.views.network, 'target-arrow-color': t.views.network, 'source-arrow-color': t.views.network } },
     { selector: 'edge.layer-data.neighbor', style: { 'line-color': t.views.data, 'target-arrow-color': t.views.data, 'source-arrow-color': t.views.data } },
     { selector: 'edge.layer-permission.neighbor', style: { 'line-color': t.views.permission, 'target-arrow-color': t.views.permission, 'source-arrow-color': t.views.permission } },

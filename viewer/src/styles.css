@@ -252,6 +252,7 @@ body.has-selection .canvas-foot { padding-right: calc(var(--panel-width) + var(-
 }
 .legend li { display: flex; align-items: center; gap: var(--space-2); }
 .legend svg { display: block; }
+.legend-alert { font-weight: 600; color: var(--ink); }
 .hint { margin: 0; font-size: var(--text-xs); color: var(--ink-faint); }
 kbd {
   display: inline-block; min-width: 1.4em; margin: 0 1px; padding: 0 4px;
@@ -277,9 +278,9 @@ kbd {
 .ov-name { font-size: 13px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
 .ov-summary { font-size: 10.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .ov-marks { position: absolute; left: 0; top: 0; display: flex; gap: 2px; pointer-events: none; }
-.ov-mark { padding: 1px 5px; border-radius: 9px; font-size: 11px; font-weight: 700; line-height: 16px; color: #fff; white-space: nowrap; box-shadow: 0 0 0 1.5px var(--surface, #fff); }
-.ov-mark-error { background: var(--finding-error); }
-.ov-mark-warning { background: var(--finding-warning); color: #1f1600; }
+.ov-mark { font-size: 11px; font-weight: 700; line-height: 14px; white-space: nowrap; text-shadow: 0 0 3px var(--surface, #fff), 0 0 3px var(--surface, #fff); }
+.ov-mark-error { color: var(--finding-error); }
+.ov-mark-warning { color: color-mix(in oklch, var(--finding-warning) 62%, black); }
 .ov-marks.is-faded { opacity: 0.25; }
 .finding-dock { position: absolute; left: var(--space-4, 16px); bottom: var(--space-4, 16px); z-index: 5; }
 .finding-count { display: inline-flex; gap: var(--space-2); padding: 4px 10px; border: 1px solid var(--ink-soft); border-radius: 12px; background: var(--paper, #fff); font: inherit; cursor: pointer; }
@@ -348,6 +349,13 @@ body.has-selection .panel { transform: translateX(0); }
 .chip::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .chip.inferred { border-style: dashed; }
 
+.range-toggle {
+  margin-top: var(--space-3); padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--accent); border-radius: var(--radius-sm); background: none;
+  color: var(--accent); font: inherit; font-size: var(--text-sm); font-weight: 500; cursor: pointer;
+}
+.range-toggle:hover { background: color-mix(in oklch, var(--accent) 12%, transparent); }
+.range-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .back-link {
   display: block; margin-bottom: var(--space-3); padding: 0; border: 0; background: none;
   color: var(--accent); font: inherit; font-size: var(--text-sm); font-weight: 500; cursor: pointer;

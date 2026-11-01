@@ -10,7 +10,7 @@ export const VIEWS = Object.freeze({
   flow: {
     key: '2',
     // 縦 = 線の順番（層を持たない）。つながっていない塊は別々に並べる
-    layout: { direction: 'DOWN', layerGap: 90, nodeGap: 48, elk: { 'elk.hierarchyHandling': 'INHERIT', 'elk.separateConnectedComponents': true, 'elk.layered.considerModelOrder.components': 'MODEL_ORDER', 'elk.spacing.componentComponent': 96, 'elk.aspectRatio': 1.6 } },
+    layout: { direction: 'DOWN', layerGap: 56, nodeGap: 48, elk: { 'elk.hierarchyHandling': 'INHERIT', 'elk.separateConnectedComponents': true, 'elk.layered.considerModelOrder.components': 'MODEL_ORDER', 'elk.spacing.componentComponent': 96, 'elk.aspectRatio': 1.6 } },
     ja: '処理フロー',
     kinds: { flow: '依存' },
   },

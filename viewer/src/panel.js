@@ -144,6 +144,12 @@ function heading(node) {
   ]);
 }
 
+/** 処理フローの図を、このノードの上流と下流だけにする切り替え */
+function rangeToggle(model, state, actions, id) {
+  if (state.view !== 'flow' || !model.views.flow.nodes.includes(id)) return null;
+  return h('button', { type: 'button', class: 'range-toggle', onClick: actions.toggleRange }, state.flowRoots.length ? '全体を表示' : '範囲だけ表示');
+}
+
 function subnetTable(node) {
   if (!node.attrs?.subnets) return null;
   return section(
@@ -166,6 +172,7 @@ function nodeDetail(model, state, actions, id) {
     h('p', { class: 'address' }, [node.fullName && node.fullName !== node.name ? `${node.fullName} · ` : '', node.address ?? node.id]),
     findingList(model, state, actions, id),
     diffSection(model, state, [node]),
+    rangeToggle(model, state, actions, id),
     settingsList(model, node),
     subnetTable(node),
     connectionList(model, state, actions, node),
