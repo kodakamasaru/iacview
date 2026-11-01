@@ -172,6 +172,12 @@ test('手書き: 別のスタックの NIC は読めず unknown になる', () =
   assert.equal(evaluate(f)[0].severity, 'unevaluated');
 });
 
+test('手書き: サブネットを読めない VM は、NIC の NSG が開いていても unknown になる', () => {
+  const external = { type: 'azurerm_network_interface', name: 'a', values: inRg({ name: 'a' }), expressions: { ip_configuration: [{ public_ip_address_id: reference('azurerm_public_ip.a.id') }] } };
+  const f = manual([pip, external, vm('a', 'a'), nsg('nic', [rule()]), nicNsg('nic')]);
+  assert.equal(resource(VM, f).exposure, 'unknown');
+});
+
 test('手書き: 範囲の書き方で解決先が決まる', () => {
   const identity = { type: 'azurerm_user_assigned_identity', name: 'a', values: inRg({ name: 'id' }) };
   const storage = { type: 'azurerm_storage_account', name: 'a', values: inRg({ name: 'sa' }) };

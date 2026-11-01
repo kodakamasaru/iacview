@@ -79,6 +79,30 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 **図で合っていないところ:** GCP の VPC はリージョンをまたぐが、Region の枠の中に描かれる。バケットのマルチリージョンも同じ。
 
+## Azure での確認
+
+`extract/azure/` と `derive/azure/` を製品に入れた。`model/fixtures/azure/` に実際の terraform plan（`main.tf`、azurerm 5.12）を置き、評価器と表示器の共通部分を変えずに 7 件を正しく指摘し、図が描けた（`extract/azure/azure.test.mjs`）。実際の Azure には接続していない。トークンは `fake-msi.mjs` が返し、外への HTTPS を塞いで plan を取る。
+
+| 正本 | AWS | Azure（plan で確認） | 結果 |
+|---|---|---|---|
+| `role: network`、`subnet`、`in-vpc`、`in-subnet` | VPC、サブネット | `azurerm_virtual_network`、`azurerm_subnet`。VM は NIC を経由する | そのまま使える |
+| `role: identity`、`runs-as` | IAM ロール | ユーザー割り当て ID と `identity` ブロック。システム割り当て ID はリソースとして書かれないので、本体ごとに実体を足す（`<本体>.identity`） | そのまま使える |
+| `grant` | ロールに付けたポリシー、管理ポリシー | `azurerm_role_assignment`。`scope` をリソースに解決する。サブスクリプションと管理グループは `preset:`、リソースグループは中のリソースに広げて `pattern`、読めない範囲は `unknown` | そのまま使える |
+| `grant.detail.scope` | `AdministratorAccess` だけ `all` | `Owner` と `Contributor` は `all`、ほかの組み込みロールは `unknown`。独自ロールは `permissions` の操作から決める | そのまま使える |
+| `in-firewall`、`firewall-allow` | SG | NSG と ASG。NIC とサブネットの両方の関連付けを読む。`Internet`・`*`・`0.0.0.0/0` は同じ CIDR にそろえ、優先度の高い拒否に覆われた許可は出さない | 使える。拒否は事実にせず、抽出器で解決する |
+| `exposure`、`internet-access` | 経路 + SG + アドレス | 公開 IP + NIC とサブネットの NSG。PaaS は `public_network_access`、既定の拒否、データベースのファイアウォール規則。NSG が無ければ全ポートが通る | そのまま使える |
+| `route-table`、`route` | サブネットごとの表 | 既定の経路は plan に現れない | 使わない。無ければ `Subnet` と表示する |
+| `role: internet-gateway` | IGW | リソースが無い | 使わない。線は `Internet` から直接引く |
+
+**種類の扱い:** `model/fixtures/coverage/azure.txt` の 263 種類は、ノード・部品に加えて、どの版のプロバイダにも無い 12 種類を `EXCLUDED` に理由付きで置く（確かめた版は azurerm 2.99 / 3.117 / 4.70 / 5.12）。リソースグループは部品で、枠にしない。権限の範囲を解決するときだけ読む。
+
+**未対応:**
+
+- `azurerm_virtual_network` の中に書いたインラインの `subnet` は枠にならない。NIC からは VNet までしか読めず、VM の `exposure` は `unknown` になる
+- ロードバランサーの NAT 規則と、Azure Firewall の DNAT は `internet-access` にしない
+- Key Vault のアクセスポリシーは `grant` にしない
+- ユーザー定義ルートは読まない
+
 ## 抽出器の置き場所
 
 | 場所 | 持つもの |

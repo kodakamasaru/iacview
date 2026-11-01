@@ -82,7 +82,9 @@ function firewallOf(r, index, nsg) {
   if (opens.some((rules) => !rules.length)) return { open: false, ports: [], rules: [] };
   const [nearest, ...rest] = opens.map((rules) => rules.flatMap((rule) => rule.ports));
   const ports = nearest.filter((port) => rest.every((others) => others.some((other) => overlaps(port, other))));
-  return { open: ports.length > 0, ports: [...new Map(ports.map((p) => [JSON.stringify(p), p])).values()], rules: opens.flat() };
+  // サブネットが読めなければ、そちらの NSG も読めない
+  const open = ports.length > 0 && !subnetsOf(r, index).length ? null : ports.length > 0;
+  return { open, ports: [...new Map(ports.map((p) => [JSON.stringify(p), p])).values()], rules: opens.flat() };
 }
 
 function networkAccess(r, index, nsg, address) {
