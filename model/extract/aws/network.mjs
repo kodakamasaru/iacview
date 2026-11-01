@@ -1,6 +1,6 @@
 // 抽出（NW）: plan から「どこに置かれ、どの SG を持ち、どんなルールと経路があるか」を事実として読む。
 // 図のどこに描くか（サブネット層・IGW を入口にするか など）は derive/network.mjs が決める。
-import { refsOf, refsOfType, constOf, resourcesOfType, allRefsOf, valueAt } from '../plan.mjs';
+import { refsOf, refsOfType, constOf, resourcesOfType, allRefsOf, exprAt, valueAt } from '../plan.mjs';
 import { CATALOG, isGenericNode } from './catalog.mjs';
 
 function placementOf(resource) {
@@ -58,6 +58,28 @@ export function securityGroupsOf(resource, index) {
   return [...new Set([...direct, ...viaAttachments])].filter((a) => index.get(a).type === 'aws_security_group');
 }
 
+/**
+ * 書かれた値のうち、plan の中のリソースに解決できないものがあるか。
+ * 文字列は ID か名前が一致しなければ plan の外。未確定の値は、解決できた参照の数を超えた分が plan の外
+ */
+function leavesPlan(index, { value, unknown, refs }) {
+  const known = new Set(refs.flatMap((a) => [index.get(a).values.id, index.get(a).values.name]));
+  const outside = [value].flat().filter((v) => typeof v === 'string' && v !== '' && !known.has(v));
+  return outside.length > 0 || [unknown].flat().filter((u) => u === true).length > refs.length;
+}
+
+/** 配置の属性が plan の外を指しているか。書かれていない属性は見ない（plan では未確定になるだけ） */
+function placedOutside(resource, paths = [], index, type) {
+  return paths.some((path) => {
+    if (exprAt(resource.expressions, path) === undefined) return false;
+    return leavesPlan(index, { value: exprAt(resource.values, path), unknown: exprAt(resource.unknown, path), refs: refsUnder(resource.expressions, path, index, type) });
+  });
+}
+
+// 読み方を個別に持たない種類は、どの属性が配置か分からないので見ない
+export const hasSubnetOutside = (resource, index) => placedOutside(resource, CATALOG[resource.type]?.placement?.subnets, index, 'aws_subnet');
+export const hasSgOutside = (resource, index) => placedOutside(resource, CATALOG[resource.type]?.placement?.sgs, index, 'aws_security_group');
+
 /** IGW へのルートを持つルートテーブルに関連付いたサブネット = パブリックサブネット */
 /**
  * サブネットが使うルートテーブル。
@@ -71,12 +93,14 @@ export function subnetTables(index) {
     resourcesOfType(index, 'aws_route_table')
       .flatMap((rt) => refsOfType(rt.expressions.default_route_table_id, index, 'aws_vpc').map((vpc) => [vpc, rt.address])),
   );
-  const explicit = resourcesOfType(index, 'aws_route_table_association').flatMap((assoc) => {
+  const associations = resourcesOfType(index, 'aws_route_table_association');
+  const explicit = associations.flatMap((assoc) => {
     const table = refsOfType(assoc.expressions.route_table_id, index, 'aws_route_table')[0]
       ?? defaultTableOf.get(refsOfType(assoc.expressions.route_table_id, index, 'aws_vpc')[0]);
     return table ? refsOfType(assoc.expressions.subnet_id, index, 'aws_subnet').map((subnet) => [subnet, { table, via: assoc.address }]) : [];
   });
-  const associated = new Set(explicit.map(([subnet]) => subnet));
+  // 関連付けの先が plan の外でも、メインルートテーブルは使わない
+  const associated = new Set(associations.flatMap((assoc) => refsOfType(assoc.expressions.subnet_id, index, 'aws_subnet')));
   const implicit = resourcesOfType(index, 'aws_subnet')
     .filter((sn) => !associated.has(sn.address))
     .flatMap((sn) => {
@@ -98,47 +122,73 @@ function usesSgSource(rule, attr) {
   return rule.unknown?.[attr] === true || typeof rule.values[attr] === 'string';
 }
 
-/** SG ルールを { key, target SG, source SG | cidr, ポート } の形にそろえる（key はルールごとに一意） */
+const isUnknown = (flag) => [flag].flat().includes(true);
+
+/** 属性の CIDR の一覧。configuration の定数を優先する */
+function cidrsAt(rule, attr) {
+  return [constOf(rule.expressions[attr]) ?? rule.values[attr]].flat().filter((c) => typeof c === 'string');
+}
+
+/** 許可した送信元を読めないか。CIDR が未確定か、中身を plan から読まないプレフィックスリスト */
+function unreadSource(values, unknown, cidrAttrs, prefixAttr) {
+  return unknown === true || [...cidrAttrs, prefixAttr].some((attr) => isUnknown(unknown?.[attr])) || [values?.[prefixAttr]].flat().some(Boolean);
+}
+
+/**
+ * SG ルールを { key, target SG, source SG | cidr, ポート, unread } の形にそろえる（key はルールごとに一意）。
+ * unread は、読めない送信元があるルール。cidrs に無くても全開放かもしれない
+ */
 export function normalizeSgRules(index) {
   const ingressRules = resourcesOfType(index, 'aws_vpc_security_group_ingress_rule').map((r) => ({
     address: r.address,
     target: refsOfType(r.expressions.security_group_id, index, 'aws_security_group')[0],
     sourceSgs: usesSgSource(r, 'referenced_security_group_id') ? refsOfType(r.expressions.referenced_security_group_id, index, 'aws_security_group') : [],
     // for_each の each.value で書かれていると configuration に定数が無いので、plan の値を読む
-    cidrs: [constOf(r.expressions.cidr_ipv4) ?? r.values.cidr_ipv4].filter((c) => typeof c === 'string'),
+    cidrs: [...cidrsAt(r, 'cidr_ipv4'), ...cidrsAt(r, 'cidr_ipv6')],
     key: r.address,
     ports: portsOf(r.values.ip_protocol, r.values.from_port, r.values.to_port),
+    unread: unreadSource(r.values, r.unknown, ['cidr_ipv4', 'cidr_ipv6'], 'prefix_list_id'),
   }));
   const legacyRules = resourcesOfType(index, 'aws_security_group_rule')
-    .filter((r) => r.values.type === 'ingress')
+    .filter((r) => r.values.type !== 'egress')
     .map((r) => ({
       address: r.address,
       target: refsOfType(r.expressions.security_group_id, index, 'aws_security_group')[0],
       sourceSgs: usesSgSource(r, 'source_security_group_id') ? refsOfType(r.expressions.source_security_group_id, index, 'aws_security_group') : [],
-      cidrs: constOf(r.expressions.cidr_blocks) ?? (Array.isArray(r.values.cidr_blocks) ? r.values.cidr_blocks : []),
+      cidrs: [...cidrsAt(r, 'cidr_blocks'), ...cidrsAt(r, 'ipv6_cidr_blocks')],
       key: r.address,
       ports: portsOf(r.values.protocol, r.values.from_port, r.values.to_port),
+      unread: unreadSource(r.values, r.unknown, ['cidr_blocks', 'ipv6_cidr_blocks'], 'prefix_list_ids'),
     }));
   return [...ingressRules, ...legacyRules, ...inlineRules(index)].filter((r) => r.target);
+}
+
+/** 許可を読み切れない SG。読めないルールを持つか、plan の外にあってルールが無いデータソース */
+export function unreadSgs(index) {
+  const fromRules = normalizeSgRules(index).filter((rule) => rule.unread).map((rule) => rule.target);
+  return new Set([...fromRules, ...resourcesOfType(index, 'aws_security_group', 'data').map((sg) => sg.address)]);
 }
 
 /**
  * aws_security_group の中に書く ingress ブロック。plan の値に1件ずつ入るが、参照する SG の ID は unknown なので、
  * 「SG を参照しているエントリ」には ingress 全体が参照している SG を当てる。
+ * ingress を書いていないときも plan では未確定になるので、書いたものが丸ごと未確定のときだけ読めないルールにする
  */
 function inlineRules(index) {
   return resourcesOfType(index, 'aws_security_group').flatMap((sg) => {
+    if (sg.unknown.ingress === true && sg.expressions.ingress !== undefined) return [{ address: sg.address, target: sg.address, sourceSgs: [], cidrs: [], key: `${sg.address}#unread`, ports: portsOf(), unread: true }];
     const entries = Array.isArray(sg.values.ingress) ? sg.values.ingress : [];
     const referenced = allRefsOf(sg.expressions.ingress, index).filter((a) => index.get(a).type === 'aws_security_group' && a !== sg.address);
     return entries.map((entry, i) => {
-      const usesSg = sg.unknown.ingress?.[i]?.security_groups === true || (entry.security_groups ?? []).length > 0;
+      const usesSg = sg.unknown.ingress?.[i]?.security_groups === true || (entry?.security_groups ?? []).length > 0;
       return {
         address: sg.address,
         target: sg.address,
         sourceSgs: usesSg ? referenced : [],
-        cidrs: (entry.cidr_blocks ?? []).filter((c) => typeof c === 'string'),
+        cidrs: [...(entry?.cidr_blocks ?? []), ...(entry?.ipv6_cidr_blocks ?? [])].filter((c) => typeof c === 'string'),
         key: `${sg.address}#${i}`,
-        ports: portsOf(entry.protocol, entry.from_port, entry.to_port),
+        ports: portsOf(entry?.protocol, entry?.from_port, entry?.to_port),
+        unread: unreadSource(entry, sg.unknown.ingress?.[i], ['cidr_blocks', 'ipv6_cidr_blocks'], 'prefix_list_ids'),
       };
     });
   });
@@ -172,4 +222,27 @@ export function routesOf(rt, index) {
       via: r.address,
     }));
   return [...inline, ...standalone].filter((route) => route.targets.length);
+}
+
+const external = (gateway) => (gateway === 'local' ? undefined : gateway);
+
+/** ルートの gateway_id が plan の外を指しているか。route ブロックと、独立した aws_route のどちらも見る */
+function gatewayOutside(rt, index) {
+  const expr = rt.expressions.route;
+  const rows = [expr].flat().filter((row) => row?.gateway_id !== undefined);
+  const inBlocks = rows.some(({ gateway_id: gateway }) => leavesPlan(index, { value: external(constOf(gateway)), unknown: constOf(gateway) === undefined, refs: refsOf(gateway, index) }));
+  const inValues = leavesPlan(index, {
+    value: (rt.values.route ?? []).map((r) => external(r.gateway_id)),
+    unknown: expr === undefined || Array.isArray(expr) ? false : rt.unknown.route,
+    refs: allRefsOf(expr, index),
+  });
+  const standalone = resourcesOfType(index, 'aws_route')
+    .filter((r) => refsOf(r.expressions.route_table_id, index).includes(rt.address) && r.expressions.gateway_id !== undefined)
+    .some((r) => leavesPlan(index, { value: r.values.gateway_id, unknown: r.unknown.gateway_id, refs: refsOf(r.expressions.gateway_id, index) }));
+  return inBlocks || inValues || standalone;
+}
+
+/** ゲートウェイの経路が plan の外を指しているルートテーブル。そこが IGW かどうかは読めない */
+export function unreadRouteTables(index) {
+  return new Set(resourcesOfType(index, 'aws_route_table').filter((rt) => gatewayOutside(rt, index)).map((rt) => rt.address));
 }

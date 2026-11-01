@@ -5,7 +5,7 @@
 //   defaults : 書かなかったときに AWS が決める値。Terraform の plan には値として現れるので、同じ値を入れる
 //   インラインで書くもの（S3 の公開ブロック、ロールのポリシーなど）は、文脈の emit で別のリソースにする
 import { arr, defined, isObject, mapValue, toAttrs, toBlocks, Whole } from './attributes.mjs';
-import { concat, Expr, jsonOf, plain } from './intrinsics.mjs';
+import { concat, Expr, jsonOf, plain, unknownExpr } from './intrinsics.mjs';
 import { snake } from './types.mjs';
 
 const lowerFirst = (key) => `${key[0].toLowerCase()}${key.slice(1)}`;
@@ -33,6 +33,12 @@ function firewallRule(rule) {
     description: rule.Description,
   });
   return Object.fromEntries(Object.entries(blocks).map(([k, v]) => [k, ['from_port', 'to_port'].includes(k) ? mapValue(v, Number) : v]));
+}
+
+/** ルールの列。読めない式（!If など）は、列ごとでも要素ごとでも未確定のまま残す */
+function firewallRules(list) {
+  if (list instanceof Expr) return list;
+  return arr(list).map((rule) => (rule instanceof Expr ? rule : firewallRule(rule)));
 }
 
 function instanceShape(p) {
@@ -352,6 +358,9 @@ const DB_INSTANCE_NAMES = Object.freeze({
 });
 const DB_CLUSTER_NAMES = Object.freeze({ MasterUserPassword: 'master_password', DBClusterIdentifier: 'cluster_identifier', EnableIAMDatabaseAuthentication: 'iam_database_authentication_enabled', EnableCloudwatchLogsExports: 'enabled_cloudwatch_logs_exports' });
 
+// 書かなければ VPC の構成で AWS が決める。Terraform の plan で未確定の値と同じ形にする
+const AWS_DECIDES_ACCESS = Object.freeze({ publicly_accessible: unknownExpr() });
+
 const ELASTICACHE_SUBNET = Object.freeze({ CacheSubnetGroupName: 'subnet_group_name' });
 
 export const RESOURCES = Object.freeze({
@@ -361,7 +370,7 @@ export const RESOURCES = Object.freeze({
   'AWS::EC2::SecurityGroup': {
     rename: { GroupName: 'name', GroupDescription: 'description' },
     omit: ['SecurityGroupIngress', 'SecurityGroupEgress'],
-    shape: (p) => ({ ingress: new Whole(arr(p.SecurityGroupIngress).map(firewallRule)), egress: new Whole(arr(p.SecurityGroupEgress).map(firewallRule)) }),
+    shape: (p) => ({ ingress: new Whole(firewallRules(p.SecurityGroupIngress)), egress: new Whole(firewallRules(p.SecurityGroupEgress)) }),
   },
   'AWS::EC2::SecurityGroupIngress': { rename: { GroupId: 'security_group_id', CidrIp: 'cidr_ipv4', CidrIpv6: 'cidr_ipv6', SourceSecurityGroupId: 'referenced_security_group_id', SourcePrefixListId: 'prefix_list_id' } },
   'AWS::EC2::SecurityGroupEgress': { rename: { GroupId: 'security_group_id', CidrIp: 'cidr_ipv4', CidrIpv6: 'cidr_ipv6', DestinationSecurityGroupId: 'referenced_security_group_id', DestinationPrefixListId: 'prefix_list_id' } },
@@ -426,7 +435,8 @@ export const RESOURCES = Object.freeze({
   'AWS::Athena::WorkGroup': { rename: { WorkGroupConfiguration: 'configuration' } },
 
   // データ
-  'AWS::RDS::DBInstance': { rename: DB_INSTANCE_NAMES },
+  'AWS::RDS::DBInstance': { rename: DB_INSTANCE_NAMES, defaults: AWS_DECIDES_ACCESS },
+  'AWS::DMS::ReplicationInstance': { rename: { ReplicationSubnetGroupIdentifier: 'replication_subnet_group_id' }, defaults: AWS_DECIDES_ACCESS },
   'AWS::RDS::DBCluster': { rename: DB_CLUSTER_NAMES },
   'AWS::DocDB::DBCluster': { rename: DB_CLUSTER_NAMES },
   'AWS::DocDB::DBInstance': { rename: DB_INSTANCE_NAMES },
