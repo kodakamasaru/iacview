@@ -30,9 +30,13 @@ function value(v, indent) {
   return `{\n${attributes(v, inner).join('\n')}\n${indent}}`;
 }
 
-/** dynamic は、dynamic "名前" { ... } のブロックにする（ソースの読み取りが見ている形） */
+const list = (v) => [v].flat();
+
+/** dynamic は、dynamic "名前" { ... } のブロックにする（ソースの読み取りが見ている形）。オブジェクトでも配列でも書ける */
 const dynamicBlocks = (dynamic, indent) =>
-  Object.entries(dynamic).flatMap(([name, body]) => [`${indent}dynamic "${name}" {`, ...attributes(body, `${indent}  `), `${indent}}`]);
+  list(dynamic).flatMap((named) =>
+    Object.entries(named).flatMap(([name, bodies]) => list(bodies).flatMap((body) => [`${indent}dynamic "${name}" {`, ...attributes(body, `${indent}  `), `${indent}}`])),
+  );
 
 function attributes(body, indent) {
   return Object.entries(body)
@@ -43,7 +47,6 @@ function attributes(body, indent) {
     });
 }
 
-const list = (v) => [v].flat();
 const block = (header, body) => [`${header} {`, ...attributes(body, '  '), '}'].join('\n');
 
 function labeledBlocks(kind, section) {

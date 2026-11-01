@@ -493,6 +493,8 @@ const EXACT = Object.freeze({
 
 /** 関数の版。別の実体ではなく、参照は関数を指す */
 export const LAMBDA_VERSION = 'AWS::Lambda::Version';
+/** 関数のエイリアス。種類は Terraform と同じく残し、参照は関数を指す */
+export const LAMBDA_ALIAS = 'AWS::Lambda::Alias';
 
 /** 実体を作らない種類。未読に数えない */
 const NOT_A_RESOURCE = new Set(['AWS::CDK::Metadata', 'AWS::CloudFormation::WaitConditionHandle', 'AWS::CloudFormation::WaitCondition', LAMBDA_VERSION]);

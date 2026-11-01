@@ -1,0 +1,14 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Resources:
+  Fn:
+    Type: AWS::Lambda::Function
+    Properties: {Runtime: python3.12, Handler: a.b, Role: "arn:aws:iam::123456789012:role/x", Code: {S3Bucket: b, S3Key: k}}
+  V1: {Type: AWS::Lambda::Version, Properties: {FunctionName: !Ref Fn}}
+  Al: {Type: AWS::Lambda::Alias, Properties: {FunctionName: !Ref Fn, FunctionVersion: !GetAtt V1.Version, Name: live}}
+  U: {Type: AWS::Lambda::Url, Properties: {AuthType: NONE, TargetFunctionArn: !Ref Al}}
+  P: {Type: AWS::Lambda::Permission, Properties: {Action: "lambda:InvokeFunctionUrl", FunctionName: !Ref Al, FunctionUrlAuthType: NONE, Principal: "*"}}
+  Fn2:
+    Type: AWS::Lambda::Function
+    Properties: {Runtime: python3.12, Handler: a.b, Role: "arn:aws:iam::123456789012:role/x", Code: {S3Bucket: b, S3Key: k}}
+  V2: {Type: AWS::Lambda::Version, Properties: {FunctionName: !Ref Fn2}}
+  U2: {Type: AWS::Lambda::Url, Properties: {AuthType: NONE, TargetFunctionArn: !GetAtt Fn2.Arn, Qualifier: live}}

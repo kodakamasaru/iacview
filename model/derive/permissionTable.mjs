@@ -1,5 +1,5 @@
 // 導出（権限の表）: 権限の線を「アクセス元 → 権限 → アクセス先 → 操作」の行にする。判定はしない。
-import { principalIconOf, principalName } from './display.mjs';
+import { principalOf } from './display.mjs';
 import { scopeNodeId } from './grants.mjs';
 
 const NO_GRANT = 'なし';
@@ -21,6 +21,12 @@ function operationLabels(e, relationOf) {
   return OPERATION_ORDER.filter((key) => operations.includes(key)).map((key) => OPERATION_LABEL[key]);
 }
 
+/** 信頼する相手。短い呼び方があればそれを使う */
+function trustee(name) {
+  const { kind, icon, short } = principalOf(name);
+  return { name: short ?? name, kind, icon };
+}
+
 /**
  * @param {{ edges: object[] }} view 権限の視点
  * @param {{ kindOf: (id: string) => string, relationOf: (id: string) => object | undefined, trustedBy: (role: string) => string[], serviceOf: (id: string) => string | undefined, baselineOf: (role: string) => string[] }} facts
@@ -31,7 +37,7 @@ function operationLabels(e, relationOf) {
 export function permissionTable(view, { kindOf, relationOf, trustedBy, serviceOf, baselineOf }) {
   const assumed = Map.groupBy(view.edges.filter((e) => e.kind === 'runs-as'), (e) => e.target);
   // 使うものが読めないロールは、信頼するサービスをアクセス元にする
-  const sourcesOf = (role) => assumed.get(role)?.map((e) => ({ id: e.source, kind: kindOf(e.source) })) ?? trustedBy(role).map((name) => ({ name: principalName(name), kind: 'サービス', icon: principalIconOf(name) }));
+  const sourcesOf = (role) => assumed.get(role)?.map((e) => ({ id: e.source, kind: kindOf(e.source) })) ?? trustedBy(role).map(trustee);
   const spelled = spelledOutGrants(view.edges);
   const isGrant = (e) => GRANT_KINDS.has(e.kind) && !(e.kind === 'preset' && e.via.some((id) => spelled.has(id)));
   const row = (e, role, sources) => ({ id: e.id, role, sources, target: e.target, targetKind: kindOf(e.target), operations: operationLabels(e, relationOf), serviceOperation: e.via.some((id) => relationOf(id)?.detail.access === 'service'), actions: e.actions, basis: e.basis });

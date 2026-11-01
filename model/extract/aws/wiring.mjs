@@ -81,11 +81,11 @@ function apiGatewayFlows(index) {
       .filter((t) => t !== api && index.get(t).type !== 'aws_iam_role')
       .map((t) => flow(api, t, `${integ.values.http_method ?? ''} ${integ.values.type ?? ''}`.trim(), [{ text: 'API の統合', address: integ.address }]));
   });
-  // HTTP API と、エンドポイントの種類が PRIVATE ではない REST API はインターネットから呼ばれる
+  // 既定のエンドポイントを切っていない HTTP API と、エンドポイントの種類が PRIVATE ではない REST API はインターネットから呼ばれる
   const publicApis = [
     ...resourcesOfType(index, 'aws_apigatewayv2_api'),
     ...resourcesOfType(index, 'aws_api_gateway_rest_api').filter((a) => !(a.values.endpoint_configuration?.[0]?.types ?? []).includes('PRIVATE')),
-  ];
+  ].filter((a) => a.values.disable_execute_api_endpoint !== true);
   const inbound = publicApis.map((api) => flow(INTERNET_ID, api.address, api.values.protocol_type ?? 'HTTPS', [{ text: 'API', address: api.address }]));
   return [...http, ...rest, ...inbound];
 }

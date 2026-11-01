@@ -1,0 +1,168 @@
+{
+ "AWSTemplateFormatVersion": "2010-09-09",
+ "Resources": {
+  "Fn": {
+   "Properties": {
+    "Code": {
+     "S3Bucket": "b",
+     "S3Key": "k"
+    },
+    "Handler": "a.b",
+    "Role": {
+     "Fn::GetAtt": [
+      "FnRole",
+      "Arn"
+     ]
+    },
+    "Runtime": "python3.12",
+    "Tags": [
+     {
+      "Key": "lambda:createdBy",
+      "Value": "SAM"
+     }
+    ]
+   },
+   "Type": "AWS::Lambda::Function"
+  },
+  "FnCPolicy": {
+   "Metadata": {
+    "aws:sam:connectors": {
+     "FnC": {
+      "Destination": {
+       "Type": "AWS::Serverless::SimpleTable"
+      },
+      "Source": {
+       "Type": "AWS::Serverless::Function"
+      }
+     }
+    }
+   },
+   "Properties": {
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:Query",
+        "dynamodb:Scan",
+        "dynamodb:BatchGetItem",
+        "dynamodb:ConditionCheckItem",
+        "dynamodb:PartiQLSelect"
+       ],
+       "Effect": "Allow",
+       "Resource": [
+        {
+         "Fn::GetAtt": [
+          "Tbl",
+          "Arn"
+         ]
+        },
+        {
+         "Fn::Sub": [
+          "${DestinationArn}/index/*",
+          {
+           "DestinationArn": {
+            "Fn::GetAtt": [
+             "Tbl",
+             "Arn"
+            ]
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "Action": [
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:BatchWriteItem",
+        "dynamodb:PartiQLDelete",
+        "dynamodb:PartiQLInsert",
+        "dynamodb:PartiQLUpdate"
+       ],
+       "Effect": "Allow",
+       "Resource": [
+        {
+         "Fn::GetAtt": [
+          "Tbl",
+          "Arn"
+         ]
+        },
+        {
+         "Fn::Sub": [
+          "${DestinationArn}/index/*",
+          {
+           "DestinationArn": {
+            "Fn::GetAtt": [
+             "Tbl",
+             "Arn"
+            ]
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "Roles": [
+     {
+      "Ref": "FnRole"
+     }
+    ]
+   },
+   "Type": "AWS::IAM::ManagedPolicy"
+  },
+  "FnRole": {
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "sts:AssumeRole"
+       ],
+       "Effect": "Allow",
+       "Principal": {
+        "Service": [
+         "lambda.amazonaws.com"
+        ]
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [
+     "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+    ],
+    "Tags": [
+     {
+      "Key": "lambda:createdBy",
+      "Value": "SAM"
+     }
+    ]
+   },
+   "Type": "AWS::IAM::Role"
+  },
+  "Tbl": {
+   "Properties": {
+    "AttributeDefinitions": [
+     {
+      "AttributeName": "id",
+      "AttributeType": "S"
+     }
+    ],
+    "BillingMode": "PAY_PER_REQUEST",
+    "KeySchema": [
+     {
+      "AttributeName": "id",
+      "KeyType": "HASH"
+     }
+    ]
+   },
+   "Type": "AWS::DynamoDB::Table"
+  }
+ }
+}

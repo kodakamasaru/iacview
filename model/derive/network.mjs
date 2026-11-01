@@ -2,11 +2,14 @@
 //   - 配置   : サブネットを Tier タグ（無ければ名前から AZ を落としたもの）で「サブネット層」にまとめ、リソースを入れる
 //   - 通信   : ファイアウォールの規則の「参照元ファイアウォール → 対象ファイアウォール」を、それぞれのファイアウォールを持つリソース同士の矢印にする
 //   - 経路   : ルートテーブルの route を「サブネット層 → インターネットの出入口 / NAT」の矢印にする
-import { INTERNET_ID, edge, mergeEdges } from '../common.mjs';
+import { INTERNET_ID, edge, mergeEdges, weakerBasis } from '../common.mjs';
 import { publicSubnets } from '../facts/subnets.mjs';
 
 // サブネットの名前の末尾の AZ（private_1a、public-c、app_az1 など）。同じ役割の AZ 違いを1つの層にまとめるのに使う
 const AZ_SUFFIX = /[_-](?:\d?[a-f]|az\d+)$/i;
+
+// どこからでも、を表す CIDR（IPv4 と IPv6）
+const EVERYWHERE = new Set(['0.0.0.0/0', '::/0']);
 
 function portLabel({ protocol, from, to }) {
   if (protocol === '-1' || protocol === 'all') return 'all';
@@ -14,6 +17,9 @@ function portLabel({ protocol, from, to }) {
 }
 
 const networkOf = (f, id) => f.out('in-network', id)[0]?.to;
+
+/** 関係をつないで作った線の確度。不確かな関係があれば、それに合わせる */
+const joinedBasis = (relations) => relations.map((r) => r.basis).reduce(weakerBasis, 'resolved');
 
 function subnetGroupId(subnet, f) {
   const net = networkOf(f, subnet.id) ?? 'no-network';
@@ -78,17 +84,17 @@ function firewallEdges(f, inView, entryOf, groups) {
     const evidence = allows[0].evidence.map((ev) => ({ text: `通信許可 ${portLabel(ports)}`, address: ev.address }));
     return membersOf(allows[0].to).flatMap((targetMember) => {
       const target = targetMember.from;
-      // 0.0.0.0/0 からの許可は、実際の経路どおりインターネットの出入口から入ってくる線にする
+      // どこからでもの許可は、実際の経路どおりインターネットの出入口から入ってくる線にする
       const internet = entryOf(target) ?? INTERNET_ID;
       const sources = allows.flatMap((allow) => {
-        const via = [allow.id, targetMember.id];
-        if (allow.detail.cidr === undefined) return membersOf(allow.from).map((m) => ({ source: m.from, via: [...via, m.id] }));
+        const via = [allow, targetMember];
+        if (allow.detail.cidr === undefined) return membersOf(allow.from).map((m) => ({ source: m.from, via: [...via, m] }));
         const cidr = allow.detail.cidr;
-        return (cidr === '0.0.0.0/0' ? [internet] : cidrSources(cidr, groups, f)).map((source) => ({ source, via }));
+        return (EVERYWHERE.has(cidr) ? [internet] : cidrSources(cidr, groups, f)).map((source) => ({ source, via }));
       });
       return sources
         .filter(({ source }) => source !== target)
-        .map(({ source, via }) => edge({ source, target, kind: 'firewall', labels: [portLabel(ports)], basis: 'resolved', via, evidence }));
+        .map(({ source, via }) => edge({ source, target, kind: 'firewall', labels: [portLabel(ports)], basis: joinedBasis(via), via: via.map((r) => r.id), evidence }));
     });
   });
 }
@@ -112,7 +118,7 @@ function routeEdges(f, groupOfSubnet, groupById) {
           target: route.to,
           kind: 'route',
           labels: [cidr ?? 'route'],
-          basis: 'resolved',
+          basis: joinedBasis([assoc, route]),
           via: [assoc.id, route.id],
           evidence: [
             { text: `ルート ${cidr}`, address: via },
@@ -176,11 +182,11 @@ export function buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId) {
   const endpoints = edges.flatMap((e) => [e.source, e.target]);
   const extraNodes = endpoints.filter((id) => !inView.has(id));
 
-  // 経路の事実が無ければ public かどうかを言えないので、ただのサブネットにする
-  const routed = f.relations('route-table').length > 0;
+  // 経路の事実が無いネットワークは public かどうかを言えないので、ただのサブネットにする
+  const routed = new Set(f.relations('route-table').map((assoc) => groupById.get(groupOfSubnet.get(assoc.from))?.net));
   const groupNodes = groups.map((g) => ({
     id: g.id,
-    ...(routed ? { type: g.isPublic ? 'public-subnet' : 'private-subnet', kind: g.isPublic ? 'Public subnet' : 'Private subnet' } : { type: 'subnet', kind: 'Subnet' }),
+    ...(routed.has(g.net) ? { type: g.isPublic ? 'public-subnet' : 'private-subnet', kind: g.isPublic ? 'Public subnet' : 'Private subnet' } : { type: 'subnet', kind: 'Subnet' }),
     name: g.tier,
     category: 'group',
     summary: g.subnets.map((s) => s.az?.slice(-2)).join(' / '),

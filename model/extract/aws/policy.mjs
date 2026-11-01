@@ -8,7 +8,7 @@
 import { refsOf, refsOfType, sameStack, valueAt, UNKNOWN, stripIndex } from '../plan.mjs';
 import { resourcesForArn } from './arn.mjs';
 import { isNodeResource } from './catalog.mjs';
-import { attributeText } from '../terraform/source.mjs';
+import { attributeText, stripComments } from '../terraform/source.mjs';
 
 /**
  * @typedef {{ actions: string[], resources: string[], wildcard: boolean, principals: string[],
@@ -111,6 +111,8 @@ const ANY_PRINCIPAL = /\bprincipals?"?\s*[=:{]/i;
 // 書かれた以外のすべてを指す書き方。何が残るかは書かれた値から決まらない
 const NOT_PRINCIPAL = /\b(?:NotPrincipal|not_principals)"?\s*[=:{]/;
 const NOT_RESOURCE = /\b(?:NotResource|not_resources)"?\s*[=:]/;
+// Resource の値が変数や local そのもの。ソースからは何を指すか読めない
+const RESOURCE_IN_VARIABLE = /\b(?:Resource|resources)"?\s*[=:]\s*\[?\s*(?:var|local|each)\./;
 const NOT_ACTION = /^(?:NotAction|not_actions)/;
 
 /** コードから読める、誰に許可したかの手がかり。文には分けず、コード全体で見る */
@@ -121,6 +123,10 @@ function principalHints(code) {
 // 文の区切り（HCL の Action = / actions =、JSON の "Action":）と、コードに書かれた操作・参照
 const ACTION_KEY = /\b(?:NotAction|Action|not_actions|actions)"?\s*[=:]/g;
 const ACTION_LITERAL = /"([a-z0-9-]+:[A-Za-z0-9*]+)"/g;
+// Action の値のうち読める形。"*"、"s3:Get*"、それらだけのリスト。式（var.x、concat(...)、補間）は読めない
+const ACTION_TEXT = '"(?:\\*|[a-z0-9-]+:[A-Za-z0-9*]+)"';
+const ACTION_VALUE = new RegExp(`^(?:${ACTION_TEXT}|\\[\\s*(?:${ACTION_TEXT}\\s*,?\\s*)*\\])`);
+const DENY_EFFECT = /\bEffect"?\s*[=:]\s*"Deny"/;
 const TEXT_REF = /\b(module\.[\w-]+\.[\w-]+|(?:data\.)?[a-z][a-z0-9_]*\.[\w-]+(?:\[(?:"[^"]*"|\d+)\])?)/g;
 const WILDCARD_RESOURCE = /"Resource"\s*:\s*"\*"|Resource\s*=\s*"\*"|resources\s*=\s*\[\s*"\*"\s*\]/;
 
@@ -168,10 +174,30 @@ function patternInResource(segment) {
   return [...(end < 0 ? rest : rest.slice(0, end)).matchAll(/"([^"\n]*)"/g)].some((m) => isPattern(m[1]));
 }
 
-/** コードを「Action = / actions =」ごとに区切る（文の中は Action が Resource より前に書かれることが多い） */
+/** at を囲む { } の範囲の文字列。Effect は Action より前にも後にも書ける */
+function enclosingBlock(text, at) {
+  const edge = (from, step, open, close) => {
+    let depth = 0;
+    for (let i = from; i >= 0 && i < text.length; i += step) {
+      if (text[i] === open) depth += 1;
+      else if (text[i] === close) depth -= 1;
+      if (depth < 0) return i;
+    }
+    return step < 0 ? 0 : text.length;
+  };
+  return text.slice(edge(at, -1, '}', '{'), edge(at, 1, '{', '}'));
+}
+
+/** コードを「Action = / actions =」ごとに区切る（文の中は Action が Resource より前に書かれることが多い）。Deny の文は許可ではないので読まない */
 function statementSegments(text) {
   const starts = [...text.matchAll(ACTION_KEY)].map((m) => m.index);
-  return starts.map((start, i) => text.slice(start, starts[i + 1] ?? text.length));
+  return starts.map((start, i) => text.slice(start, starts[i + 1] ?? text.length)).filter((_, i) => !DENY_EFFECT.test(enclosingBlock(text, starts[i])));
+}
+
+/** 文の先頭の Action の値に書かれた操作。読めない値なら空 */
+function actionsOfSegment(seg) {
+  const value = NOT_ACTION.test(seg) ? null : seg.replace(/^[^=:]*[=:]\s*/, '').match(ACTION_VALUE);
+  return value ? [...new Set([...value[0].matchAll(/"([^"]+)"/g)].map((m) => m[1]))] : [];
 }
 
 /** コードに書かれた参照（scope からの相対）を、ポリシーの式が実際に指しているリソースに当てる */
@@ -215,47 +241,51 @@ function parentPrefix(modulePath) {
  * 文に分けられなければ、参照しているノードにソースに書かれたすべての Action を当てる
  */
 function fromUnknownJson(owner, attr, ctx) {
-  const code = (ctx.sources[owner.address] ?? ctx.sources[stripIndex(owner.address)])?.code ?? '';
+  const code = stripComments((ctx.sources[owner.address] ?? ctx.sources[stripIndex(owner.address)])?.code ?? '');
   const resolved = refsOf(owner.expressions[attr], ctx.index).filter((a) => isNodeResource(ctx.index.get(a)));
   const prefix = owner.modulePath ? `${owner.modulePath}.` : '';
   const vars = [...new Set((owner.expressions[attr]?.references ?? []).filter((r) => r.startsWith('var.')).map((r) => r.split('.')[1]))];
-  const callCode = owner.modulePath ? ctx.sources[owner.modulePath]?.code ?? '' : '';
+  const callCode = stripComments(owner.modulePath ? ctx.sources[owner.modulePath]?.code ?? '' : '');
   const texts = [
     { text: code, prefix },
     ...vars.map((v) => ({ text: attributeText(callCode, v), prefix: parentPrefix(owner.modulePath) })),
   ];
-  const segmented = texts.flatMap(({ text, prefix: p }) =>
-    statementSegments(text)
-      // Deny の文は Action の区切りより前に Effect があって文と結び付けられないので、どの対象も確かとは言わない
-      .map((seg) => ({ actions: NOT_ACTION.test(seg) ? [] : [...new Set([...seg.matchAll(ACTION_LITERAL)].map((m) => m[1]))].filter((a) => !a.startsWith('aws:')), seg, p, denies: text.includes('"Deny"') }))
-      .filter((st) => st.actions.length || NOT_ACTION.test(st.seg)),
-  );
+  // Deny の文に打ち消されるかもしれないので、Deny のあるコードではどの対象も確かとは言わない
+  const statements = texts.map(({ text, prefix: p }) => statementSegments(text).map((seg) => ({ actions: actionsOfSegment(seg), seg, p, denies: text.includes('"Deny"') })));
+  // 呼び出し側の文の一覧を読めたら、モジュールの中の Action = s.actions はその要素を指す式なので、読めない文にしない
+  const fromCaller = statements.slice(1).flat();
+  const segmented = [...statements[0].filter((st) => !fromCaller.length || st.actions.length || NOT_ACTION.test(st.seg)), ...fromCaller];
   const hints = principalHints(code);
-  if (segmented.length) {
+  if (segmented.length || code.search(ACTION_KEY) >= 0) {
     // 信頼ポリシーのプリンシパル（lambda.amazonaws.com など）は文に関係なくコード全体から拾う
     const principals = [...new Set([...code.matchAll(/([a-z0-9-]+\.amazonaws\.com)/g)].map((m) => m[1])), ...hints.principals];
     /** コード片に書かれた参照を、var も呼び出し側までたどって、ポリシーの式が指しているリソースに当てる */
     const refsIn = (text, p) => [...new Set([...matchTextRefs(text, p, resolved), ...(p === prefix ? matchTextRefs(callArgsOf(text, callCode), parentPrefix(owner.modulePath), resolved) : [])])];
-    return segmented.map(({ actions, seg, p, denies }) => ({
-      actions,
-      resources: refsIn(seg, p),
-      certain: denies ? [] : matchTextRefs(arnRefsInResource(seg, (block) => forEachOfBlock(`${p}${block}`, ctx.sources)), p, resolved),
-      wildcard: WILDCARD_RESOURCE.test(seg),
-      patterned: patternInResource(seg),
-      principals,
-      unread: hints.unread,
-      targetsUnread: NOT_RESOURCE.test(seg),
-      sourceArns: denies ? [] : refsIn([...seg.matchAll(SOURCE_ARN_VALUE)].map((m) => m[1]).join('\n'), p),
-      source: owner.address,
-      estimated: true,
-    }));
+    return segmented.map(({ actions, seg, p, denies }) => {
+      const resources = refsIn(seg, p);
+      const wildcard = WILDCARD_RESOURCE.test(seg);
+      return {
+        actions,
+        resources,
+        certain: denies ? [] : matchTextRefs(arnRefsInResource(seg, (block) => forEachOfBlock(`${p}${block}`, ctx.sources)), p, resolved),
+        wildcard,
+        patterned: patternInResource(seg),
+        principals,
+        unread: hints.unread,
+        // 図に無い相手（ログや ARN の文字列）を書いた文は、対象が読めないのとは違う。操作も読めなければ、残すために対象も読めないとする
+        targetsUnread: NOT_RESOURCE.test(seg) || (!resources.length && !wildcard && (!actions.length || RESOURCE_IN_VARIABLE.test(seg))),
+        sourceArns: denies ? [] : refsIn([...seg.matchAll(SOURCE_ARN_VALUE)].map((m) => m[1]).join('\n'), p),
+        source: owner.address,
+        estimated: true,
+      };
+    });
   }
   return fromWholeCode(owner, attr, ctx, code);
 }
 
 /** 文に分けられないときの推定: 参照しているノードと、ソースに書かれた Action / Service をまとめて使う */
 function fromWholeCode(owner, attr, ctx, code) {
-  const actions = [...new Set([...code.matchAll(/"([a-z0-9-]+:[A-Za-z0-9*]+)"/g)].map((m) => m[1]))].filter((a) => !a.startsWith('aws:'));
+  const actions = [...new Set([...code.matchAll(ACTION_LITERAL)].map((m) => m[1]))].filter((a) => !a.startsWith('aws:'));
   const hints = principalHints(code);
   const principals = [...new Set([...code.matchAll(/([a-z0-9-]+\.amazonaws\.com)/g)].map((m) => m[1])), ...hints.principals];
   const resources = refsOf(owner.expressions[attr], ctx.index).filter((a) => isNodeResource(ctx.index.get(a)));
@@ -285,7 +315,12 @@ export function inlinePoliciesOf(role, ctx) {
   });
 }
 
-/** "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole" → "AWSLambdaBasicExecutionRole" */
-export function managedPolicyName(arn) {
-  return typeof arn === 'string' && arn.includes(':iam::aws:policy/') ? arn.split('/').at(-1) : null;
+/**
+ * 管理ポリシーの ARN → 名前と、顧客管理か。顧客管理のポリシーは中身が名前で決まらない
+ *   "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole" → { managed: "AWSLambdaBasicExecutionRole", customer: false }
+ *   "arn:aws:iam::123456789012:policy/app" → { managed: "app", customer: true }
+ */
+export function managedPolicyOf(arn) {
+  if (typeof arn !== 'string' || !arn.includes(':policy/')) return null;
+  return { managed: arn.split('/').at(-1), customer: !arn.includes(':iam::aws:policy/') };
 }

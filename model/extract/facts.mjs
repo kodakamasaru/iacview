@@ -29,7 +29,7 @@
 import { indexPlan, allRefsOf, sensitiveStrings, stripIndex } from './plan.mjs';
 import { CLOUDS, NO_CLOUD, cloudOf, displayNameOf, isNodeResource } from './clouds.mjs';
 import { INTERNET_ID, commonPrefix } from '../common.mjs';
-import { configOf, maskLiterals, maskText } from './config.mjs';
+import { configOf, maskByName, maskLiterals, maskText } from './config.mjs';
 import { EXTRACT_RULES, internetRelations } from './relation.mjs';
 
 export { EXTRACT_RULES };
@@ -63,7 +63,7 @@ function primitiveAttrs(values) {
         String(v).length <= MAX_ATTR_LENGTH &&
         v !== '' &&
         v !== false,
-    ),
+    ).map(([k, v]) => [k, maskByName(k, v)]),
   );
 }
 

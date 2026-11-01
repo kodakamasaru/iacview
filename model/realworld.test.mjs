@@ -495,7 +495,7 @@ function bucketPermissionEstimated(statements) {
   });
   const index = indexPlan(plan);
   const perms = rolePermissions(index, policyContext(index, { 'aws_iam_role_policy.p': { file: 'main.tf', line: 1, code } }));
-  return perms.find((p) => p.target === 'aws_s3_bucket.b').estimated;
+  return perms.find((p) => p.target === 'aws_s3_bucket.b')?.estimated;
 }
 
 test('値が未確定のポリシーでも、Resource が ARN そのものなら対象は確か', () => {
@@ -510,7 +510,8 @@ test('値が未確定のポリシーで、対象が ARN そのものでなけれ
   const denied = '{ Effect = "Deny", Action = ["s3:GetObject"], Resource = aws_s3_bucket.b.arn },';
   assert.equal(bucketPermissionEstimated([inString]), true);
   assert.equal(bucketPermissionEstimated([inCondition]), true);
-  assert.equal(bucketPermissionEstimated([denied]), true);
+  assert.equal(bucketPermissionEstimated([denied]), undefined, 'Deny の文は許可にしない');
+  assert.equal(bucketPermissionEstimated([denied, '{ Effect = "Allow", Action = ["s3:GetObject"], Resource = aws_s3_bucket.b.arn },']), true, 'Deny に打ち消されるかもしれない');
 });
 
 test('ロールの設定欄のマネージドポリシーは、ARN が未確定の自作ポリシーを名前で出す', () => {

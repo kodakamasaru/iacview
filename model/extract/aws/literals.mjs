@@ -8,6 +8,7 @@ import { withLiteralRefs } from '../literals.mjs';
 import { isNodeResource, isSupportedType, STRUCTURAL_TYPES } from './catalog.mjs';
 
 const NAME_ATTRS = Object.freeze({
+  aws_lambda_alias: ['function_name'],
   aws_lambda_event_source_mapping: ['function_name'],
   aws_lambda_permission: ['function_name'],
   aws_lambda_function_url: ['function_name'],
@@ -19,6 +20,10 @@ const NAME_ATTRS = Object.freeze({
   aws_sqs_queue_policy: ['queue_url'],
   aws_iam_role_policy: ['role'],
   aws_iam_role_policy_attachment: ['role'],
+  aws_iam_user_policy: ['user'],
+  aws_iam_user_policy_attachment: ['user'],
+  aws_iam_group_policy: ['group'],
+  aws_iam_group_policy_attachment: ['group'],
   aws_iam_instance_profile: ['role'],
   aws_ecs_service: ['task_definition'],
 });

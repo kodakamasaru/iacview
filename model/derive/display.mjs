@@ -15,11 +15,19 @@ const DISPLAY = Object.freeze(Object.assign({}, GENERIC_DISPLAY, ...CLOUD_DISPLA
 
 const displayOf = (type) => CLOUD_DISPLAYS.find((c) => c.owns(type)) ?? CLOUD_DISPLAYS[0];
 
-/** 枠などの呼び方とアイコンを決めるクラウド。ノードの最も多いクラウドにする */
-export function mainDisplay(types) {
+/** 種類の一覧の中で最も多いクラウド。枠は中のリソースの種類を渡す。種類が無ければ fallback */
+export function mainDisplay(types, fallback = CLOUD_DISPLAYS[0]) {
   const counts = Map.groupBy(types, displayOf);
-  return [...counts.entries()].toSorted((a, b) => b[1].length - a[1].length)[0]?.[0] ?? CLOUD_DISPLAYS[0];
+  return [...counts.entries()].toSorted((a, b) => b[1].length - a[1].length)[0]?.[0] ?? fallback;
 }
+
+/** 種類の属するクラウドの名前 */
+export const cloudOf = (type) => displayOf(type).name;
+
+/** 権限の主体の呼び方とアイコン。名前の形で読めるクラウドの表から引く */
+export const principalOf = (name) => CLOUD_DISPLAYS.toReversed().map((c) => c.principal(name)).find(Boolean);
+
+export const principalKind = (name) => principalOf(name).kind;
 
 /** 操作の読み方を持つクラウド。操作の名前の形で選ぶ */
 const actionsOf = (action) => CLOUD_DISPLAYS.find((c) => c.actions?.owns(action))?.actions;
@@ -29,10 +37,6 @@ export const isBaselineAction = (action) => actionsOf(action)?.isBaseline(action
 
 /** 基本の実行権限の用途。読めなければ null */
 export const baselinePurpose = (action) => actionsOf(action)?.baselinePurpose?.(action) ?? null;
-
-/** 権限を与えるサービスの短い呼び方とアイコン */
-export const principalName = (name) => CLOUD_DISPLAYS.reduce((short, c) => c.principalName?.(short) ?? short, name);
-export const principalIconOf = (name) => CLOUD_DISPLAYS.toReversed().map((c) => c.principalIcon(name)).find(Boolean) ?? null;
 
 /** 操作の線の読み方。読めなければ null */
 export const actionKind = (action) => actionsOf(action)?.kindOf(action) ?? null;
@@ -75,10 +79,10 @@ export function resourceDisplay(resource) {
 
 /**
  * @param {{ type?: string, category?: string, name?: string }} node
- * @param {{ frameIcons: Record<string, string> }} main 枠などのアイコンを決めるクラウド
+ * @param {{ frameIcons: Record<string, string> }} main このノードの枠などのアイコンを決めるクラウド
  */
 export function withDisplay(node, main = CLOUD_DISPLAYS[0]) {
-  const icon = node.type === 'principal' ? principalIconOf(node.name) : DISPLAY[node.type]?.icon ?? main.frameIcons[node.type] ?? null;
+  const icon = node.type === 'principal' ? principalOf(node.name).icon : DISPLAY[node.type]?.icon ?? main.frameIcons[node.type] ?? null;
   const row = rowOf(node.type);
   const section = row.section ?? (node.role === 'entry' ? 'entry' : SECTION_OF_CATEGORY[node.category] ?? 'other');
   return { ...node, stage: stageOf(node.type, node.category), icon, plumbing: row.plumbing === true, section, ...(row.family ? { family: row.family } : {}) };

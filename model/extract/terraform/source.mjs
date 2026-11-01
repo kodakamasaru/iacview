@@ -18,10 +18,74 @@ const LOCAL_ENTRY = /^\s*([A-Za-z_][\w-]*)\s*=(?!=)/;
 const REF_PATTERN = /\b(module\.[\w-]+(?:\.[\w-]+)?|data\.[\w-]+\.[\w-]+|var\.[\w-]+|local\.[\w-]+|[a-z][a-z0-9]*_[a-z0-9_]+\.[A-Za-z_][\w-]*)/g;
 
 // コード片に直書きされた機密値を伏せる（ソースをそのまま図と一緒に配布してしまわないように）
-const SECRET_ASSIGNMENT = /^(\s*[\w-]*(?:password|secret|token|private_key|access_key)[\w-]*\s*=\s*)"[^"]*"/gim;
+const SECRET_WORD = '[\\w-]*(?:password|secret|token|private_key|access_key)[\\w-]*';
+const SECRET_ASSIGNMENT = new RegExp(`(^|[\\s{,])("?${SECRET_WORD}"?\\s*=\\s*)"[^"]*"`, 'gim');
+// { name = "DB_PASSWORD", value = "..." } の形（コンテナの環境変数など）
+const SECRET_PAIR = new RegExp(`("?name"?\\s*[=:]\\s*"${SECRET_WORD}"\\s*,?\\s*"?value"?\\s*[=:]\\s*)"[^"]*"`, 'gi');
 
 export function maskSecrets(code) {
-  return code.replace(SECRET_ASSIGNMENT, '$1"********"');
+  return code.replace(SECRET_ASSIGNMENT, '$1$2"********"').replace(SECRET_PAIR, '$1"********"');
+}
+
+const HEREDOC_START = /<<[-~]?\s*(\w+)\s*$/;
+
+/** 1 行からコメントを除く。文字列は行をまたがない。文字列の ${...} の中はコードに戻り、その中にも文字列を書ける */
+function codeOfLine(line, comment) {
+  let code = '';
+  let quoted = false;
+  const templates = [];
+  for (let i = 0; i < line.length; i += 1) {
+    const pair = line.slice(i, i + 2);
+    if (comment.open) {
+      if (pair !== '*/') continue;
+      comment.open = false;
+      i += 1;
+      continue;
+    }
+    if (quoted && (pair[0] === '\\' || pair === '${')) {
+      code += pair;
+      i += 1;
+      if (pair === '${') {
+        templates.push(0);
+        quoted = false;
+      }
+      continue;
+    }
+    if (!quoted && (pair[0] === '#' || pair === '//')) return code;
+    if (!quoted && pair === '/*') {
+      comment.open = true;
+      i += 1;
+      continue;
+    }
+    if (line[i] === '"') quoted = !quoted;
+    else if (!quoted && templates.length) {
+      const depth = templates.at(-1) + ({ '{': 1, '}': -1 }[line[i]] ?? 0);
+      if (depth < 0) {
+        templates.pop();
+        quoted = true;
+      } else templates[templates.length - 1] = depth;
+    }
+    code += line[i];
+  }
+  return code;
+}
+
+/** コメント（#、//、/* *\/）を除く。行の数は変えない。文字列とヒアドキュメントの中はそのまま */
+export function stripComments(text) {
+  const comment = { open: false };
+  let heredoc = null;
+  return text
+    .split('\n')
+    .map((line) => {
+      if (heredoc) {
+        if (line.trim() === heredoc) heredoc = null;
+        return line;
+      }
+      const code = codeOfLine(line, comment);
+      heredoc = code.match(HEREDOC_START)?.[1] ?? null;
+      return code;
+    })
+    .join('\n');
 }
 
 const STRING_LITERAL = /"((?:[^"\\]|\\.)*)"/g;

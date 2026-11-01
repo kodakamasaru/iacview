@@ -299,7 +299,8 @@ function splitter(addressesOf, addressOf, self) {
       const merged = (pick) => Object.fromEntries(parts.flatMap(([k, part]) => (pick(part) === undefined ? [] : [[k, pick(part)]])));
       return { value: merged((p) => p.value), expr: merged((p) => p.expr), unknown: merged((p) => p.unknown || undefined) };
     }
-    if (hidden && typeof value === 'string') return { value: '(sensitive)', expr: {}, unknown: false };
+    // 真偽値は秘密を運ばない設定（disable_password_authentication など）
+    if (hidden && value != null && typeof value !== 'boolean') return { value: '(sensitive)', expr: {}, unknown: false };
     return { value, expr: { constant_value: value }, unknown: false };
   }
   return splitValue;

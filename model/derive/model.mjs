@@ -2,7 +2,7 @@
 // モデルは「ノードの一覧」と「視点ごとの見え方（どのノードを出すか・親子関係・エッジ）」に分かれている。
 // 同じノードがどの視点にも同じ ID で出てくるので、視点を切り替えても選択中のノードを追いかけられる。
 import { INTERNET_ID, edge, mergeEdges } from '../common.mjs';
-import { INDEX_SECTIONS, mainDisplay, resourceDisplay, withDisplay, typeLabel } from './display.mjs';
+import { INDEX_SECTIONS, cloudOf, mainDisplay, principalKind, resourceDisplay, withDisplay, typeLabel } from './display.mjs';
 import { lookup } from '../facts/lookup.mjs';
 import { buildNetworkView } from './network.mjs';
 import { buildPermissionView } from './permission.mjs';
@@ -78,9 +78,9 @@ const REGION_PREFIX = 'region:';
 const ACCOUNT_PREFIX = 'account:';
 const DEFAULT_ACCOUNT = 'default';
 
-function accountNode(account, aliases, { accountKind, labels }) {
+function accountNode(account, known, aliases, { facets: { accountKind, labels } }) {
   const alias = aliases[account];
-  const name = account === DEFAULT_ACCOUNT ? `既定の${labels.account}` : alias && alias !== account ? `${alias} (${account})` : account;
+  const name = !known ? `既定の${labels.account}` : alias && alias !== account ? `${alias} (${account})` : account;
   return { id: `${ACCOUNT_PREFIX}${account}`, type: 'account', kind: accountKind, name, category: 'group', summary: '', settings: [], attrs: {}, related: [], address: null };
 }
 
@@ -131,7 +131,7 @@ function syntheticNode(id, main) {
   const base = { summary: '', settings: [], attrs: {}, related: [], category: 'external' };
   if (id === INTERNET_ID) return { ...base, id, type: 'internet', kind: 'Internet', name: 'Internet' };
   if (id === 'any:*') return { ...base, id, type: 'wildcard', kind: 'Wildcard', name: '全リソース', category: 'security' };
-  if (id.startsWith('principal:')) return { ...base, id, type: 'principal', kind: 'サービス', name: id.slice('principal:'.length) };
+  if (id.startsWith('principal:')) return { ...base, id, type: 'principal', kind: principalKind(id.slice('principal:'.length)), name: id.slice('principal:'.length) };
   if (id.startsWith('cidr:')) return { ...base, id, type: 'cidr', kind: 'CIDR', name: id.slice('cidr:'.length) };
   if (id.startsWith('all:')) {
     const service = id.slice('all:'.length);
@@ -153,7 +153,9 @@ export function deriveModel(facts, findings = []) {
   const main = mainDisplay(nodeResources.map((r) => r.type));
   // サービスが使うタスク定義は、デプロイの視点と索引にだけ出す
   const shownResources = facts.resources.filter((r) => r.node || (r.managed && r.role === 'delivery'));
-  const accountOf = (r) => r?.account ?? DEFAULT_ACCOUNT;
+  // アカウントの読めないリソースは、クラウドが違えば同じアカウントに入らないので別の枠にする
+  const multiCloud = new Set(nodeResources.map((r) => cloudOf(r.type))).size > 1;
+  const accountOf = (r) => r.account ?? (multiCloud ? `${DEFAULT_ACCOUNT}:${cloudOf(r.type)}` : DEFAULT_ACCOUNT);
   const accounts = [...new Set(nodeResources.map(accountOf))];
   const multiAccount = accounts.length > 1;
   // アカウントが複数なら、同じリージョンでもアカウントごとに別の枠にする
@@ -192,6 +194,16 @@ export function deriveModel(facts, findings = []) {
   const deploy = buildDeployView(f, data, new Set(shownResources.map((r) => r.id)));
   const index = { nodes: shownResources.map((r) => r.id), parents: {}, edges: [] };
 
+  // 枠など、リソースではないノードの持ち主。呼び方とアイコンは、持ち主のクラウドで決める（複数のクラウドが混ざっても、ノードごとに決まる）
+  const grantors = permission.edges.flatMap((e) => [e.source, ...e.evidence.map((ev) => ev.address)].map(f.resource).filter(Boolean).map((r) => ({ id: e.target, r })));
+  const ownedBy = new Map([
+    ...Map.groupBy(nodeResources, (r) => `${ACCOUNT_PREFIX}${accountOf(r)}`),
+    ...Map.groupBy(nodeResources, (r) => regionIdOf(r.id)),
+    ...groupNodes.map((g) => [g.id, g.attrs.subnets.map((s) => f.resource(s.address))]),
+    ...[...Map.groupBy(grantors, (g) => g.id)].map(([id, list]) => [id, list.map((g) => g.r)]),
+  ]);
+  const displayFor = (id) => mainDisplay((ownedBy.get(id) ?? []).map((r) => r.type), main);
+
   const groupIds = new Set([...regionFrames.map((frame) => frame.id), ...groupNodes.map((g) => g.id), ...[...nodeIds].filter((id) => f.roleOf(id) === 'network')]);
   const views = Object.fromEntries(Object.entries({ index, network, permission, data, flow, deploy }).map(([name, v]) => [name, withEmptyReason(name, v, groupIds)]));
   const referenced = new Set(Object.values(views).flatMap((v) => v.nodes));
@@ -201,7 +213,7 @@ export function deriveModel(facts, findings = []) {
     .filter(Boolean);
 
   const nodes = (() => {
-    const all = disambiguate([...shownResources.map((r) => resourceNode(r, prefix)), ...(multiAccount ? accounts.map((a) => accountNode(a, facts.meta.accounts ?? {}, main.facets)) : []), ...regionFrames.map((frame) => regionNode(frame.id, frame.name)), ...groupNodes, ...synthetic], f);
+    const all = disambiguate([...shownResources.map((r) => resourceNode(r, prefix)), ...(multiAccount ? accounts.map((a) => accountNode(a, nodeResources.some((r) => r.account === a), facts.meta.accounts ?? {}, displayFor(`${ACCOUNT_PREFIX}${a}`))) : []), ...regionFrames.map((frame) => regionNode(frame.id, frame.name)), ...groupNodes, ...synthetic], f);
     const byId = new Map(all.map((n) => [n.id, n]));
     const nameOf = (id) => {
       const n = byId.get(id);
@@ -229,7 +241,7 @@ export function deriveModel(facts, findings = []) {
   const unsupported = Object.entries(facts.meta.unsupported ?? {}).map(([type, count]) => `${type} ${count} 件`).join('、');
   // 読めなかったものがあって図が空なら、問題が無いのではなく未対応だと示す
   const unified = nodeResources.length === 0 && unsupported ? { ...builtUnified, nodes: [], parents: {}, edges: [], empty: `未対応のリソース（${unsupported}）` } : builtUnified;
-  const displayed = [...nodes, ...extraNodes].map((n) => withDisplay(n, main));
+  const displayed = [...nodes, ...extraNodes].map((n) => withDisplay(n, displayFor(n.id)));
   const indexNodes = sortedForIndex(displayed.filter((n) => views.index.nodes.includes(n.id)));
   const facetsOf = indexFacets(indexNodes, {
     ...main.facets,

@@ -88,7 +88,7 @@ export function projectView(model, viewName, collapsed = new Set(), { focus = nu
         ...(role === 'group' ? {} : findingCounts(inside, model.findings)),
         role,
       },
-      classes: [`cat-${n.category}`, role, n.role ? `role-${n.role}` : '', status ? `diff-${status}` : '']
+      classes: [`cat-${n.category}`, role, n.category === 'group' ? n.type : '', n.role ? `role-${n.role}` : '', status ? `diff-${status}` : '']
         .filter(Boolean)
         .join(' '),
     };

@@ -12,17 +12,34 @@ const GCP_INDEX_FACETS = Object.freeze({
   outside: 'VPC外',
 });
 
-// IAM の主体の形。サービスアカウントだけ専用のアイコンにする
-const GCP_MEMBER = /^(?:serviceAccount|user|group|domain|principal|principalSet|deleted|allUsers|allAuthenticatedUsers|projectOwner|projectEditor|projectViewer)\b/;
+// IAM の主体の形（member の頭）
+const KIND_OF_MEMBER = new Map(Object.entries({
+  serviceAccount: 'サービスアカウント',
+  user: 'ユーザー',
+  group: 'グループ',
+  domain: 'ドメイン',
+  principal: '外部 ID',
+  principalSet: '外部 ID の集合',
+  deleted: '削除済みの主体',
+  allUsers: '全ユーザー',
+  allAuthenticatedUsers: '認証済みの全ユーザー',
+  projectOwner: 'プロジェクトのオーナー',
+  projectEditor: 'プロジェクトの編集者',
+  projectViewer: 'プロジェクトの閲覧者',
+}));
 
-const principalIcon = (name) => (GCP_MEMBER.test(name) ? 'gcp-iam' : null);
+function principal(name) {
+  const kind = KIND_OF_MEMBER.get(name.match(/^\w+/)?.[0]);
+  return kind ? { kind, icon: 'gcp-iam' } : null;
+}
 
 export const gcpDisplay = Object.freeze({
+  name: 'gcp',
   owns: (type) => type.startsWith('google_'),
   rows: SERVICE_DISPLAY,
   facets: GCP_INDEX_FACETS,
   // リソースではないノードのアイコン
   frameIcons: Object.freeze({ preset: 'gcp-iam', wildcard: 'gcp-iam', 'all-scope': 'gcp-iam' }),
   shortType,
-  principalIcon,
+  principal,
 });

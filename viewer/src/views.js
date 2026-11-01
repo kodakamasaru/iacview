@@ -32,7 +32,7 @@ export const VIEWS = Object.freeze({
     key: '5',
     layout: TOP_DOWN,
     ja: '権限',
-    kinds: { 'runs-as': '権限の利用', allow: '許可', 'resource-policy': 'リソース側の許可', 'allow-broad': '全リソース許可' },
+    kinds: { 'runs-as': '権限の利用', allow: '許可', preset: '定義済みの権限', 'resource-policy': 'リソース側の許可', 'allow-broad': '全リソース許可' },
   },
 });
 

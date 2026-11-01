@@ -120,8 +120,12 @@ export function operationsOf(actions) {
   return { operations: Object.fromEntries(actions.map((a) => [a, operationOf(a)])), operationsBasis: 'inferred' };
 }
 
+/** 中身が読めないポリシー。名前が AWS 管理ポリシーと同じでも、範囲は言えない */
+const opaqueDetail = () => ({ scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], known: false });
+
 /** 権限 1 件を、クラウドによらない grant の detail にする */
-export function grantDetail({ target, actions, patterned, managed, targetsUnread }) {
+export function grantDetail({ target, actions, patterned, managed, customer, targetsUnread }) {
+  if (customer) return opaqueDetail();
   if (managed) return managedDetail(managed);
   return { scope: { targets: scopeOfTargets(target, patterned, targetsUnread), actions: scopeOfActions(actions) }, actions, services: [...new Set(actions.map(serviceOf))], ...operationsOf(actions) };
 }
