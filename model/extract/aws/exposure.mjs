@@ -58,13 +58,18 @@ const PUBLIC_ADDRESS = Object.freeze({
 function clusterEndpointOpen(r) {
   const config = r.values.vpc_config?.[0];
   if (config?.endpoint_public_access === false) return false;
-  return !config?.public_access_cidrs || config.public_access_cidrs.some((cidr) => EVERYWHERE.has(`cidr:${cidr}`));
+  return !config?.public_access_cidrs?.length || config.public_access_cidrs.some((cidr) => EVERYWHERE.has(`cidr:${cidr}`));
 }
+
+/** API の既定のエンドポイントは、切らない限り公開 */
+const apiEndpointOpen = (r) => r.values.disable_execute_api_endpoint !== true;
 
 // サブネットや SG によらず、設定だけで公開エンドポイントを持つ種類
 const PUBLIC_ENDPOINT = Object.freeze({
   aws_opensearch_domain: (r) => !r.values.vpc_options?.length,
   aws_eks_cluster: clusterEndpointOpen,
+  aws_apigatewayv2_api: apiEndpointOpen,
+  aws_api_gateway_rest_api: (r) => apiEndpointOpen(r) && !(r.values.endpoint_configuration?.[0]?.types ?? []).includes('PRIVATE'),
 });
 
 // VPC の中に置いても外部アドレスを持たない種類
