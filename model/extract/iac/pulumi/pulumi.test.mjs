@@ -276,7 +276,7 @@ test('aws-native と azure-native は捨てず、未対応の件数に残す（�
     ],
     { generatedFrom: 'test' },
   );
-  assert.deepEqual(resultOf({ plan }).facts.meta.unsupported, { 'aws-native': 2, 'azure-native': 1 });
+  assert.deepEqual(resultOf({ plan }).facts.meta.unsupported, { 'aws-native_lambda_function': 1, 'aws-native_s3_bucket': 1, 'azure-native_storage_storage_account': 1 });
 });
 
 test('get で読んだものはデータソース、削除待ちは読まない（手書き）', () => {

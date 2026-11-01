@@ -5,7 +5,7 @@ import { allRefsOf, indexPlan as readPlan, refsOf, sensitiveStrings } from './pl
 import { explicitFlows } from './aws/wiring.mjs';
 import { awsCloud } from './aws/cloud.mjs';
 import { withKeyNameBasis } from './facts.mjs';
-import { parseDynamicGuards, parseIndexTemplates, parseIndirectIndexes, parseInlineForEach, parseLocalMapLiterals, parseModuleMapLiterals } from './terraform/source.mjs';
+import { parseDynamicGuards, parseIndexTemplates, parseIndirectIndexes, parseInlineForEach, parseLocalLookups, parseLocalMapLiterals, parseLocalMaps, parseModuleMapLiterals } from './terraform/source.mjs';
 
 const refs = (...r) => ({ references: r });
 const cfg = (address, type, expressions = {}, extra = {}) => ({ address, type, name: address.split('.').at(-1), mode: 'managed', expressions, ...extra });
@@ -210,6 +210,29 @@ test('for_each = { k = 参照 } の each.value は、そのキーに書かれた
   assert.deepEqual(targetsOf(plan, 'two', { inlineForEach: parseInlineForEach(code) }), ['aws_lambda_function.b']);
 });
 
+test('for_each = merge({ ... }, ...) も、キーごとの参照を読む', () => {
+  const code = `resource "aws_vpc_security_group_ingress_rule" "db" {
+  for_each = merge(
+    {
+      app = aws_security_group.app.id
+    },
+    {
+      batch = aws_security_group.batch.id
+    },
+    var.extra != null ? { extra = var.extra } : {}
+  )
+}
+`;
+  assert.deepEqual(parseInlineForEach(code), {
+    'aws_vpc_security_group_ingress_rule.db': { app: ['aws_security_group.app'], batch: ['aws_security_group.batch'] },
+  });
+});
+
+test('dynamic の中の for_each = merge(...) は、ブロックのキーとして読まない', () => {
+  const code = 'resource "aws_lb" "x" {\n  dynamic "a" {\n    for_each = merge(\n      {\n        k = aws_s3_bucket.b.id\n      }\n    )\n  }\n}\n';
+  assert.deepEqual(parseInlineForEach(code), {});
+});
+
 test('each を使わない参照は全インスタンスのままにする', () => {
   const plan = planOf({ sourceKeys: ['a'], targetKeys: ['a', 'b'], expression: refs('aws_lambda_function.fn') });
   assert.deepEqual(targetsOf(plan, 'a'), [FN('a'), FN('b')]);
@@ -393,4 +416,47 @@ test('キー名で絞った参照から作った関係は、正本で inferred �
   assert.equal(named.basis, 'inferred');
   assert.equal(named.rule, 'key-name-in-address');
   assert.equal(other.basis, 'declared');
+});
+
+const lookupPlan = (keys) => ({
+  configuration: {
+    root_module: {
+      resources: [
+        cfg('aws_s3_bucket.b', 'aws_s3_bucket'),
+        cfg('aws_sqs_queue.q', 'aws_sqs_queue'),
+        cfg('aws_lambda_function.fn', 'aws_lambda_function', { environment: [{ variables: refs('local.env', 'each.key') }] }),
+      ],
+    },
+  },
+  planned_values: {
+    root_module: {
+      resources: [
+        instance('aws_s3_bucket', 'b', 'x'),
+        instance('aws_s3_bucket', 'b', 'y'),
+        { address: 'aws_sqs_queue.q', type: 'aws_sqs_queue', name: 'q', mode: 'managed', values: {} },
+        ...keys.map((k) => instance('aws_lambda_function', 'fn', k)),
+      ],
+    },
+  },
+});
+const ENV_LOCAL = 'locals {\n  env = {\n    a = { BUCKET = aws_s3_bucket.b["x"].id }\n    b = { QUEUE = aws_sqs_queue.q.id }\n  }\n}\n';
+const envTargets = (key, code) => {
+  const index = indexPlan(lookupPlan(['a', 'b']), { locals: { '': { env: ['aws_s3_bucket.b', 'aws_sqs_queue.q'] } }, localMaps: { '': parseLocalMaps(ENV_LOCAL) }, localLookups: parseLocalLookups(code) });
+  return allRefsOf(index.get(FN(key)).expressions.environment, index);
+};
+
+test('local.m[each.key] は、自分のキーのエントリの参照だけを指す。書かれた添字のインスタンスに絞る', () => {
+  const code = 'resource "aws_lambda_function" "fn" {\n  environment {\n    variables = local.env[each.key]\n  }\n}\n';
+  assert.deepEqual(envTargets('a', code), ['aws_s3_bucket.b["x"]']);
+  assert.deepEqual(envTargets('b', code), ['aws_sqs_queue.q']);
+});
+
+test('local.m["k"] は、書かれたキーのエントリの参照だけを指す', () => {
+  const code = 'resource "aws_lambda_function" "fn" {\n  environment {\n    variables = local.env["b"]\n  }\n}\n';
+  assert.deepEqual(envTargets('a', code), ['aws_sqs_queue.q']);
+});
+
+test('map 全体も参照しているブロックは、キーで絞らない', () => {
+  const code = 'resource "aws_lambda_function" "fn" {\n  environment {\n    variables = merge(local.env[each.key], { ALL = jsonencode(local.env) })\n  }\n}\n';
+  assert.deepEqual(envTargets('b', code).sort(), ['aws_s3_bucket.b["x"]', 'aws_s3_bucket.b["y"]', 'aws_sqs_queue.q']);
 });

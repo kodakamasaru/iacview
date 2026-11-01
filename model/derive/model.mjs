@@ -224,7 +224,7 @@ export function deriveModel(facts, findings = []) {
     regionOf: regionIdOf,
   };
   const { extraNodes, ...builtUnified } = buildUnifiedView(views, nodes.filter((n) => n.type !== 'account'), regionId, facets);
-  const unsupported = Object.entries(facts.meta.unsupported ?? {}).map(([provider, count]) => `${provider} ${count} 件`).join('、');
+  const unsupported = Object.entries(facts.meta.unsupported ?? {}).map(([type, count]) => `${type} ${count} 件`).join('、');
   // 読めなかったものがあって図が空なら、問題が無いのではなく未対応だと示す
   const unified = nodeResources.length === 0 && unsupported ? { ...builtUnified, nodes: [], parents: {}, edges: [], empty: `未対応のリソース（${unsupported}）` } : builtUnified;
   const displayed = [...nodes, ...extraNodes].map((n) => withDisplay(n, main));

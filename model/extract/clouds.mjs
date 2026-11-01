@@ -3,6 +3,7 @@
 //
 // クラウドの形（<クラウド名>/cloud.mjs を参照）:
 //   owns(type)                      この種類を解釈するか
+//   reads(type)                     抽出器が読む種類か。読まない種類は未対応として件数を残す
 //   isNode(r) role(r) variant(r) networkOnly(r) offPath(r) displayName(r) service(type) factValues(r)
 //   structural                      ノードでなくても、置き場所を決めるのに残す種類
 //   region(r, plan) account(plan, providerKey, r) primaryRegion(plan, index) accountAliases(plan)
@@ -20,6 +21,7 @@ export const CLOUDS = Object.freeze([awsCloud, gcpCloud, azureCloud]);
 
 // どのクラウドの種類でもないリソース。図には出さず、未対応として件数を残す
 export const NO_CLOUD = Object.freeze({
+  reads: () => false,
   isNode: () => false,
   role: () => undefined,
   variant: () => undefined,

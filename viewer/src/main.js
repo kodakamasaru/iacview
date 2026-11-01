@@ -269,7 +269,10 @@ function renderChrome() {
   els.findingCount.replaceChildren(...findingCount());
   const unread = model.meta?.unreadModules ?? [];
   const unreadItem = unread.length ? [h('li', { class: 'legend-alert', title: unread.join('\n') }, `未読のモジュール ${unread.length} 件`)] : [];
-  els.legend.replaceChildren(...diffLegend(), ...byView, ...CERTAINTY_LEGEND.map(legendItem), ...unreadItem);
+  const unsupported = Object.entries(model.meta?.unsupported ?? {});
+  const unsupportedCount = unsupported.reduce((sum, [, count]) => sum + count, 0);
+  const unsupportedItem = unsupported.length ? [h('li', { class: 'legend-alert', title: unsupported.map(([type, count]) => `${type} ${count} 件`).join('\n') }, `未対応のリソース ${unsupportedCount} 件`)] : [];
+  els.legend.replaceChildren(...diffLegend(), ...byView, ...CERTAINTY_LEGEND.map(legendItem), ...unreadItem, ...unsupportedItem);
 }
 
 // ---------- 索引 ----------

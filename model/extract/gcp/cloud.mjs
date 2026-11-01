@@ -1,7 +1,7 @@
 // 抽出（GCP）: 中間形を GCP の実体として解釈し、正本の関係を作る。形は ../clouds.mjs。
 import { relation } from '../relation.mjs';
 import { referenceFlows, tableFlows } from '../links.mjs';
-import { displayName, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, roleOf, serviceOf, variantOf } from './catalog.mjs';
+import { displayName, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, readsType, roleOf, serviceOf, variantOf } from './catalog.mjs';
 import { CONNECTIONS } from './services.mjs';
 import { resourceRegion, primaryRegion, resourceProject, projectAliases } from './location.mjs';
 import { withGcpLiteralRefs } from './literals.mjs';
@@ -44,6 +44,7 @@ function factValues(r) {
 
 export const gcpCloud = Object.freeze({
   owns: isSupportedType,
+  reads: readsType,
   isNode: isNodeResource,
   role: roleOf,
   variant: variantOf,

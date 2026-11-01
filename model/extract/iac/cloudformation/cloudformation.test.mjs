@@ -217,7 +217,7 @@ test('表に無い種類は未読の件数に残す', () => {
   const text = `${RESOURCE_HEADER}Resources:\n  Odd:\n    Type: AWS::Made::Up\n  Custom:\n    Type: Custom::Thing\n    Properties:\n      ServiceToken: x\n  Meta:\n    Type: AWS::CDK::Metadata\n`;
   withTemplate(text, (path) => {
     const { meta, configs } = factsOf(path);
-    assert.deepEqual(meta.unsupported, { [UNREAD_PREFIX.slice(0, -1)]: 2 });
+    assert.deepEqual(meta.unsupported, { [`${UNREAD_PREFIX}aws_made_up`]: 1, [`${UNREAD_PREFIX}custom_thing`]: 1 });
     assert.ok(Object.keys(configs).some((address) => address.includes('Odd')));
   });
 });

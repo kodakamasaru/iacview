@@ -197,6 +197,21 @@ export const SERVICE_NODES = Object.freeze({
 });
 
 // ロードバランサーの本体（転送ルール）とバックエンドの間にある部品。ここをたどってバックエンドを読む
+// ノードにも部品の一覧にも入らないが、権限と公開の解釈が読む種類
+export const READ_TYPES = Object.freeze(new Set([
+  'google_bigquery_dataset_access',
+  'google_compute_firewall_policy_association',
+  'google_compute_network_firewall_policy_association',
+  'google_compute_network_firewall_policy_with_rules',
+  'google_compute_region_network_firewall_policy_association',
+  'google_storage_bucket_access_control',
+  'google_storage_bucket_acl',
+  'google_storage_default_object_access_control',
+  'google_storage_default_object_acl',
+  'google_storage_object_access_control',
+  'google_storage_object_acl',
+]));
+
 export const LOAD_BALANCER_PARTS = Object.freeze(new Set([
   'google_compute_target_http_proxy',
   'google_compute_target_https_proxy',

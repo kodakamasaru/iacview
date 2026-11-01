@@ -5,7 +5,7 @@
 //
 // facts = {
 //   schema: 'infralens.facts/2',
-//   meta:      { region, accounts, prefix, generatedFrom, toolVersion, unsupported, unreadModules },  unsupported はプロバイダごとの読めなかった件数、unreadModules は中身を読めなかったモジュール
+//   meta:      { region, accounts, prefix, generatedFrom, toolVersion, unsupported, unreadModules },  unsupported は読めなかった種類ごとの件数、unreadModules は中身を読めなかったモジュール
 //   resources: [{ id, type, managed, name, nameHints, node, displayName, values, service, role?, variant?, networkOnly?, offPath?, exposure?, region?, account?, summary?, settings?, attrs?, related?, uses? }],
 //   relations: [{ id, type, from, to, basis, detail, evidence }],
 //   sources:   { [address]: { file, code } },
@@ -126,10 +126,10 @@ function resourceFact(r, { index, ctxs, sources, prefix, isNode, plan, exposure,
   return { ...base, ...(exposure.has(r.address) ? { exposure: exposure.get(r.address) } : {}), summary, settings: settings.map((s) => maskSetting(s, secrets)), attrs: { ...maskedAttrs(primitiveAttrs(r.values), secrets), ...attrs }, ...relatedResources(r.address, index) };
 }
 
-/** 読めなかった種類のリソースの、プロバイダごとの件数 */
+/** 読めなかった種類のリソースの、種類ごとの件数 */
 function unsupportedResources(index) {
-  const unread = [...index.values()].filter((r) => r.mode === 'managed' && cloudOf(r.type) === NO_CLOUD);
-  return Object.fromEntries([...Map.groupBy(unread, (r) => r.type.split('_')[0]).entries()].map(([provider, list]) => [provider, list.length]));
+  const unread = [...index.values()].filter((r) => r.mode === 'managed' && !cloudOf(r.type).reads(r.type));
+  return Object.fromEntries([...Map.groupBy(unread, (r) => r.type).entries()].map(([type, list]) => [type, list.length]));
 }
 
 /** ノードが最も多いクラウド。無ければ先頭のクラウド */

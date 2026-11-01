@@ -286,7 +286,7 @@ function modelSample(sample) {
   });
 }
 
-const VIEW_LABEL = Object.freeze({ network: 'NW', iam: 'IAM', data: 'Data' });
+const VIEW_LABEL = Object.freeze({ network: 'NW', permission: '権限', data: 'Data' });
 
 function printReport(rows) {
   const pct = (n, d) => (d ? `${Math.round((n / d) * 100)}%` : '-');

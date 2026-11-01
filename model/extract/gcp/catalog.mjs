@@ -1,7 +1,14 @@
 // 図にノードとして出す種類の読み方（GCP）。種類の表は services.mjs、表示名やアイコンは model/derive/gcp/display.mjs。
-import { SERVICE_NODES, serviceOf } from './services.mjs';
+import { CONNECTIONS, LOAD_BALANCER_PARTS, PART_TYPES, READ_TYPES, SERVICE_NODES, serviceOf } from './services.mjs';
 
 export const isSupportedType = (type) => type.startsWith('google_');
+
+// 権限の種類は、対象のリソースごとにある
+const IAM_TYPE = /_iam_(?:member|binding|policy|custom_role)$/;
+
+/** 抽出器が読む種類か。読まない種類は、未対応として件数を残す */
+export const readsType = (type) =>
+  type in SERVICE_NODES || PART_TYPES.has(type) || LOAD_BALANCER_PARTS.has(type) || READ_TYPES.has(type) || IAM_TYPE.test(type) || CONNECTIONS.some((c) => c.type === type);
 
 export const rowOf = (resource) => SERVICE_NODES[resource.type];
 

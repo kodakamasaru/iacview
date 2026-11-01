@@ -3,7 +3,7 @@ import { allRefsOf, refsOfType, resourcesOfType } from '../plan.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { referenceFlows, tableFlows } from '../links.mjs';
 import { CONNECTIONS } from './services.mjs';
-import { displayName, isGenericNode, isGlobalType, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, roleOf, STRUCTURAL_TYPES } from './catalog.mjs';
+import { displayName, isGenericNode, isGlobalType, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, readsType, roleOf, STRUCTURAL_TYPES } from './catalog.mjs';
 import { settingsOf } from './settings.mjs';
 import { policyContext } from './policy.mjs';
 import { iamServiceOf } from './arn.mjs';
@@ -208,6 +208,7 @@ function regionOf(plan, index) {
 
 export const awsCloud = Object.freeze({
   owns: isSupportedType,
+  reads: readsType,
   isNode: isNodeResource,
   role: roleOf,
   variant: variantOf,

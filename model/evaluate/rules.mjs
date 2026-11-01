@@ -35,6 +35,25 @@ export const internetReachable = Object.freeze({
   },
 });
 
+/** 別の入口の後ろにあるのに、インターネットから直接も届くもの。届くかが決まらないものは未評価として返す */
+export const entryBypass = Object.freeze({
+  id: 'entry-bypass',
+  severity: 'warning',
+  check: (f) => {
+    const behind = f.relations('flow').filter((r) => f.resource(r.from)?.role === 'entry' && r.from !== r.to);
+    const direct = Map.groupBy(f.relations('internet-access'), (r) => r.to);
+    return [...Map.groupBy(behind, (r) => r.to).entries()].flatMap(([target, flows]) => {
+      const accesses = direct.get(target);
+      if (accesses) {
+        const entries = [...new Set(flows.map((r) => f.resource(r.from).displayName))].join(', ');
+        return [{ target, message: `入口の迂回（${entries}）`, evidence: [...flows, ...accesses].flatMap((r) => r.evidence) }];
+      }
+      if (f.resource(target)?.exposure !== 'unknown') return [];
+      return [{ target, severity: 'unevaluated', message: '迂回 未評価', evidence: flows.flatMap((r) => r.evidence) }];
+    });
+  },
+});
+
 const grantLabel = (grant) => (grant.detail.actions.length ? actionLabel(grant.detail.actions) : grant.to.slice(grant.to.indexOf(':') + 1));
 
 /** 対象か操作の範囲が level の権限を、権限を使う主体ごとに 1 件にする。使う側が分からなければ権限の持ち主に付ける */
@@ -58,4 +77,4 @@ export const patternPermission = Object.freeze({ id: 'pattern-permission', sever
 /** 範囲の読めない権限（中身の分からない定義済みの権限など）。既定では動かさない */
 export const unknownPermission = Object.freeze({ id: 'unknown-permission', severity: 'off', check: (f) => permissionFindings(f, 'unknown', '範囲不明の権限') });
 
-export const DEFAULT_RULES = Object.freeze([internetReachable, broadPermission, patternPermission, unknownPermission]);
+export const DEFAULT_RULES = Object.freeze([internetReachable, entryBypass, broadPermission, patternPermission, unknownPermission]);

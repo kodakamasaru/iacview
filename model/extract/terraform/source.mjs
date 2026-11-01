@@ -65,6 +65,13 @@ export function refsInText(text) {
   return [...new Set([...text.matchAll(REF_PATTERN)].map((m) => m[1]))];
 }
 
+const INDEXED_REF_PATTERN = new RegExp(`${REF_PATTERN.source}(\\[(?:"[^"\\n]*"|\\d+)\\])?`, 'g');
+
+/** refsInText と同じで、書かれた添字を残す（aws_s3_bucket.this["images"]） */
+function indexedRefsInText(text) {
+  return [...new Set([...text.matchAll(INDEXED_REF_PATTERN)].map((m) => `${m[1]}${m[2] ?? ''}`))];
+}
+
 /**
  * @param {string} prefix モジュールのアドレス（"module.vpc." など。ルートは ""）
  * @returns {Record<string, { file: string, line: number, code: string }>}
@@ -210,7 +217,7 @@ const KEYED_ENTRY = /^\s*(?:"([^"]+)"|([\w.-]+))\s*=(?!=)/;
  * for_each = local.routes と each.value で使うと、インスタンスのキーごとに参照を分けられる
  * @returns {Record<string, Record<string, string[]>>} local の名前 → キー → 参照
  */
-export function parseLocalMaps(text, extract = refsInText) {
+export function parseLocalMaps(text, extract = indexedRefsInText) {
   const lines = text.split('\n');
   const result = {};
   lines.forEach((line, start) => {
@@ -247,6 +254,17 @@ function keyedEntries(lines, map, extract) {
   return entries;
 }
 
+const MERGED_FOR_EACH = /^\s*(for_each)\s*=\s*merge\(\s*$/;
+const BARE_MAP = /^\s*()\{\s*$/;
+
+/** ブロック直下の for_each に行を分けて書いた map。merge(...) なら、その中の map すべて */
+function forEachMaps(lines, start) {
+  const end = blockEnd(lines, start);
+  const map = childBlocks(lines, start, end, MAP_ARGUMENT).find((c) => c.name === 'for_each');
+  if (map) return [map];
+  return childBlocks(lines, start, end, MERGED_FOR_EACH).flatMap((merged) => childBlocks(lines, merged.start, merged.end, BARE_MAP));
+}
+
 /**
  * resource ブロックに直接書いた for_each = { key = 参照, ... } の、キーごとの参照
  * （plan JSON の for_each_expression では全キーの参照がまとめて並ぶため）
@@ -259,8 +277,7 @@ export function parseInlineForEach(text, prefix = '') {
       const m = line.match(BLOCK_START);
       if (!m) return [];
       const [, mode, type, name] = m;
-      const map = childBlocks(lines, start, blockEnd(lines, start), MAP_ARGUMENT).find((c) => c.name === 'for_each');
-      const entries = map ? keyedEntries(lines, map, refsInText) : [];
+      const entries = forEachMaps(lines, start).flatMap((map) => keyedEntries(lines, map, refsInText));
       return entries.length ? [[`${prefix}${mode === 'data' ? `data.${type}.${name}` : `${type}.${name}`}`, Object.fromEntries(entries)]] : [];
     }),
   );
@@ -315,6 +332,28 @@ export function parseIndirectIndexes(text, prefix = '') {
       const found = [...code.matchAll(INDIRECT_INDEX)].reduce((acc, [, block, local]) => ({ ...acc, [block]: [...new Set([...(acc[block] ?? []), local])] }), {});
       if (Object.keys(found).length === 0) return [];
       return [[`${prefix}${mode === 'data' ? `data.${type}.${name}` : `${type}.${name}`}`, found]];
+    }),
+  );
+}
+
+const LOCAL_USE = /\blocal\.([\w-]+)(?:\[\s*(each\.key|"[^"\n]*")\s*\])?/g;
+
+/**
+ * resource ブロックの中で、常にキーを指定して引いている local（local.m[each.key]、local.m["a"]）
+ * （plan JSON には local.m と each.key しか残らず、map 全体の参照と区別できないため）
+ * @returns {Record<string, Record<string, string[]>>} ブロックのアドレス → local の名前 → キー（each.key はそのままの文字列）
+ */
+export function parseLocalLookups(text, prefix = '') {
+  const lines = text.split('\n');
+  return Object.fromEntries(
+    lines.flatMap((line, start) => {
+      const m = line.match(BLOCK_START);
+      if (!m) return [];
+      const [, mode, type, name] = m;
+      const code = lines.slice(start, blockEnd(lines, start) + 1).join('\n');
+      const uses = Map.groupBy(code.matchAll(LOCAL_USE), ([, local]) => local);
+      const keyed = [...uses].filter(([, found]) => found.every(([, , key]) => key)).map(([local, found]) => [local, [...new Set(found.map(([, , key]) => key.replaceAll('"', '')))]]);
+      return keyed.length ? [[`${prefix}${mode === 'data' ? `data.${type}.${name}` : `${type}.${name}`}`, Object.fromEntries(keyed)]] : [];
     }),
   );
 }
@@ -412,6 +451,7 @@ export function scanStack(stackDir) {
       const dynamicGuards = files.reduce((d, { text }) => ({ ...d, ...parseDynamicGuards(text, prefix) }), {});
       const indexTemplates = files.reduce((t, { text }) => ({ ...t, ...parseIndexTemplates(text, prefix) }), {});
       const indirectIndexes = files.reduce((t, { text }) => ({ ...t, ...parseIndirectIndexes(text, prefix) }), {});
+      const localLookups = files.reduce((t, { text }) => ({ ...t, ...parseLocalLookups(text, prefix) }), {});
       const inlineForEach = files.reduce((t, { text }) => ({ ...t, ...parseInlineForEach(text, prefix) }), {});
       // 子モジュールのアドレス（module.a.module.b）をキーにする
       const byChildModule = (parse) =>
@@ -425,12 +465,13 @@ export function scanStack(stackDir) {
         dynamicGuards: { ...acc.dynamicGuards, ...dynamicGuards },
         indexTemplates: { ...acc.indexTemplates, ...indexTemplates },
         indirectIndexes: { ...acc.indirectIndexes, ...indirectIndexes },
+        localLookups: { ...acc.localLookups, ...localLookups },
         inlineForEach: { ...acc.inlineForEach, ...inlineForEach },
         moduleMapArgs: { ...acc.moduleMapArgs, ...byChildModule(parseModuleMapArgs) },
         moduleMapLiterals: { ...acc.moduleMapLiterals, ...byChildModule(parseModuleMapLiterals) },
       };
     },
-    { sources: {}, locals: {}, localMaps: {}, localMapLiterals: {}, dynamics: {}, dynamicGuards: {}, indexTemplates: {}, indirectIndexes: {}, inlineForEach: {}, moduleMapArgs: {}, moduleMapLiterals: {} },
+    { sources: {}, locals: {}, localMaps: {}, localMapLiterals: {}, dynamics: {}, dynamicGuards: {}, indexTemplates: {}, indirectIndexes: {}, localLookups: {}, inlineForEach: {}, moduleMapArgs: {}, moduleMapLiterals: {} },
   );
   return { ...scanned, unreadModules: unread };
 }

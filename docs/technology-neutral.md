@@ -58,7 +58,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `networkOnly` | 権限ではなく、ネットワークで届くかどうかで使える相手 |
 | `values` | `name`、`cidr`、`zone`、`tier`、`label` |
 | `nameHints` | 名前が重なったときに補う手がかり |
-| `meta.unsupported` | 読めなかったリソースの、プロバイダごとの件数 |
+| `meta.unsupported` | 読めなかったリソースの、種類ごとの件数 |
 | `sourceAliases` | インスタンスの ID → ソースのキー |
 
 `id` は文字列を分解しない。分けて使う情報は抽出器が別の項目で渡す。
@@ -331,7 +331,6 @@ CloudFormation と Terraform の比較は `model/extract/iac/cloudformation/clou
 
 - `Public subnet` / `Private subnet` は AWS の経路の事実があるときだけ出る文言として残す
 - 1 行で書いた `locals { a = b }` はソースから読めない。複数行なら読める
-- 読めないリソースの件数は、図が空のときだけ画面に出る。AWS と混在した plan では CLI の警告だけ
 - GCP のファイアウォールで、優先する拒否に隠れた許可は、`exposure` では数えないが、線としては残る
 - GCP の VPC の枠の中では、サブネットのリージョンを描かない
 - GCP のファイアウォールポリシーは読まない。plan にあれば VM の `exposure` を `unknown` にする

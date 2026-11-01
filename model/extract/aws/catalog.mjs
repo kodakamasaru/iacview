@@ -1,4 +1,4 @@
-import { SERVICE_NODES } from './services.mjs';
+import { CONNECTIONS, PART_TYPES, SERVICE_NODES } from './services.mjs';
 
 // 図にノードとして出すリソースの種類と、種類ごとの読み方（AWS）。ここに無い種類（SG ルールやポリシーなど）は
 // ノードにはせず、エッジの「根拠」や詳細パネルの「関連リソース」として出す。
@@ -107,8 +107,87 @@ export function roleOf(resource) {
   return ROLE_OF_TYPE[resource.type] ?? SERVICE_NODES[resource.type]?.role;
 }
 
-/** このクラウドの種類か。ほかのプロバイダのリソースは読めない */
+// ノードにはしないが、抽出器が関係や設定として読む種類。ここにも CATALOG にも無い種類は「未対応」として件数を残す
+const READ_TYPES = new Set([
+  'aws_alb',
+  'aws_alb_listener',
+  'aws_alb_listener_rule',
+  'aws_alb_target_group',
+  'aws_alb_target_group_attachment',
+  'aws_api_gateway_integration',
+  'aws_apigatewayv2_integration',
+  'aws_apigatewayv2_route',
+  'aws_batch_job_definition',
+  'aws_cloudwatch_event_target',
+  'aws_cloudwatch_log_group',
+  'aws_cloudwatch_log_subscription_filter',
+  'aws_db_proxy_target',
+  'aws_db_subnet_group',
+  'aws_default_route_table',
+  'aws_dx_gateway_association',
+  'aws_ec2_client_vpn_network_association',
+  'aws_ec2_transit_gateway_vpc_attachment',
+  'aws_efs_mount_target',
+  'aws_egress_only_internet_gateway',
+  'aws_eip',
+  'aws_eip_association',
+  'aws_elasticache_subnet_group',
+  'aws_globalaccelerator_endpoint_group',
+  'aws_globalaccelerator_listener',
+  'aws_iam_instance_profile',
+  'aws_iam_policy',
+  'aws_iam_policy_attachment',
+  'aws_iam_role_policy',
+  'aws_iam_role_policy_attachment',
+  'aws_lambda_event_source_mapping',
+  'aws_lambda_function_url',
+  'aws_lambda_permission',
+  'aws_lb_listener',
+  'aws_lb_listener_rule',
+  'aws_lb_target_group',
+  'aws_lb_target_group_attachment',
+  'aws_network_interface',
+  'aws_rds_cluster_instance',
+  'aws_redshift_subnet_group',
+  'aws_redshiftserverless_namespace',
+  'aws_route',
+  'aws_route53_record',
+  'aws_route_table',
+  'aws_route_table_association',
+  'aws_s3_bucket_acl',
+  'aws_s3_bucket_lifecycle_configuration',
+  'aws_s3_bucket_notification',
+  'aws_s3_bucket_policy',
+  'aws_s3_bucket_public_access_block',
+  'aws_s3_bucket_replication_configuration',
+  'aws_s3_bucket_server_side_encryption_configuration',
+  'aws_s3_bucket_versioning',
+  'aws_secretsmanager_secret_rotation',
+  'aws_secretsmanager_secret_version',
+  'aws_security_group',
+  'aws_security_group_rule',
+  'aws_sns_topic_policy',
+  'aws_sns_topic_subscription',
+  'aws_sqs_queue_policy',
+  'aws_ssm_parameter',
+  'aws_subnet',
+  'aws_vpc_endpoint_service',
+  'aws_vpc_peering_connection',
+  'aws_vpc_security_group_ingress_rule',
+  'aws_vpn_connection',
+]);
+
+// 表の行が読み方を持つ種類（配線の表、サブネットグループ、別リソース経由の置き場所）
+const READ_BY_ROWS = new Set([
+  ...CONNECTIONS.map((c) => c.type),
+  ...Object.values(CATALOG).flatMap(({ placement }) => [placement?.subnetGroup?.[1], placement?.attachments?.[0]]).filter(Boolean),
+]);
+
+/** このクラウドの種類か */
 export const isSupportedType = (type) => type.startsWith('aws_');
+
+/** 抽出器が読む種類か。AWS でも読まない種類は、未対応として件数を残す */
+export const readsType = (type) => type in CATALOG || READ_TYPES.has(type) || PART_TYPES.has(type) || READ_BY_ROWS.has(type);
 
 export const isNetworkOnly = (resource) => CATALOG[resource.type]?.networkOnly === true;
 export const isOffPath = (resource) => CATALOG[resource.type]?.offPath === true;

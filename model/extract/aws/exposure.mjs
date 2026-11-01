@@ -64,8 +64,11 @@ const PUBLIC_ADDRESS = Object.freeze({
 function clusterEndpointOpen(r) {
   const config = r.values.vpc_config?.[0];
   if (config?.endpoint_public_access === false) return false;
-  return !config?.public_access_cidrs || config.public_access_cidrs.some((cidr) => EVERYWHERE.has(`cidr:${cidr}`));
+  return !config?.public_access_cidrs?.length || config.public_access_cidrs.some((cidr) => EVERYWHERE.has(`cidr:${cidr}`));
 }
+
+/** API の既定のエンドポイントは、切らない限り公開 */
+const apiEndpointOpen = (r) => r.values.disable_execute_api_endpoint !== true;
 
 /** SFTP などの VPC のエンドポイントは、Elastic IP を付けるとインターネットに向く */
 function transferServerOpen(r) {
@@ -81,6 +84,8 @@ const PUBLIC_ENDPOINT = Object.freeze({
   aws_opensearch_domain: domainOutsideVpc,
   aws_elasticsearch_domain: domainOutsideVpc,
   aws_eks_cluster: clusterEndpointOpen,
+  aws_apigatewayv2_api: apiEndpointOpen,
+  aws_api_gateway_rest_api: (r) => apiEndpointOpen(r) && !(r.values.endpoint_configuration?.[0]?.types ?? []).includes('PRIVATE'),
   aws_amplify_app: alwaysPublic,
   aws_appsync_api: alwaysPublic,
   aws_appsync_graphql_api: (r) => r.values.visibility !== 'PRIVATE',

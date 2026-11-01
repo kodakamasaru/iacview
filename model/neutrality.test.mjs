@@ -49,10 +49,24 @@ test('読めないプロバイダのリソースは件数を残し、空の図�
     configuration: { root_module: { resources: [{ ...resource, expressions: {} }] } },
     planned_values: { root_module: { resources: [{ ...resource, values: {} }] } },
   });
-  assert.deepEqual(extracted.meta.unsupported, { acme: 1 });
+  assert.deepEqual(extracted.meta.unsupported, { acme_network: 1 });
   const { unified } = deriveModel(extracted).views;
-  assert.equal(unified.empty, '未対応のリソース（acme 1 件）');
+  assert.equal(unified.empty, '未対応のリソース（acme_network 1 件）');
   assert.deepEqual(unified.nodes, []);
+});
+
+test('AWS でも抽出器が読まない種類は、未対応として種類ごとに数える', () => {
+  const resources = [
+    { address: 'aws_made_up.a', type: 'aws_made_up', name: 'a', mode: 'managed' },
+    { address: 'aws_made_up.b', type: 'aws_made_up', name: 'b', mode: 'managed' },
+    { address: 'aws_s3_bucket_versioning.v', type: 'aws_s3_bucket_versioning', name: 'v', mode: 'managed' },
+    { address: 'data.aws_made_up.d', type: 'aws_made_up', name: 'd', mode: 'data' },
+  ];
+  const extracted = extractFacts({
+    configuration: { root_module: { resources: resources.map((r) => ({ ...r, expressions: {} })) } },
+    planned_values: { root_module: { resources: resources.map((r) => ({ ...r, values: {} })) } },
+  });
+  assert.deepEqual(extracted.meta.unsupported, { aws_made_up: 2 });
 });
 
 test('AWS のリソースだけなら、未対応は無い', () => {

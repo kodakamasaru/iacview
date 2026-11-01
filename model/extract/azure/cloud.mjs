@@ -3,7 +3,7 @@ import { resourcesOfType } from '../plan.mjs';
 import { relation } from '../relation.mjs';
 import { referenceFlows, tableFlows } from '../links.mjs';
 import { CONNECTIONS } from './services.mjs';
-import { displayName, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, roleOf } from './catalog.mjs';
+import { displayName, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, readsType, roleOf } from './catalog.mjs';
 import { asgsOf, normalizeNsgRules, nsgLevels, subnetsOf, SUBNET, vnetOfSubnet, vnetsOf } from './network.mjs';
 import { identityBindings, roleGrants, withAzureFacts } from './identity.mjs';
 import { exposureOf } from './exposure.mjs';
@@ -114,6 +114,7 @@ function accountAliases(plan) {
 
 export const azureCloud = Object.freeze({
   owns: isSupportedType,
+  reads: readsType,
   isNode: isNodeResource,
   role: roleOf,
   variant: variantOf,

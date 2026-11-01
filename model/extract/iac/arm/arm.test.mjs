@@ -114,7 +114,7 @@ test('AKS の 2 つ目以降のプールは、別のリソースにする', () =
 });
 
 test('表に無い種類は未読の件数に残す', () => {
-  assert.deepEqual(paas.meta.unsupported, { arm: 1 });
+  assert.deepEqual(paas.meta.unsupported, { arm_microsoft_compute_virtualmachinescalesets_extensions: 1 });
 });
 
 test('テンプレートのロールの操作を読む', () => {
