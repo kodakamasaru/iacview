@@ -97,9 +97,9 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 | 実体 | `public` になる条件 | `detail.via` | 読めないとき |
 |---|---|---|---|
-| VM、MIG | `access_config` があり、全開放の許可がファイアウォールにある。優先する拒否に隠れた許可は数えない | `network` | ネットワークが plan の外（既定のネットワークなど）、ファイアウォールポリシーがある、ルールの値が未確定なら `unknown` |
+| VM、MIG | `access_config` と `0.0.0.0/0`、または `ipv6_access_config` と `::/0` の許可がそろう。優先する拒否に隠れた許可は数えない | `network` | ネットワークが plan の外（既定のネットワークなど）、ファイアウォールポリシーがある、ルールの値が未確定なら `unknown` |
 | Cloud SQL、AlloyDB | 公開 IP があり、承認済みネットワークが全開放 | `policy` | `unknown` |
-| GKE | 制御プレーンの公開エンドポイントがあり、承認済みネットワークが無いか全開放 | `endpoint` | `unknown` |
+| GKE | 制御プレーンの IP のエンドポイントがあり承認済みネットワークが無いか全開放、または DNS のエンドポイントが外部に開いている | `endpoint` | `unknown` |
 | Cloud Run、Cloud Functions | ingress が全開放で、`allUsers` / `allAuthenticatedUsers` に権限がある | `endpoint` | `unknown` |
 | 転送ルール | スキームが外部 | `network` | `unknown` |
 | その他 | `allUsers` / `allAuthenticatedUsers` への IAM。バケットの公開 ACL も同じ。`public_access_prevention` で防いだバケットは除く | `policy`、`acl` | `unknown` |

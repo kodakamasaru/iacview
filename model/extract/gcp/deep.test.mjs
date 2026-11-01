@@ -155,7 +155,52 @@ test('イメージの置き場所はデプロイの視点に出す', () => {
 
 test('読めないものは unknown として評価器に渡る', () => {
   const unevaluated = evaluate(facts).filter((x) => x.severity === 'unevaluated').map((x) => x.target);
-  assert.deepEqual(unevaluated, ['google_compute_instance.default_network']);
+  assert.deepEqual(unevaluated.sort(), ['google_compute_instance.default_network', 'google_secret_manager_secret.encoded']);
+});
+
+test('公開: IPv6 の外部アドレスと ::/0 の全開放は、IPv4 と別に読む', () => {
+  assert.equal(exposure('google_compute_instance.ipv6_only'), 'public');
+  assert.equal(exposure('google_compute_instance.ipv4_behind_v6_deny'), 'public', '::/0 の拒否は IPv4 の許可を隠さない');
+});
+
+test('ファイアウォール: plan の外のサービスアカウントも、メールアドレスで当たる', () => {
+  assert.equal(exposure('google_compute_instance.outside_account'), 'public');
+});
+
+test('公開: ACL のリソースごとの書き方と、データセットの別リソース', () => {
+  assert.equal(exposure('google_storage_bucket.default_object_acl'), 'public');
+  assert.equal(exposure('google_storage_bucket.object_acl'), 'public');
+  assert.equal(exposure('google_bigquery_dataset.separate_access'), 'public');
+});
+
+test('公開: GKE のエンドポイントの設定', () => {
+  assert.equal(exposure('google_container_cluster.narrow'), 'private', '承認済みネットワークあり');
+  assert.equal(exposure('google_container_cluster.ip_off'), 'private', 'IP のエンドポイントなし');
+  assert.equal(exposure('google_container_cluster.dns_open'), 'public', '外部 DNS エンドポイント');
+});
+
+test('定数の members は読める値で、誰でも呼べる権限が無ければ private', () => {
+  assert.equal(exposure('google_cloud_run_v2_service.members_only'), 'private');
+});
+
+test('値が未確定の policy_data は、読めないとして unknown にする', () => {
+  assert.equal(exposure('google_secret_manager_secret.encoded'), 'unknown');
+});
+
+test('インターフェースごと未確定なら、全開放のルールがあっても公開と言わない', () => {
+  const vm = { type: 'google_compute_instance', name: 'dyn', address: 'google_compute_instance.dyn', mode: 'managed' };
+  const net = { address: 'google_compute_network.n', type: 'google_compute_network', name: 'n', mode: 'managed' };
+  const fw = { address: 'google_compute_firewall.f', type: 'google_compute_firewall', name: 'f', mode: 'managed' };
+  const toNet = { references: ['google_compute_network.n.id', 'google_compute_network.n'] };
+  const dynamic = extractFacts({
+    configuration: { root_module: { resources: [{ ...net, expressions: {} }, { ...fw, expressions: { network: toNet } }, { ...vm, expressions: { network_interface: [{ network: toNet }] } }] } },
+    resource_changes: [
+      { ...vm, change: { after: {}, after_unknown: { network_interface: true } } },
+      { ...net, change: { after: { name: 'n' }, after_unknown: {} } },
+      { ...fw, change: { after: { name: 'f', source_ranges: ['0.0.0.0/0'], allow: [{ protocol: 'tcp', ports: ['22'] }] }, after_unknown: {} } },
+    ],
+  });
+  assert.equal(dynamic.resources.find((r) => r.id === vm.address).exposure, 'unknown');
 });
 
 test('読めないプロバイダはない', () => {

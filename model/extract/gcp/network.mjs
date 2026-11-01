@@ -4,7 +4,8 @@
 import { allRefsOf, refsOf, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
 import { relation } from '../relation.mjs';
 import { rowOf } from './catalog.mjs';
-import { serviceAccountsOf, shapesOf } from './iam.mjs';
+import { accountEmailsOf, serviceAccountsOf, shapesOf } from './iam.mjs';
+import { anyUnknown } from './values.mjs';
 
 const NETWORK = 'google_compute_network';
 const SUBNET = 'google_compute_subnetwork';
@@ -59,22 +60,26 @@ function accountsByEmail(values, index) {
 
 function ruleOf(r, index) {
   const account = (attr) => [...new Set([...accountsIn(r, attr, index), ...accountsByEmail(r.values[attr], index)])];
-  const attrs = ['target_tags', 'target_service_accounts', 'source_ranges', 'source_tags', 'source_service_accounts', 'allow', 'deny'];
+  const network = managedRefs(r.expressions.network, index, NETWORK)[0];
+  // 参照で書いたサービスアカウントは、値が未確定でも読める
+  const unread = (attr) => anyUnknown(r.unknown?.[attr]) && !accountsIn(r, attr, index).length;
+  const targetsUnread = ['target_tags', 'target_service_accounts'].some(unread);
   return {
     address: r.address,
-    network: managedRefs(r.expressions.network, index, NETWORK)[0],
+    network,
     networkName: index.get(refsOf(r.expressions.network, index)[0])?.values.name ?? r.values.network,
     priority: r.values.priority ?? 1000,
     targetTags: r.values.target_tags ?? [],
     targetAccounts: account('target_service_accounts'),
+    targetEmails: (r.values.target_service_accounts ?? []).filter((v) => typeof v === 'string'),
     hasTargetAccounts: (r.values.target_service_accounts ?? []).length > 0 || r.expressions.target_service_accounts != null,
-    sourceRanges: r.values.source_ranges ?? [],
+    sourceRanges: (r.values.source_ranges ?? []).filter((v) => typeof v === 'string'),
     sourceTags: r.values.source_tags ?? [],
     sourceAccounts: account('source_service_accounts'),
     allow: portsOf(r.values.allow),
     deny: portsOf(r.values.deny),
-    // 参照で書いたサービスアカウントは、値が未確定でも読める
-    unread: attrs.some((attr) => valueAt(r, attr) === UNKNOWN && !accountsIn(r, attr, index).length),
+    targetsUnread,
+    unread: targetsUnread || ['source_ranges', 'source_tags', 'source_service_accounts', 'allow', 'deny'].some(unread) || (!network && valueAt(r, 'network') === UNKNOWN),
   };
 }
 
@@ -85,27 +90,33 @@ export function firewallRules(index) {
     .map((r) => ruleOf(r, index));
 }
 
-/** タグが当たる属性を持つ種類の、タグ */
-function tagsOf(r, index) {
-  const own = rowOf(r)?.tags ? valueAt(r, rowOf(r).tags) : null;
-  const shapes = shapesOf(r, index).filter((s) => s !== r).map((s) => s.values.tags);
-  return [own, ...shapes].filter(Array.isArray).flat();
-}
-
 const isFirewalled = (r) => 'tags' in (rowOf(r) ?? {});
 
-/** ファイアウォールが見るインスタンス。ネットワーク、タグ、サービスアカウント */
-export function firewallMembers(nodes, index) {
-  return nodes.filter(isFirewalled).map((r) => ({ address: r.address, networks: placementOf(r, index).networks, tags: tagsOf(r, index), accounts: serviceAccountsOf(r, index) }));
+/** ファイアウォールが見るインスタンス。ネットワーク、タグ、サービスアカウント。tagsUnread はタグの値が未確定 */
+function memberOf(r, index) {
+  const row = rowOf(r);
+  const own = row.tags ? valueAt(r, row.tags) : null;
+  const inherited = shapesOf(r, index).filter((s) => s !== r).map((s) => s.values.tags);
+  const unknownTags = [own, ...shapesOf(r, index).filter((s) => s !== r).map((s) => valueAt(s, 'tags'))].includes(UNKNOWN);
+  return {
+    address: r.address,
+    networks: placementOf(r, index).networks,
+    tags: [own, ...inherited].filter(Array.isArray).flat(),
+    tagsUnread: unknownTags,
+    accounts: serviceAccountsOf(r, index),
+    emails: accountEmailsOf(r, index),
+  };
 }
+
+export const firewallMembers = (nodes, index) => nodes.filter(isFirewalled).map((r) => memberOf(r, index));
 
 const overlaps = (a, b) => a.some((x) => b.includes(x));
 
-/** ルールが当たるか */
+/** ルールが当たるか。対象の値が読めないルールは当たると言えない（exposure は unknown にする） */
 export function ruleApplies(rule, member) {
-  if (!rule.network || !member.networks.includes(rule.network)) return false;
+  if (rule.targetsUnread || !rule.network || !member.networks.includes(rule.network)) return false;
   if (!rule.targetTags.length && !rule.hasTargetAccounts) return true;
-  return overlaps(rule.targetTags, member.tags) || overlaps(rule.targetAccounts, member.accounts);
+  return overlaps(rule.targetTags, member.tags) || overlaps(rule.targetAccounts, member.accounts) || overlaps(rule.targetEmails, member.emails);
 }
 
 /** 送信元のタグの仮のグループ。ネットワークごとに別のもの */

@@ -557,3 +557,172 @@ resource "google_api_gateway_gateway" "gw" {
   gateway_id = "gw"
   api_config = google_api_gateway_api_config.v1.id
 }
+
+# ---------- 書き方の違い。ほかのルールと混ざらないよう、別のネットワークに置く ----------
+resource "google_compute_network" "edge" {
+  name                    = "edge"
+  auto_create_subnetworks = false
+}
+resource "google_compute_subnetwork" "edge" {
+  name             = "edge"
+  ip_cidr_range    = "10.9.0.0/24"
+  region           = "asia-northeast1"
+  network          = google_compute_network.edge.id
+  stack_type       = "IPV4_IPV6"
+  ipv6_access_type = "EXTERNAL"
+}
+resource "google_compute_firewall" "v6_all" {
+  name          = "v6-all"
+  network       = google_compute_network.edge.name
+  source_ranges = ["::/0"]
+  target_tags   = ["v6"]
+  allow {
+    protocol = "tcp"
+    ports    = ["443"]
+  }
+}
+resource "google_compute_firewall" "v4_allow" {
+  name          = "v4-allow"
+  network       = google_compute_network.edge.name
+  priority      = 1000
+  source_ranges = ["0.0.0.0/0"]
+  target_tags   = ["v4"]
+  allow {
+    protocol = "tcp"
+    ports    = ["22"]
+  }
+}
+resource "google_compute_firewall" "v6_deny" {
+  name          = "v6-deny"
+  network       = google_compute_network.edge.name
+  priority      = 900
+  source_ranges = ["::/0"]
+  target_tags   = ["v4"]
+  deny { protocol = "all" }
+}
+resource "google_compute_firewall" "outside_account" {
+  name                    = "outside-account"
+  network                 = google_compute_network.edge.name
+  source_ranges           = ["0.0.0.0/0"]
+  target_service_accounts = ["builder@other-project.iam.gserviceaccount.com"]
+  allow {
+    protocol = "tcp"
+    ports    = ["8080"]
+  }
+}
+resource "google_compute_instance" "ipv6_only" {
+  name         = "ipv6-only"
+  machine_type = "e2-small"
+  zone         = "asia-northeast1-a"
+  tags         = ["v6"]
+  boot_disk {
+    initialize_params { image = "debian-cloud/debian-12" }
+  }
+  network_interface {
+    subnetwork = google_compute_subnetwork.edge.id
+    stack_type = "IPV4_IPV6"
+    ipv6_access_config { network_tier = "PREMIUM" }
+  }
+}
+resource "google_compute_instance" "ipv4_behind_v6_deny" {
+  name         = "ipv4-behind-v6-deny"
+  machine_type = "e2-small"
+  zone         = "asia-northeast1-a"
+  tags         = ["v4"]
+  boot_disk {
+    initialize_params { image = "debian-cloud/debian-12" }
+  }
+  network_interface {
+    subnetwork = google_compute_subnetwork.edge.id
+    access_config {}
+  }
+}
+resource "google_compute_instance" "outside_account" {
+  name         = "outside-account"
+  machine_type = "e2-small"
+  zone         = "asia-northeast1-a"
+  boot_disk {
+    initialize_params { image = "debian-cloud/debian-12" }
+  }
+  network_interface {
+    subnetwork = google_compute_subnetwork.edge.id
+    access_config {}
+  }
+  service_account {
+    email  = "builder@other-project.iam.gserviceaccount.com"
+    scopes = ["cloud-platform"]
+  }
+}
+resource "google_storage_bucket" "default_object_acl" {
+  name     = "deep-default-object-acl"
+  location = "US"
+}
+resource "google_storage_default_object_acl" "open" {
+  bucket      = google_storage_bucket.default_object_acl.name
+  role_entity = ["READER:allUsers"]
+}
+resource "google_storage_bucket" "object_acl" {
+  name     = "deep-object-acl"
+  location = "US"
+}
+resource "google_storage_object_acl" "open" {
+  bucket         = google_storage_bucket.object_acl.name
+  object         = "a.txt"
+  predefined_acl = "publicRead"
+}
+resource "google_bigquery_dataset" "separate_access" {
+  dataset_id = "separate_access"
+  location   = "US"
+}
+resource "google_bigquery_dataset_access" "open" {
+  dataset_id    = google_bigquery_dataset.separate_access.dataset_id
+  role          = "READER"
+  special_group = "allAuthenticatedUsers"
+}
+resource "google_container_cluster" "narrow" {
+  name     = "narrow"
+  location = "asia-northeast1"
+  master_authorized_networks_config {
+    cidr_blocks { cidr_block = "203.0.113.0/24" }
+  }
+}
+resource "google_container_cluster" "ip_off" {
+  name     = "ip-off"
+  location = "asia-northeast1"
+  control_plane_endpoints_config {
+    ip_endpoints_config { enabled = false }
+  }
+}
+resource "google_container_cluster" "dns_open" {
+  name     = "dns-open"
+  location = "asia-northeast1"
+  control_plane_endpoints_config {
+    dns_endpoint_config { allow_external_traffic = true }
+    ip_endpoints_config { enabled = false }
+  }
+}
+resource "google_cloud_run_v2_service" "members_only" {
+  name     = "members-only"
+  location = "asia-northeast1"
+  template {
+    containers { image = "gcr.io/demo/api" }
+  }
+}
+resource "google_cloud_run_v2_service_iam_binding" "members_only" {
+  name     = google_cloud_run_v2_service.members_only.name
+  location = "asia-northeast1"
+  role     = "roles/run.invoker"
+  members  = ["user:a@example.com"]
+}
+resource "google_secret_manager_secret" "encoded" {
+  secret_id = "encoded"
+  replication {
+    auto {}
+  }
+}
+resource "google_secret_manager_secret_iam_policy" "encoded" {
+  secret_id = google_secret_manager_secret.encoded.id
+  policy_data = jsonencode({
+    bindings = [{ role = "roles/secretmanager.viewer", members = ["allUsers", "serviceAccount:${google_project.other.number}@example.com"] }]
+  })
+}

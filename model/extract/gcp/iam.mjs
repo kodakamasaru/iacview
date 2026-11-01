@@ -3,6 +3,7 @@
 import { allRefsOf, refsOf, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
 import { relation } from '../relation.mjs';
 import { displayName, isNodeResource, rowOf } from './catalog.mjs';
+import { anyUnknown } from './values.mjs';
 
 const IAM_TYPE = /^(.+)_iam_(member|binding|policy)$/;
 // 組織の階層に付ける権限。対象は個別のリソースではなく、その下のすべて
@@ -45,31 +46,37 @@ function membersOf(literal, unknown, expr, index) {
 function literalMembers(r) {
   const unknownOf = (path) => valueAt(r, path) === UNKNOWN;
   const list = [...(typeof r.values.member === 'string' ? [r.values.member] : []), ...(Array.isArray(r.values.members) ? r.values.members : [])];
-  const partly = Array.isArray(r.unknown?.members) && r.unknown.members.length > 0;
-  return { list: list.filter((m) => typeof m === 'string'), unknown: unknownOf('member') || unknownOf('members') || partly };
+  return { list: list.filter((m) => typeof m === 'string'), unknown: unknownOf('member') || anyUnknown(r.unknown?.members) };
 }
 
 function parsedPolicy(text) {
   try {
     const bindings = JSON.parse(text).bindings;
-    return Array.isArray(bindings) ? bindings : [];
+    return Array.isArray(bindings) ? bindings : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
-/** policy_data の JSON と、参照している google_iam_policy データソースのブロックを合わせて読む */
+const UNREAD_POLICY = Object.freeze([{ members: { accounts: [], others: [], isPublic: false, unread: true } }]);
+const strings = (list) => (list ?? []).filter((m) => typeof m === 'string');
+
+/**
+ * policy_data の JSON と、参照している google_iam_policy データソースのブロックを合わせて読む。
+ * ブロックは集合なので、値の順番は書いた順と違う。式はロールで突き合わせる
+ */
 function policyBindings(r, index) {
   const policy = refsOf(r.expressions.policy_data, index).map((a) => index.get(a)).find((d) => d.type === 'google_iam_policy');
-  const parsed = typeof r.values.policy_data === 'string' ? parsedPolicy(r.values.policy_data) : [];
+  const parsed = typeof r.values.policy_data === 'string' ? parsedPolicy(r.values.policy_data) : null;
   const written = policy?.expressions.binding ?? [];
-  if (!written.length) return parsed.map((b) => ({ role: b.role, members: membersOf(b.members ?? [], false, undefined, index), conditional: Boolean(b.condition) }));
-  // ブロックは集合なので、値の順番は書いた順と違う。ロールで突き合わせる
+  const exprsOf = (role) => written.filter((e) => e.role?.constant_value === role);
+  const blocks = policy?.values.binding ?? parsed;
+  if (blocks) return blocks.map((b) => ({ role: b.role, roleExpr: exprsOf(b.role)[0]?.role, members: membersOf(strings(b.members), false, exprsOf(b.role).map((e) => e.members), index), conditional: b.condition?.length > 0 || (Boolean(b.condition) && !Array.isArray(b.condition)) }));
+  if (!written.length) return UNREAD_POLICY;
+  // 値が未確定のときは、書かれた式だけを読む
   return written.map((expr) => {
-    const role = expr.role?.constant_value;
-    const block = policy.values.binding?.find((b) => b.role === role) ?? parsed.find((b) => b.role === role);
-    const literal = block?.members ?? expr.members?.constant_value ?? [];
-    return { role, roleExpr: expr.role, members: membersOf(literal, literal.length === 0, expr.members, index), conditional: (block?.condition ?? []).length > 0 };
+    const literal = strings(expr.members?.constant_value);
+    return { role: expr.role?.constant_value, roleExpr: expr.role, members: membersOf(literal, literal.length === 0, expr.members, index), conditional: false };
   });
 }
 
@@ -108,9 +115,7 @@ export function iamBindings(index) {
       const ownerType = IAM_TYPE.exec(r.type)[1];
       const hierarchy = HIERARCHY_TYPES.has(ownerType);
       const owners = hierarchy ? [] : ownersOf(r, index, ownerType);
-      const unreadPolicy = IAM_TYPE.exec(r.type)[2] === 'policy' && valueAt(r, 'policy_data') === UNKNOWN && !refsOf(r.expressions.policy_data, index).length;
-      const bindings = unreadPolicy ? [{ members: { accounts: [], others: [], isPublic: false, unread: true } }] : bindingsOf(r, index);
-      return bindings.map((b) => ({ roleExpr: r.expressions.role, ...b, address: r.address, hierarchy, owners }));
+      return bindingsOf(r, index).map((b) => ({ roleExpr: r.expressions.role, ...b, address: r.address, hierarchy, owners }));
     });
 }
 
@@ -168,11 +173,12 @@ function grantsOf(binding, index) {
 
 /** BigQuery のデータセットは、IAM のリソースのほかに access ブロックでも権限を書く */
 function datasetAccess(index) {
-  return resourcesOfType(index, 'google_bigquery_dataset').flatMap((d) =>
-    (d.values.access ?? [])
-      .map((a) => ({ address: d.address, role: a.role, member: a.iam_member || (a.user_by_email ? `user:${a.user_by_email}` : a.special_group) }))
-      .filter((a) => a.member && !/^project(?:Owners|Readers|Writers)$/.test(a.member)),
+  const memberOf = (a) => a.iam_member || (a.user_by_email ? `user:${a.user_by_email}` : a.special_group);
+  const inline = resourcesOfType(index, 'google_bigquery_dataset').flatMap((d) => (d.values.access ?? []).map((a) => ({ address: d.address, target: d.address, role: a.role, member: memberOf(a) })));
+  const separate = resourcesOfType(index, 'google_bigquery_dataset_access').flatMap((a) =>
+    allRefsOf(a.expressions.dataset_id, index).filter((d) => index.get(d).type === 'google_bigquery_dataset').map((target) => ({ address: a.address, target, role: a.values.role, member: memberOf(a.values) })),
   );
+  return [...inline, ...separate].filter((a) => a.member && !/^project(?:Owners|Readers|Writers)$/.test(a.member));
 }
 
 export function datasetPublicAccess(index) {
@@ -182,7 +188,7 @@ export function datasetPublicAccess(index) {
 function datasetGrants(index) {
   return datasetAccess(index).filter((a) => !isPublicMember(a.member)).map((a) => {
     const account = accountOfMember(a.member.replace(/^user:/, 'serviceAccount:'), index);
-    return relation({ type: 'grant', from: account ?? `principal:${a.member}`, to: a.address, basis: 'resolved', detail: { scope: { targets: 'listed', actions: 'unknown' }, actions: a.role ? [a.role] : [], services: [] }, evidence: [{ text: a.role ?? 'IAM', address: a.address }], key: `${a.address}#${a.member}` });
+    return relation({ type: 'grant', from: account ?? `principal:${a.member}`, to: a.target, basis: 'resolved', detail: { scope: { targets: 'listed', actions: 'unknown' }, actions: a.role ? [a.role] : [], services: [] }, evidence: [{ text: a.role ?? 'IAM', address: a.address }], key: `${a.address}#${a.member}` });
   });
 }
 
@@ -206,6 +212,15 @@ export function shapesOf(r, index) {
   const via = (rowOf(r)?.via ?? []).flatMap((attr) => allRefsOf(r.expressions[attr], index));
   return [r, ...via.flatMap((a) => shapesOf(index.get(a), index))];
 }
+
+/** サービスアカウントを指す属性に、値で書かれたメールアドレス。plan の外のサービスアカウントも突き合わせる */
+function emailsIn(value, underAccount = false) {
+  if (typeof value === 'string') return underAccount && value.includes('@') ? [value] : [];
+  if (value == null || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, v]) => emailsIn(v, underAccount || ACCOUNT_KEY.test(key)));
+}
+
+export const accountEmailsOf = (r, index) => [...new Set(shapesOf(r, index).flatMap((s) => emailsIn(s.values)))];
 
 /** 処理が使うサービスアカウント */
 export function serviceAccountsOf(r, index) {

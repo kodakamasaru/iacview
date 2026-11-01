@@ -38,12 +38,15 @@ function providerValue(plan, providerKey, attr) {
 
 // google-beta は別の provider の設定になる。書かれていなければ google の設定を使う
 const PROVIDER_KEYS = ['google', 'google-beta'];
-const providerValueOf = (plan, providerKey, attr) => [providerKey, ...PROVIDER_KEYS].filter(Boolean).map((key) => providerValue(plan, key, attr)).find(Boolean) ?? null;
+const providerKeys = (providerKey) => [...new Set([providerKey, ...PROVIDER_KEYS].filter(Boolean))];
+const providerValueOf = (plan, providerKey, attr) => providerKeys(providerKey).map((key) => providerValue(plan, key, attr)).find(Boolean) ?? null;
+/** provider の場所。ゾーンとリージョンは、同じ provider に書かれたものを優先する */
+const providerLocation = (plan, providerKey) => providerKeys(providerKey).map((key) => providerValue(plan, key, 'zone') ?? providerValue(plan, key, 'region')).find(Boolean) ?? null;
 
 /** リソースごとのリージョン。グローバルな種類以外は、属性 → provider の順に読む */
 export function resourceRegion(r, plan) {
   if (rowOf(r)?.global || GLOBAL_PARTS.has(r.type)) return GLOBAL_REGION;
-  const location = writtenLocation(r.values) ?? providerValueOf(plan, r.providerKey, 'zone') ?? providerValueOf(plan, r.providerKey, 'region');
+  const location = writtenLocation(r.values) ?? providerLocation(plan, r.providerKey);
   return location ? regionOfLocation(location) : null;
 }
 
