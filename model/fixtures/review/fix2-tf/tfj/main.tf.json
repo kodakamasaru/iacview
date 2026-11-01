@@ -1,0 +1,28 @@
+{
+  "terraform": {"required_providers": {"aws": {"source": "hashicorp/aws", "version": "5.100.0"}}},
+  "provider": {"aws": [{"region": "ap-northeast-1", "access_key": "test", "secret_key": "test", "skip_credentials_validation": true, "skip_requesting_account_id": true, "skip_metadata_api_check": true}]},
+  "locals": {"sgs": ["${aws_security_group.a.id}"]},
+  "resource": {
+    "aws_vpc": {"v": {"cidr_block": "10.0.0.0/16"}},
+    "aws_security_group": {
+      "a": {"vpc_id": "${aws_vpc.v.id}"},
+      "dyn": {
+        "vpc_id": "${aws_vpc.v.id}",
+        "dynamic": [{"ingress": {"for_each": [22], "content": {"from_port": "${ingress.value}", "to_port": "${ingress.value}", "protocol": "tcp", "security_groups": ["${aws_security_group.a.id}"]}}}]
+      }
+    },
+    "aws_s3_bucket": {"b": {"bucket_prefix": "x"}, "b2": {"bucket_prefix": "y"}, "b3": {"bucket_prefix": "z"}},
+    "aws_s3_bucket_policy": {
+      "p": {"bucket": "${aws_s3_bucket.b.id}",
+        "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":\"s3:GetObject\",\"Resource\":\"${aws_s3_bucket.b.arn}/*\"}]}\n"},
+      "p2": {"bucket": "${aws_s3_bucket.b2.id}",
+        "policy": "${jsonencode({\n    Version = \"2012-10-17\"\n    Statement = [{ Effect = \"Allow\", Principal = \"*\", Action = \"s3:GetObject\", Resource = \"${aws_s3_bucket.b2.arn}/*\" }]\n  })}"},
+      "p3": {"bucket": "${aws_s3_bucket.b3.id}", "policy": "${data.aws_iam_policy_document.d.json}"}
+    },
+    "aws_iam_role": {"r": {"name": "r", "assume_role_policy": "${jsonencode({ Version = \"2012-10-17\", Statement = [{ Effect = \"Allow\", Principal = { Service = \"lambda.amazonaws.com\" }, Action = \"sts:AssumeRole\" }] })}"}},
+    "aws_iam_role_policy": {"rp": {"role": "${aws_iam_role.r.id}",
+      "policy": "${jsonencode({\n Version = \"2012-10-17\"\n Statement = [\n { Effect = \"Allow\", Action = \"s3:GetObject\", Resource = \"${aws_s3_bucket.b.arn}/*\" },\n { Effect = \"Allow\", Action = \"*\", Resource = \"*\" },\n ]\n })}"}},
+    "aws_instance": {"i": {"ami": "ami-1", "instance_type": "t3.micro", "vpc_security_group_ids": "${local.sgs}"}}
+  },
+  "data": {"aws_iam_policy_document": {"d": {"statement": [{"actions": ["s3:GetObject"], "resources": ["${aws_s3_bucket.b3.arn}/*"], "principals": [{"type": "*", "identifiers": ["*"]}]}]}}}
+}

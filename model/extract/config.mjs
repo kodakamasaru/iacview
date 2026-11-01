@@ -8,8 +8,19 @@
 const HIDDEN_KEYS = new Set(['tags_all', 'revoke_rules_on_delete', 'apply_immediately', 'timeouts', 'triggers', 'filename', 'source_code_hash', 'json', 'minified_json']);
 const HIDDEN_PREFIX = /^(force_|skip_|wait_for_|track_)/;
 const MASK = '********';
+const ALREADY_HIDDEN = '(sensitive)';
+// 名前が機密の値（DB_PASSWORD など）。コード片を伏せる規則と同じ語で、語尾だけを見る（SECRET_ARN、TOKEN_TTL は機密の値ではない）
+const SECRET_NAME = /(?:password|secret|token|private_key|access_key)$/i;
 
 /** @typedef {{ key: string, value?: string, pending?: boolean, children?: ConfigEntry[] }} ConfigEntry */
+
+/** 名前から機密と読める値か。真偽値は設定なので伏せない */
+export function isSecretValue(name, value) {
+  return typeof name === 'string' && SECRET_NAME.test(name) && !['', ALREADY_HIDDEN].includes(value) && ['string', 'number'].includes(typeof value);
+}
+
+/** 名前から機密と読める値を伏せる */
+export const maskByName = (name, value) => (isSecretValue(name, value) ? MASK : value);
 
 /** sensitive だった値が文字列リテラルとして書かれていたら伏せる（属性名で判別できない value = "..." など） */
 export function maskLiterals(code, secrets) {
@@ -42,7 +53,10 @@ function isObject(value) {
 
 function childEntries(value, unknown, expr, secrets) {
   const keys = [...new Set([...Object.keys(value ?? {}), ...Object.keys(isObject(unknown) ? unknown : {})])].sort();
-  return keys.filter((k) => !HIDDEN_KEYS.has(k) && !HIDDEN_PREFIX.test(k)).map((k) => entryOf(k, value?.[k], unknown?.[k], expr?.[k], secrets)).filter(Boolean);
+  // 環境変数は { name = "DB_PASSWORD", value = "..." } の形でも書かれる
+  const nameOfValue = (k) => (k === 'value' ? value?.name : k);
+  const shown = (k) => (unknown?.[k] === true ? value?.[k] : maskByName(nameOfValue(k), value?.[k]));
+  return keys.filter((k) => !HIDDEN_KEYS.has(k) && !HIDDEN_PREFIX.test(k)).map((k) => entryOf(k, shown(k), unknown?.[k], expr?.[k], secrets)).filter(Boolean);
 }
 
 function listEntry(key, list, unknown, expr, secrets) {
