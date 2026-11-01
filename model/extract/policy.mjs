@@ -41,6 +41,9 @@ function sourceArnsOf(condition = {}) {
   );
 }
 
+/** * を含むが * そのものではない（bucket/*、table/* など） */
+const isPattern = (resource) => typeof resource === 'string' && resource !== '*' && resource.includes('*');
+
 function fromJson(doc, ctx, source) {
   return arr(doc?.Statement)
     .filter((st) => (st.Effect ?? 'Allow') === 'Allow')
@@ -50,8 +53,8 @@ function fromJson(doc, ctx, source) {
         actions: arr(st.Action),
         resources: [...new Set(resources.flatMap((r) => resourcesForArn(r, ctx.candidates)))],
         wildcard: resources.includes('*'),
+        patterned: resources.some(isPattern),
         principals: arr(st.Principal?.Service).concat(st.Principal === '*' || st.Principal?.AWS === '*' ? ['*'] : []),
-        conditional: st.Condition !== undefined,
         sourceArns: [...new Set(sourceArnsOf(st.Condition).flatMap((a) => resourcesForArn(a, ctx.candidates)))],
         source,
       };
@@ -66,8 +69,8 @@ function fromPolicyDocument(doc, ctx) {
     actions: st.actions?.constant_value ?? [],
     resources: refsOf(st.resources, ctx.index).filter((a) => !NOT_A_TARGET.has(ctx.index.get(a).type)),
     wildcard: (st.resources?.constant_value ?? []).includes('*'),
+    patterned: (st.resources?.constant_value ?? []).some(isPattern),
     principals: (st.principals ?? []).flatMap((p) => p.identifiers?.constant_value ?? []),
-    conditional: (st.condition ?? []).length > 0,
     sourceArns: (st.condition ?? []).filter((c) => c.variable?.constant_value === 'aws:SourceArn').flatMap((c) => refsOf(c.values, ctx.index)),
     source: doc.address,
   }));
@@ -79,19 +82,11 @@ function fromPolicyDocument(doc, ctx) {
 
 // 誰にでも許可する文（Principal = "*"、Principal = { AWS = "*" }）。Principal 自体が読めなければ、誰に許可したかは分からない
 const PUBLIC_PRINCIPAL = /\bPrincipal"?\s*[=:]\s*(?:"\*"|\{\s*"?AWS"?\s*[=:]\s*"\*")/;
-const ANY_PRINCIPAL = /\bprincipals?"?\s*[=:{]/gi;
-const ANY_CONDITION = /\bcondition"?\s*[=:{]/i;
+const ANY_PRINCIPAL = /\bprincipals?"?\s*[=:{]/i;
 
-/**
- * コードから読める、誰に許可したかの手がかり。文には分けず、コード全体で見る。
- * 文が複数あって公開と条件の両方が書かれていると、条件が公開の文のものか分からないので、読めないものとして扱う
- */
+/** コードから読める、誰に許可したかの手がかり。文には分けず、コード全体で見る */
 function principalHints(code) {
-  const open = PUBLIC_PRINCIPAL.test(code);
-  const conditional = ANY_CONDITION.test(code);
-  const statements = code.match(ANY_PRINCIPAL)?.length ?? 0;
-  const mixed = open && conditional && statements > 1;
-  return { principals: open && !mixed ? ['*'] : [], conditional, unread: statements === 0 || mixed };
+  return { principals: PUBLIC_PRINCIPAL.test(code) ? ['*'] : [], unread: !ANY_PRINCIPAL.test(code) };
 }
 
 // 文の区切り（HCL の Action = / actions =、JSON の "Action":）と、コードに書かれた操作・参照
@@ -133,6 +128,15 @@ const FOR_EACH = /^\s*for_each\s*=\s*(?:toset\(\s*)?(.+?)(?:\s*\))?\s*$/m;
 /** ブロックの for_each の式（toset は除く）。ソースが無ければ null */
 function forEachOfBlock(block, sources) {
   return sources[block]?.code.match(FOR_EACH)?.[1] ?? null;
+}
+
+/** 文の Resource の部分に、* そのものではない * を含む文字列があるか */
+function patternInResource(segment) {
+  const start = segment.search(RESOURCE_KEY);
+  if (start < 0) return false;
+  const rest = segment.slice(start);
+  const end = rest.search(AFTER_RESOURCE_KEY);
+  return [...(end < 0 ? rest : rest.slice(0, end)).matchAll(/"([^"\n]*)"/g)].some((m) => isPattern(m[1]));
 }
 
 /** コードを「Action = / actions =」ごとに区切る（文の中は Action が Resource より前に書かれることが多い） */
@@ -208,8 +212,8 @@ function fromUnknownJson(owner, attr, ctx) {
       resources: refsIn(seg, p),
       certain: denies ? [] : matchTextRefs(arnRefsInResource(seg, (block) => forEachOfBlock(`${p}${block}`, ctx.sources)), p, resolved),
       wildcard: WILDCARD_RESOURCE.test(seg),
+      patterned: patternInResource(seg),
       principals,
-      conditional: hints.conditional,
       unread: hints.unread,
       sourceArns: denies ? [] : refsIn([...seg.matchAll(SOURCE_ARN_VALUE)].map((m) => m[1]).join('\n'), p),
       source: owner.address,
@@ -225,7 +229,7 @@ function fromWholeCode(owner, attr, ctx, code) {
   const hints = principalHints(code);
   const principals = [...new Set([...code.matchAll(/([a-z0-9-]+\.amazonaws\.com)/g)].map((m) => m[1])), ...hints.principals];
   const resources = refsOf(owner.expressions[attr], ctx.index).filter((a) => isNodeResource(ctx.index.get(a)));
-  return [{ actions, resources, wildcard: /"Resource"\s*:\s*"\*"|Resource\s*=\s*"\*"/.test(code), principals, conditional: hints.conditional, unread: hints.unread, sourceArns: [], source: owner.address, estimated: true }];
+  return [{ actions, resources, wildcard: /"Resource"\s*:\s*"\*"|Resource\s*=\s*"\*"/.test(code), principals, unread: hints.unread, sourceArns: [], source: owner.address, estimated: true }];
 }
 
 /**

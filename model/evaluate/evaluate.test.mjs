@@ -6,54 +6,51 @@ import { evaluate } from './evaluate.mjs';
 const resource = (id, type = 'any-type', extra = {}) => ({ id, type, managed: true, name: id, values: {}, ...extra });
 const relation = (type, from, to, extra = {}) => ({ id: `${type}:${from}->${to}`, type, from, to, basis: 'declared', detail: {}, evidence: [{ address: from }], ...extra });
 const summary = (findings) => findings.map((x) => `${x.severity} ${x.rule} ${x.target}`).sort();
-const action = (a) => ({ service: a === '*' ? '*' : a.split(':')[0], action: a });
-
-const allow = (role, target, actions, unrestricted = actions) => relation('allow', role, target, { detail: { actions, unrestricted: unrestricted.map(action) } });
-const grantFacts = (actions) => ({
+const grant = (from, to, targets, actions, labels = ['ses:SendEmail']) => relation('grant', from, to, { detail: { scope: { targets, actions }, actions: labels, services: [] } });
+const grantFacts = (targets = 'all', actions = 'listed') => ({
   resources: [resource('fn'), resource('identity')],
-  relations: [relation('runs-as', 'fn', 'identity'), allow('identity', 'any:*', actions)],
+  relations: [relation('runs-as', 'fn', 'identity'), grant('identity', 'any:*', targets, actions)],
 });
 const reachFacts = (id, extra = {}, ports = [{ protocol: 'tcp', from: 22, to: 22 }]) => ({
   resources: [resource(id, 'any-type', extra)],
   relations: [relation('internet-access', 'internet', id, { detail: { via: 'network', ports } })],
 });
 
-test('全リソースへの許可は、使う主体に warning を付ける', () => {
-  const findings = evaluate(grantFacts(['*']));
-  assert.deepEqual(summary(findings), ['warning broad-permission fn']);
-  assert.match(findings[0].message, /無制限の権限/);
+test('対象か操作を絞っていない権限は、使う主体に warning を付ける', () => {
+  for (const [targets, actions] of [['all', 'listed'], ['listed', 'all'], ['all', 'all']]) {
+    const findings = evaluate(grantFacts(targets, actions));
+    assert.deepEqual(summary(findings), ['warning broad-permission fn']);
+    assert.match(findings[0].message, /無制限の権限/);
+  }
 });
 
-test('個別のリソースでも、操作が無制限なら指摘する', () => {
-  const facts = { resources: [resource('fn')], relations: [relation('runs-as', 'fn', 'identity'), allow('identity', 'bucket', ['s3:*'])] };
-  assert.deepEqual(summary(evaluate(facts)), ['warning broad-permission fn']);
+test('絞っている権限は既定で指摘しない。pattern と unknown は既定で動かない', () => {
+  assert.deepEqual(evaluate(grantFacts('listed', 'listed')), []);
+  assert.deepEqual(evaluate(grantFacts('pattern', 'pattern')), []);
+  assert.deepEqual(evaluate(grantFacts('unknown', 'unknown')), []);
 });
 
-test('操作を絞った個別のリソースへの許可は指摘しない', () => {
-  const facts = { resources: [resource('fn')], relations: [relation('runs-as', 'fn', 'identity'), allow('identity', 'bucket', ['s3:GetObject'], [])] };
-  assert.deepEqual(evaluate(facts), []);
+test('pattern-permission と unknown-permission は設定で有効にできる', () => {
+  assert.deepEqual(summary(evaluate(grantFacts('pattern', 'listed'), { rules: { 'pattern-permission': 'warning' } })), ['warning pattern-permission fn']);
+  assert.deepEqual(summary(evaluate(grantFacts('unknown', 'unknown'), { rules: { 'unknown-permission': 'error' } })), ['error unknown-permission fn']);
 });
 
-test('範囲が分かっている管理ポリシーを指摘する', () => {
-  const managed = (scope) => ({
-    resources: [resource('vm')],
-    relations: [relation('runs-as', 'vm', 'identity'), relation('managed-policy', 'identity', 'managed:p', { detail: { actions: [], scope } })],
-  });
-  assert.deepEqual(summary(evaluate(managed({ service: '*', access: 'all' }))), ['warning broad-permission vm']);
-  assert.deepEqual(evaluate(managed(null)), []);
+test('操作の書かれていない定義済みの権限は、名前で示す', () => {
+  const facts = { resources: [resource('vm')], relations: [relation('runs-as', 'vm', 'identity'), grant('identity', 'preset:AdministratorAccess', 'all', 'all', [])] };
+  assert.match(evaluate(facts)[0].message, /無制限の権限（AdministratorAccess）/);
 });
 
 test('使う側が分からない権限は、権限の持ち主に付ける', () => {
-  const facts = { resources: [resource('identity')], relations: [allow('identity', 'any:*', ['ses:SendEmail'])] };
+  const facts = { resources: [resource('identity')], relations: [grant('identity', 'any:*', 'all', 'listed')] };
   assert.deepEqual(summary(evaluate(facts)), ['warning broad-permission identity']);
 });
 
-test('同じ主体の無制限の権限は1件にまとめる', () => {
-  const facts = grantFacts(['s3:GetObject', 'sqs:SendMessage']);
-  const withManaged = { ...facts, relations: [...facts.relations, relation('managed-policy', 'identity', 'managed:Everything', { detail: { actions: [], scope: { service: '*', access: 'all' } } })] };
-  const findings = evaluate(withManaged);
+test('同じ主体の権限は1件にまとめる', () => {
+  const facts = grantFacts();
+  const more = { ...facts, relations: [...facts.relations, grant('identity', 'preset:Everything', 'all', 'all', [])] };
+  const findings = evaluate(more);
   assert.equal(findings.length, 1);
-  assert.match(findings[0].message, /s3:GetObject.*Everything/);
+  assert.match(findings[0].message, /ses:SendEmail.*Everything/);
 });
 
 test('インターネットから届く入口以外のリソースは warning にする', () => {
@@ -95,17 +92,17 @@ test('ルールは差し替えられる', () => {
 });
 
 test('ルールが無ければ指摘も無い（評価は任意）', () => {
-  assert.deepEqual(evaluate(grantFacts(['*']), {}, []), []);
+  assert.deepEqual(evaluate(grantFacts(), {}, []), []);
 });
 
 test('設定で重大度を変え、off のルールは動かさない', () => {
-  const facts = grantFacts(['ses:SendEmail']);
+  const facts = grantFacts();
   assert.deepEqual(summary(evaluate(facts, { rules: { 'broad-permission': 'error' } })), ['error broad-permission fn']);
   assert.deepEqual(evaluate(facts, { rules: { 'broad-permission': 'off' } }), []);
 });
 
 test('ignore は同じルールの同じ ID の指摘だけを外す', () => {
-  const facts = grantFacts(['ses:SendEmail']);
+  const facts = grantFacts();
   assert.deepEqual(evaluate(facts, { ignore: [{ rule: 'broad-permission', target: 'fn' }] }), []);
   assert.equal(evaluate(facts, { ignore: [{ rule: 'internet-reachable', target: 'fn' }] }).length, 1);
   assert.equal(evaluate(facts, { ignore: [{ rule: 'broad-permission', target: 'other' }] }).length, 1);
@@ -113,12 +110,12 @@ test('ignore は同じルールの同じ ID の指摘だけを外す', () => {
 
 test('ignore の target は形式を解釈しない（Terraform 以外の ID でも使える）', () => {
   const id = 'arn:aws:cloudformation:ap-northeast-1:123456789012:stack/app/Fn';
-  const facts = { resources: [resource(id), resource('identity')], relations: [relation('runs-as', id, 'identity'), allow('identity', 'any:*', ['ses:SendEmail'])] };
+  const facts = { resources: [resource(id), resource('identity')], relations: [relation('runs-as', id, 'identity'), grant('identity', 'any:*', 'all', 'listed')] };
   assert.deepEqual(evaluate(facts, { ignore: [{ rule: 'broad-permission', target: id }] }), []);
 });
 
 test('設定の誤りはエラーにする', () => {
-  const facts = grantFacts(['ses:SendEmail']);
+  const facts = grantFacts();
   assert.throws(() => evaluate(facts, { rules: { 'broad-permision': 'off' } }), /不明なルール: broad-permision/);
   assert.throws(() => evaluate(facts, { rules: { 'broad-permission': 'info' } }), /重大度が不正/);
   assert.throws(() => evaluate(facts, { ignore: [{ rule: 'nope', target: 'x' }] }), /不明なルール: nope/);

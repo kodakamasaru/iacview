@@ -101,9 +101,6 @@ export const isSupportedType = (type) => type.startsWith('aws_');
 export const isNetworkOnly = (resource) => CATALOG[resource.type]?.networkOnly === true;
 export const isOffPath = (resource) => CATALOG[resource.type]?.offPath === true;
 
-// Resource: "*" でも図に出す意味が薄い操作（ログ出力や ENI の作成など、どの関数にも付く基本の実行権限）
-export const NOISE_ACTION = /^(logs|xray|cloudwatch|ec2|sts):|^ecr:GetAuthorizationToken$/;
-
 const NAME_KEYS = ['name', 'bucket', 'function_name', 'identifier', 'family', 'cluster_identifier', 'domain_name', 'cluster_name', 'node_group_name'];
 
 /** モジュールの中のリソースは名前が "this" などになりがちなので、モジュール名を補う */

@@ -42,10 +42,10 @@ for (const m of of('google_storage_bucket_iam_member')) {
   const bucket = ref(m.address, 'bucket');
   if (m.values.member === 'allUsers') { exposure.set(bucket, 'public'); rel('internet-access', 'internet', bucket, { basis: 'declared', detail: { via: 'policy', ports: [] }, evidence: [{ text: 'allUsers に公開', address: m.address }] }); continue; }
   const sa = refs(cfg.get(m.address).expressions.member)[0];
-  rel('allow', sa, bucket, { basis: 'resolved', detail: { actions: [m.values.role], unrestricted: [] }, evidence: [{ address: m.address }] });
+  rel('grant', sa, bucket, { basis: 'resolved', detail: { scope: { targets: 'listed', actions: 'listed' }, actions: [m.values.role], services: ['storage'] }, evidence: [{ address: m.address }] });
 }
-const WIDE = { 'roles/editor': { service: '*', access: 'all' }, 'roles/owner': { service: '*', access: 'all' }, 'roles/viewer': { service: '*', access: 'read' } };
-for (const m of of('google_project_iam_member')) { const sa = refs(cfg.get(m.address).expressions.member)[0]; rel('managed-policy', sa, `managed:${m.values.role}`, { basis: 'resolved', detail: { actions: [], scope: WIDE[m.values.role] ?? null, known: m.values.role in WIDE }, evidence: [{ address: m.address }] }); }
+const WIDE = new Set(['roles/editor', 'roles/owner']);
+for (const m of of('google_project_iam_member')) { const sa = refs(cfg.get(m.address).expressions.member)[0]; { const level = WIDE.has(m.values.role) ? 'all' : 'unknown'; rel('grant', sa, `preset:${m.values.role}`, { basis: 'resolved', detail: { scope: { targets: level, actions: level }, actions: [], services: [], known: true }, evidence: [{ address: m.address }] }); } }
 for (const m of of('google_cloud_run_v2_service_iam_member')) if (m.values.member === 'allUsers') { const r = ref(m.address, 'name'); exposure.set(r, 'public'); rel('internet-access', 'internet', r, { basis: 'declared', detail: { via: 'endpoint', ports: [] }, evidence: [{ text: 'allUsers に公開', address: m.address }] }); }
 const resources = all.map((r) => { const v = r.values; const node = NODES.has(r.type); return {
   id: r.address, type: r.type, managed: true, name: r.name, nameHints: [r.name], node, displayName: v.name ?? v.account_id ?? r.name, values: { ...(v.name ? { name: v.name } : {}), ...(v.ip_cidr_range ? { cidr: v.ip_cidr_range } : {}), ...(v.zone ? { zone: v.zone } : {}) },

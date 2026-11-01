@@ -268,7 +268,7 @@ test('aws_iam_policy をロールにアタッチした権限と、AWS 管理ポ�
   const index = indexPlan(plan);
   const targets = rolePermissions(index, policyContext(index)).map((p) => p.target);
   assert.ok(targets.includes('aws_s3_bucket.b'));
-  assert.ok(targets.includes('managed:AmazonS3ReadOnlyAccess'));
+  assert.ok(targets.includes('preset:AmazonS3ReadOnlyAccess'));
 });
 
 test('ノードの要約に null / undefined を出さない（イメージの Lambda、キャパシティープロバイダーの ECS、データソースのタスク定義）', () => {

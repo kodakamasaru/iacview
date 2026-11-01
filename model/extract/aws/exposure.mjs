@@ -1,9 +1,9 @@
 // 抽出（公開の状態）: インターネットから届くかを、AWS の規則で解決して事実にする。
 // 「届く」は、外部アドレス・IGW への経路・SG の許可がすべてそろった状態。どれかが読めなければ unknown にする。
 // 誰にでも許可したポリシー・ACL、認証なしの URL も、届くものとして記録する。良し悪しは決めない（evaluate/ が決める）。
-import { referencing, refsOfType, resourcesOfType, UNKNOWN, valueAt } from './plan.mjs';
-import { subnetsOf } from './network.mjs';
-import { weakerBasis } from '../common.mjs';
+import { referencing, refsOfType, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
+import { subnetsOf } from '../network.mjs';
+import { weakerBasis } from '../../common.mjs';
 
 const EVERYWHERE = new Set(['cidr:0.0.0.0/0', 'cidr:::/0']);
 
@@ -104,7 +104,7 @@ const POLICY_BLOCKS = ['block_public_policy', 'restrict_public_buckets'];
 /** 条件なしで誰にでも許可しているリソースポリシー。同じ対象の文は 1 件にまとめる */
 function policyAccess(policies, index) {
   const accesses = policies
-    .filter((p) => p.principals.includes('*') && !p.conditional && !p.callers.length && !isBlocked(p.owner, index, POLICY_BLOCKS))
+    .filter((p) => p.principals.includes('*') && !p.callers.length && !isBlocked(p.owner, index, POLICY_BLOCKS))
     .map((p) => ({ target: p.owner, via: 'policy', ports: [], basis: p.fromSource ? 'inferred' : 'resolved', evidence: p.evidence }));
   return [...new Map(accesses.map((a) => [a.target, a])).values()];
 }

@@ -15,7 +15,7 @@ function infraFacts() {
   return extractFacts(JSON.parse(readFileSync(join(ROOT, 'infra/plan.json'), 'utf8')), sources, scanned);
 }
 
-const REMOVED_ALLOW = (r) => r.type === 'allow' && r.from === 'aws_iam_role.api_task' && r.to === 'aws_s3_bucket.thumbnails';
+const REMOVED_ALLOW = (r) => r.type === 'grant' && r.from === 'aws_iam_role.api_task' && r.to === 'aws_s3_bucket.thumbnails';
 const CHANGED_RULE = 'aws_vpc_security_group_ingress_rule.api_from_alb';
 const DLQ = 'aws_sqs_queue.uploaded_dlq';
 const AUDIT = 'aws_sqs_queue.audit';

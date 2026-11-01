@@ -13,7 +13,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 | 層 | 固有の知識 | 中立な部分 |
 |---|---|---|
-| 抽出器 | 属性の読み方、種類の定義（`extract/aws/catalog.mjs`）、権限とネットワークの解決 | 正本の形 |
+| 抽出器 | 属性の読み方、種類の定義、権限とネットワークの解決、文字列の解釈（`extract/aws/`） | 正本の形、式をたどる仕組み（`extract/literals.mjs`） |
 | 正本 | `type`、`id`（中身を解釈しない識別子） | `role`、`variant`、`exposure`、`values`、関係 |
 | 評価器 | 持たない | ルールのすべて |
 | 表示器 | 種類 → 表示名・アイコン・段の表（`derive/aws/display.mjs`） | 視点、枠、線 |
@@ -31,8 +31,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `resource.exposure` | `public` / `private` / `unknown` | 外部アドレス、IGW への経路、SG、公開ポリシー、公開 ACL、認証なしの URL |
 | `internet-access` | 届く経路とポート | SG の許可と経路の根拠 |
 | `runs-as` | 処理が使う権限の主体 | 実行ロールなど |
-| `allow.detail.unrestricted` | 無制限の操作 | `Resource: *`、`s3:*` |
-| `managed-policy.detail.scope` | 管理ポリシーの範囲 | 中身は plan に無いので表で解決 |
+| `grant.detail.scope` | 対象と操作の範囲（`all` / `pattern` / `listed` / `unknown`）。絞り込まず、すべての権限を記録する | `*` と `s3:*` は `all`、`bucket/*` と `s3:Get*` は `pattern`。サービスの意味は解釈しない。管理ポリシーは `AdministratorAccess` だけ `all`、ほかは `unknown` |
 
 `role` は実体の分類に限る。「公開してよいか」は持たせない。
 
@@ -70,8 +69,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 |---|---|---|---|
 | `role: network`、`subnet`、`in-vpc`、`in-subnet` | VPC、サブネット | `google_compute_network`、`subnetwork` | そのまま使える |
 | `role: identity`、`runs-as` | IAM ロール | サービスアカウント（`service_account.email`） | そのまま使える |
-| `allow` | ロールに付けたポリシー | `*_iam_member`。`member` をリソースへの関係に解決する | 向きは同じ。そのまま使える |
-| `managed-policy` の `scope` | 管理ポリシー | `roles/editor` などの定義済みロール | そのまま使える |
+| `grant` | ロールに付けたポリシー、管理ポリシー | `*_iam_member`。`member` をリソースへの関係に解決する。`roles/editor` などは `preset:` | そのまま使える |
 | `in-firewall`、`firewall-allow` | SG | ファイアウォールの `target_tags`、`target_service_accounts`。タグの値の一致で実体に解決する | 使える。送信元のタグやサービスアカウントは、仮のグループとして表す |
 | `exposure`、`internet-access` | 経路 + SG + アドレス | `access_config`、`authorized_networks`、`allUsers` | そのまま使える |
 | `route-table`、`route` | サブネットごとの表 | 既定の経路は plan に現れず、`next_hop_gateway` は文字列 | 使わない。無ければ `Subnet` と表示する |
@@ -82,7 +80,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 ## 未対応
 
 - GCP の抽出器は試作だけで、製品には入っていない。plan を渡すと、未対応のリソースとして件数を出す
-- 抽出器は Terraform の読み取りと AWS の解釈が分かれていない。2 つ目の実装に着手するときに分ける
+- 抽出器の既存のコード（`wiring.mjs`、`network.mjs`、`iam.mjs`、`policy.mjs`、`settings.mjs`、`arn.mjs` など）は、Terraform の読み取りと AWS の解釈が分かれていない。2 つ目の実装に着手するときに分ける。新しいコードは最初から `extract/aws/` と中立な仕組みに分ける
 - 表示器の種類の表はクラウドごとに選ばず、`derive/aws/display.mjs` を常に使う
 - `Public subnet` / `Private subnet` は AWS の経路の事実があるときだけ出る文言として残す
 - 読めないリソースの件数は、図が空のときだけ画面に出る。AWS と混在した plan では CLI の警告だけ

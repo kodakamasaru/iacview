@@ -3,7 +3,7 @@
 //   - ロール → リソース     : ロールに付いたポリシー（インライン、アタッチ、inline_policy、AWS 管理ポリシー）
 //   - リソースベースポリシー : Lambda の実行許可、SQS / SNS / S3 のポリシー（誰から呼ばれてよいか）
 import { refsOf, refsOfType, resourcesOfType, valueAt, withManagedTwins, UNKNOWN } from './plan.mjs';
-import { isNodeResource, NOISE_ACTION } from './aws/catalog.mjs';
+import { isNodeResource } from './aws/catalog.mjs';
 import { statementsOf, inlinePoliciesOf, managedPolicyName, policyContext } from './policy.mjs';
 import { resourcesForArn } from './arn.mjs';
 
@@ -83,12 +83,11 @@ function policiesOfRole(role, index, ctx) {
 export function rolePermissions(index, ctx = policyContext(index)) {
   return resourcesOfType(index, 'aws_iam_role').flatMap((role) =>
     policiesOfRole(role, index, ctx).flatMap((p) => {
-      if (p.managed) return [{ role: role.address, target: `managed:${p.managed}`, actions: [], evidence: [p.evidence] }];
+      if (p.managed) return [{ role: role.address, target: `preset:${p.managed}`, actions: [], managed: p.managed, evidence: [p.evidence] }];
       return p.statements.flatMap((st) => {
         const evidence = [p.evidence, ...(st.source !== p.evidence.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])];
-        const meaningfulWildcard = st.wildcard && st.actions.some((a) => !NOISE_ACTION.test(a));
-        const targets = [...st.resources, ...(meaningfulWildcard ? ['any:*'] : [])];
-        return targets.map((target) => ({ role: role.address, target, actions: st.actions, evidence, estimated: st.estimated && !st.certain?.includes(target) }));
+        const targets = [...st.resources, ...(st.wildcard ? ['any:*'] : [])];
+        return targets.map((target) => ({ role: role.address, target, actions: st.actions, patterned: st.patterned, evidence, estimated: st.estimated && !st.certain?.includes(target) }));
       });
     }),
   );
@@ -126,7 +125,6 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
           estimated: assumed.length > 0,
           actions: st.actions,
           principals: st.principals,
-          conditional: st.conditional === true,
           unread: st.unread === true,
           fromSource: st.estimated === true,
           evidence: [{ text: 'リソースベースポリシー', address: p.address }, ...(st.source !== p.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])],

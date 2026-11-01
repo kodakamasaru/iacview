@@ -33,7 +33,7 @@ test('相手のリソースベースポリシーが別の相手だけを許可�
 });
 
 test('範囲の分からない AWS 管理ポリシーは、可能性とは言わずポリシー名だけを出す', () => {
-  const f = lookup(facts([rel('references', 'fn', 'queue'), rel('managed-policy', 'role', 'managed:SomethingCustomByAws')]));
+  const f = lookup(facts([rel('references', 'fn', 'queue'), rel('grant', 'role', 'preset:SomethingCustomByAws', { scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], known: false })]));
   const [row] = unresolvedReferences(f, nodeIds, buildDataView(f, nodeIds, []).edges).get('fn');
   assert.equal(row.reason, 'managed');
   assert.equal(row.detail, 'SomethingCustomByAws');
@@ -41,14 +41,14 @@ test('範囲の分からない AWS 管理ポリシーは、可能性とは言わ
 });
 
 test('読み取りも書き込みも、リクエストの進む向き（呼ぶ側 → 相手）の1本にする', () => {
-  const f = lookup(facts([rel('references', 'fn', 'table'), rel('allow', 'role', 'table', { actions: ['dynamodb:GetItem', 'dynamodb:PutItem'] })]));
+  const f = lookup(facts([rel('references', 'fn', 'table'), rel('grant', 'role', 'table', { actions: ['dynamodb:GetItem', 'dynamodb:PutItem'] })]));
   const edges = buildDataView(f, nodeIds, []).edges;
   assert.deepEqual(edges.map((e) => [e.source, e.target]), [['fn', 'table']]);
   assert.deepEqual([...edges[0].actions].sort(), ['dynamodb:GetItem', 'dynamodb:PutItem']);
 });
 
 test('メッセージの受け取りは、メッセージの進む向き（キュー → 受け取る側）にする', () => {
-  const f = lookup(facts([rel('references', 'fn', 'queue'), rel('allow', 'role', 'queue', { actions: ['sqs:ReceiveMessage', 'sqs:DeleteMessage', 'sqs:SendMessage'] })]));
+  const f = lookup(facts([rel('references', 'fn', 'queue'), rel('grant', 'role', 'queue', { actions: ['sqs:ReceiveMessage', 'sqs:DeleteMessage', 'sqs:SendMessage'] })]));
   const edges = buildDataView(f, nodeIds, []).edges;
   assert.deepEqual(edges.map((e) => [e.source, e.target]).sort(), [['fn', 'queue'], ['queue', 'fn']]);
   assert.deepEqual([...edges.find((e) => e.source === 'queue').actions].sort(), ['sqs:DeleteMessage', 'sqs:ReceiveMessage']);

@@ -4,7 +4,8 @@
     "region": "ap-northeast-1",
     "generatedFrom": "terraform show -json",
     "toolVersion": "1.5.7",
-    "unsupported": {}
+    "unsupported": {},
+    "unreadModules": []
   },
   "nodes": [
     {
@@ -4183,7 +4184,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "allow:aws_iam_role.api_exec->aws_secretsmanager_secret.db@aws_iam_role_policy.api_exec"
+            "grant:aws_iam_role.api_exec->aws_secretsmanager_secret.db@aws_iam_role_policy.api_exec"
           ],
           "id": "allow:aws_iam_role.api_exec->aws_secretsmanager_secret.db",
           "label": "secretsmanager:GetSecretValue"
@@ -4209,7 +4210,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "allow:aws_iam_role.api_task->aws_s3_bucket.uploads@aws_iam_role_policy.api_task"
+            "grant:aws_iam_role.api_task->aws_s3_bucket.uploads@aws_iam_role_policy.api_task"
           ],
           "id": "allow:aws_iam_role.api_task->aws_s3_bucket.uploads",
           "label": "s3:PutObject"
@@ -4236,7 +4237,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "allow:aws_iam_role.api_task->aws_dynamodb_table.photos@aws_iam_role_policy.api_task"
+            "grant:aws_iam_role.api_task->aws_dynamodb_table.photos@aws_iam_role_policy.api_task"
           ],
           "id": "allow:aws_iam_role.api_task->aws_dynamodb_table.photos",
           "label": "dynamodb:GetItem/Query"
@@ -4262,7 +4263,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails@aws_iam_role_policy.api_task"
+            "grant:aws_iam_role.api_task->aws_s3_bucket.thumbnails@aws_iam_role_policy.api_task"
           ],
           "id": "allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails",
           "label": "s3:GetObject"
@@ -4290,7 +4291,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "allow:aws_iam_role.thumbnail->aws_sqs_queue.uploaded@aws_iam_role_policy.thumbnail"
+            "grant:aws_iam_role.thumbnail->aws_sqs_queue.uploaded@aws_iam_role_policy.thumbnail"
           ],
           "id": "allow:aws_iam_role.thumbnail->aws_sqs_queue.uploaded",
           "label": "sqs:ReceiveMessage/DeleteMessage/GetQueueAttributes"
@@ -4316,7 +4317,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "allow:aws_iam_role.thumbnail->aws_s3_bucket.uploads@aws_iam_role_policy.thumbnail"
+            "grant:aws_iam_role.thumbnail->aws_s3_bucket.uploads@aws_iam_role_policy.thumbnail"
           ],
           "id": "allow:aws_iam_role.thumbnail->aws_s3_bucket.uploads",
           "label": "s3:GetObject"
@@ -4342,7 +4343,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "allow:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails@aws_iam_role_policy.thumbnail"
+            "grant:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails@aws_iam_role_policy.thumbnail"
           ],
           "id": "allow:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails",
           "label": "s3:PutObject"
@@ -4369,7 +4370,7 @@
           "bidirectional": false,
           "basis": "resolved",
           "via": [
-            "allow:aws_iam_role.thumbnail->aws_dynamodb_table.photos@aws_iam_role_policy.thumbnail"
+            "grant:aws_iam_role.thumbnail->aws_dynamodb_table.photos@aws_iam_role_policy.thumbnail"
           ],
           "id": "allow:aws_iam_role.thumbnail->aws_dynamodb_table.photos",
           "label": "dynamodb:PutItem/UpdateItem"
@@ -4566,7 +4567,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_exec",
-            "allow:aws_iam_role.api_exec->aws_secretsmanager_secret.db@aws_iam_role_policy.api_exec",
+            "grant:aws_iam_role.api_exec->aws_secretsmanager_secret.db@aws_iam_role_policy.api_exec",
             "references:aws_ecs_service.api->aws_secretsmanager_secret.db"
           ],
           "id": "flow:aws_ecs_service.api->aws_secretsmanager_secret.db",
@@ -4598,7 +4599,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
-            "allow:aws_iam_role.api_task->aws_s3_bucket.uploads@aws_iam_role_policy.api_task",
+            "grant:aws_iam_role.api_task->aws_s3_bucket.uploads@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_s3_bucket.uploads"
           ],
           "id": "flow:aws_ecs_service.api->aws_s3_bucket.uploads",
@@ -4631,7 +4632,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
-            "allow:aws_iam_role.api_task->aws_dynamodb_table.photos@aws_iam_role_policy.api_task",
+            "grant:aws_iam_role.api_task->aws_dynamodb_table.photos@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_dynamodb_table.photos"
           ],
           "id": "flow:aws_ecs_service.api->aws_dynamodb_table.photos",
@@ -4663,7 +4664,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
-            "allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails@aws_iam_role_policy.api_task",
+            "grant:aws_iam_role.api_task->aws_s3_bucket.thumbnails@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_s3_bucket.thumbnails"
           ],
           "id": "flow:aws_ecs_service.api->aws_s3_bucket.thumbnails",
@@ -4695,7 +4696,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
-            "allow:aws_iam_role.thumbnail->aws_s3_bucket.uploads@aws_iam_role_policy.thumbnail",
+            "grant:aws_iam_role.thumbnail->aws_s3_bucket.uploads@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_s3_bucket.uploads"
           ],
           "id": "flow:aws_lambda_function.thumbnail->aws_s3_bucket.uploads",
@@ -4727,7 +4728,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
-            "allow:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails@aws_iam_role_policy.thumbnail",
+            "grant:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails"
           ],
           "id": "flow:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails",
@@ -4760,7 +4761,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
-            "allow:aws_iam_role.thumbnail->aws_dynamodb_table.photos@aws_iam_role_policy.thumbnail",
+            "grant:aws_iam_role.thumbnail->aws_dynamodb_table.photos@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_dynamodb_table.photos"
           ],
           "id": "flow:aws_lambda_function.thumbnail->aws_dynamodb_table.photos",
@@ -4920,7 +4921,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_exec",
-            "allow:aws_iam_role.api_exec->aws_secretsmanager_secret.db@aws_iam_role_policy.api_exec",
+            "grant:aws_iam_role.api_exec->aws_secretsmanager_secret.db@aws_iam_role_policy.api_exec",
             "references:aws_ecs_service.api->aws_secretsmanager_secret.db"
           ],
           "id": "flow:aws_ecs_service.api->aws_secretsmanager_secret.db",
@@ -4952,7 +4953,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
-            "allow:aws_iam_role.api_task->aws_s3_bucket.uploads@aws_iam_role_policy.api_task",
+            "grant:aws_iam_role.api_task->aws_s3_bucket.uploads@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_s3_bucket.uploads"
           ],
           "id": "flow:aws_ecs_service.api->aws_s3_bucket.uploads",
@@ -4985,7 +4986,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
-            "allow:aws_iam_role.api_task->aws_dynamodb_table.photos@aws_iam_role_policy.api_task",
+            "grant:aws_iam_role.api_task->aws_dynamodb_table.photos@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_dynamodb_table.photos"
           ],
           "id": "flow:aws_ecs_service.api->aws_dynamodb_table.photos",
@@ -5017,7 +5018,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
-            "allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails@aws_iam_role_policy.api_task",
+            "grant:aws_iam_role.api_task->aws_s3_bucket.thumbnails@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_s3_bucket.thumbnails"
           ],
           "id": "flow:aws_ecs_service.api->aws_s3_bucket.thumbnails",
@@ -5049,7 +5050,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
-            "allow:aws_iam_role.thumbnail->aws_s3_bucket.uploads@aws_iam_role_policy.thumbnail",
+            "grant:aws_iam_role.thumbnail->aws_s3_bucket.uploads@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_s3_bucket.uploads"
           ],
           "id": "flow:aws_lambda_function.thumbnail->aws_s3_bucket.uploads",
@@ -5081,7 +5082,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
-            "allow:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails@aws_iam_role_policy.thumbnail",
+            "grant:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails"
           ],
           "id": "flow:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails",
@@ -5114,7 +5115,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
-            "allow:aws_iam_role.thumbnail->aws_dynamodb_table.photos@aws_iam_role_policy.thumbnail",
+            "grant:aws_iam_role.thumbnail->aws_dynamodb_table.photos@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_dynamodb_table.photos"
           ],
           "id": "flow:aws_lambda_function.thumbnail->aws_dynamodb_table.photos",
@@ -5497,7 +5498,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_exec",
-            "allow:aws_iam_role.api_exec->aws_secretsmanager_secret.db@aws_iam_role_policy.api_exec",
+            "grant:aws_iam_role.api_exec->aws_secretsmanager_secret.db@aws_iam_role_policy.api_exec",
             "references:aws_ecs_service.api->aws_secretsmanager_secret.db"
           ],
           "id": "flow:aws_ecs_service.api->aws_secretsmanager_secret.db",
@@ -5530,7 +5531,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
-            "allow:aws_iam_role.api_task->aws_s3_bucket.uploads@aws_iam_role_policy.api_task",
+            "grant:aws_iam_role.api_task->aws_s3_bucket.uploads@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_s3_bucket.uploads"
           ],
           "id": "flow:aws_ecs_service.api->aws_s3_bucket.uploads",
@@ -5564,7 +5565,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
-            "allow:aws_iam_role.api_task->aws_dynamodb_table.photos@aws_iam_role_policy.api_task",
+            "grant:aws_iam_role.api_task->aws_dynamodb_table.photos@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_dynamodb_table.photos"
           ],
           "id": "flow:aws_ecs_service.api->aws_dynamodb_table.photos",
@@ -5597,7 +5598,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
-            "allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails@aws_iam_role_policy.api_task",
+            "grant:aws_iam_role.api_task->aws_s3_bucket.thumbnails@aws_iam_role_policy.api_task",
             "references:aws_ecs_service.api->aws_s3_bucket.thumbnails"
           ],
           "id": "flow:aws_ecs_service.api->aws_s3_bucket.thumbnails",
@@ -5630,7 +5631,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
-            "allow:aws_iam_role.thumbnail->aws_s3_bucket.uploads@aws_iam_role_policy.thumbnail",
+            "grant:aws_iam_role.thumbnail->aws_s3_bucket.uploads@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_s3_bucket.uploads"
           ],
           "id": "flow:aws_lambda_function.thumbnail->aws_s3_bucket.uploads",
@@ -5663,7 +5664,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
-            "allow:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails@aws_iam_role_policy.thumbnail",
+            "grant:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails"
           ],
           "id": "flow:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails",
@@ -5697,7 +5698,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
-            "allow:aws_iam_role.thumbnail->aws_dynamodb_table.photos@aws_iam_role_policy.thumbnail",
+            "grant:aws_iam_role.thumbnail->aws_dynamodb_table.photos@aws_iam_role_policy.thumbnail",
             "references:aws_lambda_function.thumbnail->aws_dynamodb_table.photos"
           ],
           "id": "flow:aws_lambda_function.thumbnail->aws_dynamodb_table.photos",
@@ -5758,7 +5759,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_exec",
-            "allow:aws_iam_role.api_exec->aws_secretsmanager_secret.db@aws_iam_role_policy.api_exec"
+            "grant:aws_iam_role.api_exec->aws_secretsmanager_secret.db@aws_iam_role_policy.api_exec"
           ],
           "id": "perm:aws_ecs_service.api->aws_secretsmanager_secret.db",
           "label": "secretsmanager:GetSecretValue",
@@ -5793,7 +5794,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
-            "allow:aws_iam_role.api_task->aws_s3_bucket.uploads@aws_iam_role_policy.api_task"
+            "grant:aws_iam_role.api_task->aws_s3_bucket.uploads@aws_iam_role_policy.api_task"
           ],
           "id": "perm:aws_ecs_service.api->aws_s3_bucket.uploads",
           "label": "s3:PutObject",
@@ -5829,7 +5830,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
-            "allow:aws_iam_role.api_task->aws_dynamodb_table.photos@aws_iam_role_policy.api_task"
+            "grant:aws_iam_role.api_task->aws_dynamodb_table.photos@aws_iam_role_policy.api_task"
           ],
           "id": "perm:aws_ecs_service.api->aws_dynamodb_table.photos",
           "label": "dynamodb:GetItem/Query",
@@ -5864,7 +5865,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_ecs_service.api->aws_iam_role.api_task",
-            "allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails@aws_iam_role_policy.api_task"
+            "grant:aws_iam_role.api_task->aws_s3_bucket.thumbnails@aws_iam_role_policy.api_task"
           ],
           "id": "perm:aws_ecs_service.api->aws_s3_bucket.thumbnails",
           "label": "s3:GetObject",
@@ -5901,7 +5902,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
-            "allow:aws_iam_role.thumbnail->aws_sqs_queue.uploaded@aws_iam_role_policy.thumbnail"
+            "grant:aws_iam_role.thumbnail->aws_sqs_queue.uploaded@aws_iam_role_policy.thumbnail"
           ],
           "id": "perm:aws_lambda_function.thumbnail->aws_sqs_queue.uploaded",
           "label": "sqs:ReceiveMessage/DeleteMessage/GetQueueAttributes",
@@ -5933,7 +5934,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
-            "allow:aws_iam_role.thumbnail->aws_s3_bucket.uploads@aws_iam_role_policy.thumbnail"
+            "grant:aws_iam_role.thumbnail->aws_s3_bucket.uploads@aws_iam_role_policy.thumbnail"
           ],
           "id": "perm:aws_lambda_function.thumbnail->aws_s3_bucket.uploads",
           "label": "s3:GetObject",
@@ -5968,7 +5969,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
-            "allow:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails@aws_iam_role_policy.thumbnail"
+            "grant:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails@aws_iam_role_policy.thumbnail"
           ],
           "id": "perm:aws_lambda_function.thumbnail->aws_s3_bucket.thumbnails",
           "label": "s3:PutObject",
@@ -6004,7 +6005,7 @@
           "basis": "resolved",
           "via": [
             "runs-as:aws_lambda_function.thumbnail->aws_iam_role.thumbnail",
-            "allow:aws_iam_role.thumbnail->aws_dynamodb_table.photos@aws_iam_role_policy.thumbnail"
+            "grant:aws_iam_role.thumbnail->aws_dynamodb_table.photos@aws_iam_role_policy.thumbnail"
           ],
           "id": "perm:aws_lambda_function.thumbnail->aws_dynamodb_table.photos",
           "label": "dynamodb:PutItem/UpdateItem",

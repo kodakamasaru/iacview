@@ -10,6 +10,7 @@
 //   キュー・ストリームからのメッセージの受け取りだけは、メッセージの進む向き（キュー → 受け取る側）。
 // 組み合わせた線の確度は、組み合わせた事実のうち不確かなほうに合わせ、根拠にした正本の関係を via に残す。
 import { INTERNET_ID, edge, mergeEdges, actionLabel, weakerBasis } from '../common.mjs';
+import { directGrants } from './aws/grants.mjs';
 
 // メタデータの取得（中身は読まない）。権限視点には出すが、データの流れにはしない
 const METADATA_OP = /^(GetQueueAttributes|GetQueueUrl|GetBucketLocation|GetBucketAcl|GetBucketPolicy|GetBucketVersioning|GetEncryptionConfiguration|GetAuthorizationToken|Describe|List)/;
@@ -74,8 +75,7 @@ function dependency(common, actions) {
 /** 参照 × 権限: ロールを使う側が参照していて、ロールにその相手への操作が許可されている */
 function permissionDependencies(f, nodeIds, known, explicitPairs) {
   const roleOwners = Map.groupBy(f.relations('runs-as'), (b) => b.to);
-  return f
-    .relations('allow')
+  return directGrants(f)
     .flatMap((allow) =>
       (roleOwners.get(allow.from) ?? []).map((b) => ({
         target: allow.to,

@@ -13,8 +13,8 @@ test('GCP の正本でも、同じ考え方の問題を指摘する', () => {
   assert.deepEqual(
     evaluate(facts).map((x) => `${x.rule} ${x.target} ${x.message}`).sort(),
     [
-      'broad-permission google_cloud_run_v2_service.api 無制限の権限（*:*（roles/editor））',
-      'broad-permission google_compute_instance.public 無制限の権限（*:*（roles/editor））',
+      'broad-permission google_cloud_run_v2_service.api 無制限の権限（roles/editor）',
+      'broad-permission google_compute_instance.public 無制限の権限（roles/editor）',
       'internet-reachable google_cloud_run_v2_service.api インターネットから到達（公開エンドポイント）',
       'internet-reachable google_compute_instance.public インターネットから到達（tcp/22）',
       'internet-reachable google_sql_database_instance.db インターネットから到達（公開ポリシー）',

@@ -1,6 +1,6 @@
 // 抽出（NW）: plan から「どこに置かれ、どの SG を持ち、どんなルールと経路があるか」を事実として読む。
 // 図のどこに描くか（サブネット層・IGW を入口にするか など）は derive/network.mjs が決める。
-import { refsOf, refsOfType, constOf, resourcesOfType, allRefsOf } from './plan.mjs';
+import { refsOf, refsOfType, constOf, resourcesOfType, allRefsOf, valueAt } from './plan.mjs';
 import { CATALOG } from './aws/catalog.mjs';
 
 function placementOf(resource) {
@@ -17,9 +17,19 @@ function refsUnder(expressions, path, index, type) {
   return allRefsOf(expressions?.[top], index).filter((a) => index.get(a).type === type);
 }
 
+/**
+ * リストの添字（var.subnets[0]）は plan の参照では区別できないので、候補が複数になる。
+ * apply 後で属性の値が確定していれば、ID が一致するものに絞る
+ */
+function matchingValue(candidates, resource, path, index) {
+  const values = new Set([valueAt(resource, path)].flat());
+  const matched = candidates.filter((a) => values.has(index.get(a).values.id));
+  return matched.length ? matched : candidates;
+}
+
 export function subnetsOf(resource, index) {
   const p = placementOf(resource);
-  const direct = (p.subnets ?? []).flatMap((path) => refsUnder(resource.expressions, path, index, 'aws_subnet'));
+  const direct = (p.subnets ?? []).flatMap((path) => matchingValue(refsUnder(resource.expressions, path, index, 'aws_subnet'), resource, path, index));
   const viaGroup = p.subnetGroup
     ? refsOf(resource.expressions[p.subnetGroup[0]], index)
         .filter((g) => index.get(g).type === p.subnetGroup[1])

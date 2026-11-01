@@ -27,6 +27,7 @@ const IDENTITY = Object.freeze({
   aws_ecs_service: (v) => ({ service: 'ecs', parts: [v.name && `service/*/${v.name}`] }),
   // リビジョン付き（task-definition/x:3）も同じタスク定義
   aws_ecs_task_definition: (v) => ({ service: 'ecs', parts: [v.family && `task-definition/${v.family}`, v.family && `task-definition/${v.family}:*`] }),
+  aws_iam_role: (v) => ({ service: 'iam', parts: [v.name && `role/${v.name}`] }),
   aws_ssm_parameter: (v) => ({ service: 'ssm', parts: [v.name && `parameter${v.name.startsWith('/') ? '' : '/'}${v.name}`] }),
 });
 

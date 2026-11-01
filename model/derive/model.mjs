@@ -110,7 +110,7 @@ function syntheticNode(id) {
     const service = id.slice('all:'.length);
     return { ...base, id, type: 'all-scope', kind: '全リソース', name: service === '*' ? '全サービス' : `${service} 全体`, category: 'security' };
   }
-  if (id.startsWith('managed:')) return { ...base, id, type: 'managed-policy', kind: '管理ポリシー', name: id.slice('managed:'.length), category: 'security' };
+  if (id.startsWith('preset:')) return { ...base, id, type: 'managed-policy', kind: '管理ポリシー', name: id.slice('preset:'.length), category: 'security' };
   return null;
 }
 

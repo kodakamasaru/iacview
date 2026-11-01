@@ -1,7 +1,7 @@
 // 公開の状態: 外部アドレス・経路・SG がそろって初めて「届く」。読めない値があれば unknown
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractFacts } from './facts.mjs';
+import { extractFacts } from '../facts.mjs';
 
 const ref = (address) => ({ references: [`${address}.id`, address] });
 const resource = (address, expressions = {}, values = {}, afterUnknown = {}) => {
@@ -106,12 +106,13 @@ const bucket = resource('aws_s3_bucket.b', {}, { bucket: 'b' });
 const bucketPolicy = (statement) => resource('aws_s3_bucket_policy.p', { bucket: ref('aws_s3_bucket.b') }, { policy: JSON.stringify({ Statement: [statement] }) });
 const allowAll = { Effect: 'Allow', Principal: '*', Action: 's3:GetObject', Resource: '*' };
 
-test('誰にでも許可したリソースポリシーは届く。条件付きとパブリックアクセスブロックは除く', () => {
+test('誰にでも許可したリソースポリシーは、条件があっても届く。パブリックアクセスブロックは除く', () => {
   const open = factsOf(bucket, bucketPolicy(allowAll));
   assert.equal(exposureOf(open, 'aws_s3_bucket.b'), 'public');
   assert.deepEqual(accessesOf(open, 'aws_s3_bucket.b')[0].detail, { via: 'policy', ports: [] });
   assert.equal(accessesOf(factsOf(bucket, bucketPolicy({ ...allowAll, Principal: { AWS: '*' } })), 'aws_s3_bucket.b').length, 1);
-  assert.deepEqual(accessesOf(factsOf(bucket, bucketPolicy({ ...allowAll, Condition: { StringEquals: { 'aws:PrincipalOrgID': 'o-1' } } })), 'aws_s3_bucket.b'), []);
+  // 条件は読まない。組織内限定などの正常な例は ignore で外す
+  assert.equal(accessesOf(factsOf(bucket, bucketPolicy({ ...allowAll, Condition: { Bool: { 'aws:SecureTransport': 'true' } } })), 'aws_s3_bucket.b').length, 1);
   const block = resource('aws_s3_bucket_public_access_block.x', { bucket: ref('aws_s3_bucket.b') }, { restrict_public_buckets: true });
   assert.deepEqual(accessesOf(factsOf(bucket, bucketPolicy(allowAll), block), 'aws_s3_bucket.b'), []);
 });
@@ -146,12 +147,10 @@ test('未確定のポリシーは、ソースに誰にでも許可と書かれ�
   assert.equal(access.rule, 'policy-in-source');
 });
 
-test('未確定のポリシーでも、相手が限られているか条件があれば届かない', () => {
+test('未確定のポリシーでも、相手が限られていれば届かない', () => {
   const limited = withCode('policy = jsonencode({ Statement = [{ Principal = { AWS = aws_iam_role.r.arn }, Action = "s3:GetObject" }] })');
   assert.deepEqual(accessesOf(limited, 'aws_s3_bucket.b'), []);
   assert.equal(exposureOf(limited, 'aws_s3_bucket.b'), undefined);
-  const conditional = withCode('policy = jsonencode({ Statement = [{ Principal = "*", Action = "s3:GetObject", Condition = { StringEquals = { "aws:PrincipalOrgID" = "o-1" } } }] })');
-  assert.deepEqual(accessesOf(conditional, 'aws_s3_bucket.b'), []);
 });
 
 test('未確定のポリシーの相手を読めなければ unknown にする。パブリックアクセスブロックがあれば読めなくてもよい', () => {
@@ -168,11 +167,13 @@ test('同じ対象を公開する文が複数あっても 1 件にする', () =>
   assert.equal(accessesOf(factsOf(bucket, policy), 'aws_s3_bucket.b').length, 1);
 });
 
-test('公開の文と条件が別の文に混ざっていたら、どちらの条件か分からないので unknown にする', () => {
-  const mixed = withCode(`policy = jsonencode({ Statement = [
-    { Principal = "*", Action = "s3:GetObject" },
-    { Principal = { AWS = aws_iam_role.r.arn }, Action = "s3:PutObject", Condition = { Bool = { "aws:SecureTransport" = "true" } } },
-  ] })`);
-  assert.equal(exposureOf(mixed, 'aws_s3_bucket.b'), 'unknown');
-  assert.deepEqual(accessesOf(mixed, 'aws_s3_bucket.b'), []);
+test('添字で受けたサブネットは、apply 後の値で 1 つに絞る。値が未確定なら候補のまま', () => {
+  const inSubnets = (facts) => facts.relations.filter((r) => r.type === 'in-subnet').map((r) => r.to).sort();
+  const known = (value) => resource('aws_instance.a', { subnet_id: { references: ['aws_subnet.pub.id', 'aws_subnet.pub', 'aws_subnet.priv.id', 'aws_subnet.priv'] } }, value);
+  const withIds = planOf([known({ subnet_id: 'subnet-2' })]);
+  const subnets = withIds.planned_values.root_module.resources;
+  subnets.find((r) => r.address === 'aws_subnet.pub').values.id = 'subnet-1';
+  subnets.find((r) => r.address === 'aws_subnet.priv').values.id = 'subnet-2';
+  assert.deepEqual(inSubnets(extractFacts(withIds)), ['aws_subnet.priv']);
+  assert.deepEqual(inSubnets(extractFacts(planOf([known({})]))), ['aws_subnet.priv', 'aws_subnet.pub']);
 });

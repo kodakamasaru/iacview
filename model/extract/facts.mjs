@@ -14,10 +14,12 @@
 //
 // relation.type:
 //   in-vpc / in-subnet / in-firewall   置き場所           route-table / route   経路
-//   firewall-allow                    SG の受信ルール     runs-as / allow / managed-policy / resource-policy   権限
+//   firewall-allow                    SG の受信ルール     runs-as / grant / resource-policy   権限
 //   flow                          IaC に書かれた配線  references            コンピュートが参照している
 //   internet-access               インターネットから届く（detail.via: network / policy / acl / endpoint）
 // resource.exposure（解決できる種類だけ）: public / private / unknown（読めない値があり、決まらない）
+// grant.detail.scope: { targets, actions }（all / pattern / listed / unknown）。絞り込まず、すべての権限を記録する
+// grant.to: リソースの ID、any:*（すべての対象）、preset:<名前>（定義済みの権限のまとまり）
 // relation.basis:
 //   declared  コードに直接書かれている（属性の参照など）
 //   resolved  決まった手順で解決した（ポリシーの ARN をリソースに突き合わせる、メインルートテーブル など）
@@ -34,8 +36,9 @@ import { explicitFlows } from './wiring.mjs';
 import { subnetsOf, securityGroupsOf, subnetTables, normalizeSgRules, routesOf } from './network.mjs';
 import { roleBindings, rolePermissions, resourcePolicies, trustedBy } from './iam.mjs';
 import { knownTargets } from './references.mjs';
-import { managedPolicyScope, unrestrictedActions } from './grants.mjs';
-import { exposureOf } from './exposure.mjs';
+import { grantDetail } from './aws/grants.mjs';
+import { exposureOf } from './aws/exposure.mjs';
+import { withAwsLiteralRefs } from './aws/literals.mjs';
 
 export const FACTS_SCHEMA = 'infralens.facts/2';
 
@@ -129,19 +132,18 @@ function permissionRelations(index, ctx) {
   const assume = roleBindings(index).map((b) =>
     relation({ type: 'runs-as', from: b.compute, to: b.role, detail: { as: b.as }, evidence: [{ text: b.as, address: b.evidence }] }),
   );
-  const permissions = rolePermissions(index, ctx).map((p) => {
-    const managed = p.target.startsWith('managed:');
-    return relation({
-      type: managed ? 'managed-policy' : 'allow',
+  const permissions = rolePermissions(index, ctx).map((p) =>
+    relation({
+      type: 'grant',
       from: p.role,
       to: p.target,
       basis: p.estimated ? 'inferred' : 'resolved',
       rule: p.estimated ? EXTRACT_RULES.policyInSource : null,
-      detail: { actions: p.actions, ...(managed ? managedPolicyScope(p.target.slice('managed:'.length)) : { unrestricted: unrestrictedActions(p.target, p.actions) }) },
+      detail: grantDetail(p),
       evidence: p.evidence,
       key: p.evidence[0]?.address,
-    });
-  });
+    }),
+  );
   const resourcePolicyRelations = resourcePolicies(index, ctx).flatMap((rp) => {
     const callers = rp.callers.length ? rp.callers : rp.principals.filter((pr) => pr !== '*').map((pr) => `principal:${pr}`);
     return callers.map((caller) =>
@@ -331,7 +333,7 @@ function regionOf(plan, index) {
 export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const secrets = sensitiveStrings(plan);
   const sources = Object.fromEntries(Object.entries(rawSources).map(([k, s]) => [k, { ...s, code: maskLiterals(s.code, secrets) }]));
-  const index = indexPlan(plan, scanned);
+  const index = withAwsLiteralRefs(indexPlan(plan, scanned));
   const nodeResources = [...index.values()].filter(isNodeResource);
   const nodeIds = new Set(nodeResources.map((r) => r.address));
   const prefix = commonPrefix(nodeResources.map(displayName));

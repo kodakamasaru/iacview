@@ -1,10 +1,9 @@
-// 抽出（権限の範囲）: AWS の権限の書き方を読み、「どのサービスのどの操作が無制限か」の事実にする。
-// 管理ポリシーの中身は plan に無いので、よく使うものを表で持つ。良し悪しは決めない（evaluate/ が決める）。
-import { NOISE_ACTION } from './aws/catalog.mjs';
+// 抽出（権限）: AWS の権限の書き方を読み、対象と操作の範囲（all / pattern / listed / unknown）を事実にする。
+// * の書き方をそのまま範囲に変換するだけで、サービスの意味は解釈せず、絞り込まない。良し悪しは evaluate/ が決める。
 
 /**
- * 全リソースが対象の AWS 管理ポリシー。service: '*' はすべてのサービス、access: all / read / invoke
- * サービス用の基本のポリシーと、表に無いポリシーは全リソース許可として扱わない
+ * 全リソースが対象の AWS 管理ポリシー。service: '*' はすべてのサービス、access: all / read / invoke。
+ * 図のサービス単位の線と根拠の文言に使う。判定には使わない
  */
 const MANAGED_SCOPE = Object.freeze({
   AdministratorAccess: { service: '*', access: 'all' },
@@ -49,19 +48,37 @@ const BASE_MANAGED = new Set([
   'CloudWatchAgentServerPolicy',
 ]);
 
-const isWholeService = (action) => action === '*' || /^[^:]+:\*$/.test(action);
+const isAllActions = (action) => action === '*' || /^[^:]+:\*$/.test(action);
 
-/**
- * 許可のうち、範囲が無制限の操作。Resource: * なら基本の実行権限を除く全操作、個別のリソースなら操作が * のものだけ
- * @returns {Array<{ service: string, action: string }>}
- */
-export function unrestrictedActions(target, actions) {
-  return actions
-    .filter((action) => !NOISE_ACTION.test(action) && (target === 'any:*' || isWholeService(action)))
-    .map((action) => ({ service: action === '*' ? '*' : action.split(':')[0], action }));
+/** 書かれた操作の範囲。all は * と s3:*、pattern は s3:Get* のように * を含むもの */
+function scopeOfActions(actions) {
+  if (!actions.length) return 'unknown';
+  if (actions.some(isAllActions)) return 'all';
+  return actions.some((a) => a.includes('*')) ? 'pattern' : 'listed';
 }
 
-/** @returns {{ scope: { service: string, access: string } | null, known: boolean }} */
-export function managedPolicyScope(name) {
-  return { scope: MANAGED_SCOPE[name] ?? null, known: Object.hasOwn(MANAGED_SCOPE, name) || BASE_MANAGED.has(name) };
+function scopeOfTargets(target, patterned) {
+  if (target === 'any:*') return 'all';
+  return patterned ? 'pattern' : 'listed';
+}
+
+const serviceOf = (action) => (action === '*' ? '*' : action.split(':')[0]);
+
+/** 中身が plan に無い管理ポリシー。範囲を言えるのは、全権限と決まっている AdministratorAccess だけ */
+function managedDetail(name) {
+  const table = MANAGED_SCOPE[name];
+  const level = name === 'AdministratorAccess' ? 'all' : 'unknown';
+  return {
+    scope: { targets: level, actions: level },
+    actions: [],
+    services: table ? [table.service] : [],
+    access: table?.access,
+    known: Object.hasOwn(MANAGED_SCOPE, name) || BASE_MANAGED.has(name),
+  };
+}
+
+/** 権限 1 件を、クラウドによらない grant の detail にする */
+export function grantDetail({ target, actions, patterned, managed }) {
+  if (managed) return managedDetail(managed);
+  return { scope: { targets: scopeOfTargets(target, patterned), actions: scopeOfActions(actions) }, actions, services: [...new Set(actions.map(serviceOf))] };
 }
