@@ -131,3 +131,16 @@ test('手書きの正本: 経路の線も、推定の関係を通れば推定に
   const line = model.views.network.edges.find((e) => e.kind === 'route' && e.source === 'nat');
   assert.deepEqual([line.basis, line.inferred], ['inferred', true]);
 });
+
+test('実 plan の混在: リージョンの読めないリソースは、自分のクラウドの主リージョンの枠に入る', () => {
+  const model = modelOf([['cfn', 'cloudformation/base.yaml'], ['az', 'azure/plan.json']]);
+  const regions = new Set(nodeOf(model, (n) => n.id.startsWith('region:')).map((n) => n.name));
+  assert.deepEqual([...regions].sort(), ['japaneast', 'リージョン不明']);
+  assert.equal(model.meta.region, 'japaneast');
+});
+
+test('実 plan: 単独のクラウドの枠は、主リージョンの 1 つのまま', () => {
+  const regions = (path) => nodeOf(modelOf([['a', path]]), (n) => n.id.startsWith('region:')).map((n) => n.name);
+  assert.deepEqual(regions('azure/plan.json'), ['japaneast']);
+  assert.deepEqual(regions('cloudformation/base.yaml'), ['リージョン不明']);
+});

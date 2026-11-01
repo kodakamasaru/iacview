@@ -1,6 +1,7 @@
 // 抽出（NW）: どのサブネットに置かれ、どの NSG を通るかを事実として読む。
 // VM は NIC を経由してサブネットと NSG に結び付く。NSG はサブネットと NIC の両方に付けられる。
-import { allRefsOf, referencing, refsOfType, resourcesOfType, sameStack } from '../plan.mjs';
+import { allRefsOf, exprAt, referencing, refsOfType, resourcesOfType, sameStack, valueAt } from '../plan.mjs';
+import { idPointsAt, pointsAt } from './resource-id.mjs';
 
 export const SUBNET = 'azurerm_subnet';
 export const VNET = 'azurerm_virtual_network';
@@ -42,24 +43,66 @@ export function vnetsOf(resource, index) {
   return [...new Set([...placementRefs(resource, index, VNET), ...viaNics])];
 }
 
-const associated = (index, address, type) => referencing(index, address, type).flatMap((a) => refsOfType(a.expressions.network_security_group_id, index, NSG));
+const allNsgs = (index) => [...resourcesOfType(index, NSG), ...resourcesOfType(index, NSG, 'data')];
 
-/** NIC に付いた NSG（直接の属性は古いプロバイダの書き方） */
-function nicNsgs(nic, index) {
-  return [...associated(index, nic, 'azurerm_network_interface_security_group_association'), ...refsOfType(index.get(nic).expressions.network_security_group_id, index, NSG)];
+/**
+ * 属性が指す NSG。[] は NSG なし、null は特定できない
+ * @param {boolean} required 値が必ず入る属性か（関連付けとデータソース）。入っていなければ特定できない
+ */
+function nsgAt(holder, path, index, required) {
+  const expr = exprAt(holder.expressions, path);
+  const refs = refsOfType(expr, index, NSG);
+  if (refs.length) return refs;
+  const value = valueAt(holder, path);
+  if (value === '') return [];
+  if (typeof value !== 'string') return required || expr?.references ? null : [];
+  const found = allNsgs(index).filter((nsg) => idPointsAt(value, nsg) === true).map((nsg) => nsg.address);
+  return found.length ? found : null;
 }
 
+/** 別のリソースの関連付けで target に付いた NSG。相手が読めない関連付けと、作られるか読めない関連付けは、付いているとも無いとも言えない */
+function associatedNsgs(target, type, attr, index) {
+  return resourcesOfType(index, type).flatMap((association) => {
+    const applies = pointsAt(association, attr, target, index);
+    if (applies === false) return [];
+    return [applies === null || association.conditional ? null : nsgAt(association, 'network_security_group_id', index, true)];
+  });
+}
+
+/** NIC に付いた NSG（直接の属性は古いプロバイダの書き方） */
+const nicNsgs = (nic, index) => [...associatedNsgs(nic, 'azurerm_network_interface_security_group_association', 'network_interface_id', index), nsgAt(nic, 'network_security_group_id', index, false)];
+
+/** 本体の必須の属性が値にも未確定にも無いサブネットは、NSG も読めない */
+const isBodyUnread = (subnet) => subnet.mode === 'managed' && !['address_prefixes', 'address_prefix'].some((attr) => attr in subnet.values || attr in subnet.unknown);
+
+/** サブネットに付いた NSG。データソースのサブネットは関連付けのリソースが無く、属性で読む */
 function subnetNsgs(subnet, index) {
-  return [...associated(index, subnet, 'azurerm_subnet_network_security_group_association'), ...refsOfType(index.get(subnet).expressions.network_security_group_id, index, NSG)];
+  const associated = associatedNsgs(subnet, 'azurerm_subnet_network_security_group_association', 'subnet_id', index);
+  return [...associated, nsgAt(subnet, 'network_security_group_id', index, subnet.mode === 'data'), ...(isBodyUnread(subnet) ? [null] : [])];
+}
+
+/** スケールセットの NIC はブロックで書かれ、NSG も中の属性 */
+const blockNsgs = (resource, index) => (Array.isArray(resource.values.network_interface) ? resource.values.network_interface : []).map((_, i) => nsgAt(resource, `network_interface.${i}.network_security_group_id`, index, false));
+
+/** 1 段の状態。none は NSG なしで全部通し、read は nsgs の規則で決まり、unread はどちらとも言えない */
+function levelOf(found, unreadRules) {
+  const nsgs = [...new Set(found.filter(Boolean).flat())];
+  const unread = found.includes(null) || nsgs.some((a) => unreadRules.has(a));
+  return { state: unread ? 'unread' : nsgs.length ? 'read' : 'none', nsgs };
 }
 
 /**
- * 通信が通る NSG。Azure ではサブネットと NIC の両方の許可が要るので、分けて返す
- * @returns {{ nic: string[], subnet: string[] }}
+ * 通信が通る NSG。Azure ではサブネットと NIC の両方の許可が要るので、段ごとに返す
+ * @param {Set<string>} [unreadRules] 規則を読めなかった NSG
+ * @returns {{ nic: { state: 'none'|'read'|'unread', nsgs: string[] }, subnet: { state: 'none'|'read'|'unread', nsgs: string[] } }}
  */
-export function nsgLevels(resource, index) {
-  const nic = [...nicsOf(resource, index).flatMap((a) => nicNsgs(a, index)), ...placementRefs(resource, index, NSG)];
-  return { nic: [...new Set(nic)], subnet: [...new Set(subnetsOf(resource, index).flatMap((s) => subnetNsgs(s, index)))] };
+export function nsgLevels(resource, index, unreadRules = new Set()) {
+  const nics = nicsOf(resource, index).map((a) => index.get(a));
+  const subnets = subnetsOf(resource, index).map((a) => index.get(a));
+  return {
+    nic: levelOf([...nics.flatMap((nic) => nicNsgs(nic, index)), placementRefs(resource, index, NSG), ...blockNsgs(resource, index)], unreadRules),
+    subnet: levelOf(subnets.length ? subnets.flatMap((subnet) => subnetNsgs(subnet, index)) : [null], unreadRules),
+  };
 }
 
 /** アプリケーションセキュリティグループ。NSG の規則の送信元と宛先に使う、実体のまとまり */
@@ -91,11 +134,12 @@ const RULE_ATTRS = ['access', 'direction', 'priority', 'protocol', 'source_addre
 const hasUnknown = (mask) => mask === true || (Array.isArray(mask) && mask.some(hasUnknown));
 
 /** 属性の名前は、NSG の中のブロックと独立した規則で同じ。unknown はこの規則の after_unknown */
-function ruleOf(v, { nsg, address, key, asgs, unknown }) {
+function ruleOf(v, { nsg, address, key, asgs, unknown, attached = true, conditional = false }) {
   return {
     nsg,
     address,
     key,
+    attached,
     access: v.access,
     direction: v.direction,
     priority: v.priority,
@@ -103,13 +147,14 @@ function ruleOf(v, { nsg, address, key, asgs, unknown }) {
     ports: listed(v.destination_port_range, v.destination_port_ranges).map((text) => ({ protocol: protocolOf(v.protocol), ...portRange(text) })),
     sourceAsgs: asgs.source,
     targetAsgs: asgs.target,
-    unread: v.direction !== 'Outbound' && RULE_ATTRS.some((attr) => hasUnknown(unknown?.[attr])),
+    unread: unknown === true || conditional || (v.direction !== 'Outbound' && RULE_ATTRS.some((attr) => hasUnknown(unknown?.[attr]))),
   };
 }
 
 function inlineRules(index) {
-  return resourcesOfType(index, NSG).flatMap((nsg) =>
-    (Array.isArray(nsg.values.security_rule) ? nsg.values.security_rule : []).map((v, i) => {
+  return allNsgs(index).flatMap((nsg) =>
+    (Array.isArray(nsg.values.security_rule) ? nsg.values.security_rule : []).map((rule, i) => {
+      const v = rule ?? {};
       const referenced = refsOfType(nsg.expressions.security_rule, index, ASG);
       const asgs = { source: v.source_application_security_group_ids?.length ? referenced : [], target: v.destination_application_security_group_ids?.length ? referenced : [] };
       return ruleOf(v, { nsg: nsg.address, address: nsg.address, key: `${nsg.address}#${v.name ?? i}`, asgs, unknown: nsg.unknown.security_rule?.[i] });
@@ -117,22 +162,29 @@ function inlineRules(index) {
   );
 }
 
+/** 別のリソースの規則。どの NSG のものか読めなければ、その NSG に付いているかもしれない規則として残す */
 function separateRules(index) {
   return resourcesOfType(index, 'azurerm_network_security_rule').flatMap((r) =>
-    byName(r, 'network_security_group_name', index, NSG).map((nsg) =>
-      ruleOf(r.values, {
-        nsg,
+    allNsgs(index).flatMap((nsg) => {
+      const attached = pointsAt(r, 'network_security_group_name', nsg, index);
+      if (attached === false) return [];
+      return [ruleOf(r.values, {
+        nsg: nsg.address,
         address: r.address,
         key: r.address,
+        attached: attached === true,
+        conditional: r.conditional,
         asgs: {
           source: refsOfType(r.expressions.source_application_security_group_ids, index, ASG),
           target: refsOfType(r.expressions.destination_application_security_group_ids, index, ASG),
         },
         unknown: r.unknown,
-      }),
-    ),
+      })];
+    }),
   );
 }
+
+const allRules = (index) => [...inlineRules(index), ...separateRules(index)];
 
 const covers = (outer, inner) => (outer.protocol === '-1' || outer.protocol === inner.protocol) && outer.from <= inner.from && inner.to <= outer.to;
 
@@ -144,14 +196,14 @@ function effectivePorts(rule, rules) {
 
 /** NSG の受信の許可を、{ key, NSG, 送信元, ポート } の形にそろえる（key はルールとポートごとに一意） */
 export function normalizeNsgRules(index) {
-  const rules = [...inlineRules(index), ...separateRules(index)];
+  const rules = allRules(index).filter((rule) => rule.attached);
   return rules
     .filter((r) => r.access === 'Allow' && r.direction === 'Inbound')
     .flatMap((r) => effectivePorts(r, rules).map((ports, i) => ({ ...r, ports, key: `${r.key}:${i}` })));
 }
 
-/** 値が未確定で、規則を読めなかった NSG。中に書いた規則でも、別のリソースの規則でも同じ */
+/** 規則を読めなかった NSG。値が未確定か、作られるか読めない規則か、plan の外の NSG で規則が値に無いもの。中に書いた規則でも、別のリソースの規則でも同じ */
 export function unreadNsgs(index) {
-  const whole = resourcesOfType(index, NSG).filter((nsg) => nsg.unknown.security_rule === true).map((nsg) => nsg.address);
-  return new Set([...whole, ...[...inlineRules(index), ...separateRules(index)].filter((rule) => rule.unread).map((rule) => rule.nsg)]);
+  const whole = allNsgs(index).filter((nsg) => nsg.unknown.security_rule === true || nsg.conditional || (nsg.mode === 'data' && !Array.isArray(nsg.values.security_rule))).map((nsg) => nsg.address);
+  return new Set([...whole, ...allRules(index).filter((rule) => rule.unread || !rule.attached).map((rule) => rule.nsg)]);
 }

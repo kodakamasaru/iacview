@@ -75,3 +75,47 @@ test('手書き: BigQuery のメールで書いたサービスアカウントも
   assert.equal(grants(factsOf([account(), dataset('here')]))[0].from, 'google_service_account.sa');
   assert.equal(grants(factsOf([account(), dataset('other')]))[0].from, 'principal:user:deployer@other.iam.gserviceaccount.com');
 });
+
+const BUCKET_REF = { bucket: reference('google_storage_bucket.b.name') };
+const bucket = (values = {}) => ({ type: 'google_storage_bucket', name: 'b', values: { name: 'b', location: 'US', ...values } });
+const acl = (values, unknown, expressions = {}) => ({ type: 'google_storage_bucket_acl', name: 'a', values: { bucket: 'b', ...values }, ...(unknown ? { unknown } : {}), expressions: { ...BUCKET_REF, ...expressions } });
+const bucketState = (facts) => facts.resources.find((r) => r.id === 'google_storage_bucket.b').exposure;
+
+test('手書き: authenticatedRead は allAuthenticatedUsers と同じく公開の ACL', () => {
+  assert.equal(bucketState(factsOf([bucket(), acl({ predefined_acl: 'authenticatedRead' })])), 'public');
+  assert.equal(bucketState(factsOf([bucket(), acl({ role_entity: ['READER:allAuthenticatedUsers'] })])), 'public');
+});
+
+test('手書き: 書いた ACL が未確定なら unknown。公開の防止と統一の IAM では効かない', () => {
+  const unread = acl({}, { predefined_acl: true }, { predefined_acl: reference('var.acl') });
+  assert.equal(bucketState(factsOf([bucket(), unread])), 'unknown');
+  assert.equal(bucketState(factsOf([bucket({ uniform_bucket_level_access: true }), unread])), undefined);
+  assert.equal(bucketState(factsOf([bucket({ public_access_prevention: 'enforced' }), unread])), undefined);
+});
+
+test('手書き: 書いていない role_entity が plan で未確定でも、ACL は読める', () => {
+  assert.equal(bucketState(factsOf([bucket(), acl({ predefined_acl: 'private' }, { role_entity: true })])), undefined);
+});
+
+test('手書き: 公開の ACL と未確定の ACL が両方あれば公開', () => {
+  const unread = { ...acl({}, { predefined_acl: true }, { predefined_acl: reference('var.acl') }), name: 'u' };
+  assert.equal(bucketState(factsOf([bucket(), acl({ predefined_acl: 'publicRead' }), unread])), 'public');
+});
+
+test('手書き: BigQuery のデータセットの書いた access が未確定なら unknown', () => {
+  const dataset = { type: 'google_bigquery_dataset', name: 'd', values: { dataset_id: 'd' }, unknown: { access: true }, expressions: { access: reference('var.access') } };
+  assert.equal(factsOf([dataset]).resources.find((r) => r.id === 'google_bigquery_dataset.d').exposure, 'unknown');
+});
+
+const vmBehindRule = (vm) => [
+  { type: 'google_compute_network', name: 'n', values: { name: 'n' } },
+  { type: 'google_compute_firewall', name: 'f', values: { name: 'f', direction: 'INGRESS', source_ranges: ['0.0.0.0/0'], allow: [{ protocol: 'tcp', ports: ['22'] }], target_tags: ['web'], target_service_accounts: [] }, expressions: { network: reference('google_compute_network.n.name') } },
+  { type: 'google_compute_instance', name: 'vm', ...vm, values: { name: 'vm', zone: 'asia-northeast1-a', network_interface: [{ access_config: [{}] }], ...vm.values }, expressions: { network_interface: [{ network: reference('google_compute_network.n.name'), access_config: [{}] }], ...vm.expressions } },
+];
+
+test('手書き: インスタンスのタグの一部が未確定なら、ルールが当たらないとは言えない', () => {
+  const vmState = (vm) => factsOf(vmBehindRule(vm)).resources.find((r) => r.id === 'google_compute_instance.vm').exposure;
+  assert.equal(vmState({ values: { tags: ['web'] } }), 'public');
+  assert.equal(vmState({ values: { tags: ['api'] } }), 'private');
+  assert.equal(vmState({ values: { tags: ['api', null] }, unknown: { tags: [false, true] } }), 'unknown');
+});
