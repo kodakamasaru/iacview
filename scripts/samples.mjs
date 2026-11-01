@@ -16,7 +16,7 @@ import { join, resolve } from 'node:path';
 import { extractFacts } from '../model/extract/facts.mjs';
 import { evaluate } from '../model/evaluate/evaluate.mjs';
 import { deriveModel } from '../model/derive/model.mjs';
-import { scanStack } from '../model/extract/source.mjs';
+import { scanStack } from '../model/extract/terraform/source.mjs';
 import { coverageOf, recallOf } from './coverage.mjs';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);

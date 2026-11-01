@@ -7,10 +7,12 @@
 //   section  : 索引の機能。無ければ役割とカテゴリから決める
 //   family   : 索引で隣に並べるサービスの呼び方（種類が複数あるサービスだけ）
 // aws_lb は variant ごとの行を引く（aws_lb.application など）。
-/** 表示名の表に無い種類の呼び方 */
-export const shortType = (type) => type.replace(/^aws_/, '');
+import { SERVICE_DISPLAY } from './services.mjs';
 
-export const AWS_DISPLAY = Object.freeze({
+/** 表示名の表に無い種類の呼び方 */
+const shortType = (type) => type.replace(/^aws_/, '');
+
+const CORE_DISPLAY = Object.freeze({
   aws_vpc: { kind: 'VPC', category: 'network', icon: 'vpc' },
   aws_internet_gateway: { kind: 'Internet Gateway', category: 'network', stage: 'entry', icon: 'internet-gateway', plumbing: true },
   aws_nat_gateway: { kind: 'NAT Gateway', category: 'network', stage: 'entry', icon: 'nat-gateway', plumbing: true },
@@ -73,8 +75,10 @@ export const AWS_DISPLAY = Object.freeze({
   aws_iam_role: { kind: 'IAM Role', category: 'security', icon: 'iam-role' },
 });
 
+export const AWS_DISPLAY = Object.freeze({ ...SERVICE_DISPLAY, ...CORE_DISPLAY });
+
 // 索引の絞り込みの呼び方。outside はネットワークの外
-export const AWS_INDEX_FACETS = Object.freeze({
+const AWS_INDEX_FACETS = Object.freeze({
   labels: { place: 'VPC・サブネット', region: 'リージョン', account: 'アカウント', firewall: 'セキュリティグループ', role: 'IAM ロール' },
   outside: 'VPC外',
 });
@@ -86,6 +90,14 @@ const ICON_OF_PRINCIPAL = Object.freeze({
   cloudfront: 'cloudfront', pipes: 'eventbridge-pipes', firehose: 'firehose', logs: 'iam',
 });
 
-export function principalIcon(name) {
+function principalIcon(name) {
   return ICON_OF_PRINCIPAL[name.split('.')[0]] ?? 'iam';
 }
+
+export const awsDisplay = Object.freeze({
+  owns: (type) => type.startsWith('aws_'),
+  rows: AWS_DISPLAY,
+  facets: AWS_INDEX_FACETS,
+  shortType,
+  principalIcon,
+});

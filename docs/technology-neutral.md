@@ -79,10 +79,37 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 **図で合っていないところ:** GCP の VPC はリージョンをまたぐが、Region の枠の中に描かれる。バケットのマルチリージョンも同じ。
 
+## 抽出器の置き場所
+
+| 場所 | 持つもの |
+|---|---|
+| `extract/iac/` | IaC ごとの入口。ファイルの判別と中間形への変換 |
+| `extract/terraform/` | Terraform のソースの読み取り |
+| `extract/plan.mjs` | 中間形の索引と問い合わせ |
+| `extract/<クラウド>/` | 種類の表と、クラウドの解釈（`cloud.mjs` が入口） |
+| `extract/clouds.mjs` | 種類の頭でクラウドを選ぶ |
+| `extract/links.mjs` | 読み方を個別に持たない種類の、既定の読み方 |
+
+## 中間形
+
+抽出器の内側の形は `terraform show -json` の部分集合にそろえる。`type` は Terraform の種類名を共通の語彙として使い、属性名も Terraform にそろえる。Terraform 以外の入口は `extract/iac/intermediate.mjs` で組み立てて渡す。こうすると、同じ実体が IaC によらず同じ事実になる。
+
+複数のスタックは `mergeStacks` がモジュールとして 1 つにまとめる。スタックをまたぐ参照は、ID や ARN の文字列の一致で解決する。
+
+## 種類の扱い
+
+| 区分 | 意味 | 置き場所 |
+|---|---|---|
+| ノード（個別の読み方あり） | 配線と権限を個別に読む | `extract/<クラウド>/catalog.mjs` |
+| ノード（既定の読み方） | 書かれた参照から、置き場所と線を読む | `extract/<クラウド>/services.mjs` の `SERVICE_NODES` |
+| 部品 | 本体の設定の一部。ノードにせず、関連リソースに出す | 同 `PART_TYPES` |
+
+既定の読み方の線はラベルが `参照` で、向きは参照元 → 参照先。実行時のリクエストの向きとは限らない。読み方が分かっている配線は `CONNECTIONS` に書く。
+
+`model/fixtures/coverage/` は Terravision の `docs/node-types.md` の種類の一覧。すべての種類がノードか部品のどちらかに入ることをテストで確かめる。
+
 ## 未対応
 
-- GCP の抽出器は試作だけで、製品には入っていない。plan を渡すと、未対応のリソースとして件数を出す
-- 抽出器の既存のコード（`wiring.mjs`、`network.mjs`、`iam.mjs`、`policy.mjs`、`settings.mjs`、`arn.mjs` など）は、Terraform の読み取りと AWS の解釈が分かれていない。2 つ目の実装に着手するときに分ける。新しいコードは最初から `extract/aws/` と中立な仕組みに分ける
-- 表示器の種類の表はクラウドごとに選ばず、`derive/aws/display.mjs` を常に使う
+- `extract/plan.mjs` の `TYPE_ALIASES` は AWS の種類の別名で、中立な場所に残っている
 - `Public subnet` / `Private subnet` は AWS の経路の事実があるときだけ出る文言として残す
 - 読めないリソースの件数は、図が空のときだけ画面に出る。AWS と混在した plan では CLI の警告だけ

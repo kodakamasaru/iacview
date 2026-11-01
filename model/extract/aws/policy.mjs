@@ -5,10 +5,10 @@
 //   2. plan で値が確定した JSON     … jsonencode / ヒアドキュメント / 確定したポリシードキュメント
 //                                       （Resource は ARN の文字列なので、arn.mjs で名前と突き合わせる）
 //   3. 値が確定しない JSON          … 式の参照（どのリソースか）と、ソースに書かれた Action の文字列
-import { refsOf, refsOfType, valueAt, UNKNOWN, stripIndex } from './plan.mjs';
+import { refsOf, refsOfType, valueAt, UNKNOWN, stripIndex } from '../plan.mjs';
 import { resourcesForArn } from './arn.mjs';
-import { isNodeResource } from './aws/catalog.mjs';
-import { attributeText } from './source.mjs';
+import { isNodeResource } from './catalog.mjs';
+import { attributeText } from '../terraform/source.mjs';
 
 /**
  * @typedef {{ actions: string[], resources: string[], wildcard: boolean, principals: string[],

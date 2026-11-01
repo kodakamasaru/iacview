@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { extractFacts } from '../facts.mjs';
 import { indexPlan, refsOf } from '../plan.mjs';
 import { withAwsLiteralRefs } from './literals.mjs';
-import { scanStack } from '../source.mjs';
+import { scanStack } from '../terraform/source.mjs';
 
 const resource = (address, expressions = {}, values = {}) => {
   const [type, name] = address.split('.');

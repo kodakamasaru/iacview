@@ -4,10 +4,10 @@ import { readFileSync } from 'node:fs';
 import { toAddress, allRefsOf, indexPlan } from './extract/plan.mjs';
 import { commonPrefix, compactActions, mergeEdges, edge } from './common.mjs';
 import { classifyActions } from './derive/dataflow.mjs';
-import { scanSource } from './extract/source.mjs';
+import { scanSource } from './extract/terraform/source.mjs';
 import { buildModel } from './model.mjs';
-import { scanSourceDir } from './extract/source.mjs';
-import { envFromSource } from './extract/settings.mjs';
+import { scanSourceDir } from './extract/terraform/source.mjs';
+import { envFromSource } from './extract/aws/settings.mjs';
 import { isOffPath } from './extract/aws/catalog.mjs';
 
 const plan = JSON.parse(readFileSync(new URL('../infra/plan.json', import.meta.url), 'utf8'));

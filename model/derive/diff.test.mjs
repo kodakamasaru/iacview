@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { extractFacts } from '../extract/facts.mjs';
-import { scanStack } from '../extract/source.mjs';
+import { scanStack } from '../extract/terraform/source.mjs';
 import { deriveModel } from './model.mjs';
 import { deriveDiffModel, diffFacts } from './diff.mjs';
 

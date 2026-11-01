@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { allRefsOf, indexPlan, refsOf, sensitiveStrings } from './plan.mjs';
-import { explicitFlows } from './wiring.mjs';
+import { explicitFlows } from './aws/wiring.mjs';
 import { withKeyNameBasis } from './facts.mjs';
-import { parseDynamicGuards, parseIndexTemplates, parseIndirectIndexes, parseInlineForEach, parseLocalMapLiterals, parseModuleMapLiterals } from './source.mjs';
+import { parseDynamicGuards, parseIndexTemplates, parseIndirectIndexes, parseInlineForEach, parseLocalMapLiterals, parseModuleMapLiterals } from './terraform/source.mjs';
 
 const refs = (...r) => ({ references: r });
 const cfg = (address, type, expressions = {}, extra = {}) => ({ address, type, name: address.split('.').at(-1), mode: 'managed', expressions, ...extra });

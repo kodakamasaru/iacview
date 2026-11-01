@@ -3,15 +3,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { indexPlan, refsOf, allRefsOf } from './extract/plan.mjs';
-import { arnMatches, resourcesForValue } from './extract/arn.mjs';
-import { policyContext, statementsOf } from './extract/policy.mjs';
-import { resourcePolicies, rolePermissions, roleBindings } from './extract/iam.mjs';
-import { explicitFlows } from './extract/wiring.mjs';
+import { arnMatches, resourcesForValue } from './extract/aws/arn.mjs';
+import { policyContext, statementsOf } from './extract/aws/policy.mjs';
+import { resourcePolicies, rolePermissions, roleBindings } from './extract/aws/iam.mjs';
+import { explicitFlows } from './extract/aws/wiring.mjs';
 import { isNodeResource } from './extract/aws/catalog.mjs';
 import { buildModel } from './model.mjs';
 import { extractFacts } from './extract/facts.mjs';
 import { deriveModel } from './derive/model.mjs';
-import { parseLocals, parseDynamics, parseModuleMapArgs, parseLocalMaps, maskSecrets } from './extract/source.mjs';
+import { parseLocals, parseDynamics, parseModuleMapArgs, parseLocalMaps, maskSecrets } from './extract/terraform/source.mjs';
 
 const refs = (...r) => ({ references: r });
 const cfg = (address, type, expressions = {}, extra = {}) => ({ address, type, name: address.split('.').at(-1), mode: 'managed', expressions, ...extra });

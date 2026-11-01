@@ -3,7 +3,7 @@
 // 実際のコードでは、ポリシーの Resource をリソースの参照ではなく文字列で書くことが多い
 // （"arn:aws:dynamodb:*:*:table/${var.table_name}" など）。参照では繋がらないが、plan の時点で
 // テーブル名もポリシーの JSON も確定しているので、ARN の「リソース部分」を名前と比べれば対応が取れる。
-import { UNKNOWN, valueAt } from './plan.mjs';
+import { UNKNOWN, valueAt } from '../plan.mjs';
 
 const str = (v) => (typeof v === 'string' && v !== '(sensitive)' ? v : null);
 

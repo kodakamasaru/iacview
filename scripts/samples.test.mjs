@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { buildModel } from '../model/model.mjs';
-import { scanStack } from '../model/extract/source.mjs';
+import { scanStack } from '../model/extract/terraform/source.mjs';
 import { coverageOf, recallOf } from './coverage.mjs';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);

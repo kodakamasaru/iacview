@@ -1,7 +1,8 @@
 // 表示器: ノードの見せ方（段・アイコン・配管）を決める。クラウド固有の表は aws/ などに分ける。
-import { AWS_DISPLAY, principalIcon, shortType } from './aws/display.mjs';
+import { awsDisplay } from './aws/display.mjs';
 
-export { AWS_INDEX_FACETS as INDEX_FACETS } from './aws/display.mjs';
+// クラウドごとの表。クラウドを足すときは、ここに 1 行足す
+const CLOUD_DISPLAYS = Object.freeze([awsDisplay]);
 
 // リソースではないノード（枠、インターネット、権限の行き先など）
 const GENERIC_DISPLAY = Object.freeze({
@@ -16,7 +17,15 @@ const GENERIC_DISPLAY = Object.freeze({
   'all-scope': { icon: 'iam-permissions' },
 });
 
-const DISPLAY = Object.freeze({ ...GENERIC_DISPLAY, ...AWS_DISPLAY });
+const DISPLAY = Object.freeze(Object.assign({}, GENERIC_DISPLAY, ...CLOUD_DISPLAYS.map((c) => c.rows)));
+
+const displayOf = (type) => CLOUD_DISPLAYS.find((c) => c.owns(type)) ?? CLOUD_DISPLAYS[0];
+
+/** 索引の絞り込みの呼び方。ノードの最も多いクラウドの呼び方にする */
+export function indexFacetsFor(types) {
+  const counts = Map.groupBy(types, displayOf);
+  return ([...counts.entries()].toSorted((a, b) => b[1].length - a[1].length)[0]?.[0] ?? CLOUD_DISPLAYS[0]).facets;
+}
 
 const STAGE_OF_CATEGORY = Object.freeze({ network: 'entry', messaging: 'trigger', compute: 'compute', database: 'storage', storage: 'storage', security: 'support' });
 
@@ -44,7 +53,7 @@ export function stageOf(type, category) {
 }
 
 /** 図に無いリソースの種類の呼び方 */
-export const typeLabel = (type) => rowOf(type).kind ?? shortType(type);
+export const typeLabel = (type) => rowOf(type).kind ?? displayOf(type).shortType(type);
 
 /** 表に無い種類でも図は出す */
 export function resourceDisplay(resource) {
@@ -55,7 +64,7 @@ export function resourceDisplay(resource) {
 
 /** @param {{ type?: string, category?: string, name?: string }} node */
 export function withDisplay(node) {
-  const icon = node.type === 'principal' ? principalIcon(node.name) : DISPLAY[node.type]?.icon ?? null;
+  const icon = node.type === 'principal' ? CLOUD_DISPLAYS.map((c) => c.principalIcon(node.name)).find(Boolean) : DISPLAY[node.type]?.icon ?? null;
   const row = rowOf(node.type);
   const section = row.section ?? (node.role === 'entry' ? 'entry' : SECTION_OF_CATEGORY[node.category] ?? 'other');
   return { ...node, stage: stageOf(node.type, node.category), icon, plumbing: row.plumbing === true, section, ...(row.family ? { family: row.family } : {}) };

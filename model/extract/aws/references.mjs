@@ -1,5 +1,5 @@
 // 抽出（参照）: コンピュートが設定の中で参照しているリソース（環境変数・コンテナ定義・パイプラインのステージ）
-import { refsOf, refsOfType, resourcesOfType, allRefsOf, valueAt } from './plan.mjs';
+import { refsOf, refsOfType, resourcesOfType, allRefsOf, valueAt } from '../plan.mjs';
 import { resourcesForValue } from './arn.mjs';
 import { policyContext } from './policy.mjs';
 

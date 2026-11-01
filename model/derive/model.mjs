@@ -2,7 +2,7 @@
 // モデルは「ノードの一覧」と「視点ごとの見え方（どのノードを出すか・親子関係・エッジ）」に分かれている。
 // 同じノードがどの視点にも同じ ID で出てくるので、視点を切り替えても選択中のノードを追いかけられる。
 import { INTERNET_ID, edge, mergeEdges } from '../common.mjs';
-import { INDEX_FACETS, INDEX_SECTIONS, resourceDisplay, withDisplay, typeLabel } from './display.mjs';
+import { INDEX_SECTIONS, indexFacetsFor, resourceDisplay, withDisplay, typeLabel } from './display.mjs';
 import { lookup } from '../facts/lookup.mjs';
 import { buildNetworkView } from './network.mjs';
 import { buildPermissionView } from './permission.mjs';
@@ -229,7 +229,7 @@ export function deriveModel(facts, findings = []) {
   const displayed = [...nodes, ...extraNodes].map(withDisplay);
   const indexNodes = sortedForIndex(displayed.filter((n) => views.index.nodes.includes(n.id)));
   const facetsOf = indexFacets(indexNodes, {
-    ...INDEX_FACETS,
+    ...indexFacetsFor(nodeResources.map((r) => r.type)),
     sections: INDEX_SECTIONS,
     isNetwork: (id) => f.roleOf(id) === 'network',
     parents: network.parents,

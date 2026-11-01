@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { indexPlan } from './plan.mjs';
-import { explicitFlows } from './wiring.mjs';
+import { explicitFlows } from './aws/wiring.mjs';
 import { CATALOG } from './aws/catalog.mjs';
-import { ROLE_ATTRIBUTES, roleBindings } from './iam.mjs';
+import { ROLE_ATTRIBUTES, roleBindings } from './aws/iam.mjs';
 
 const ref = (address) => ({ references: [`${address}.id`, address] });
 const resource = (address, expressions = {}, values = {}) => {

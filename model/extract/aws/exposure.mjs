@@ -2,7 +2,7 @@
 // 「届く」は、外部アドレス・IGW への経路・SG の許可がすべてそろった状態。どれかが読めなければ unknown にする。
 // 誰にでも許可したポリシー・ACL、認証なしの URL も、届くものとして記録する。良し悪しは決めない（evaluate/ が決める）。
 import { referencing, refsOfType, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
-import { subnetsOf } from '../network.mjs';
+import { subnetsOf } from './network.mjs';
 import { weakerBasis } from '../../common.mjs';
 
 const EVERYWHERE = new Set(['cidr:0.0.0.0/0', 'cidr:::/0']);

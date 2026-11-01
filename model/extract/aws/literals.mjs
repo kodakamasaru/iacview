@@ -1,7 +1,7 @@
 // 抽出（文字列の参照、AWS）: 文字列のどれを相手とみなすか。たどる仕組みは ../literals.mjs
 //   ARN  : 一意なので、どの属性でも解決する（ワイルドカードは複数を指すので解決しない）
 //   名前 : 偶然一致しうるので、相手の名前を書く属性（NAME_ATTRS）だけで解決する
-import { resourcesForArn, resourcesForValue } from '../arn.mjs';
+import { resourcesForArn, resourcesForValue } from './arn.mjs';
 import { withLiteralRefs } from '../literals.mjs';
 import { isNodeResource } from './catalog.mjs';
 

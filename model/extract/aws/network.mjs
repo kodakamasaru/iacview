@@ -1,10 +1,14 @@
 // 抽出（NW）: plan から「どこに置かれ、どの SG を持ち、どんなルールと経路があるか」を事実として読む。
 // 図のどこに描くか（サブネット層・IGW を入口にするか など）は derive/network.mjs が決める。
-import { refsOf, refsOfType, constOf, resourcesOfType, allRefsOf, valueAt } from './plan.mjs';
-import { CATALOG } from './aws/catalog.mjs';
+import { refsOf, refsOfType, constOf, resourcesOfType, allRefsOf, valueAt } from '../plan.mjs';
+import { CATALOG, isGenericNode } from './catalog.mjs';
 
 function placementOf(resource) {
-  return CATALOG[resource.type]?.placement ?? {};
+  const row = CATALOG[resource.type]?.placement;
+  if (row || !isGenericNode(resource)) return row ?? {};
+  // 読み方を個別に持たない種類は、どの属性でサブネットや SG を指していても置き場所にする
+  const attrs = Object.keys(resource.expressions ?? {});
+  return { subnets: attrs, sgs: attrs };
 }
 
 /**

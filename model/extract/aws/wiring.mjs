@@ -2,11 +2,11 @@
 // 向きは、リクエストかメッセージの進む向き。キュー・ストリームを取りに行くもの（poll・source）はメッセージの向き（キュー → 取りに行く側）、
 // 認証情報の取得はリクエストの向き（使う側 → シークレット）。
 // 実際のコードでは、配線は本体ではなく別のリソース（統合、ターゲット、サブスクリプション…）に書かれることが多い。
-import { refsOf, refsOfType, resourcesOfType, allRefsOf, stripIndex, withManagedTwins } from './plan.mjs';
-import { isNodeResource } from './aws/catalog.mjs';
-import { INTERNET_ID, edge } from '../common.mjs';
+import { refsOf, refsOfType, resourcesOfType, allRefsOf, stripIndex, withManagedTwins } from '../plan.mjs';
+import { isNodeResource } from './catalog.mjs';
+import { INTERNET_ID, edge } from '../../common.mjs';
 import { resourcesForValue, resourcesForPattern } from './arn.mjs';
-import { attributeLiterals } from './source.mjs';
+import { attributeLiterals } from '../terraform/source.mjs';
 
 const flow = (source, target, label, evidence) => edge({ source, target, kind: 'flow', labels: [label], evidence });
 /** plan では値が未確定で、ソースの文字列から相手を推定した流れ */

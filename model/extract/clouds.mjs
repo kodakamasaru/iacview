@@ -1,0 +1,36 @@
+// 抽出（クラウド）: 種類の頭で、解釈するクラウドを選ぶ。クラウドを足すときは、ここに 1 行足す。
+// 1 つの plan に複数のクラウドが混ざっていてよい。各クラウドは自分の種類だけを解釈する。
+//
+// クラウドの形（aws/cloud.mjs を参照）:
+//   owns(type)                      この種類を解釈するか
+//   isNode(r) role(r) variant(r) networkOnly(r) offPath(r) displayName(r) service(type) factValues(r)
+//   structural                      ノードでなくても、置き場所を決めるのに残す種類
+//   region(r, plan) account(plan, providerKey) primaryRegion(plan, index) accountAliases(plan)
+//   prepare(index)                  文字列の参照を解決する
+//   context(index, sources)         このクラウドの解釈で共有する情報
+//   relations({ index, ctx, sources, nodes })   置き場所・権限・配線の関係
+//   exposure({ index, ctx, nodes, relations })  { states: Map, accesses: [] }
+//   settings(r, { index, ctx, sources, prefix }) { summary, settings, attrs? }
+import { awsCloud } from './aws/cloud.mjs';
+
+export const CLOUDS = Object.freeze([awsCloud]);
+
+// どのクラウドの種類でもないリソース。図には出さず、未対応として件数を残す
+export const NO_CLOUD = Object.freeze({
+  isNode: () => false,
+  role: () => undefined,
+  variant: () => undefined,
+  networkOnly: () => false,
+  offPath: () => false,
+  displayName: (r) => r.name,
+  service: () => null,
+  factValues: () => ({}),
+  structural: new Set(),
+  region: () => null,
+  account: () => null,
+  settings: () => ({ summary: '', settings: [] }),
+});
+
+export const cloudOf = (type) => CLOUDS.find((c) => c.owns(type)) ?? NO_CLOUD;
+export const isNodeResource = (r) => cloudOf(r.type).isNode(r);
+export const displayNameOf = (r) => cloudOf(r.type).displayName(r);
