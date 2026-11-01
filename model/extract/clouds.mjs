@@ -12,8 +12,9 @@
 //   exposure({ index, ctx, nodes, relations })  { states: Map, accesses: [] }
 //   settings(r, { index, ctx, sources, prefix }) { summary, settings, attrs? }
 import { awsCloud } from './aws/cloud.mjs';
+import { azureCloud } from './azure/cloud.mjs';
 
-export const CLOUDS = Object.freeze([awsCloud]);
+export const CLOUDS = Object.freeze([awsCloud, azureCloud]);
 
 // どのクラウドの種類でもないリソース。図には出さず、未対応として件数を残す
 export const NO_CLOUD = Object.freeze({
