@@ -124,3 +124,8 @@ test('手書き: ARN が同じ名前を指すなら、ポリシーと同じス�
   const grants = extractFacts(plan, sources, scanned).relations.filter((r) => r.type === 'grant').map((r) => `${r.from} -> ${r.to}`);
   assert.deepEqual(grants.toSorted(), ['module.dev.aws_iam_role.app -> module.dev.aws_dynamodb_table.orders', 'module.prod.aws_iam_role.app -> module.prod.aws_dynamodb_table.orders']);
 });
+
+test('手書き: 目印の無い機密の属性は、attrs でも伏せる', () => {
+  const facts = factsOf([stack('a', [{ type: 'aws_db_instance', name: 'db', values: { identifier: 'db', password: 'plain-text-1' } }])]);
+  assert.equal(JSON.stringify(facts).includes('plain-text-1'), false);
+});
