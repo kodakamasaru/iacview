@@ -26,6 +26,8 @@
   --view-permission: oklch(52% 0.18 25);
   --view-data: oklch(52% 0.11 185);
   --view-flow: var(--view-data);
+  --view-deploy: oklch(50% 0.13 145);
+  --view-index: var(--ink);
   --view-unified: oklch(30% 0.03 260);
   /* 差分（2つの時点の比較）。差分モードでは線の色をこれに使う */
   --diff-added: oklch(58% 0.16 150);
@@ -69,6 +71,8 @@ body[data-view='network'] { --accent: var(--view-network); }
 body[data-view='permission'] { --accent: var(--view-permission); }
 body[data-view='data'] { --accent: var(--view-data); }
 body[data-view='flow'] { --accent: var(--view-flow); }
+body[data-view='deploy'] { --accent: var(--view-deploy); }
+body[data-view='index'] { --accent: var(--view-index); }
 body[data-view='unified'] { --accent: var(--view-unified); }
 
 /* 統合ビューのレイヤー切り替え（凡例を兼ねる） */
@@ -208,6 +212,62 @@ body.has-selection .search { transform: translateX(calc(-1 * var(--panel-width))
 }
 .canvas { position: absolute; inset: 0; transition: opacity var(--duration-normal) var(--ease-out-expo); }
 .canvas.is-switching { opacity: 0; }
+/* 索引。図の視点の代わりに、図の領域を覆う。左に絞り込み、右に 1 行 1 リソースの表 */
+.index {
+  position: absolute; inset: 0; z-index: 2;
+  display: grid; grid-template-columns: 17rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); background: var(--canvas);
+}
+.index[hidden], body[data-view='index'] .zoom-controls, body[data-view='index'] .search { display: none; }
+/* 詳細パネルの分だけ表を狭める。文字は省略するので、行の高さは変わらない */
+body.has-selection .index { right: var(--panel-width); }
+.index-facets { overflow-y: auto; padding: var(--space-4); border-right: 1px solid var(--grid); background: var(--paper); }
+.facet { margin-bottom: var(--space-4); }
+.facet h2 { margin: 0 0 var(--space-1); font-size: var(--text-sm); color: var(--ink-faint); }
+.facet ul { margin: 0; padding: 0; list-style: none; }
+.facet-value { display: flex; align-items: center; gap: var(--space-2); min-height: 26px; border-radius: 4px; cursor: pointer; }
+.facet-value:hover { background: var(--paper-deep); }
+.facet-value input { flex: none; margin: 0; accent-color: var(--ink); }
+.facet-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.facet-count { flex: none; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink-faint); }
+.facet-more { padding: 2px 0; border: 0; background: none; color: var(--ink-faint); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.facet-more:hover { color: var(--ink); }
+.index-main { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; }
+.index-bar { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--grid); }
+.index-bar input {
+  flex: 1; min-width: 0; padding: var(--space-2); border: 1px solid var(--grid); border-radius: var(--radius-md);
+  background: var(--card); color: var(--ink); font: inherit;
+}
+.index-bar input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+.index-count { flex: none; display: flex; align-items: center; gap: var(--space-2); font-family: var(--font-mono); font-size: var(--text-sm); color: var(--ink-faint); }
+.index-clear { padding: 2px var(--space-2); border: 1px solid var(--grid); border-radius: var(--radius-md); background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+.index-table-wrap { overflow-y: auto; padding-bottom: calc(var(--space-4) * 5); }
+/* 索引では左の絞り込みに重なるので、表の右下に置く */
+body[data-view='index'] .finding-dock { left: auto; right: var(--space-4); }
+body[data-view='index'].has-selection .finding-dock { transform: translateX(calc(-1 * var(--panel-width))); }
+.index-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.index-table th { position: sticky; top: 0; z-index: 1; padding: 0; border-bottom: 1px solid var(--grid); background: var(--canvas); text-align: left; }
+.index-table th:nth-child(1) { width: 26%; }
+.index-table th:nth-child(4) { width: 5.5rem; }
+.index-table th button { display: block; width: 100%; padding: var(--space-2) var(--space-4); border: 0; background: none; color: var(--ink-faint); font: inherit; font-size: var(--text-sm); font-weight: 600; text-align: left; }
+.index-table th:last-child { padding: var(--space-2) var(--space-4); color: var(--ink-faint); font-size: var(--text-sm); font-weight: 600; }
+.index-table th button { cursor: pointer; }
+.index-table th button:hover { color: var(--ink); }
+.index-table th[aria-sort] button { color: var(--ink); }
+.index-table th[aria-sort] button::after { content: ' ↓'; }
+.index-table td { height: 36px; padding: 0 var(--space-4); border-bottom: 1px solid var(--grid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.index-row { cursor: pointer; }
+.index-row:hover { background: var(--paper-deep); }
+.index-row[aria-selected='true'] { background: var(--paper-deep); box-shadow: inset 2px 0 0 var(--accent); }
+.index-row[data-diff='added'] .index-name button { color: var(--diff-added); }
+.index-row[data-diff='removed'] .index-name button { color: var(--diff-removed); }
+.index-row[data-diff='changed'] .index-name button { color: var(--diff-changed); }
+.index-kind span { vertical-align: middle; }
+.index-kind img { margin-right: var(--space-2); vertical-align: middle; }
+.index-name button { max-width: 100%; padding: 0; border: 0; overflow: hidden; background: none; color: var(--ink); font: inherit; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.index-name button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.index-place { color: var(--ink-faint); font-size: var(--text-sm); }
+.index-finding span + span { margin-left: var(--space-1); }
+.index-empty { padding: var(--space-4); color: var(--ink-faint); }
 /* 拡大・縮小（地図のように図の右下に浮かせる。フッターの「すべて畳む / 展開」とは別の操作） */
 .zoom-controls {
   position: absolute; z-index: 4; right: var(--space-4); bottom: var(--space-4);

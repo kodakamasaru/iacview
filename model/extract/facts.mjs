@@ -17,6 +17,7 @@
 //   firewall-allow                    SG の受信ルール     runs-as / grant / resource-policy   権限
 //   flow                          IaC に書かれた配線  references            コンピュートが参照している
 //   internet-access               インターネットから届く（detail.via: network / policy / acl / endpoint）
+//   uses-image / uses-task-definition   使うイメージの置き場所 / 使うタスク定義
 // resource.exposure（解決できる種類だけ）: public / private / unknown（読めない値があり、決まらない）
 // grant.detail.scope: { targets, actions }（all / pattern / listed / unknown）。絞り込まず、すべての権限を記録する
 // grant.to: リソースの ID、any:*（すべての対象）、preset:<名前>（定義済みの権限のまとまり）
@@ -32,7 +33,7 @@ import { settingsOf } from './settings.mjs';
 import { configOf, maskText } from './config.mjs';
 import { policyContext } from './policy.mjs';
 import { iamServiceOf } from './arn.mjs';
-import { explicitFlows } from './wiring.mjs';
+import { explicitFlows, imageUses, taskDefinitionUses } from './wiring.mjs';
 import { subnetsOf, securityGroupsOf, subnetTables, normalizeSgRules, routesOf } from './network.mjs';
 import { roleBindings, rolePermissions, resourcePolicies, trustedBy } from './iam.mjs';
 import { knownTargets } from './references.mjs';
@@ -164,6 +165,13 @@ function permissionRelations(index, ctx) {
 
 // ---------- データの流れ ----------
 
+/** どの成果物を使って動くか。実行時のリクエストではなく、デプロイの経路の事実 */
+function artifactRelations(index) {
+  const images = imageUses(index).map(({ user, repo }) => relation({ type: 'uses-image', from: user, to: repo, evidence: [{ text: 'コンテナイメージ', address: user }] }));
+  const tasks = taskDefinitionUses(index).map(({ service, td }) => relation({ type: 'uses-task-definition', from: service, to: td, evidence: [{ text: 'タスク定義', address: service }] }));
+  return [...images, ...tasks];
+}
+
 function dataRelations(index, ctx) {
   const flows = explicitFlows(index, ctx.sources).map((e) =>
     relation({
@@ -259,7 +267,7 @@ function resourceFact(r, { index, ctx, sources, prefix, isNode, plan, exposure, 
     ...(region ? { region } : {}),
     ...(account ? { account } : {}),
   };
-  if (!isNode) return base;
+  if (!isNode && !(base.managed && role === 'delivery')) return base;
   const extra = r.type === 'aws_iam_role' ? { trustedBy: trustedBy(r, index, ctx) } : {};
   const { summary, settings } = settingsOf(r, { index, sources, prefix, ...extra });
   return { ...base, ...(exposure.has(r.address) ? { exposure: exposure.get(r.address) } : {}), summary, settings: settings.map((s) => maskSetting(s, secrets)), attrs: { ...primitiveAttrs(r.values), ...extra }, ...relatedResources(r.address, index) };
@@ -346,6 +354,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
       ...sgRelations(index),
       ...permissionRelations(index, ctx),
       ...dataRelations(index, ctx),
+      ...artifactRelations(index),
     ],
     index,
   );

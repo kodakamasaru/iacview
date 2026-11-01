@@ -10,6 +10,7 @@ import { explicitFlows } from './extract/wiring.mjs';
 import { isNodeResource } from './extract/aws/catalog.mjs';
 import { buildModel } from './model.mjs';
 import { extractFacts } from './extract/facts.mjs';
+import { deriveModel } from './derive/model.mjs';
 import { parseLocals, parseDynamics, parseModuleMapArgs, parseLocalMaps, maskSecrets } from './extract/source.mjs';
 
 const refs = (...r) => ({ references: r });
@@ -714,7 +715,7 @@ test('ログのパイプライン: Lambda のロググループのサブスク�
   assert.ok(edges.includes('aws_kinesis_firehose_delivery_stream.f -> aws_s3_bucket.audit'));
 });
 
-test('コンテナイメージ: Lambda / ECS サービス / サービスに属さない ECS タスク → ECR の線（使う側 → 相手）', () => {
+test('コンテナイメージ: ECR → タスク定義 → サービスの順に届き、依存の線にはしない', () => {
   const ecrUrl = (name) => refs(`aws_ecr_repository.${name}.repository_url`, `aws_ecr_repository.${name}`);
   const plan = makePlan({
     root: {
@@ -749,10 +750,20 @@ test('コンテナイメージ: Lambda / ECS サービス / サービスに属�
   assert.equal(isNodeResource(index.get('aws_ecs_task_definition.api')), false);
   assert.equal(isNodeResource(index.get('aws_ecs_task_definition.migrator')), true);
   const edges = edgesOf(explicitFlows(index));
-  assert.ok(edges.includes('aws_lambda_function.fn -> aws_ecr_repository.fn'));
-  assert.ok(edges.includes('aws_ecs_service.api -> aws_ecr_repository.api'));
-  assert.ok(edges.includes('aws_ecs_task_definition.migrator -> aws_ecr_repository.migrator'));
+  assert.ok(!edges.some((e) => e.endsWith('aws_ecr_repository.api')), 'イメージの取得が依存の線になっている');
   assert.ok(edges.includes('aws_sfn_state_machine.sm -> aws_ecs_task_definition.migrator'));
+  const model = deriveModel(extractFacts(plan));
+  const deploy = model.views.deploy.edges.map((e) => `${e.source} -> ${e.target}`);
+  assert.ok(deploy.includes('aws_ecr_repository.fn -> aws_lambda_function.fn'));
+  assert.ok(deploy.includes('aws_ecr_repository.api -> aws_ecs_task_definition.api'));
+  assert.ok(deploy.includes('aws_ecs_task_definition.api -> aws_ecs_service.api'));
+  assert.ok(deploy.includes('aws_ecr_repository.migrator -> aws_ecs_task_definition.migrator'));
+  // サービスが使うタスク定義と ECR は NW に置かず、単発のタスクは NW にも置く
+  assert.ok(!model.views.unified.nodes.includes('aws_ecs_task_definition.api'));
+  assert.ok(!model.views.unified.nodes.includes('aws_ecr_repository.api'));
+  assert.ok(model.views.unified.nodes.includes('aws_ecs_task_definition.migrator'));
+  assert.ok(model.views.index.nodes.includes('aws_ecs_task_definition.api'));
+  assert.ok(model.nodes.find((n) => n.id === 'aws_lambda_function.fn').unresolvedReferences === undefined);
 });
 
 test('S3 のイベント通知の bucket が参照ではなくバケット名の文字列でも、名前でバケットを探す', () => {

@@ -1,14 +1,15 @@
 // 導出器: 依存関係の正本（facts）から、ビューア用のモデルを組み立てる。plan は見ない。
 // モデルは「ノードの一覧」と「視点ごとの見え方（どのノードを出すか・親子関係・エッジ）」に分かれている。
 // 同じノードがどの視点にも同じ ID で出てくるので、視点を切り替えても選択中のノードを追いかけられる。
-import { INTERNET_ID } from '../common.mjs';
-import { resourceDisplay, withDisplay, typeLabel } from './display.mjs';
+import { INTERNET_ID, edge, mergeEdges } from '../common.mjs';
+import { INDEX_FACETS, INDEX_SECTIONS, resourceDisplay, withDisplay, typeLabel } from './display.mjs';
 import { lookup } from '../facts/lookup.mjs';
 import { buildNetworkView } from './network.mjs';
 import { buildPermissionView } from './permission.mjs';
 import { buildDataView } from './dataflow.mjs';
 import { buildUnifiedView } from './unified.mjs';
 import { unresolvedReferences } from './unresolved.mjs';
+import { indexFacets } from './indexFacets.mjs';
 
 function resourceNode(r, prefix) {
   const { type, kind, category } = resourceDisplay(r);
@@ -53,6 +54,8 @@ const EMPTY_REASON = Object.freeze({
   permission: '権限の定義なし',
   data: '依存なし',
   flow: '依存なし',
+  deploy: 'デプロイの定義なし',
+  index: 'リソースなし',
 });
 
 /** ノードが枠（Region / VPC / サブネット）しかない視点は、空として理由を付ける */
@@ -99,6 +102,28 @@ function dataParents(f, view, network, regionIdOf, primaryRegionId, nodeIds) {
   };
 }
 
+/**
+ * デプロイの視点: 成果物が本番へ届く順（ビルド → イメージ → タスク定義 → 動くもの）。
+ * 線は、デプロイのためのものが始点の依存と、使う側 → 成果物の事実を逆向きにしたもの。
+ * 実行するものが ECR を読む依存はイメージの事実の言い換えなので描かない
+ */
+function buildDeployView(f, data, shownIds) {
+  const isDelivery = (id) => f.roleOf(id) === 'delivery';
+  const repos = new Set(f.relations('uses-image').map((r) => r.to));
+  const dependencies = data.edges.filter((e) => e.source !== INTERNET_ID && (isDelivery(e.source) || (isDelivery(e.target) && !repos.has(e.target))));
+  const artifact = (r, label) => edge({ source: r.to, target: r.from, kind: 'deploy', labels: [label], basis: r.basis, via: [r.id], evidence: r.evidence });
+  const artifacts = mergeEdges([...f.relations('uses-image').map((r) => artifact(r, 'イメージ')), ...f.relations('uses-task-definition').map((r) => artifact(r, 'タスク定義'))]);
+  const edges = [...dependencies, ...artifacts].filter((e) => shownIds.has(e.source) && shownIds.has(e.target));
+  return { nodes: [...new Set([...[...shownIds].filter(isDelivery), ...edges.flatMap((e) => [e.source, e.target])])], parents: {}, edges };
+}
+
+/** 索引の既定の並び: 機能の順に、同じサービスの種類を隣に */
+function sortedForIndex(nodes) {
+  const rank = new Map(INDEX_SECTIONS.map((s, i) => [s.key, i]));
+  const keyOf = (n) => [n.family ?? n.kind, n.kind, n.name];
+  return nodes.toSorted((a, b) => rank.get(a.section) - rank.get(b.section) || keyOf(a).map((k, i) => k.localeCompare(keyOf(b)[i])).find(Boolean) || 0);
+}
+
 /** リソースではないがエッジの端点として出てくるノード（インターネット、サービスプリンシパルなど） */
 function syntheticNode(id) {
   const base = { summary: '', settings: [], attrs: {}, related: [], category: 'external' };
@@ -123,6 +148,8 @@ export function deriveModel(facts, findings = []) {
   const { region, prefix } = facts.meta;
   const nodeResources = facts.resources.filter((r) => r.node);
   const nodeIds = new Set(nodeResources.map((r) => r.id));
+  // サービスが使うタスク定義は、デプロイの視点と索引にだけ出す
+  const shownResources = facts.resources.filter((r) => r.node || (r.managed && r.role === 'delivery'));
   const accountOf = (r) => r?.account ?? DEFAULT_ACCOUNT;
   const accounts = [...new Set(nodeResources.map(accountOf))];
   const multiAccount = accounts.length > 1;
@@ -159,9 +186,11 @@ export function deriveModel(facts, findings = []) {
   const offPath = (id) => id === INTERNET_ID || f.resource(id)?.offPath === true;
   const flowEdges = data.edges.filter((e) => !offPath(e.source) && !offPath(e.target));
   const flow = { nodes: [...new Set(flowEdges.flatMap((e) => [e.source, e.target]))], parents: {}, edges: flowEdges };
+  const deploy = buildDeployView(f, data, new Set(shownResources.map((r) => r.id)));
+  const index = { nodes: shownResources.map((r) => r.id), parents: {}, edges: [] };
 
   const groupIds = new Set([...regionFrames.map((frame) => frame.id), ...groupNodes.map((g) => g.id), ...[...nodeIds].filter((id) => f.roleOf(id) === 'network')]);
-  const views = Object.fromEntries(Object.entries({ network, permission, data, flow }).map(([name, v]) => [name, withEmptyReason(name, v, groupIds)]));
+  const views = Object.fromEntries(Object.entries({ index, network, permission, data, flow, deploy }).map(([name, v]) => [name, withEmptyReason(name, v, groupIds)]));
   const referenced = new Set(Object.values(views).flatMap((v) => v.nodes));
   const synthetic = [...referenced]
     .filter((id) => !nodeIds.has(id) && !id.startsWith('tier:') && !id.startsWith(REGION_PREFIX))
@@ -169,13 +198,15 @@ export function deriveModel(facts, findings = []) {
     .filter(Boolean);
 
   const nodes = (() => {
-    const all = disambiguate([...nodeResources.map((r) => resourceNode(r, prefix)), ...(multiAccount ? accounts.map((a) => accountNode(a, facts.meta.accounts ?? {})) : []), ...regionFrames.map((frame) => regionNode(frame.id, frame.name)), ...groupNodes, ...synthetic], f);
+    const all = disambiguate([...shownResources.map((r) => resourceNode(r, prefix)), ...(multiAccount ? accounts.map((a) => accountNode(a, facts.meta.accounts ?? {})) : []), ...regionFrames.map((frame) => regionNode(frame.id, frame.name)), ...groupNodes, ...synthetic], f);
     const byId = new Map(all.map((n) => [n.id, n]));
     const nameOf = (id) => {
       const n = byId.get(id);
       return n ? `${n.kind} ${n.name}` : id;
     };
-    const unresolved = unresolvedReferences(f, nodeIds, data.edges);
+    // サービスがタスク定義を通して使うイメージは、デプロイの視点で描いている
+    const images = f.relations('uses-task-definition').flatMap((t) => f.out('uses-image', t.to).map((i) => ({ source: t.from, target: i.to })));
+    const unresolved = unresolvedReferences(f, nodeIds, [...data.edges, ...deploy.edges, ...images]);
     // 参照しているが個別の許可が見つからない相手（理由付き）。線にはせず、詳細パネルに出す
     const withUnresolved = (n) => (unresolved.has(n.id) ? { ...n, unresolvedReferences: unresolved.get(n.id) } : n);
     return all.map((n) => withUnresolved(withNotes(n, notes, nameOf)));
@@ -195,13 +226,27 @@ export function deriveModel(facts, findings = []) {
   const unsupported = Object.entries(facts.meta.unsupported ?? {}).map(([provider, count]) => `${provider} ${count} 件`).join('、');
   // 読めなかったものがあって図が空なら、問題が無いのではなく未対応だと示す
   const unified = nodeResources.length === 0 && unsupported ? { ...builtUnified, nodes: [], parents: {}, edges: [], empty: `未対応のリソース（${unsupported}）` } : builtUnified;
+  const displayed = [...nodes, ...extraNodes].map(withDisplay);
+  const indexNodes = sortedForIndex(displayed.filter((n) => views.index.nodes.includes(n.id)));
+  const facetsOf = indexFacets(indexNodes, {
+    ...INDEX_FACETS,
+    sections: INDEX_SECTIONS,
+    isNetwork: (id) => f.roleOf(id) === 'network',
+    parents: network.parents,
+    nameOf,
+    regionOf: (id) => nameOf(regionIdOf(id)),
+    accountOf: (id) => nameOf(accountIdOfRegion.get(regionIdOf(id))),
+    firewalls: facets.sgs,
+    roles: facets.roles,
+    findings,
+  });
   return {
     meta: { prefix, region, generatedFrom: facts.meta.generatedFrom, toolVersion: facts.meta.toolVersion, unsupported: facts.meta.unsupported, unreadModules: facts.meta.unreadModules ?? [] },
-    nodes: [...nodes, ...extraNodes].map(withDisplay),
+    nodes: displayed,
     sources: facts.sources,
     sourceAliases: facts.sourceAliases,
     configs: Object.fromEntries(Object.entries(facts.configs ?? {}).map(([address, c]) => [address, { ...c, kind: typeLabel(c.type) }])),
     findings,
-    views: Object.fromEntries(Object.entries({ ...views, unified }).map(([name, v]) => [name, withAccounts(v)])),
+    views: Object.fromEntries(Object.entries({ ...views, unified, index: { ...views.index, nodes: indexNodes.map((n) => n.id), facets: facetsOf } }).map(([name, v]) => [name, withAccounts(v)])),
   };
 }

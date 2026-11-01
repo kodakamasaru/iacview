@@ -25,6 +25,16 @@
       <section class="canvas-wrap" aria-label="構成図">
         <div class="canvas-area">
           <div id="cy" class="canvas"></div>
+          <div id="index" class="index" hidden>
+            <aside class="index-facets" id="index-facets" aria-label="絞り込み"></aside>
+            <div class="index-main">
+              <div class="index-bar">
+                <input id="index-query" type="search" placeholder="検索（/）" aria-label="検索" autocomplete="off" />
+                <span class="index-count" id="index-count"></span>
+              </div>
+              <div class="index-table-wrap" id="index-table"></div>
+            </div>
+          </div>
           <label class="search">
             <span class="visually-hidden">リソース検索</span>
             <input id="search" type="search" list="search-list" placeholder="検索（/）" autocomplete="off" />
@@ -40,7 +50,7 @@
         </div>
         <footer class="canvas-foot">
           <ul class="legend" id="legend" aria-label="凡例"></ul>
-          <p class="hint"><kbd>[</kbd><kbd>]</kbd> 畳む・開く ／ <kbd>-</kbd><kbd>+</kbd><kbd>0</kbd> 縮小・拡大・全体 ／ <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 視点 ／ <kbd>/</kbd> 検索 ／ <kbd>D</kbd> 差分 ／ <kbd>Esc</kbd> 解除</p>
+          <p class="hint"><kbd>[</kbd><kbd>]</kbd> 畳む・開く ／ <kbd>-</kbd><kbd>+</kbd><kbd>0</kbd> 縮小・拡大・全体 ／ <kbd>1</kbd>〜<kbd>5</kbd> 視点 ／ <kbd>/</kbd> 検索 ／ <kbd>D</kbd> 差分 ／ <kbd>Esc</kbd> 解除</p>
         </footer>
       </section>
       <aside class="panel" id="panel" aria-live="polite"></aside>

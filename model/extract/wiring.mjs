@@ -1,6 +1,6 @@
 // IaC に配線が書かれている依存。依存の視点の実線になる。
 // 向きは、リクエストかメッセージの進む向き。キュー・ストリームを取りに行くもの（poll・source）はメッセージの向き（キュー → 取りに行く側）、
-// イメージや認証情報の取得はリクエストの向き（使う側 → ECR・シークレット）。
+// 認証情報の取得はリクエストの向き（使う側 → シークレット）。
 // 実際のコードでは、配線は本体ではなく別のリソース（統合、ターゲット、サブスクリプション…）に書かれることが多い。
 import { refsOf, refsOfType, resourcesOfType, allRefsOf, stripIndex, withManagedTwins } from './plan.mjs';
 import { isNodeResource } from './aws/catalog.mjs';
@@ -304,20 +304,21 @@ function logGroupOwners(sub, index) {
 
 // ---------- コンテナイメージ ----------
 
-/** イメージを使うもの（Lambda の image_uri、ECS のコンテナ定義）→ ECR */
-function imageFlows(index) {
+/** イメージを使うもの（Lambda の image_uri、タスク定義のコンテナ定義）→ ECR。実行時のリクエストではないので配線にしない */
+export function imageUses(index) {
   const reposIn = (expr) => allRefsOf(expr, index).filter((a) => index.get(a).type === 'aws_ecr_repository');
-  const image = (repo, user, evidence) => flow(user, repo, 'イメージ', [{ text: 'コンテナイメージ', address: evidence }]);
-  const lambdas = resourcesOfType(index, 'aws_lambda_function').flatMap((fn) => reposIn(fn.expressions.image_uri).map((repo) => image(repo, fn.address, fn.address)));
-  const services = resourcesOfType(index, 'aws_ecs_service').flatMap((svc) =>
-    withManagedTwins(refsOfType(svc.expressions.task_definition, index, 'aws_ecs_task_definition'), index).flatMap((td) =>
-      reposIn(index.get(td).expressions.container_definitions).map((repo) => image(repo, svc.address, td)),
-    ),
-  );
+  const lambdas = resourcesOfType(index, 'aws_lambda_function').flatMap((fn) => reposIn(fn.expressions.image_uri).map((repo) => ({ user: fn.address, repo })));
   const tasks = resourcesOfType(index, 'aws_ecs_task_definition')
-    .filter(isNodeResource)
-    .flatMap((td) => reposIn(td.expressions.container_definitions).map((repo) => image(repo, td.address, td.address)));
-  return [...lambdas, ...services, ...tasks];
+    .filter((td) => td.mode === 'managed')
+    .flatMap((td) => reposIn(td.expressions.container_definitions).map((repo) => ({ user: td.address, repo })));
+  return [...lambdas, ...tasks];
+}
+
+/** サービス → 使うタスク定義 */
+export function taskDefinitionUses(index) {
+  return resourcesOfType(index, 'aws_ecs_service').flatMap((svc) =>
+    withManagedTwins(refsOfType(svc.expressions.task_definition, index, 'aws_ecs_task_definition'), index).map((td) => ({ service: svc.address, td })),
+  );
 }
 
 function deliveryFlows(index) {
@@ -396,7 +397,6 @@ export function explicitFlows(index, sources = {}) {
     ...messagingFlows(index),
     ...databaseFlows(index),
     ...deliveryFlows(index),
-    ...imageFlows(index),
     ...orchestrationFlows(index, sources),
   ];
 }

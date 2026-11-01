@@ -1,21 +1,35 @@
 // 視点ごとの名前と線の種類の呼び方。
-// NW とデータの視点は、構成図（統合ビュー）の線のレイヤーにまとめた（モデルには残っていて、レイヤーの元になる）。
+// NW とデータの視点は、統合ビューの線のレイヤーにまとめた（モデルには残っていて、レイヤーの元になる）。
+// 縦 = 線の順番（層を持たない）。つながっていない塊は別々に並べる
+const TOP_DOWN = { direction: 'DOWN', layerGap: 56, nodeGap: 48, elk: { 'elk.hierarchyHandling': 'INHERIT', 'elk.separateConnectedComponents': true, 'elk.layered.considerModelOrder.components': 'MODEL_ORDER', 'elk.spacing.componentComponent': 96, 'elk.aspectRatio': 1.6 } };
+
 export const VIEWS = Object.freeze({
-  unified: {
+  // 図ではなく一覧（main.js の renderIndex）
+  index: {
     key: '1',
+    layout: { kind: 'list' },
+    ja: '索引',
+  },
+  unified: {
+    key: '2',
     // 規則どおりに座標を決める（横 = 段、縦 = 置き場所の帯）。gridLayout.js
     layout: { kind: 'grid' },
-    ja: '構成図',
+    ja: 'NW',
   },
   flow: {
-    key: '2',
-    // 縦 = 線の順番（層を持たない）。つながっていない塊は別々に並べる
-    layout: { direction: 'DOWN', layerGap: 56, nodeGap: 48, elk: { 'elk.hierarchyHandling': 'INHERIT', 'elk.separateConnectedComponents': true, 'elk.layered.considerModelOrder.components': 'MODEL_ORDER', 'elk.spacing.componentComponent': 96, 'elk.aspectRatio': 1.6 } },
+    key: '3',
+    layout: TOP_DOWN,
     ja: '処理フロー',
     kinds: { flow: '依存' },
   },
+  deploy: {
+    key: '4',
+    layout: TOP_DOWN,
+    ja: 'デプロイ',
+    kinds: { flow: '依存', deploy: '成果物' },
+  },
   permission: {
-    key: '3',
+    key: '5',
     layout: { direction: 'RIGHT', layerGap: 190, nodeGap: 24 },
     ja: '権限',
     kinds: { assume: '権限の主体', allow: '許可', 'resource-policy': 'リソースベースポリシー', 'allow-broad': '全リソース許可' },

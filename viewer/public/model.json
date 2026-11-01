@@ -95,7 +95,8 @@
       ],
       "stage": "storage",
       "icon": "rds",
-      "plumbing": false
+      "plumbing": false,
+      "section": "data"
     },
     {
       "id": "aws_dynamodb_table.photos",
@@ -142,7 +143,8 @@
       "uses": [],
       "stage": "storage",
       "icon": "dynamodb",
-      "plumbing": false
+      "plumbing": false,
+      "section": "data"
     },
     {
       "id": "aws_ecs_service.api",
@@ -246,7 +248,38 @@
       ],
       "stage": "compute",
       "icon": "ecs",
-      "plumbing": false
+      "plumbing": false,
+      "section": "compute",
+      "family": "ECS"
+    },
+    {
+      "id": "aws_ecs_task_definition.api",
+      "address": "aws_ecs_task_definition.api",
+      "type": "aws_ecs_task_definition",
+      "role": "delivery",
+      "summary": "",
+      "settings": [],
+      "kind": "ECS タスク定義",
+      "name": "api",
+      "fullName": "photo-share-api",
+      "category": "compute",
+      "attrs": {
+        "cpu": "512",
+        "family": "photo-share-api",
+        "memory": "1024",
+        "network_mode": "awsvpc"
+      },
+      "related": [
+        "aws_cloudwatch_log_group.api"
+      ],
+      "uses": [
+        "aws_cloudwatch_log_group.api"
+      ],
+      "stage": "compute",
+      "icon": "ecs",
+      "plumbing": false,
+      "section": "compute",
+      "family": "ECS"
     },
     {
       "id": "aws_iam_role.api_exec",
@@ -293,7 +326,8 @@
       ],
       "stage": "support",
       "icon": "iam-role",
-      "plumbing": false
+      "plumbing": false,
+      "section": "security"
     },
     {
       "id": "aws_iam_role.api_task",
@@ -340,7 +374,8 @@
       ],
       "stage": "support",
       "icon": "iam-role",
-      "plumbing": false
+      "plumbing": false,
+      "section": "security"
     },
     {
       "id": "aws_iam_role.thumbnail",
@@ -386,7 +421,8 @@
       ],
       "stage": "support",
       "icon": "iam-role",
-      "plumbing": false
+      "plumbing": false,
+      "section": "security"
     },
     {
       "id": "aws_internet_gateway.main",
@@ -406,7 +442,8 @@
       "uses": [],
       "stage": "entry",
       "icon": "internet-gateway",
-      "plumbing": true
+      "plumbing": true,
+      "section": "network"
     },
     {
       "id": "aws_lambda_function.thumbnail",
@@ -475,7 +512,8 @@
       "uses": [],
       "stage": "compute",
       "icon": "lambda",
-      "plumbing": false
+      "plumbing": false,
+      "section": "compute"
     },
     {
       "id": "aws_lb.public",
@@ -542,7 +580,8 @@
       ],
       "stage": "entry",
       "icon": "alb",
-      "plumbing": false
+      "plumbing": false,
+      "section": "entry"
     },
     {
       "id": "aws_nat_gateway.main",
@@ -586,7 +625,8 @@
       ],
       "stage": "entry",
       "icon": "nat-gateway",
-      "plumbing": true
+      "plumbing": true,
+      "section": "network"
     },
     {
       "id": "aws_s3_bucket.thumbnails",
@@ -632,7 +672,8 @@
       "uses": [],
       "stage": "storage",
       "icon": "s3",
-      "plumbing": false
+      "plumbing": false,
+      "section": "data"
     },
     {
       "id": "aws_s3_bucket.uploads",
@@ -680,7 +721,8 @@
       "uses": [],
       "stage": "storage",
       "icon": "s3",
-      "plumbing": false
+      "plumbing": false,
+      "section": "data"
     },
     {
       "id": "aws_secretsmanager_secret.db",
@@ -712,7 +754,8 @@
       "uses": [],
       "stage": "support",
       "icon": "secrets-manager",
-      "plumbing": false
+      "plumbing": false,
+      "section": "security"
     },
     {
       "id": "aws_sqs_queue.uploaded",
@@ -769,7 +812,8 @@
       "uses": [],
       "stage": "trigger",
       "icon": "sqs",
-      "plumbing": false
+      "plumbing": false,
+      "section": "messaging"
     },
     {
       "id": "aws_sqs_queue.uploaded_dlq",
@@ -814,7 +858,8 @@
       "uses": [],
       "stage": "trigger",
       "icon": "sqs",
-      "plumbing": false
+      "plumbing": false,
+      "section": "messaging"
     },
     {
       "id": "aws_vpc.main",
@@ -863,7 +908,8 @@
       "uses": [],
       "stage": "entry",
       "icon": "vpc",
-      "plumbing": false
+      "plumbing": false,
+      "section": "network"
     },
     {
       "id": "region:ap-northeast-1",
@@ -878,7 +924,8 @@
       "address": null,
       "stage": "support",
       "icon": "region",
-      "plumbing": false
+      "plumbing": false,
+      "section": "other"
     },
     {
       "id": "tier:aws_vpc.main:app",
@@ -907,7 +954,8 @@
       "address": null,
       "stage": "support",
       "icon": "private-subnet",
-      "plumbing": false
+      "plumbing": false,
+      "section": "other"
     },
     {
       "id": "tier:aws_vpc.main:db",
@@ -936,7 +984,8 @@
       "address": null,
       "stage": "support",
       "icon": "private-subnet",
-      "plumbing": false
+      "plumbing": false,
+      "section": "other"
     },
     {
       "id": "tier:aws_vpc.main:public",
@@ -965,7 +1014,8 @@
       "address": null,
       "stage": "support",
       "icon": "public-subnet",
-      "plumbing": false
+      "plumbing": false,
+      "section": "other"
     },
     {
       "summary": "",
@@ -979,7 +1029,8 @@
       "name": "Internet",
       "stage": "entry",
       "icon": "internet",
-      "plumbing": false
+      "plumbing": false,
+      "section": "other"
     },
     {
       "id": "svc:region:ap-northeast-1:aws_s3_bucket",
@@ -992,7 +1043,8 @@
       "settings": [],
       "stage": "storage",
       "icon": "s3",
-      "plumbing": false
+      "plumbing": false,
+      "section": "data"
     },
     {
       "id": "svc:region:ap-northeast-1:aws_sqs_queue",
@@ -1005,7 +1057,8 @@
       "settings": [],
       "stage": "trigger",
       "icon": "sqs",
-      "plumbing": false
+      "plumbing": false,
+      "section": "messaging"
     }
   ],
   "sources": {
@@ -1998,7 +2051,7 @@
         "aws_iam_role.api_exec",
         "aws_iam_role.api_task"
       ],
-      "kind": "ECS タスク"
+      "kind": "ECS タスク定義"
     },
     "aws_eip.nat": {
       "type": "aws_eip",
@@ -3904,6 +3957,503 @@
   },
   "findings": [],
   "views": {
+    "index": {
+      "nodes": [
+        "aws_lb.public",
+        "aws_sqs_queue.uploaded",
+        "aws_sqs_queue.uploaded_dlq",
+        "aws_ecs_service.api",
+        "aws_ecs_task_definition.api",
+        "aws_lambda_function.thumbnail",
+        "aws_dynamodb_table.photos",
+        "aws_db_instance.main",
+        "aws_s3_bucket.thumbnails",
+        "aws_s3_bucket.uploads",
+        "aws_internet_gateway.main",
+        "aws_nat_gateway.main",
+        "aws_vpc.main",
+        "aws_iam_role.api_exec",
+        "aws_iam_role.api_task",
+        "aws_iam_role.thumbnail",
+        "aws_secretsmanager_secret.db"
+      ],
+      "parents": {},
+      "edges": [],
+      "facets": [
+        {
+          "key": "section",
+          "label": "機能",
+          "order": [
+            "入口",
+            "起動・連携",
+            "処理",
+            "データ",
+            "ネットワーク",
+            "セキュリティ"
+          ],
+          "values": {
+            "aws_lb.public": [
+              "入口"
+            ],
+            "aws_sqs_queue.uploaded": [
+              "起動・連携"
+            ],
+            "aws_sqs_queue.uploaded_dlq": [
+              "起動・連携"
+            ],
+            "aws_ecs_service.api": [
+              "処理"
+            ],
+            "aws_ecs_task_definition.api": [
+              "処理"
+            ],
+            "aws_lambda_function.thumbnail": [
+              "処理"
+            ],
+            "aws_dynamodb_table.photos": [
+              "データ"
+            ],
+            "aws_db_instance.main": [
+              "データ"
+            ],
+            "aws_s3_bucket.thumbnails": [
+              "データ"
+            ],
+            "aws_s3_bucket.uploads": [
+              "データ"
+            ],
+            "aws_internet_gateway.main": [
+              "ネットワーク"
+            ],
+            "aws_nat_gateway.main": [
+              "ネットワーク"
+            ],
+            "aws_vpc.main": [
+              "ネットワーク"
+            ],
+            "aws_iam_role.api_exec": [
+              "セキュリティ"
+            ],
+            "aws_iam_role.api_task": [
+              "セキュリティ"
+            ],
+            "aws_iam_role.thumbnail": [
+              "セキュリティ"
+            ],
+            "aws_secretsmanager_secret.db": [
+              "セキュリティ"
+            ]
+          }
+        },
+        {
+          "key": "kind",
+          "label": "種類",
+          "order": [
+            "IAM Role",
+            "S3",
+            "SQS",
+            "ALB",
+            "DynamoDB",
+            "ECS Service",
+            "ECS タスク定義",
+            "Internet Gateway",
+            "Lambda",
+            "NAT Gateway",
+            "RDS",
+            "Secrets Manager",
+            "VPC"
+          ],
+          "values": {
+            "aws_lb.public": [
+              "ALB"
+            ],
+            "aws_sqs_queue.uploaded": [
+              "SQS"
+            ],
+            "aws_sqs_queue.uploaded_dlq": [
+              "SQS"
+            ],
+            "aws_ecs_service.api": [
+              "ECS Service"
+            ],
+            "aws_ecs_task_definition.api": [
+              "ECS タスク定義"
+            ],
+            "aws_lambda_function.thumbnail": [
+              "Lambda"
+            ],
+            "aws_dynamodb_table.photos": [
+              "DynamoDB"
+            ],
+            "aws_db_instance.main": [
+              "RDS"
+            ],
+            "aws_s3_bucket.thumbnails": [
+              "S3"
+            ],
+            "aws_s3_bucket.uploads": [
+              "S3"
+            ],
+            "aws_internet_gateway.main": [
+              "Internet Gateway"
+            ],
+            "aws_nat_gateway.main": [
+              "NAT Gateway"
+            ],
+            "aws_vpc.main": [
+              "VPC"
+            ],
+            "aws_iam_role.api_exec": [
+              "IAM Role"
+            ],
+            "aws_iam_role.api_task": [
+              "IAM Role"
+            ],
+            "aws_iam_role.thumbnail": [
+              "IAM Role"
+            ],
+            "aws_secretsmanager_secret.db": [
+              "Secrets Manager"
+            ]
+          }
+        },
+        {
+          "key": "place",
+          "label": "VPC・サブネット",
+          "order": [
+            "vpc",
+            "vpc / public",
+            "vpc / app",
+            "vpc / db",
+            "VPC外"
+          ],
+          "values": {
+            "aws_lb.public": [
+              "vpc / public"
+            ],
+            "aws_sqs_queue.uploaded": [
+              "VPC外"
+            ],
+            "aws_sqs_queue.uploaded_dlq": [
+              "VPC外"
+            ],
+            "aws_ecs_service.api": [
+              "vpc / app"
+            ],
+            "aws_ecs_task_definition.api": [
+              "VPC外"
+            ],
+            "aws_lambda_function.thumbnail": [
+              "VPC外"
+            ],
+            "aws_dynamodb_table.photos": [
+              "VPC外"
+            ],
+            "aws_db_instance.main": [
+              "vpc / db"
+            ],
+            "aws_s3_bucket.thumbnails": [
+              "VPC外"
+            ],
+            "aws_s3_bucket.uploads": [
+              "VPC外"
+            ],
+            "aws_internet_gateway.main": [
+              "vpc"
+            ],
+            "aws_nat_gateway.main": [
+              "vpc / public"
+            ],
+            "aws_vpc.main": [
+              "vpc"
+            ],
+            "aws_iam_role.api_exec": [
+              "VPC外"
+            ],
+            "aws_iam_role.api_task": [
+              "VPC外"
+            ],
+            "aws_iam_role.thumbnail": [
+              "VPC外"
+            ],
+            "aws_secretsmanager_secret.db": [
+              "VPC外"
+            ]
+          }
+        },
+        {
+          "key": "region",
+          "label": "リージョン",
+          "order": [
+            "ap-northeast-1"
+          ],
+          "values": {
+            "aws_lb.public": [
+              "ap-northeast-1"
+            ],
+            "aws_sqs_queue.uploaded": [
+              "ap-northeast-1"
+            ],
+            "aws_sqs_queue.uploaded_dlq": [
+              "ap-northeast-1"
+            ],
+            "aws_ecs_service.api": [
+              "ap-northeast-1"
+            ],
+            "aws_ecs_task_definition.api": [
+              "ap-northeast-1"
+            ],
+            "aws_lambda_function.thumbnail": [
+              "ap-northeast-1"
+            ],
+            "aws_dynamodb_table.photos": [
+              "ap-northeast-1"
+            ],
+            "aws_db_instance.main": [
+              "ap-northeast-1"
+            ],
+            "aws_s3_bucket.thumbnails": [
+              "ap-northeast-1"
+            ],
+            "aws_s3_bucket.uploads": [
+              "ap-northeast-1"
+            ],
+            "aws_internet_gateway.main": [
+              "ap-northeast-1"
+            ],
+            "aws_nat_gateway.main": [
+              "ap-northeast-1"
+            ],
+            "aws_vpc.main": [
+              "ap-northeast-1"
+            ],
+            "aws_iam_role.api_exec": [
+              "ap-northeast-1"
+            ],
+            "aws_iam_role.api_task": [
+              "ap-northeast-1"
+            ],
+            "aws_iam_role.thumbnail": [
+              "ap-northeast-1"
+            ],
+            "aws_secretsmanager_secret.db": [
+              "ap-northeast-1"
+            ]
+          }
+        },
+        {
+          "key": "account",
+          "label": "アカウント",
+          "order": [
+            "account:default"
+          ],
+          "values": {
+            "aws_lb.public": [
+              "account:default"
+            ],
+            "aws_sqs_queue.uploaded": [
+              "account:default"
+            ],
+            "aws_sqs_queue.uploaded_dlq": [
+              "account:default"
+            ],
+            "aws_ecs_service.api": [
+              "account:default"
+            ],
+            "aws_ecs_task_definition.api": [
+              "account:default"
+            ],
+            "aws_lambda_function.thumbnail": [
+              "account:default"
+            ],
+            "aws_dynamodb_table.photos": [
+              "account:default"
+            ],
+            "aws_db_instance.main": [
+              "account:default"
+            ],
+            "aws_s3_bucket.thumbnails": [
+              "account:default"
+            ],
+            "aws_s3_bucket.uploads": [
+              "account:default"
+            ],
+            "aws_internet_gateway.main": [
+              "account:default"
+            ],
+            "aws_nat_gateway.main": [
+              "account:default"
+            ],
+            "aws_vpc.main": [
+              "account:default"
+            ],
+            "aws_iam_role.api_exec": [
+              "account:default"
+            ],
+            "aws_iam_role.api_task": [
+              "account:default"
+            ],
+            "aws_iam_role.thumbnail": [
+              "account:default"
+            ],
+            "aws_secretsmanager_secret.db": [
+              "account:default"
+            ]
+          }
+        },
+        {
+          "key": "firewall",
+          "label": "セキュリティグループ",
+          "order": [
+            "photo-share-alb-sg",
+            "photo-share-api-sg",
+            "photo-share-db-sg",
+            "なし"
+          ],
+          "values": {
+            "aws_lb.public": [
+              "photo-share-alb-sg"
+            ],
+            "aws_sqs_queue.uploaded": [
+              "なし"
+            ],
+            "aws_sqs_queue.uploaded_dlq": [
+              "なし"
+            ],
+            "aws_ecs_service.api": [
+              "photo-share-api-sg"
+            ],
+            "aws_ecs_task_definition.api": [
+              "なし"
+            ],
+            "aws_lambda_function.thumbnail": [
+              "なし"
+            ],
+            "aws_dynamodb_table.photos": [
+              "なし"
+            ],
+            "aws_db_instance.main": [
+              "photo-share-db-sg"
+            ],
+            "aws_s3_bucket.thumbnails": [
+              "なし"
+            ],
+            "aws_s3_bucket.uploads": [
+              "なし"
+            ],
+            "aws_internet_gateway.main": [
+              "なし"
+            ],
+            "aws_nat_gateway.main": [
+              "なし"
+            ],
+            "aws_vpc.main": [
+              "なし"
+            ],
+            "aws_iam_role.api_exec": [
+              "なし"
+            ],
+            "aws_iam_role.api_task": [
+              "なし"
+            ],
+            "aws_iam_role.thumbnail": [
+              "なし"
+            ],
+            "aws_secretsmanager_secret.db": [
+              "なし"
+            ]
+          }
+        },
+        {
+          "key": "role",
+          "label": "IAM ロール",
+          "order": [
+            "api-exec",
+            "api-task",
+            "thumbnail",
+            "なし"
+          ],
+          "values": {
+            "aws_lb.public": [
+              "なし"
+            ],
+            "aws_sqs_queue.uploaded": [
+              "なし"
+            ],
+            "aws_sqs_queue.uploaded_dlq": [
+              "なし"
+            ],
+            "aws_ecs_service.api": [
+              "api-task",
+              "api-exec"
+            ],
+            "aws_ecs_task_definition.api": [
+              "なし"
+            ],
+            "aws_lambda_function.thumbnail": [
+              "thumbnail"
+            ],
+            "aws_dynamodb_table.photos": [
+              "なし"
+            ],
+            "aws_db_instance.main": [
+              "なし"
+            ],
+            "aws_s3_bucket.thumbnails": [
+              "なし"
+            ],
+            "aws_s3_bucket.uploads": [
+              "なし"
+            ],
+            "aws_internet_gateway.main": [
+              "なし"
+            ],
+            "aws_nat_gateway.main": [
+              "なし"
+            ],
+            "aws_vpc.main": [
+              "なし"
+            ],
+            "aws_iam_role.api_exec": [
+              "なし"
+            ],
+            "aws_iam_role.api_task": [
+              "なし"
+            ],
+            "aws_iam_role.thumbnail": [
+              "なし"
+            ],
+            "aws_secretsmanager_secret.db": [
+              "なし"
+            ]
+          }
+        },
+        {
+          "key": "finding",
+          "label": "問題",
+          "order": [],
+          "values": {
+            "aws_lb.public": [],
+            "aws_sqs_queue.uploaded": [],
+            "aws_sqs_queue.uploaded_dlq": [],
+            "aws_ecs_service.api": [],
+            "aws_ecs_task_definition.api": [],
+            "aws_lambda_function.thumbnail": [],
+            "aws_dynamodb_table.photos": [],
+            "aws_db_instance.main": [],
+            "aws_s3_bucket.thumbnails": [],
+            "aws_s3_bucket.uploads": [],
+            "aws_internet_gateway.main": [],
+            "aws_nat_gateway.main": [],
+            "aws_vpc.main": [],
+            "aws_iam_role.api_exec": [],
+            "aws_iam_role.api_task": [],
+            "aws_iam_role.thumbnail": [],
+            "aws_secretsmanager_secret.db": []
+          }
+        }
+      ]
+    },
     "network": {
       "nodes": [
         "region:ap-northeast-1",
@@ -5147,6 +5697,35 @@
           ],
           "id": "flow:aws_ecs_service.api->aws_db_instance.main",
           "label": "tcp/5432"
+        }
+      ]
+    },
+    "deploy": {
+      "nodes": [
+        "aws_ecs_task_definition.api",
+        "aws_ecs_service.api"
+      ],
+      "parents": {},
+      "edges": [
+        {
+          "source": "aws_ecs_task_definition.api",
+          "target": "aws_ecs_service.api",
+          "kind": "deploy",
+          "inferred": false,
+          "evidence": [
+            {
+              "text": "タスク定義",
+              "address": "aws_ecs_service.api"
+            }
+          ],
+          "actions": [],
+          "bidirectional": false,
+          "basis": "declared",
+          "via": [
+            "uses-task-definition:aws_ecs_service.api->aws_ecs_task_definition.api"
+          ],
+          "id": "deploy:aws_ecs_task_definition.api->aws_ecs_service.api",
+          "label": "タスク定義"
         }
       ]
     },

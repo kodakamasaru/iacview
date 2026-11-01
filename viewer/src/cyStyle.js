@@ -30,7 +30,7 @@ export function readTokens() {
     inkSoft: color('--ink-soft'),
     edge: color('--edge'),
     font: raw('--font-ui').replaceAll("'", ''),
-    views: { network: color('--view-network'), permission: color('--view-permission'), data: color('--view-data'), flow: color('--view-flow'), unified: color('--view-unified') },
+    views: { network: color('--view-network'), permission: color('--view-permission'), data: color('--view-data'), flow: color('--view-flow'), deploy: color('--view-deploy'), unified: color('--view-unified') },
     diff: { added: color('--diff-added'), removed: color('--diff-removed'), changed: color('--diff-changed'), unchanged: color('--diff-unchanged') },
     aws: {
       account: color('--aws-account'),
@@ -135,7 +135,7 @@ function edgeStyles(t, viewName) {
     // IAM はロールからリソースへの線が交差しやすいので、ラベルを線に沿わせて重なりを減らす
     ...(viewName === 'permission' ? [{ selector: 'edge', style: { 'text-rotation': 'autorotate', 'text-margin-y': -8, 'text-background-opacity': 0 } }] : []),
     // 処理フローの全体では線のラベルを出さない（選んだ範囲だけ）
-    ...(viewName === 'flow' ? [{ selector: 'edge', style: { 'text-opacity': 0 } }, { selector: 'edge.neighbor, edge.selected', style: { 'text-opacity': 1 } }] : []),
+    ...(viewName === 'flow' || viewName === 'deploy' ? [{ selector: 'edge', style: { 'text-opacity': 0 } }, { selector: 'edge.neighbor, edge.selected', style: { 'text-opacity': 1 } }] : []),
 
     { selector: '.faded', style: { opacity: 0.14 } },
     { selector: 'node.selected', style: { 'underlay-color': accent, 'underlay-opacity': 0.14, 'underlay-padding': 6, 'underlay-shape': 'round-rectangle' } },

@@ -18,7 +18,7 @@ export function childCounts(parents) {
 const DIFF_MARK = Object.freeze({ added: '+ ', removed: '− ' });
 
 /** 指摘の件数（error / warning）。評価器の結果を数えるだけで、判定はしない */
-function findingCounts(ids, findings = []) {
+export function findingCounts(ids, findings = []) {
   const inside = findings.filter((x) => ids.includes(x.target));
   return { errors: inside.filter((x) => x.severity === 'error').length, warnings: inside.filter((x) => x.severity === 'warning').length };
 }
@@ -243,9 +243,10 @@ export function selectableOn(model, viewName, id) {
   return [];
 }
 
-/** ノードの線がある視点: 今の視点に出ていなければ、出ている視点 */
+/** ノードの線がある視点: 今の視点に線が無ければ、線のある視点 */
 export function connectionView(model, viewNames, current, id) {
-  return [current, ...viewNames].find((v) => model.views[v]?.nodes.includes(id)) ?? current;
+  const hasEdge = (v) => model.views[v]?.edges.some((e) => e.source === id || e.target === id);
+  return [current, ...viewNames].find(hasEdge) ?? current;
 }
 
 /** 選んだノードの上流と下流。それぞれ線の向きにたどる（横の枝には広げない）。線の id の一覧も返す */

@@ -8,7 +8,7 @@
 //   sgs          : セキュリティグループを参照している属性
 //   attachments  : 別リソース経由（[種類, 本体を参照する属性]。EFS のマウントターゲットなど）
 // networkOnly は、権限ではなくネットワークで届くかどうかで使える相手
-// offPath は、実行時にリクエストが通らないもの（デプロイのときだけ使う、名前解決だけをする）
+// offPath は、実行時にリクエストが通らないもの（デプロイのときだけ使う（role: delivery）、名前解決だけをする）
 export const CATALOG = Object.freeze({
   aws_vpc: {},
   aws_internet_gateway: {},
@@ -76,6 +76,7 @@ export const CATALOG = Object.freeze({
 //   network / subnet : 置き場所の枠になるもの
 //   internet-gateway / nat : 外との経路の出入口
 //   identity         : 権限の主体
+//   delivery         : 実行ではなく、デプロイのために使うもの
 const ROLE_OF_TYPE = Object.freeze({
   aws_vpc: 'network',
   aws_subnet: 'subnet',
@@ -87,11 +88,15 @@ const ROLE_OF_TYPE = Object.freeze({
   aws_globalaccelerator_accelerator: 'entry',
   aws_apigatewayv2_api: 'entry',
   aws_api_gateway_rest_api: 'entry',
+  aws_ecr_repository: 'delivery',
+  aws_codebuild_project: 'delivery',
+  aws_codepipeline: 'delivery',
 });
 
-/** 送信元/送信先チェックを外した EC2 は NAT として動く */
+/** 送信元/送信先チェックを外した EC2 は NAT として動く。サービスが使うタスク定義は、サービスへ届ける途中の成果物 */
 export function roleOf(resource) {
   if (resource.type === 'aws_instance' && resource.values.source_dest_check === false) return 'nat';
+  if (resource.type === 'aws_ecs_task_definition' && resource.usedByService === true) return 'delivery';
   return ROLE_OF_TYPE[resource.type];
 }
 

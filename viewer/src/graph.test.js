@@ -73,9 +73,11 @@ test('selectableOn は今の視点に出ているものを、自分 → 持ち�
 });
 
 test('connectionView は今の視点に無いノードの線を、出ている視点から取る', () => {
-  const m = { views: { unified: { nodes: ['svc'] }, permission: { nodes: ['svc', 'role'] } } };
-  assert.equal(connectionView(m, ['unified', 'permission'], 'unified', 'role'), 'permission');
-  assert.equal(connectionView(m, ['unified', 'permission'], 'permission', 'svc'), 'permission');
+  const line = { source: 'svc', target: 'role' };
+  const m = { views: { index: { edges: [] }, unified: { edges: [] }, permission: { edges: [line] } } };
+  assert.equal(connectionView(m, ['index', 'unified', 'permission'], 'unified', 'role'), 'permission');
+  assert.equal(connectionView(m, ['index', 'unified', 'permission'], 'index', 'svc'), 'permission');
+  assert.equal(connectionView(m, ['index', 'unified', 'permission'], 'index', 'other'), 'index');
 });
 
 test('図のノードには要約を出さず、枠の要約は出す', () => {
@@ -150,9 +152,9 @@ test('projectView は推定エッジに inferred クラスを付け、事実の�
 });
 
 test('viewsContaining はノードが出てくる視点を返す', () => {
-  assert.deepEqual(viewsContaining(model, 'aws_ecs_service.api'), ['network', 'permission', 'data', 'flow', 'unified']);
+  assert.deepEqual(viewsContaining(model, 'aws_ecs_service.api'), ['index', 'network', 'permission', 'data', 'flow', 'deploy', 'unified']);
   // 統合ビューはロールを箱にしない
-  assert.deepEqual(viewsContaining(model, 'aws_iam_role.api_task'), ['permission']);
+  assert.deepEqual(viewsContaining(model, 'aws_iam_role.api_task'), ['index', 'permission']);
 });
 
 // ---------- 往復の線と、選んだノードの線 ----------

@@ -1,10 +1,12 @@
 import cytoscape from 'cytoscape';
 import elk from 'cytoscape-elk';
-import { projectView, visibleOwner, orderByOrigin, rangeOf, selectableOn, withinRange } from './graph.js';
+import { findingCounts, projectView, visibleOwner, orderByOrigin, rangeOf, selectableOn, withinRange } from './graph.js';
 import { cyStyle, readTokens, legendSwatch, layerSwatch, diffSwatch } from './cyStyle.js';
 import { renderPanel } from './panel.js';
 import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, DEFAULT_LAYERS, CERTAINTY_LEGEND, DIFF_LEGEND } from './views.js';
 import { h } from './dom.js';
+import { iconOf } from './icons.js';
+import { facetRows, indexMatches, sortedIndex } from './indexTable.js';
 import { createOverlay } from './overlay.js';
 import { gridLayout } from './gridLayout.js';
 import { fitViewport, centerViewport } from './viewport.js';
@@ -15,6 +17,8 @@ cytoscape.use(elk);
 
 const FIT_PADDING = 84;
 const SWITCH_FADE_MS = 160;
+// 索引の絞り込みで、最初に見せる値の数
+const FACET_PREVIEW = 6;
 // 検索で飛んだときのズーム（文字が読める大きさ）
 const FOCUS_ZOOM = 1;
 // 寄せるときの倍率の上限。小さい枠を開いても、これ以上は大きくしない（アイコンと文字がちょうど読める大きさ）
@@ -33,6 +37,7 @@ let pendingFit = null;
 let panelWidth = 0;
 
 function layoutOptions(viewName, elements) {
+  if (VIEWS[viewName].layout.kind === 'list') return { name: 'preset', fit: false, animate: false };
   if (VIEWS[viewName].layout.kind === 'grid') {
     const positions = gridLayout(elements);
     return { name: 'preset', fit: false, animate: false, positions: (node) => positions[node.id()] };
@@ -72,7 +77,7 @@ function parseHash() {
   const node = params.get('node');
   const resource = params.get('resource');
   const layers = params.has('layers') ? params.get('layers').split(',').filter((l) => LAYER_NAMES.includes(l)) : [...DEFAULT_LAYERS];
-  return { view, selection: node ? { type: 'node', id: node } : resource ? { type: 'resource', address: resource } : null, layers, diff: params.get('diff') !== '0' };
+  return { view, indexFilters: JSON.parse(params.get('filter') ?? '{}'), indexQuery: params.get('q') ?? '', selection: node ? { type: 'node', id: node } : resource ? { type: 'resource', address: resource } : null, layers, diff: params.get('diff') !== '0' };
 }
 
 function writeHash(state) {
@@ -80,6 +85,9 @@ function writeHash(state) {
   if (state.selection?.type === 'node') params.set('node', state.selection.id);
   if (state.selection?.type === 'resource') params.set('resource', state.selection.address);
   if (state.view === 'unified') params.set('layers', state.layers.join(','));
+  const filters = Object.fromEntries(Object.entries(state.indexFilters).filter(([, list]) => list.length));
+  if (state.view === 'index' && Object.keys(filters).length) params.set('filter', JSON.stringify(filters));
+  if (state.view === 'index' && state.indexQuery) params.set('q', state.indexQuery);
   if (hasDiff() && !state.diff) params.set('diff', '0');
   history.replaceState(null, '', `#${params}`);
 }
@@ -88,6 +96,8 @@ let state = {
   ...parseHash(),
   collapsed: Object.fromEntries(VIEW_NAMES.map((v) => [v, new Set()])),
   flowRoots: [],
+  indexSort: 'kind',
+  indexOpenFacets: [],
 };
 
 // ---------- DOM ----------
@@ -98,6 +108,11 @@ const els = {
   legend: document.getElementById('legend'),
   findingCount: document.getElementById('finding-count'),
   canvas: document.getElementById('cy'),
+  index: document.getElementById('index'),
+  indexFacets: document.getElementById('index-facets'),
+  indexTable: document.getElementById('index-table'),
+  indexQuery: document.getElementById('index-query'),
+  indexCount: document.getElementById('index-count'),
   panel: document.getElementById('panel'),
   emptyNote: document.getElementById('empty-note'),
   search: document.getElementById('search'),
@@ -153,6 +168,15 @@ const actions = {
   // 図にノードがあるリソースはノードの詳細、無いリソース（SG、タスク定義など）はリソースの詳細を開く
   // 視点は変えない。図に出ていないものは、持ち主を選んだまま詳細だけ開く
   openResource: (address) => setState({ selection: model.nodes.some((n) => n.id === address) ? { type: 'node', id: address } : { type: 'resource', address } }),
+  toggleFacet: (key, label) => {
+    const current = state.indexFilters[key] ?? [];
+    const next = current.includes(label) ? current.filter((x) => x !== label) : [...current, label];
+    setState({ indexFilters: { ...state.indexFilters, [key]: next } });
+  },
+  openFacet: (key) => setState({ indexOpenFacets: [...state.indexOpenFacets, key] }),
+  sortIndex: (indexSort) => setState({ indexSort }),
+  queryIndex: (indexQuery) => setState({ indexQuery }),
+  clearIndex: () => setState({ indexFilters: {}, indexQuery: '' }),
   selectEdge: (ids) => setState({ selection: { type: 'edge', ids } }),
   clear: () => setState({ selection: null, flowRoots: [] }),
   // 処理フローを、選んだノードの上流と下流だけにする。自分で押したときだけ図を組み替える
@@ -238,6 +262,7 @@ function renderChrome() {
   els.emptyNote.hidden = !empty;
   els.emptyNote.textContent = empty ?? '';
   renderTabs();
+  renderIndex();
   renderSearchList();
   const legendItem = (item) => h('li', {}, [legendSwatch(item.kind, tokens), item.text]);
   const byView = state.view === 'unified' ? layerToggles() : [];
@@ -245,6 +270,73 @@ function renderChrome() {
   const unread = model.meta?.unreadModules ?? [];
   const unreadItem = unread.length ? [h('li', { class: 'legend-alert', title: unread.join('\n') }, `未読のモジュール ${unread.length} 件`)] : [];
   els.legend.replaceChildren(...diffLegend(), ...byView, ...CERTAINTY_LEGEND.map(legendItem), ...unreadItem);
+}
+
+// ---------- 索引 ----------
+
+const indexCondition = () => ({ filters: state.indexFilters, query: state.indexQuery });
+
+/** 絞り込みの値 1 つ */
+function facetValue(facetKey, { label, count, selected }) {
+  return h('li', {}, h('label', { class: 'facet-value' }, [
+    h('input', { type: 'checkbox', checked: selected ? true : null, onChange: () => actions.toggleFacet(facetKey, label) }),
+    h('span', { class: 'facet-label', title: label }, label),
+    h('span', { class: 'facet-count' }, String(count)),
+  ]));
+}
+
+function facetBlock({ key, label, values }) {
+  const open = state.indexOpenFacets.includes(key) || values.length <= FACET_PREVIEW + 2;
+  const hidden = open ? [] : values.slice(FACET_PREVIEW).filter((v) => !v.selected);
+  const shown = values.filter((v) => !hidden.includes(v));
+  return h('section', { class: 'facet' }, [
+    h('h2', {}, label),
+    h('ul', {}, shown.map((v) => facetValue(key, v))),
+    hidden.length ? h('button', { type: 'button', class: 'facet-more', onClick: () => actions.openFacet(key) }, `ほか ${hidden.length} 件`) : null,
+  ]);
+}
+
+const INDEX_COLUMNS = Object.freeze([{ key: 'kind', label: '種類' }, { key: 'name', label: '名前' }, { key: 'place', label: null }]);
+
+/** 表の 1 行。押すと今の視点のまま詳細を開く */
+function indexRow(node, placeOf) {
+  const { errors, warnings } = findingCounts([node.id], model.findings);
+  const icon = iconOf(node);
+  const open = () => actions.selectNode(node.id);
+  return h('tr', { class: 'index-row', 'aria-selected': String(focusId() === node.id), 'data-diff': diffOn() ? node.diff : null, onClick: open }, [
+    h('td', { class: 'index-kind' }, [icon ? h('img', { src: icon, alt: '', width: 20, height: 20 }) : null, h('span', {}, node.kind)]),
+    h('td', { class: 'index-name', title: node.fullName ?? node.name }, h('button', { type: 'button', onClick: (evt) => { evt.stopPropagation(); open(); } }, node.name)),
+    h('td', { class: 'index-place', title: placeOf(node.id) }, placeOf(node.id)),
+    h('td', { class: 'index-finding' }, [errors ? h('span', { class: 'finding-error' }, `✕ ${errors}`) : null, warnings ? h('span', { class: 'finding-warning' }, `▲ ${warnings}`) : null]),
+  ]);
+}
+
+function indexTable(ids) {
+  const nodeById = new Map(model.nodes.map((n) => [n.id, n]));
+  const place = model.views.index.facets.find((f) => f.key === 'place');
+  const placeOf = (id) => place.values[id]?.[0] ?? '';
+  const head = (column) => h('th', { 'aria-sort': state.indexSort === column.key ? 'ascending' : null }, h('button', { type: 'button', onClick: () => actions.sortIndex(column.key) }, column.label ?? place.label));
+  return h('table', { class: 'index-table' }, [
+    h('thead', {}, h('tr', {}, [...INDEX_COLUMNS.map(head), h('th', {}, '問題')])),
+    h('tbody', {}, sortedIndex(ids, state.indexSort, model).map((id) => indexRow(nodeById.get(id), placeOf))),
+  ]);
+}
+
+/** 索引の一覧。図の視点では隠す */
+function renderIndex() {
+  const shown = state.view === 'index' && !model.views.index.empty;
+  els.index.hidden = !shown;
+  if (!shown) return;
+  const condition = indexCondition();
+  const ids = indexMatches(model, condition);
+  const filtered = condition.query.trim() || Object.values(condition.filters).some((list) => list.length);
+  if (els.indexQuery.value !== state.indexQuery) els.indexQuery.value = state.indexQuery;
+  els.indexCount.replaceChildren(`${ids.length} / ${model.views.index.nodes.length} 件`, ...(filtered ? [h('button', { type: 'button', class: 'index-clear', onClick: () => actions.clearIndex() }, '解除')] : []));
+  const [facetTop, tableTop] = [els.indexFacets.scrollTop, els.indexTable.scrollTop];
+  els.indexFacets.replaceChildren(...facetRows(model, condition).map(facetBlock));
+  els.indexTable.replaceChildren(ids.length ? indexTable(ids) : h('p', { class: 'index-empty' }, '該当なし'));
+  els.indexFacets.scrollTop = facetTop;
+  els.indexTable.scrollTop = tableTop;
 }
 
 // ---------- 検索 ----------
@@ -376,7 +468,9 @@ function readRange() {
 
 /** 今の視点の要素。処理フローは「範囲だけ表示」のとき、その上流と下流だけ */
 function viewElements() {
+  if (state.view === 'index') return [];
   const projected = projectView(model, state.view, state.collapsed[state.view], projectOptions());
+  if (state.view === 'deploy') return orderByOrigin(projected);
   if (state.view !== 'flow') return projected;
   return orderByOrigin(state.flowRoots.length ? withinRange(projected, rangeOf(model.views.flow.edges, state.flowRoots)) : projected);
 }
@@ -602,7 +696,7 @@ function onKey(evt) {
   }
   if (evt.key === '/') {
     evt.preventDefault();
-    els.search.focus();
+    (state.view === 'index' ? els.indexQuery : els.search).focus();
     return;
   }
   // Shift + 1〜3 は統合ビューのレイヤー切り替え（evt.code で数字キーを見る。Shift で記号になるため）
@@ -646,6 +740,7 @@ async function main() {
   els.zoomIn.addEventListener('click', () => zoomBy(ZOOM_STEP));
   els.zoomOut.addEventListener('click', () => zoomBy(1 / ZOOM_STEP));
   els.zoomFit.addEventListener('click', () => fitTo(cy.elements()));
+  els.indexQuery.addEventListener('input', () => actions.queryIndex(els.indexQuery.value));
   els.search.addEventListener('change', onSearch);
   els.search.addEventListener('input', () => els.search.setCustomValidity(''));
   window.addEventListener('hashchange', () => {
@@ -654,7 +749,7 @@ async function main() {
     const current = selectedId(state.selection);
     const next = selectedId(fromHash.selection);
     const layersChanged = fromHash.layers.join() !== state.layers.join();
-    if (fromHash.view !== state.view || next !== current || layersChanged || fromHash.diff !== state.diff) setState({ ...fromHash });
+    if (fromHash.view !== state.view || next !== current || layersChanged || fromHash.diff !== state.diff || JSON.stringify(fromHash.indexFilters) !== JSON.stringify(state.indexFilters) || fromHash.indexQuery !== state.indexQuery) setState({ ...fromHash });
   });
   await render();
 }
