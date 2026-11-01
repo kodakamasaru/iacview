@@ -1,0 +1,985 @@
+{
+ "AWSTemplateFormatVersion": "2010-09-09",
+ "Resources": {
+  "ApiHandler": {
+   "Properties": {
+    "Code": {
+     "S3Bucket": "artifacts",
+     "S3Key": "api.zip"
+    },
+    "Environment": {
+     "Variables": {
+      "STAGE": "prod",
+      "TABLE": {
+       "Ref": "Table"
+      }
+     }
+    },
+    "FunctionName": "api-handler",
+    "Handler": "app.api",
+    "Layers": [
+     {
+      "Ref": "Layerdd40387fd6"
+     }
+    ],
+    "Role": {
+     "Fn::GetAtt": [
+      "ApiHandlerRole",
+      "Arn"
+     ]
+    },
+    "Runtime": "python3.12",
+    "Tags": [
+     {
+      "Key": "lambda:createdBy",
+      "Value": "SAM"
+     }
+    ],
+    "Timeout": 30
+   },
+   "Type": "AWS::Lambda::Function"
+  },
+  "ApiHandlerExplicitHttpPermission": {
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Ref": "ApiHandler"
+    },
+    "Principal": "apigateway.amazonaws.com",
+    "SourceArn": {
+     "Fn::Sub": [
+      "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/POST/other",
+      {
+       "__ApiId__": {
+        "Ref": "Http"
+       },
+       "__Stage__": "*"
+      }
+     ]
+    }
+   },
+   "Type": "AWS::Lambda::Permission"
+  },
+  "ApiHandlerExplicitPermissionprod": {
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Ref": "ApiHandler"
+    },
+    "Principal": "apigateway.amazonaws.com",
+    "SourceArn": {
+     "Fn::Sub": [
+      "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/POST/private",
+      {
+       "__ApiId__": {
+        "Ref": "Rest"
+       },
+       "__Stage__": "*"
+      }
+     ]
+    }
+   },
+   "Type": "AWS::Lambda::Permission"
+  },
+  "ApiHandlerImplicitHttpPermission": {
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Ref": "ApiHandler"
+    },
+    "Principal": "apigateway.amazonaws.com",
+    "SourceArn": {
+     "Fn::Sub": [
+      "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/items",
+      {
+       "__ApiId__": {
+        "Ref": "ServerlessHttpApi"
+       },
+       "__Stage__": "*"
+      }
+     ]
+    }
+   },
+   "Type": "AWS::Lambda::Permission"
+  },
+  "ApiHandlerImplicitPermissionProd": {
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Ref": "ApiHandler"
+    },
+    "Principal": "apigateway.amazonaws.com",
+    "SourceArn": {
+     "Fn::Sub": [
+      "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/orders",
+      {
+       "__ApiId__": {
+        "Ref": "ServerlessRestApi"
+       },
+       "__Stage__": "*"
+      }
+     ]
+    }
+   },
+   "Type": "AWS::Lambda::Permission"
+  },
+  "ApiHandlerRole": {
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "sts:AssumeRole"
+       ],
+       "Effect": "Allow",
+       "Principal": {
+        "Service": [
+         "lambda.amazonaws.com"
+        ]
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [
+     "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+    ],
+    "Policies": [
+     {
+      "PolicyDocument": {
+       "Statement": [
+        {
+         "Action": [
+          "dynamodb:GetItem",
+          "dynamodb:DeleteItem",
+          "dynamodb:PutItem",
+          "dynamodb:Scan",
+          "dynamodb:Query",
+          "dynamodb:UpdateItem",
+          "dynamodb:BatchWriteItem",
+          "dynamodb:BatchGetItem",
+          "dynamodb:DescribeTable",
+          "dynamodb:ConditionCheckItem"
+         ],
+         "Effect": "Allow",
+         "Resource": [
+          {
+           "Fn::Sub": [
+            "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}",
+            {
+             "tableName": {
+              "Ref": "Table"
+             }
+            }
+           ]
+          },
+          {
+           "Fn::Sub": [
+            "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}/index/*",
+            {
+             "tableName": {
+              "Ref": "Table"
+             }
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      "PolicyName": "ApiHandlerRolePolicy0"
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "lambda:createdBy",
+      "Value": "SAM"
+     }
+    ]
+   },
+   "Type": "AWS::IAM::Role"
+  },
+  "Flow": {
+   "Properties": {
+    "DefinitionString": {
+     "Fn::Join": [
+      "\n",
+      [
+       "{",
+       "    \"StartAt\": \"Call\",",
+       "    \"States\": {",
+       "        \"Call\": {",
+       "            \"End\": true,",
+       "            \"Resource\": \"${definition_substitution_1}\",",
+       "            \"Type\": \"Task\"",
+       "        }",
+       "    }",
+       "}"
+      ]
+     ]
+    },
+    "DefinitionSubstitutions": {
+     "definition_substitution_1": {
+      "Fn::GetAtt": [
+       "Worker",
+       "Arn"
+      ]
+     }
+    },
+    "RoleArn": {
+     "Fn::GetAtt": [
+      "FlowRole",
+      "Arn"
+     ]
+    },
+    "StateMachineName": "order-flow",
+    "Tags": [
+     {
+      "Key": "stateMachine:createdBy",
+      "Value": "SAM"
+     }
+    ]
+   },
+   "Type": "AWS::StepFunctions::StateMachine"
+  },
+  "FlowDaily": {
+   "Properties": {
+    "ScheduleExpression": "rate(1 day)",
+    "Targets": [
+     {
+      "Arn": {
+       "Ref": "Flow"
+      },
+      "Id": "FlowDailyStepFunctionsTarget",
+      "RoleArn": {
+       "Fn::GetAtt": [
+        "FlowDailyRole",
+        "Arn"
+       ]
+      }
+     }
+    ]
+   },
+   "Type": "AWS::Events::Rule"
+  },
+  "FlowDailyRole": {
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "sts:AssumeRole"
+       ],
+       "Effect": "Allow",
+       "Principal": {
+        "Service": [
+         "events.amazonaws.com"
+        ]
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "Policies": [
+     {
+      "PolicyDocument": {
+       "Statement": [
+        {
+         "Action": "states:StartExecution",
+         "Effect": "Allow",
+         "Resource": {
+          "Ref": "Flow"
+         }
+        }
+       ]
+      },
+      "PolicyName": "FlowDailyRoleStartExecutionPolicy"
+     }
+    ]
+   },
+   "Type": "AWS::IAM::Role"
+  },
+  "FlowRole": {
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "sts:AssumeRole"
+       ],
+       "Effect": "Allow",
+       "Principal": {
+        "Service": [
+         "states.amazonaws.com"
+        ]
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [],
+    "Policies": [
+     {
+      "PolicyDocument": {
+       "Statement": [
+        {
+         "Action": [
+          "lambda:InvokeFunction"
+         ],
+         "Effect": "Allow",
+         "Resource": {
+          "Fn::Sub": [
+           "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${functionName}*",
+           {
+            "functionName": {
+             "Ref": "Worker"
+            }
+           }
+          ]
+         }
+        }
+       ]
+      },
+      "PolicyName": "FlowRolePolicy0"
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "stateMachine:createdBy",
+      "Value": "SAM"
+     }
+    ]
+   },
+   "Type": "AWS::IAM::Role"
+  },
+  "Http": {
+   "Properties": {
+    "Body": {
+     "info": {
+      "title": {
+       "Ref": "AWS::StackName"
+      },
+      "version": "1.0"
+     },
+     "openapi": "3.0.1",
+     "paths": {
+      "/other": {
+       "post": {
+        "responses": {},
+        "x-amazon-apigateway-integration": {
+         "httpMethod": "POST",
+         "payloadFormatVersion": "2.0",
+         "type": "aws_proxy",
+         "uri": {
+          "Fn::Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiHandler.Arn}/invocations"
+         }
+        }
+       }
+      }
+     },
+     "tags": [
+      {
+       "name": "httpapi:createdBy",
+       "x-amazon-apigateway-tag-value": "SAM"
+      }
+     ]
+    }
+   },
+   "Type": "AWS::ApiGatewayV2::Api"
+  },
+  "HttpApiGatewayDefaultStage": {
+   "Properties": {
+    "ApiId": {
+     "Ref": "Http"
+    },
+    "AutoDeploy": true,
+    "StageName": "$default",
+    "Tags": {
+     "httpapi:createdBy": "SAM"
+    }
+   },
+   "Type": "AWS::ApiGatewayV2::Stage"
+  },
+  "Layerdd40387fd6": {
+   "DeletionPolicy": "Retain",
+   "Properties": {
+    "Content": {
+     "S3Bucket": "artifacts",
+     "S3Key": "layer.zip"
+    },
+    "LayerName": "shared"
+   },
+   "Type": "AWS::Lambda::LayerVersion"
+  },
+  "Public": {
+   "Properties": {
+    "Code": {
+     "S3Bucket": "artifacts",
+     "S3Key": "public.zip"
+    },
+    "Environment": {
+     "Variables": {
+      "STAGE": "prod"
+     }
+    },
+    "FunctionName": "public-url",
+    "Handler": "app.public",
+    "Role": {
+     "Fn::GetAtt": [
+      "PublicRole",
+      "Arn"
+     ]
+    },
+    "Runtime": "python3.12",
+    "Tags": [
+     {
+      "Key": "lambda:createdBy",
+      "Value": "SAM"
+     }
+    ],
+    "Timeout": 30
+   },
+   "Type": "AWS::Lambda::Function"
+  },
+  "PublicRole": {
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "sts:AssumeRole"
+       ],
+       "Effect": "Allow",
+       "Principal": {
+        "Service": [
+         "lambda.amazonaws.com"
+        ]
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [
+     "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+    ],
+    "Tags": [
+     {
+      "Key": "lambda:createdBy",
+      "Value": "SAM"
+     }
+    ]
+   },
+   "Type": "AWS::IAM::Role"
+  },
+  "PublicURLInvokeAllowPublicAccess": {
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Ref": "Public"
+    },
+    "InvokedViaFunctionUrl": true,
+    "Principal": "*"
+   },
+   "Type": "AWS::Lambda::Permission"
+  },
+  "PublicUrl": {
+   "Properties": {
+    "AuthType": "NONE",
+    "TargetFunctionArn": {
+     "Ref": "Public"
+    }
+   },
+   "Type": "AWS::Lambda::Url"
+  },
+  "PublicUrlPublicPermissions": {
+   "Properties": {
+    "Action": "lambda:InvokeFunctionUrl",
+    "FunctionName": {
+     "Ref": "Public"
+    },
+    "FunctionUrlAuthType": "NONE",
+    "Principal": "*"
+   },
+   "Type": "AWS::Lambda::Permission"
+  },
+  "Queue": {
+   "Properties": {
+    "QueueName": "jobs"
+   },
+   "Type": "AWS::SQS::Queue"
+  },
+  "Rest": {
+   "Properties": {
+    "Body": {
+     "info": {
+      "title": {
+       "Ref": "AWS::StackName"
+      },
+      "version": "1.0"
+     },
+     "paths": {
+      "/private": {
+       "post": {
+        "responses": {},
+        "x-amazon-apigateway-integration": {
+         "httpMethod": "POST",
+         "type": "aws_proxy",
+         "uri": {
+          "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiHandler.Arn}/invocations"
+         }
+        }
+       }
+      }
+     },
+     "swagger": "2.0"
+    },
+    "EndpointConfiguration": {
+     "Types": [
+      "PRIVATE"
+     ]
+    },
+    "Parameters": {
+     "endpointConfigurationTypes": "PRIVATE"
+    }
+   },
+   "Type": "AWS::ApiGateway::RestApi"
+  },
+  "RestDeployment19fd318963": {
+   "Properties": {
+    "Description": "RestApi deployment id: 19fd3189634e980b03045c245c0c10eea46d3017",
+    "RestApiId": {
+     "Ref": "Rest"
+    },
+    "StageName": "Stage"
+   },
+   "Type": "AWS::ApiGateway::Deployment"
+  },
+  "RestprodStage": {
+   "Properties": {
+    "DeploymentId": {
+     "Ref": "RestDeployment19fd318963"
+    },
+    "RestApiId": {
+     "Ref": "Rest"
+    },
+    "StageName": "prod"
+   },
+   "Type": "AWS::ApiGateway::Stage"
+  },
+  "ServerlessHttpApi": {
+   "Properties": {
+    "Body": {
+     "info": {
+      "title": {
+       "Ref": "AWS::StackName"
+      },
+      "version": "1.0"
+     },
+     "openapi": "3.0.1",
+     "paths": {
+      "/items": {
+       "get": {
+        "responses": {},
+        "x-amazon-apigateway-integration": {
+         "httpMethod": "POST",
+         "payloadFormatVersion": "2.0",
+         "type": "aws_proxy",
+         "uri": {
+          "Fn::Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiHandler.Arn}/invocations"
+         }
+        }
+       }
+      }
+     },
+     "tags": [
+      {
+       "name": "httpapi:createdBy",
+       "x-amazon-apigateway-tag-value": "SAM"
+      }
+     ]
+    }
+   },
+   "Type": "AWS::ApiGatewayV2::Api"
+  },
+  "ServerlessHttpApiApiGatewayDefaultStage": {
+   "Properties": {
+    "ApiId": {
+     "Ref": "ServerlessHttpApi"
+    },
+    "AutoDeploy": true,
+    "StageName": "$default",
+    "Tags": {
+     "httpapi:createdBy": "SAM"
+    }
+   },
+   "Type": "AWS::ApiGatewayV2::Stage"
+  },
+  "ServerlessRestApi": {
+   "Properties": {
+    "Body": {
+     "info": {
+      "title": {
+       "Ref": "AWS::StackName"
+      },
+      "version": "1.0"
+     },
+     "paths": {
+      "/orders": {
+       "get": {
+        "responses": {},
+        "x-amazon-apigateway-integration": {
+         "httpMethod": "POST",
+         "type": "aws_proxy",
+         "uri": {
+          "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiHandler.Arn}/invocations"
+         }
+        }
+       }
+      }
+     },
+     "swagger": "2.0"
+    }
+   },
+   "Type": "AWS::ApiGateway::RestApi"
+  },
+  "ServerlessRestApiDeploymentde23be95ef": {
+   "Properties": {
+    "Description": "RestApi deployment id: de23be95ef81b3dc300beb34a59cd5ba8075c25b",
+    "RestApiId": {
+     "Ref": "ServerlessRestApi"
+    },
+    "StageName": "Stage"
+   },
+   "Type": "AWS::ApiGateway::Deployment"
+  },
+  "ServerlessRestApiProdStage": {
+   "Properties": {
+    "DeploymentId": {
+     "Ref": "ServerlessRestApiDeploymentde23be95ef"
+    },
+    "RestApiId": {
+     "Ref": "ServerlessRestApi"
+    },
+    "StageName": "Prod"
+   },
+   "Type": "AWS::ApiGateway::Stage"
+  },
+  "Stream": {
+   "Properties": {
+    "Name": "clicks",
+    "ShardCount": 1
+   },
+   "Type": "AWS::Kinesis::Stream"
+  },
+  "Table": {
+   "Properties": {
+    "AttributeDefinitions": [
+     {
+      "AttributeName": "pk",
+      "AttributeType": "S"
+     }
+    ],
+    "BillingMode": "PAY_PER_REQUEST",
+    "KeySchema": [
+     {
+      "AttributeName": "pk",
+      "KeyType": "HASH"
+     }
+    ],
+    "TableName": "orders"
+   },
+   "Type": "AWS::DynamoDB::Table"
+  },
+  "Topic": {
+   "Properties": {
+    "TopicName": "alerts"
+   },
+   "Type": "AWS::SNS::Topic"
+  },
+  "Uploads": {
+   "DependsOn": [
+    "WorkerUploadPermission"
+   ],
+   "Properties": {
+    "BucketName": "uploads-bucket",
+    "NotificationConfiguration": {
+     "LambdaConfigurations": [
+      {
+       "Event": "s3:ObjectCreated:*",
+       "Function": {
+        "Fn::GetAtt": [
+         "Worker",
+         "Arn"
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "Type": "AWS::S3::Bucket"
+  },
+  "Worker": {
+   "Properties": {
+    "Code": {
+     "S3Bucket": "artifacts",
+     "S3Key": "worker.zip"
+    },
+    "Environment": {
+     "Variables": {
+      "STAGE": "prod"
+     }
+    },
+    "FunctionName": "event-worker",
+    "Handler": "app.worker",
+    "Role": {
+     "Fn::GetAtt": [
+      "WorkerRole",
+      "Arn"
+     ]
+    },
+    "Runtime": "python3.12",
+    "Tags": [
+     {
+      "Key": "lambda:createdBy",
+      "Value": "SAM"
+     }
+    ],
+    "Timeout": 30
+   },
+   "Type": "AWS::Lambda::Function"
+  },
+  "WorkerClicks": {
+   "Properties": {
+    "EventSourceArn": {
+     "Fn::GetAtt": [
+      "Stream",
+      "Arn"
+     ]
+    },
+    "FunctionName": {
+     "Ref": "Worker"
+    },
+    "StartingPosition": "LATEST"
+   },
+   "Type": "AWS::Lambda::EventSourceMapping"
+  },
+  "WorkerJobs": {
+   "Properties": {
+    "BatchSize": 5,
+    "EventSourceArn": {
+     "Fn::GetAtt": [
+      "Queue",
+      "Arn"
+     ]
+    },
+    "FunctionName": {
+     "Ref": "Worker"
+    }
+   },
+   "Type": "AWS::Lambda::EventSourceMapping"
+  },
+  "WorkerNightly": {
+   "Properties": {
+    "ScheduleExpression": "rate(1 day)",
+    "Targets": [
+     {
+      "Arn": {
+       "Fn::GetAtt": [
+        "Worker",
+        "Arn"
+       ]
+      },
+      "Id": "WorkerNightlyLambdaTarget"
+     }
+    ]
+   },
+   "Type": "AWS::Events::Rule"
+  },
+  "WorkerNightlyPermission": {
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Ref": "Worker"
+    },
+    "Principal": "events.amazonaws.com",
+    "SourceArn": {
+     "Fn::GetAtt": [
+      "WorkerNightly",
+      "Arn"
+     ]
+    }
+   },
+   "Type": "AWS::Lambda::Permission"
+  },
+  "WorkerNotify": {
+   "Properties": {
+    "Endpoint": {
+     "Fn::GetAtt": [
+      "Worker",
+      "Arn"
+     ]
+    },
+    "Protocol": "lambda",
+    "TopicArn": {
+     "Ref": "Topic"
+    }
+   },
+   "Type": "AWS::SNS::Subscription"
+  },
+  "WorkerNotifyPermission": {
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Ref": "Worker"
+    },
+    "Principal": "sns.amazonaws.com",
+    "SourceArn": {
+     "Ref": "Topic"
+    }
+   },
+   "Type": "AWS::Lambda::Permission"
+  },
+  "WorkerPattern": {
+   "Properties": {
+    "EventPattern": {
+     "source": [
+      "aws.ec2"
+     ]
+    },
+    "Targets": [
+     {
+      "Arn": {
+       "Fn::GetAtt": [
+        "Worker",
+        "Arn"
+       ]
+      },
+      "Id": "WorkerPatternLambdaTarget"
+     }
+    ]
+   },
+   "Type": "AWS::Events::Rule"
+  },
+  "WorkerPatternPermission": {
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Ref": "Worker"
+    },
+    "Principal": "events.amazonaws.com",
+    "SourceArn": {
+     "Fn::GetAtt": [
+      "WorkerPattern",
+      "Arn"
+     ]
+    }
+   },
+   "Type": "AWS::Lambda::Permission"
+  },
+  "WorkerRole": {
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "sts:AssumeRole"
+       ],
+       "Effect": "Allow",
+       "Principal": {
+        "Service": [
+         "lambda.amazonaws.com"
+        ]
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [
+     "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+     "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess",
+     "arn:aws:iam::aws:policy/service-role/AWSLambdaKinesisExecutionRole",
+     "arn:aws:iam::aws:policy/service-role/AWSLambdaSQSQueueExecutionRole"
+    ],
+    "Policies": [
+     {
+      "PolicyDocument": {
+       "Statement": [
+        {
+         "Action": [
+          "s3:GetObject",
+          "s3:ListBucket",
+          "s3:GetBucketLocation",
+          "s3:GetObjectVersion",
+          "s3:GetLifecycleConfiguration"
+         ],
+         "Effect": "Allow",
+         "Resource": [
+          {
+           "Fn::Sub": [
+            "arn:${AWS::Partition}:s3:::${bucketName}",
+            {
+             "bucketName": {
+              "Ref": "Uploads"
+             }
+            }
+           ]
+          },
+          {
+           "Fn::Sub": [
+            "arn:${AWS::Partition}:s3:::${bucketName}/*",
+            {
+             "bucketName": {
+              "Ref": "Uploads"
+             }
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      "PolicyName": "WorkerRolePolicy1"
+     },
+     {
+      "PolicyDocument": {
+       "Statement": [
+        {
+         "Action": "sqs:SendMessage",
+         "Effect": "Allow",
+         "Resource": {
+          "Fn::GetAtt": [
+           "Queue",
+           "Arn"
+          ]
+         }
+        }
+       ],
+       "Version": "2012-10-17"
+      },
+      "PolicyName": "WorkerRolePolicy2"
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "lambda:createdBy",
+      "Value": "SAM"
+     }
+    ]
+   },
+   "Type": "AWS::IAM::Role"
+  },
+  "WorkerUploadPermission": {
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Ref": "Worker"
+    },
+    "Principal": "s3.amazonaws.com",
+    "SourceAccount": {
+     "Ref": "AWS::AccountId"
+    }
+   },
+   "Type": "AWS::Lambda::Permission"
+  }
+ }
+}

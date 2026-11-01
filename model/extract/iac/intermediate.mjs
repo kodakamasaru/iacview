@@ -8,9 +8,10 @@ export const constant = (value) => ({ constant_value: value });
 export const reference = (...refs) => ({ references: refs.flat() });
 
 /**
- * @param {{ resources: Array<{ type: string, name: string, values?: object, expressions?: object, mode?: string, providerKey?: string }>,
+ * @param {{ resources: Array<{ type: string, name: string, values?: object, expressions?: object, unknown?: object, sensitive?: object, mode?: string, providerKey?: string }>,
  *   generatedFrom: string, version?: string, providers?: object, variables?: object }} stack
  *   resources の type と name で、アドレスは <type>.<name> になる
+ *   unknown は apply まで決まらない値（after_unknown と同じ形）、sensitive は伏せる値（sensitive_values と同じ形）
  */
 export function toPlan({ resources, generatedFrom, version, providers = {}, variables = {} }) {
   const entry = ({ type, name, mode = 'managed', providerKey }) => ({ address: `${mode === 'data' ? 'data.' : ''}${type}.${name}`, type, name, mode, ...(providerKey ? { provider_config_key: providerKey } : {}) });
@@ -19,6 +20,7 @@ export function toPlan({ resources, generatedFrom, version, providers = {}, vari
     terraform_version: version,
     variables,
     configuration: { provider_config: providers, root_module: { resources: resources.map((r) => ({ ...entry(r), expressions: r.expressions ?? {} })) } },
-    planned_values: { root_module: { resources: resources.map((r) => ({ ...entry(r), values: r.values ?? {} })) } },
+    planned_values: { root_module: { resources: resources.map((r) => ({ ...entry(r), values: r.values ?? {}, ...(r.sensitive ? { sensitive_values: r.sensitive } : {}) })) } },
+    resource_changes: resources.filter((r) => r.unknown).map((r) => ({ ...entry(r), change: { after: r.values ?? {}, after_unknown: r.unknown } })),
   };
 }

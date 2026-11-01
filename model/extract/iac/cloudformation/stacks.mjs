@@ -1,0 +1,302 @@
+// 入口（CloudFormation）: スタックの組み立て。テンプレートごとに式を評価して、中間形のリソースへ変換する。
+// 複数のスタックは mergeStacks でモジュールとしてまとめる。スタックをまたぐ参照（パラメータ、出力、Export）は
+// 式の評価の中で解決し、中間形の参照に変えるので、文字列の一致に頼らない。
+import { basename, dirname, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { maskText } from '../../config.mjs';
+import { sensitiveStrings } from '../../plan.mjs';
+import { toPlan } from '../intermediate.mjs';
+import { arr, defined, toResource } from './attributes.mjs';
+import { conditionValue, evaluate, Expr, knownExpr, NO_VALUE, plain, summarize, UNKNOWN_TEXT, unknownExpr } from './intrinsics.mjs';
+import { policyAttribute } from './policies.mjs';
+import { shapeResource } from './resources.mjs';
+import { expandSam } from './sam.mjs';
+import { isTemplate, parseTemplate } from './template.mjs';
+import { isResource, LAMBDA_VERSION, snake, terraformType } from './types.mjs';
+
+// Ref が名前を返す種類と、名前の Properties。名前が書かれていれば値が確定する
+const NAME_PROPERTY = Object.freeze({
+  'AWS::Athena::WorkGroup': 'Name',
+  'AWS::CodeBuild::Project': 'Name',
+  'AWS::CodePipeline::Pipeline': 'Name',
+  'AWS::DynamoDB::Table': 'TableName',
+  'AWS::ECR::Repository': 'RepositoryName',
+  'AWS::ECS::Cluster': 'ClusterName',
+  'AWS::EKS::Cluster': 'Name',
+  'AWS::ElastiCache::CacheCluster': 'ClusterName',
+  'AWS::ElastiCache::ReplicationGroup': 'ReplicationGroupId',
+  'AWS::ElastiCache::SubnetGroup': 'CacheSubnetGroupName',
+  'AWS::Events::EventBus': 'Name',
+  'AWS::Events::Rule': 'Name',
+  'AWS::Glue::Crawler': 'Name',
+  'AWS::Glue::Job': 'Name',
+  'AWS::IAM::InstanceProfile': 'InstanceProfileName',
+  'AWS::IAM::Role': 'RoleName',
+  'AWS::Kinesis::Stream': 'Name',
+  'AWS::KinesisFirehose::DeliveryStream': 'DeliveryStreamName',
+  'AWS::Lambda::Function': 'FunctionName',
+  'AWS::Logs::LogGroup': 'LogGroupName',
+  'AWS::OpenSearchService::Domain': 'DomainName',
+  'AWS::RDS::DBCluster': 'DBClusterIdentifier',
+  'AWS::RDS::DBInstance': 'DBInstanceIdentifier',
+  'AWS::RDS::DBProxy': 'DBProxyName',
+  'AWS::RDS::DBSubnetGroup': 'DBSubnetGroupName',
+  'AWS::Redshift::Cluster': 'ClusterIdentifier',
+  'AWS::Redshift::ClusterSubnetGroup': 'ClusterSubnetGroupName',
+  'AWS::S3::Bucket': 'BucketName',
+  'AWS::SSM::Parameter': 'Name',
+});
+
+const PSEUDO = Object.freeze({ 'AWS::Partition': 'aws', 'AWS::URLSuffix': 'amazonaws.com' });
+const SSM_PARAMETER = /^AWS::SSM::Parameter::Value</;
+const LIST_PARAMETER = /^(List<|CommaDelimitedList|AWS::SSM::Parameter::Value<List<)/;
+const NESTED_STACK = 'AWS::CloudFormation::Stack';
+const SAM_APPLICATION = 'AWS::Serverless::Application';
+// 読めるテンプレートの加工。ほかの Transform（マクロなど）は結果が読めない
+const READABLE_TRANSFORMS = new Set(['AWS::Serverless-2016-10-31', 'AWS::LanguageExtensions', 'AWS::CodeDeployBlueGreen']);
+
+/** 複数のスタックで共有するもの: スタックの一覧と未読の記録 */
+class World {
+  stacks = [];
+  unread = [];
+  region;
+
+  importValue(name) {
+    for (const stack of this.stacks) {
+      const output = stack.exportNamed(name);
+      if (output) return output;
+    }
+    return unknownExpr();
+  }
+
+  /** 最初のスタックのリージョンを既定の provider にする。別のリージョンのスタックは別の provider */
+  providerKey(region) {
+    return region === this.region ? 'aws' : `aws.${region}`;
+  }
+}
+
+/** Export の名前の一致。確定しない部分（スタック名など）は何にでも合う */
+function sameExport(exported, name) {
+  const text = plain(exported);
+  if (text === name) return true;
+  const pattern = String(text).split(UNKNOWN_TEXT).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+');
+  return new RegExp(`^${pattern}$`).test(name);
+}
+
+class Stack {
+  constructor({ world, name, file, parsed, overrides = {}, region, account, stackName, version }) {
+    world.region ??= region;
+    const { template, unread } = expandSam(parsed.template);
+    world.unread.push(...unread.map((item) => `${name}: ${item}`));
+    Object.assign(this, { world, name, file, template, overrides, region, account, stackName, version, sources: parsed.sources, mappings: template.Mappings, prefix: '', memo: new Map(), children: new Map() });
+    world.stacks.push(this);
+    const transforms = [...arr(template.Transform), ...(template.Resources?.['Fn::Transform'] ? [template.Resources['Fn::Transform']] : [])];
+    transforms.filter((t) => typeof t !== 'string' || !READABLE_TRANSFORMS.has(t)).forEach((t) => world.unread.push(`${name}: Transform ${typeof t === 'string' ? t : (t?.Name ?? '')}`.trim()));
+  }
+
+  once(key, compute) {
+    if (!this.memo.has(key)) this.memo.set(key, compute());
+    return this.memo.get(key);
+  }
+
+  get resources() {
+    return this.once('resources', () => Object.fromEntries(Object.entries(this.template.Resources ?? {}).filter(([, r]) => typeof r?.Type === 'string' && (!r.Condition || this.condition(r.Condition) !== false))));
+  }
+
+  hasParameter(name) {
+    return name in (this.template.Parameters ?? {});
+  }
+
+  parameter(name) {
+    return this.once(`parameter:${name}`, () => {
+      const spec = this.template.Parameters[name] ?? {};
+      if (name in this.overrides) return this.overrides[name]();
+      if (spec.Default === undefined || SSM_PARAMETER.test(spec.Type ?? '')) return unknownExpr([], undefined, spec.NoEcho === true);
+      const value = LIST_PARAMETER.test(spec.Type ?? '') && typeof spec.Default === 'string' ? spec.Default.split(',').map((v) => v.trim()) : spec.Default;
+      return spec.NoEcho === true ? knownExpr(value, [], true) : value;
+    });
+  }
+
+  condition(name) {
+    if (typeof name !== 'string') return conditionValue(name, this);
+    return this.once(`condition:${name}`, () => (name in (this.template.Conditions ?? {}) ? conditionValue(this.template.Conditions[name], this) : null));
+  }
+
+  pseudo(name) {
+    if (name === 'AWS::NoValue') return NO_VALUE;
+    if (name in PSEUDO) return PSEUDO[name];
+    if (name === 'AWS::Region' && this.region) return this.region;
+    if (name === 'AWS::AccountId' && this.account) return this.account;
+    if (name === 'AWS::StackName' && this.stackName) return this.stackName;
+    return unknownExpr();
+  }
+
+  /** リソースの properties（評価済み） */
+  properties(id) {
+    return this.once(`properties:${id}`, () => evaluate(this.resources[id].Properties ?? {}, this));
+  }
+
+  typeOf(id) {
+    const r = this.resources[id];
+    return terraformType(r.Type, r.Properties);
+  }
+
+  address(id) {
+    return `${this.prefix}${this.typeOf(id)}.${id}`;
+  }
+
+  /** リソースの名前の式。Ref と同じ値 */
+  nameOf(id) {
+    const property = NAME_PROPERTY[this.resources[id].Type];
+    return property ? this.properties(id)[property] : undefined;
+  }
+
+  reference(id, attr = 'id') {
+    if (!this.resources[id]) return unknownExpr();
+    if (this.resources[id].Type === LAMBDA_VERSION) return this.properties(id).FunctionName;
+    const refs = [`${this.address(id)}.${attr}`];
+    const name = this.nameOf(id);
+    if (name === undefined) return unknownExpr(refs);
+    return name instanceof Expr ? new Expr({ ...name, refs: [...refs, ...name.refs] }) : knownExpr(name, refs);
+  }
+
+  attribute(id, attr) {
+    if (!this.resources[id]) return unknownExpr();
+    if (this.resources[id].Type === LAMBDA_VERSION) return this.properties(id).FunctionName;
+    const child = this.children.get(id);
+    if (child && attr.startsWith('Outputs.')) return child.output(attr.slice('Outputs.'.length));
+    return unknownExpr([`${this.address(id)}.${snake(attr)}`]);
+  }
+
+  output(name) {
+    const spec = this.template.Outputs?.[name];
+    return spec ? this.once(`output:${name}`, () => evaluate(spec.Value, this)) : unknownExpr();
+  }
+
+  importValue(name) {
+    return this.world.importValue(name);
+  }
+
+  exportNamed(name) {
+    const found = Object.entries(this.template.Outputs ?? {}).find(([, spec]) => {
+      if (!spec.Export) return false;
+      return sameExport(evaluate(spec.Export.Name, this), name);
+    });
+    return found ? this.output(found[0]) : null;
+  }
+
+  /** ネストしたスタックを読む。テンプレートが読めなければ未読に記録する */
+  loadChildren() {
+    Object.entries(this.resources).forEach(([id, r]) => {
+      if (r.Type !== NESTED_STACK && r.Type !== SAM_APPLICATION) return;
+      const url = r.Metadata?.['aws:asset:path'] ?? r.Properties?.TemplateURL ?? r.Properties?.Location;
+      const path = typeof url === 'string' && !/^(https?|s3):/.test(url) ? resolve(dirname(this.file), url) : null;
+      const parsed = path && existsSync(path) ? parseTemplate(readFileSync(path, 'utf8')) : null;
+      if (!parsed || !isTemplate(parsed.template)) {
+        this.world.unread.push(`${this.name}/${id}`);
+        return;
+      }
+      const parameters = r.Properties?.Parameters ?? {};
+      const overrides = Object.fromEntries(Object.keys(parameters).map((key) => [key, () => evaluate(parameters[key], this)]));
+      const child = new Stack({ world: this.world, name: moduleName(`${this.name}-${id}`), file: path, parsed, overrides, region: this.region, account: this.account });
+      this.children.set(id, child);
+      child.loadChildren();
+    });
+  }
+
+  /** このスタックの中間形 */
+  convert() {
+    const output = [];
+    const providerKey = this.region ? this.world.providerKey(this.region) : undefined;
+    const add = (r) => output.push({ ...r, providerKey });
+    const emit = (type, name, attrs) => output.push({ type, name, attrs: defined(attrs), providerKey });
+    Object.entries(this.resources).filter(([id, r]) => isResource(r.Type) && !this.children.has(id)).forEach(([id, r]) => {
+      const context = {
+        id,
+        emit,
+        self: (attr) => this.reference(id, attr),
+        policy: (doc, name) => policyAttribute(doc, name, (data) => {
+          add(data);
+          return `${this.prefix}data.${data.type}.${data.name}`;
+        }),
+        emitted: (type, name) => unknownExpr([`${this.prefix}${type}.${name}.id`]),
+        zoneNamed: (name) => this.zoneNamed(name),
+      };
+      const properties = this.properties(id);
+      const attrs = shapeResource(r.Type, properties, context);
+      if (attrs) emit(this.typeOf(id), id, attrs);
+    });
+    return foldGatewayAttachments(output).map((r) => (r.attrs ? toResource(r) : r));
+  }
+
+  zoneNamed(name) {
+    if (typeof name !== 'string') return undefined;
+    const bare = (text) => text.replace(/\.$/, '');
+    const id = Object.keys(this.resources).find((key) => this.resources[key].Type === 'AWS::Route53::HostedZone' && bare(String(plain(this.properties(key).Name))) === bare(name));
+    return id ? this.reference(id) : undefined;
+  }
+
+  toStack() {
+    // 操作するアカウントは、aws/cloud.mjs が provider の assume_role の ARN から読む
+    const providers = this.region
+      ? { [this.world.providerKey(this.region)]: { name: 'aws', expressions: { region: { constant_value: this.region }, ...(this.account ? { assume_role: [{ role_arn: { constant_value: `arn:aws:iam::${this.account}:role/stack` } }] } : {}) } } }
+      : {};
+    const resources = this.convert();
+    const plan = toPlan({ resources: resources.map((r) => withLocalRefs(r, this.prefix)), generatedFrom: 'cloudformation', version: this.version ?? this.template.AWSTemplateFormatVersion, providers });
+    // テンプレートの文字列は引用符が無いことも多いので、ここで伏せる
+    const secrets = sensitiveStrings(plan);
+    const sourceOf = (r) => ({ file: basename(this.file), ...this.sources[r.name], code: maskText(this.sources[r.name].code, secrets) });
+    const sources = Object.fromEntries(resources.filter((r) => this.sources[r.name] && r.mode !== 'data').map((r) => [`${r.type}.${r.name}`, sourceOf(r)]));
+    return { name: this.name, plan, sources };
+  }
+}
+
+/** VPCGatewayAttachment は、Terraform では IGW の vpc_id に書く */
+function foldGatewayAttachments(resources) {
+  const attachments = resources.filter((r) => r.type === 'aws_internet_gateway_attachment');
+  const folded = new Set(attachments.filter((a) => {
+    const target = summarize(a.attrs.internet_gateway_id).refs[0]?.split('.').slice(-3, -1).join('.');
+    const gateway = resources.find((r) => `${r.type}.${r.name}` === target);
+    if (gateway) gateway.attrs = { ...gateway.attrs, vpc_id: a.attrs.vpc_id };
+    return gateway;
+  }));
+  return resources.filter((r) => !folded.has(r));
+}
+
+/** 同じスタックの中の参照は相対のアドレス（references）に、別のスタックへの参照は解決済みのアドレス（resolved）にする */
+function localLeaf(leaf, prefix) {
+  const refs = leaf.references;
+  if (refs.every((r) => r.startsWith(prefix) && !(prefix === '' && r.startsWith('module.')))) return { ...leaf, references: refs.map((r) => r.slice(prefix.length)) };
+  const { references, ...rest } = leaf;
+  return { ...rest, resolved: [...new Set(references.map((r) => r.slice(0, r.lastIndexOf('.'))))] };
+}
+
+function withLocalExpressions(expression, prefix) {
+  if (Array.isArray(expression)) return expression.map((e) => withLocalExpressions(e, prefix));
+  if (expression == null || typeof expression !== 'object') return expression;
+  if (Array.isArray(expression.references)) return localLeaf(expression, prefix);
+  return Object.fromEntries(Object.entries(expression).map(([k, v]) => [k, k === 'constant_value' ? v : withLocalExpressions(v, prefix)]));
+}
+
+const withLocalRefs = (resource, prefix) => ({ ...resource, expressions: withLocalExpressions(resource.expressions, prefix) });
+
+/** スタックの名前をモジュール名に使える形にする */
+const moduleName = (name) => name.replace(/[^\w-]/g, '-');
+
+/**
+ * テンプレートの一覧を、mergeStacks に渡すスタックの一覧にする
+ * @param {Array<{ name: string, file: string, parsed: object, region?: string, account?: string, stackName?: string, version?: string }>} inputs
+ */
+export function buildStacks(inputs) {
+  const world = new World();
+  inputs.map((input) => new Stack({ ...input, name: moduleName(input.name), world })).forEach((stack) => stack.loadChildren());
+  const multiple = world.stacks.length > 1;
+  world.stacks.forEach((stack) => {
+    stack.prefix = multiple ? `module.${stack.name}.` : '';
+    // 読み込みの間に評価した値は、アドレスの頭が付いていない
+    stack.memo.clear();
+  });
+  const stacks = world.stacks.map((stack) => stack.toStack());
+  stacks[0].unreadModules = world.unread;
+  return stacks;
+}

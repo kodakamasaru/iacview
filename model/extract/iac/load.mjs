@@ -1,10 +1,12 @@
 // 入口の選択: ファイルの中身から IaC を判別し、中間形にする。IaC を足すときは、ここに 1 行足す。
-//   入口の形: { id, detect({ path, text, doc }), read({ path, text, doc, dir }) → { plan, sources, ...scanned } }
-//   doc は JSON として読めたときの中身。読めなければ null（YAML などは text から読む）
-import { readFileSync } from 'node:fs';
+//   入口の形: { id, detect({ path, text, doc, isDirectory }), read({ path, text, doc, dir, isDirectory }) → { plan, sources, ...scanned } | { stacks } }
+//   doc は JSON として読めたときの中身。読めなければ null（YAML などは text から読む）。ディレクトリなら text は空
+//   複数のスタックを読んだ入口は stacks を返し、mergeStacks でまとめる
+import { readFileSync, statSync } from 'node:fs';
+import { cloudformation } from './cloudformation/index.mjs';
 import { terraform } from './terraform.mjs';
 
-export const FRONTENDS = Object.freeze([terraform]);
+export const FRONTENDS = Object.freeze([terraform, cloudformation]);
 
 function parseJson(text) {
   try {
@@ -47,9 +49,11 @@ export function mergeStacks(stacks) {
 
 /** ファイルを読み、対応する入口で中間形にする */
 export function readStack(path, dir) {
-  const text = readFileSync(path, 'utf8');
-  const input = { path, text, doc: parseJson(text), dir };
+  const isDirectory = statSync(path).isDirectory();
+  const text = isDirectory ? '' : readFileSync(path, 'utf8');
+  const input = { path, text, doc: parseJson(text), dir, isDirectory };
   const frontend = FRONTENDS.find((candidate) => candidate.detect(input));
   if (!frontend) throw new Error(`${path}: 対応していない入力`);
-  return frontend.read(input);
+  const result = frontend.read(input);
+  return result.stacks ? mergeStacks(result.stacks) : result;
 }
