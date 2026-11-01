@@ -4824,9 +4824,9 @@
             }
           ],
           "actions": [
-            "sqs:ReceiveMessage",
             "sqs:DeleteMessage",
-            "sqs:GetQueueAttributes"
+            "sqs:GetQueueAttributes",
+            "sqs:ReceiveMessage"
           ],
           "bidirectional": false,
           "basis": "resolved",
@@ -4834,7 +4834,7 @@
             "grant:aws_iam_role.thumbnail->aws_sqs_queue.uploaded@aws_iam_role_policy.thumbnail"
           ],
           "id": "allow:aws_iam_role.thumbnail->aws_sqs_queue.uploaded",
-          "label": "sqs:ReceiveMessage/DeleteMessage/GetQueueAttributes"
+          "label": "sqs:DeleteMessage/GetQueueAttributes/ReceiveMessage"
         },
         {
           "source": "aws_iam_role.thumbnail",
@@ -6463,9 +6463,9 @@
             }
           ],
           "actions": [
-            "sqs:ReceiveMessage",
             "sqs:DeleteMessage",
-            "sqs:GetQueueAttributes"
+            "sqs:GetQueueAttributes",
+            "sqs:ReceiveMessage"
           ],
           "bidirectional": false,
           "basis": "resolved",
@@ -6474,7 +6474,7 @@
             "grant:aws_iam_role.thumbnail->aws_sqs_queue.uploaded@aws_iam_role_policy.thumbnail"
           ],
           "id": "perm:aws_lambda_function.thumbnail->aws_sqs_queue.uploaded",
-          "label": "sqs:ReceiveMessage/DeleteMessage/GetQueueAttributes",
+          "label": "sqs:DeleteMessage/GetQueueAttributes/ReceiveMessage",
           "layer": "permission"
         },
         {

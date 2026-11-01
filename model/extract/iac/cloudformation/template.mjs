@@ -79,6 +79,9 @@ export function writtenForms(code, secrets) {
 const POINTERS = new Set(['!Ref', '!GetAtt', '!ImportValue']);
 const isLiteral = (node) => isScalar(node) && !POINTERS.has(node.tag);
 
+/** !Ref や { Ref: x } のように、値を持たず相手を指すだけの式 */
+const isPointer = (node) => (isScalar(node) ? POINTERS.has(node.tag) : isMap(node) && node.items.length === 1 && ['Ref', 'Fn::GetAtt'].includes(node.items[0].key?.value));
+
 /** { Name: DB_PASSWORD, Value: ... } の形（コンテナの環境変数など）の、値の位置 */
 function namedPairValue(map) {
   const find = (key) => map.items.find((item) => String(item.key?.value).toLowerCase() === key)?.value;
@@ -89,12 +92,15 @@ function namedPairValue(map) {
 /**
  * 名前が機密の値（DB_PASSWORD: ...、{ Name: DB_PASSWORD, Value: ... }）を、コード片の中で伏せる。
  * JSON は YAML として読めるので、書き方によらず同じ規則になる。!Ref などの参照は値ではないので残す
+ * isSensitiveKey は機密の属性か。!Sub や !Join で組み立てた値も式ごと伏せる
  */
-export function maskNamedValues(code) {
+export function maskNamedValues(code, isSensitiveKey = () => false) {
   const nodes = [];
   visit(parseDocument(code, { logLevel: 'silent', uniqueKeys: false }), {
     Pair(_, pair) {
-      if (isPair(pair) && isLiteral(pair.value) && isSecretValue(pair.key?.value, pair.value.value)) nodes.push(pair.value);
+      if (!isPair(pair)) return;
+      if (isLiteral(pair.value) && isSecretValue(pair.key?.value, pair.value.value)) nodes.push(pair.value);
+      else if (pair.value && !isPointer(pair.value) && isSensitiveKey(String(pair.key?.value))) nodes.push(pair.value);
     },
     Map(_, map) {
       if (isMap(map)) nodes.push(...namedPairValue(map));

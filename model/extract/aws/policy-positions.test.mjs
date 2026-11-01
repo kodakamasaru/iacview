@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { extractFacts } from '../facts.mjs';
 import { toPlan, reference } from '../iac/intermediate.mjs';
 import { terraform } from '../iac/terraform.mjs';
-import { unknownPositions } from '../iac/plan-positions.mjs';
+import { planPositions } from '../iac/plan-positions.mjs';
 import { checkAll } from '../iac/unread-invariant.mjs';
 
 const dirOf = (name) => fileURLToPath(new URL(`../../fixtures/review/fix4-policy/${name}`, import.meta.url));
@@ -169,8 +169,7 @@ for (const name of ['tf1', 'tf2']) {
   for (const [label, dir] of [['ソースなし', undefined], ['ソース付き', dirOf(name)]]) {
     test(`実 plan ${name}（${label}）の全位置を未確定にしても、落ちず、公開も対象ごとの権限も弱まらない`, () => {
       const doc = docOf(name);
-      const cases = [...unknownPositions(doc)].map(({ label: at, plan }) => ({ label: at, extract: () => factsOf(plan, dir) }));
-      const { count, problems } = checkAll(factsOf(doc, dir), cases, { targets: true });
+      const { count, problems } = checkAll(factsOf(doc, dir), planPositions(doc, 'after_unknown', (plan) => factsOf(plan, dir)), { targets: true });
       assert.ok(count > 100);
       assert.deepEqual(problems, []);
     });

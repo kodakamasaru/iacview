@@ -109,12 +109,19 @@ export function roleOf(resource) {
 
 // ノードにはしないが、抽出器が関係や設定として読む種類。ここにも CATALOG にも無い種類は「未対応」として件数を残す
 const READ_TYPES = new Set([
+  'aws_ecr_repository_policy',
+  'aws_kms_key_policy',
+  'aws_secretsmanager_secret_policy',
   'aws_alb',
   'aws_alb_listener',
   'aws_alb_listener_rule',
   'aws_alb_target_group',
   'aws_alb_target_group_attachment',
+  'aws_api_gateway_base_path_mapping',
+  'aws_api_gateway_domain_name',
   'aws_api_gateway_integration',
+  'aws_apigatewayv2_api_mapping',
+  'aws_apigatewayv2_domain_name',
   'aws_apigatewayv2_integration',
   'aws_apigatewayv2_route',
   'aws_batch_job_definition',

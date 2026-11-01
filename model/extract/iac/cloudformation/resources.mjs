@@ -480,7 +480,14 @@ export const RESOURCES = Object.freeze({
     shape: bucketShape,
   },
   'AWS::S3::BucketPolicy': { omit: ['PolicyDocument'], shape: (p, x) => ({ policy: x.policy(p.PolicyDocument, x.id) }) },
-  'AWS::ECR::Repository': { rename: { RepositoryName: 'name' } },
+  'AWS::ECR::Repository': {
+    omit: ['RepositoryPolicyText'],
+    rename: { RepositoryName: 'name' },
+    shape(p, x) {
+      if (p.RepositoryPolicyText !== undefined) x.emit('aws_ecr_repository_policy', x.id, { repository: x.self('name'), policy: x.policy(p.RepositoryPolicyText, x.id) });
+      return {};
+    },
+  },
   'AWS::Logs::LogGroup': { rename: { LogGroupName: 'name' } },
   'AWS::Logs::LogStream': { rename: { LogStreamName: 'name' } },
 
@@ -494,6 +501,8 @@ export const RESOURCES = Object.freeze({
   'AWS::KMS::Key': { rename: { KeyPolicy: 'policy', Enabled: 'is_enabled', PendingWindowInDays: 'deletion_window_in_days' } },
   'AWS::KMS::Alias': { rename: { AliasName: 'name' } },
   'AWS::SecretsManager::Secret': { defaults: { recovery_window_in_days: 30 } },
+  'AWS::SecretsManager::ResourcePolicy': { omit: ['ResourcePolicy'], rename: { SecretId: 'secret_arn' }, shape: (p, x) => ({ policy: x.policy(p.ResourcePolicy, x.id) }) },
+  'AWS::ApiGateway::BasePathMapping': { rename: { RestApiId: 'api_id' } },
   'AWS::SecretsManager::RotationSchedule': { rename: { RotationLambdaARN: 'rotation_lambda_arn' } },
 
   'AWS::WAFv2::WebACL': { rename: { Rules: 'rule' } },

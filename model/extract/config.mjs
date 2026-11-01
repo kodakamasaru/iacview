@@ -11,6 +11,7 @@ const HIDDEN_KEYS = new Set(['tags_all', 'revoke_rules_on_delete', 'apply_immedi
 const HIDDEN_PREFIX = /^(force_|skip_|wait_for_|track_)/;
 const MASK = '********';
 const ALREADY_HIDDEN = '(sensitive)';
+const MIN_EMBEDDED_SECRET = 3;
 // 名前が機密の値（DB_PASSWORD など）。コード片を伏せる規則と同じ語で、語尾だけを見る（SECRET_ARN、TOKEN_TTL は機密の値ではない）
 const SECRET_NAME = /(?:password|secret|token|private_key|access_key)$/i;
 
@@ -29,9 +30,9 @@ export function maskLiterals(code, secrets) {
   return secrets.reduce((acc, s) => acc.replaceAll(`"${s}"`, '"********"'), code);
 }
 
-/** sensitive の文字列を、値の途中に入っていても伏せる（識別子の中のアカウント ID など） */
+/** sensitive の文字列を、値の途中に入っていても伏せる（識別子の中のアカウント ID など）。短い文字列は無関係な値の一部にも一致するので除く */
 export function maskText(text, secrets) {
-  return secrets.reduce((acc, s) => acc.replaceAll(s, MASK), text);
+  return secrets.filter((s) => s.length >= MIN_EMBEDDED_SECRET).reduce((acc, s) => acc.replaceAll(s, MASK), text);
 }
 
 function parsedJson(text) {

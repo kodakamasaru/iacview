@@ -25,7 +25,7 @@ const TAG_PROPERTIES = new Set(['Tags', 'FileSystemTags', 'HostedZoneTags']);
 const SENSITIVE_OF_TYPE = JSON.parse(readFileSync(new URL('./sensitive-attributes.json', import.meta.url), 'utf8'));
 // token と secret は単独の名前だけ（service_token は ARN、generate_secret は真偽値）
 const SENSITIVE_NAME = /^(?:token|secret)$|(?:^|_)(?:password|passphrase|pre_?shared_key|private_key|host_key_body|secret_key|secret_access_key|client_secret|auth_key|api_key|api_key_value|secret_string|token_value|connection_string|(?:wallet|app|api_key|shared)_secret|(?:auth|access|refresh|api|bearer|jwt|sas|hec|secret|o_?auth)_token)$/;
-const isSensitive = (type, attr) => SENSITIVE_OF_TYPE[type]?.includes(attr) || SENSITIVE_NAME.test(attr ?? '');
+export const isSensitive = (type, attr) => SENSITIVE_OF_TYPE[type]?.includes(attr) || SENSITIVE_NAME.test(attr ?? '');
 
 const coerceScalar = (value, attr) => {
   if (value === 'true') return true;
