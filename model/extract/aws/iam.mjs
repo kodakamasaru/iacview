@@ -1,11 +1,11 @@
 // 抽出（IAM）: 「誰がどのロールを使い」「ロールに何が許可され」「誰から呼ばれてよいか」を事実として読む。
 //   - リソース → ロール     : Lambda の role、ECS タスク定義の task_role_arn など（ロールを使う側）
-//   - ロール → リソース     : ロールに付いたポリシー（インライン、アタッチ、inline_policy、AWS 管理ポリシー）
+//   - ロール → リソース     : ロールに付いたポリシー（インライン、アタッチ、inline_policy、AWS 管理ポリシー）。ユーザーとグループも同じ
 //   - リソースベースポリシー : Lambda の実行許可、SQS / SNS / S3 のポリシー（誰から呼ばれてよいか）
 import { refsOf, refsOfType, resourcesOfType, valueAt, UNKNOWN } from '../plan.mjs';
 import { withManagedTwins } from './twins.mjs';
 import { isNodeResource } from './catalog.mjs';
-import { statementsOf, inlinePoliciesOf, managedPolicyName, policyContext } from './policy.mjs';
+import { statementsOf, inlinePoliciesOf, managedPolicyOf, policyContext } from './policy.mjs';
 import { resourcesForArn } from './arn.mjs';
 
 // ロールを使う側の属性。キーは属性名、値は詳細パネルでの呼び方
@@ -70,36 +70,47 @@ export function roleBindings(index) {
   return [...direct, ...ecs, ...ec2, ...emr, ...scheduler, ...appRunner, ...redshiftServerless];
 }
 
-/** ロールに付いているポリシーを、出どころ（根拠）付きで集める */
-function policiesOfRole(role, index, ctx) {
-  const attachedTo = (type, attr) => resourcesOfType(index, type).filter((x) => refsOfType(x.expressions[attr], index, 'aws_iam_role').includes(role.address));
-  const inline = attachedTo('aws_iam_role_policy', 'role').map((rp) => ({ statements: statementsOf(rp, 'policy', ctx), evidence: { text: 'インラインポリシー', address: rp.address } }));
-  const attached = [...attachedTo('aws_iam_role_policy_attachment', 'role'), ...attachedTo('aws_iam_policy_attachment', 'roles')].flatMap((att) => {
-    const custom = refsOfType(att.expressions.policy_arn, index, 'aws_iam_policy').map((p) => ({
-      statements: statementsOf(index.get(p), 'policy', ctx),
-      evidence: { text: 'アタッチしたポリシー', address: p },
-    }));
-    const managedByData = refsOfType(att.expressions.policy_arn, index, 'aws_iam_policy').length ? [] : refsOf(att.expressions.policy_arn, index).map((d) => index.get(d)).filter((d) => d.mode === 'data');
-    const managedArn = valueAt(att, 'policy_arn');
-    const managedNames = [
-      ...managedByData.map((d) => d.values.name ?? managedPolicyName(d.values.arn)),
-      ...(managedArn !== UNKNOWN ? [managedPolicyName(managedArn)] : []),
-    ].filter(Boolean);
-    return [...custom, ...managedNames.map((name) => ({ managed: name, evidence: { text: 'AWS 管理ポリシー', address: att.address } }))];
-  });
-  const roleInline = { statements: inlinePoliciesOf(role, ctx), evidence: { text: 'ロールの inline_policy', address: role.address } };
-  const roleManaged = (role.values.managed_policy_arns ?? []).map(managedPolicyName).filter(Boolean).map((name) => ({ managed: name, evidence: { text: 'managed_policy_arns', address: role.address } }));
+// どのポリシーを指すかが読めない値の、preset の名前
+const UNREAD_POLICY = '未確定のポリシー';
+const managedEvidence = (customer) => (customer ? '顧客管理ポリシー' : 'AWS 管理ポリシー');
+
+/** policy_arn の値が指すポリシー。plan の中のポリシーは中身を読み、外のものは名前だけ残す。読めなくても付いていることは残す */
+function policiesOfArn(att, index, ctx) {
+  const custom = refsOfType(att.expressions.policy_arn, index, 'aws_iam_policy').map((p) => ({
+    statements: statementsOf(index.get(p), 'policy', ctx),
+    evidence: { text: 'アタッチしたポリシー', address: p },
+  }));
+  const managedByData = custom.length ? [] : refsOf(att.expressions.policy_arn, index).map((d) => index.get(d)).filter((d) => d.mode === 'data');
+  const managedArn = valueAt(att, 'policy_arn');
+  const named = [
+    ...managedByData.map((d) => managedPolicyOf(d.values.arn) ?? (d.values.name ? { managed: d.values.name, customer: false } : null)),
+    ...(managedArn !== UNKNOWN ? [managedPolicyOf(managedArn)] : []),
+  ].filter((p) => p && !(p.customer && custom.length));
+  const unread = custom.length || named.length ? [] : [{ managed: UNREAD_POLICY, customer: true }];
+  return [...custom, ...[...named, ...unread].map((p) => ({ ...p, evidence: { text: managedEvidence(p.customer), address: att.address } }))];
+}
+
+/** 権限の主体（ロール、ユーザー、グループ）に付いているポリシーを、出どころ（根拠）付きで集める */
+function policiesOfIdentity(identity, kind, index, ctx) {
+  const attachedTo = (type, attr) => resourcesOfType(index, type).filter((x) => refsOfType(x.expressions[attr], index, identity.type).includes(identity.address));
+  const inline = attachedTo(`aws_iam_${kind}_policy`, kind).map((rp) => ({ statements: statementsOf(rp, 'policy', ctx), evidence: { text: 'インラインポリシー', address: rp.address } }));
+  const attached = [...attachedTo(`aws_iam_${kind}_policy_attachment`, kind), ...attachedTo('aws_iam_policy_attachment', `${kind}s`)].flatMap((att) => policiesOfArn(att, index, ctx));
+  const roleInline = { statements: inlinePoliciesOf(identity, ctx), evidence: { text: 'ロールの inline_policy', address: identity.address } };
+  const roleManaged = (identity.values.managed_policy_arns ?? []).map(managedPolicyOf).filter(Boolean).map((p) => ({ ...p, evidence: { text: 'managed_policy_arns', address: identity.address } }));
   return [...inline, ...attached, roleInline, ...roleManaged];
 }
 
+const IDENTITY_KINDS = ['role', 'user', 'group'];
+
 /**
- * ロールに付いている権限を「ロール → 対象」の単位に並べる
+ * ロール、ユーザー、グループに付いている権限を「主体 → 対象」の単位に並べる
  * @returns {Array<{ role: string, target: string, actions: string[], evidence: object[], estimated?: boolean }>}
  */
 export function rolePermissions(index, ctx = policyContext(index)) {
-  return resourcesOfType(index, 'aws_iam_role').flatMap((role) =>
-    policiesOfRole(role, index, ctx).flatMap((p) => {
-      if (p.managed) return [{ role: role.address, target: `preset:${p.managed}`, actions: [], managed: p.managed, evidence: [p.evidence] }];
+  const identities = IDENTITY_KINDS.flatMap((kind) => resourcesOfType(index, `aws_iam_${kind}`).map((role) => [role, kind]));
+  return identities.flatMap(([role, kind]) =>
+    policiesOfIdentity(role, kind, index, ctx).flatMap((p) => {
+      if (p.managed) return [{ role: role.address, target: `preset:${p.managed}`, actions: [], managed: p.managed, customer: p.customer, evidence: [p.evidence] }];
       return p.statements.flatMap((st) => {
         const evidence = [p.evidence, ...(st.source !== p.evidence.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])];
         // 対象が読めない文も、許可があったことは残す（対象は any:*、範囲は unknown）

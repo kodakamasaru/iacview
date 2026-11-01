@@ -147,7 +147,7 @@ test('手書き: Fn::ForEach だけのテンプレートも、テンプレート
   assert.deepEqual(unread, ['Fn::ForEach::A']);
 });
 
-test('手書き: ユーザーとグループのポリシーは Terraform と同じ種類になり、未対応に数える', () => {
+test('手書き: ユーザーとグループのポリシーは Terraform と同じ種類になり、権限として読む', () => {
   const facts = factsOfText(`
 Resources:
   U:
@@ -160,7 +160,8 @@ Resources:
     Properties:
       ManagedPolicyArns: [arn:aws:iam::aws:policy/AdministratorAccess]
 `);
-  assert.deepEqual(facts.meta.unsupported, { aws_iam_group_policy_attachment: 1, aws_iam_user_policy: 1, aws_iam_user_policy_attachment: 1 });
+  assert.deepEqual(facts.meta.unsupported, {});
+  assert.deepEqual(facts.relations.filter((r) => r.type === 'grant').map((r) => `${r.from} ${r.to}`).sort(), ['aws_iam_group.G preset:AdministratorAccess', 'aws_iam_user.U any:*', 'aws_iam_user.U preset:AdministratorAccess']);
 });
 
 test('手書き: 属性名の違う機密も伏せる（種類の表と語尾）', () => {

@@ -34,5 +34,20 @@ function withServiceUsage(index) {
 /** 種類の別名をそろえ、タスク定義の使われ方を付ける */
 export const normalizeAws = (index) => withServiceUsage(withTypeAliases(index));
 
+/** 式の木の resolved に、アドレスの別名の先（alias → 本体）を足す */
+function withTargetsOf(expr, targets) {
+  if (Array.isArray(expr)) return expr.map((e) => withTargetsOf(e, targets));
+  if (expr == null || typeof expr !== 'object') return expr;
+  return Object.fromEntries(Object.entries(expr).map(([k, v]) => [k, k === 'resolved' ? [...new Set(v.flatMap((a) => [a, ...(targets.get(a) ?? [])]))] : withTargetsOf(v, targets)]));
+}
+
+/** Lambda のエイリアスは関数の別名。どの属性から指しても、関数を指したのと同じにする */
+function withLambdaAliases(index) {
+  const aliases = resourcesOfType(index, 'aws_lambda_alias');
+  if (!aliases.length) return index;
+  const targets = new Map(aliases.map((a) => [a.address, refsOfType(a.expressions.function_name, index, 'aws_lambda_function')]));
+  return new Map([...index.entries()].map(([address, r]) => [address, Object.freeze({ ...r, expressions: withTargetsOf(r.expressions, targets) })]));
+}
+
 /** @param {Map<string, object>} index indexPlan() の結果 */
-export const prepareAws = (index) => withAwsLiteralRefs(normalizeAws(index));
+export const prepareAws = (index) => withLambdaAliases(withAwsLiteralRefs(normalizeAws(index)));
