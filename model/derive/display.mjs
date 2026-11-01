@@ -1,8 +1,9 @@
 // 表示器: ノードの見せ方（段・アイコン・配管）を決める。クラウド固有の表は aws/ などに分ける。
 import { awsDisplay } from './aws/display.mjs';
+import { azureDisplay } from './azure/display.mjs';
 
 // クラウドごとの表。クラウドを足すときは、ここに 1 行足す
-const CLOUD_DISPLAYS = Object.freeze([awsDisplay]);
+const CLOUD_DISPLAYS = Object.freeze([awsDisplay, azureDisplay]);
 
 // リソースではないノード（枠、インターネット、権限の行き先など）
 const GENERIC_DISPLAY = Object.freeze({
