@@ -1,9 +1,9 @@
 // 抽出（権限）: マネージド ID と役割の割り当てを読む。
 // システム割り当ての ID はリソースとして書かれないが、Azure AD に実体があるので、本体ごとに 1 つの実体にする。
 // role_assignment の scope をリソースに解決して、権限の範囲（all / pattern / listed / unknown）の事実にする。良し悪しは evaluate/ が決める。
-import { rowOf as armRowOf } from './arm-types.mjs';
-import { allRefsOf, refsOf, resourcesOfType, sameStack, valueAt } from '../plan.mjs';
+import { allRefsOf, referencing, refsOf, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
 import { displayName, isNodeResource, roleOf } from './catalog.mjs';
+import { matchesId, parseResourceId, sameText } from './resource-id.mjs';
 import { SERVICE_NODES } from './services.mjs';
 
 const ASSIGNMENT = 'azurerm_role_assignment';
@@ -18,7 +18,14 @@ const WHOLE_SCOPE_TYPES = new Set(['azurerm_subscription', 'azurerm_management_g
 
 const systemIdentityAddress = (address) => `${address}.identity`;
 
-const hasSystemIdentity = (r) => isNodeResource(r) && String(r.values.identity?.[0]?.type ?? '').includes('SystemAssigned');
+const hasSystemIdentity = (r) => isNodeResource(r) && String(r.values.identity?.[0]?.type ?? '').toLowerCase().includes('systemassigned');
+
+/** 本体の identity の種類が読めず、それでも役割の割り当てが本体の ID を指しているか。指していれば ID はある */
+function isUnreadIdentity(r, index) {
+  const mask = r.unknown.identity;
+  const unread = mask === true || mask?.[0] === true || mask?.[0]?.type === true;
+  return unread && isNodeResource(r) && referencing(index, r.address, ASSIGNMENT).some((a) => allRefsOf(a.expressions.principal_id, index).includes(r.address));
+}
 
 function syntheticResource({ address, type, values, location }) {
   const [name] = address.split('.').slice(-1);
@@ -69,7 +76,7 @@ export function withAzureFacts(index) {
   if (!owned.length) return index;
   const locationOf = locations(index);
   const located = owned.map((r) => [r.address, Object.freeze({ ...r, location: locationOf(r) })]);
-  const identities = owned.filter(hasSystemIdentity).map((r) => {
+  const identities = owned.filter((r) => hasSystemIdentity(r) || isUnreadIdentity(r, index)).map((r) => {
     const address = systemIdentityAddress(r.address);
     return [address, syntheticResource({ address, type: SYSTEM_IDENTITY, values: { name: displayName(r) }, location: locationOf(r) })];
   });
@@ -81,7 +88,7 @@ export function withAzureFacts(index) {
 /** 処理が使う ID。identity ブロックの種類と、AKS のノードが使う kubelet_identity */
 export function identityBindings(nodes, index) {
   return nodes.flatMap((r) => {
-    const system = hasSystemIdentity(r) ? [systemIdentityAddress(r.address)] : [];
+    const system = index.has(systemIdentityAddress(r.address)) ? [systemIdentityAddress(r.address)] : [];
     const assigned = [...allRefsOf(r.expressions.identity, index), ...allRefsOf(r.expressions.kubelet_identity, index)].filter((a) => index.get(a).type === 'azurerm_user_assigned_identity');
     return [...new Set([...system, ...assigned])].map((identity) => ({ compute: r.address, identity, as: identity === system[0] ? 'システム割り当て ID' : 'マネージド ID' }));
   });
@@ -119,32 +126,6 @@ function ownerNodes(address, index) {
 }
 
 const SCOPE_RESOURCE_GROUP = /^\/subscriptions\/[^/]+\/resourceGroups\/([^/]+)$/i;
-const SCOPE_RESOURCE = /^\/subscriptions\/[^/]+(?:\/resourceGroups\/([^/]+))?\/providers\/(.+)$/i;
-
-const sameText = (a, b) => a.toLowerCase() === b.toLowerCase();
-
-/** ID の文字列を、リソースグループ、種類、名前に分ける。子のリソースは親の名前も持つ */
-function parseResourceId(text) {
-  const [, group, path] = text.match(SCOPE_RESOURCE) ?? [];
-  const [namespace, ...parts] = path?.split('/') ?? [];
-  if (!parts.length || parts.length % 2) return null;
-  const types = parts.filter((_, i) => i % 2 === 0);
-  return { group, type: [namespace, ...types].join('/'), name: parts.at(-1), isChild: types.length > 1 };
-}
-
-/**
- * ID がこのリソースを指すか。名前、リソースグループ、種類まで比べる
- * @returns {boolean|null} 名前は一致したが、リソースグループか種類を比べられなければ null
- */
-function matchesId(r, { group, type, name, isChild }) {
-  if (typeof r.values.name !== 'string' || !sameText(r.values.name, name)) return false;
-  const ownGroup = r.values.resource_group_name;
-  if (group && typeof ownGroup === 'string' && !sameText(ownGroup, group)) return false;
-  const expected = armRowOf(type)?.type;
-  if (typeof expected === 'string' && expected !== r.type) return false;
-  return group && typeof ownGroup === 'string' && typeof expected === 'string' && !isChild ? true : null;
-}
-
 /** ID の文字列で書かれた範囲。値の一致か、名前と所属と種類の一致で解決する。所属や種類まで比べられなければ推定にする */
 function scopeFromText(text, index, assignment) {
   if (/^\/subscriptions\/[^/]+\/?$/i.test(text) || /^\/providers\/Microsoft\.Management\/managementGroups\//i.test(text)) return { whole: true };
@@ -200,9 +181,23 @@ function resourceGrant(role, target, targets) {
   return { target, scope: { targets, actions: role.level }, actions: role.actions, services: [], operations: Object.fromEntries(role.actions.map((a) => [a, operationOf(a)])) };
 }
 
+/** 条件（ABAC）付きの割り当てか。条件の中身は読まないので、書かれていれば範囲も操作も言えない。condition は書かなくても plan で未確定になる */
+function isConditional(assignment) {
+  const value = valueAt(assignment, 'condition');
+  return value === UNKNOWN ? 'condition' in assignment.expressions : typeof value === 'string' && value !== '';
+}
+
+function conditionalGrants(role, scope, index, assignment) {
+  const weak = { ...role, level: 'unknown' };
+  const targets = scope.targets ?? (scope.groupName ? groupMembers(scope.groupName, index, assignment) : []);
+  const grants = targets.length ? targets.map((t) => resourceGrant(weak, t, 'unknown')) : [presetGrant(weak, 'unknown')];
+  return grants.map((grant) => ({ ...grant, inferred: scope.inferred, conditional: true }));
+}
+
 function assignmentGrants(assignment, index) {
   const role = roleIn(assignment, index);
   const scope = scopeOf(assignment, index);
+  if (isConditional(assignment)) return conditionalGrants(role, scope, index, assignment);
   if (scope.whole) return [presetGrant(role)];
   if (scope.targets) return scope.targets.map((t) => ({ ...resourceGrant(role, t, 'listed'), inferred: scope.inferred }));
   if (scope.groupName) {

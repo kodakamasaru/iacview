@@ -19,7 +19,7 @@ const ROWS = Object.freeze({
 });
 
 function setting(label, value) {
-  if (value === UNKNOWN) return { label, value: '未確定', pending: true };
+  if (value === UNKNOWN || (Array.isArray(value) && value.includes(null))) return { label, value: '未確定', pending: true };
   if (value == null || value === '') return null;
   if (typeof value === 'boolean') return { label, value: value ? '有効' : '無効' };
   return Array.isArray(value) ? (value.length ? { label, value: value.join(', '), items: value } : null) : { label, value: String(value) };

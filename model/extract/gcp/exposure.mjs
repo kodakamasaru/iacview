@@ -7,7 +7,7 @@
 // 良し悪しは決めない（evaluate/ が決める）。どれかが読めなければ unknown にする。
 import { exprAt, refsOf, resourcesOfType, UNKNOWN } from '../plan.mjs';
 import { weakerBasis } from '../../common.mjs';
-import { datasetPublicAccess, shapesOf } from './iam.mjs';
+import { datasetPublicAccess, datasetsUnread, datasetUnreadAccess, shapesOf } from './iam.mjs';
 import { FORWARDING_RULES, listensExternally } from './loadbalancer.mjs';
 import { hasFirewallPolicy, ruleApplies } from './network.mjs';
 import { anyUnknown, readAt } from './values.mjs';
@@ -47,9 +47,16 @@ function openPorts(member, rules, cidr) {
   );
 }
 
+/** インスタンスのタグかサービスアカウントが読めず、どのルールが当たるか言えないか。アカウントは、アカウントで絞るルールがあるときだけ効く */
+function targetsUnread(member, rules, index) {
+  const shapes = shapesOf(index.get(member.address), index);
+  const accountRules = rules.some((rule) => rule.hasTargetAccounts && member.networks.includes(rule.network));
+  return member.tagsUnread || shapes.some((s) => anyUnknown(s.unknown?.tags)) || (accountRules && !member.accounts.length && !member.emails.length && shapes.some((s) => anyUnknown(s.unknown?.service_account)));
+}
+
 /** ネットワークのルールが plan にすべて出ているか。既定のネットワークや別の設定のネットワークは読めない */
 const rulesAreComplete = (member, rules, index) =>
-  member.networks.length > 0 && !member.tagsUnread && !hasFirewallPolicy(index) && !rules.some((rule) => rule.unread && (!rule.network || member.networks.includes(rule.network)));
+  member.networks.length > 0 && !targetsUnread(member, rules, index) && !hasFirewallPolicy(index) && !rules.some((rule) => rule.unread && (!rule.network || member.networks.includes(rule.network)));
 
 function vmAccess(member, { index, rules }) {
   const r = index.get(member.address);
@@ -165,20 +172,27 @@ function serverlessAccess(r, publicBindings, unreadOwners) {
   return { state: 'public', access: { target: r.address, via: 'endpoint', ports: [], basis: 'declared', evidence } };
 }
 
-const PUBLIC_ACLS = new Set(['publicRead', 'publicReadWrite']);
+// allAuthenticatedUsers と同じく、認証済みなら誰でも読める指定も公開に含める
+const PUBLIC_ACLS = new Set(['publicRead', 'publicReadWrite', 'authenticatedRead']);
 const PUBLIC_ENTITY = /(?:^|:)(?:allUsers|allAuthenticatedUsers)$/;
 
 // レガシー ACL を読む属性。種類ごと
+const ACL_ATTRS = ['predefined_acl', 'default_acl', 'role_entity', 'entity'];
 const isPublicAcl = (v) => [v.predefined_acl, v.default_acl].some((acl) => PUBLIC_ACLS.has(acl)) || (v.role_entity ?? []).some((e) => PUBLIC_ENTITY.test(e)) || PUBLIC_ENTITY.test(v.entity ?? '');
 const ACL_TYPES = ['google_storage_bucket_acl', 'google_storage_default_object_acl', 'google_storage_object_acl', 'google_storage_bucket_access_control', 'google_storage_default_object_access_control', 'google_storage_object_access_control'];
 
-/** 公開のレガシー ACL。バケット全体の IAM に統一したバケットでは効かない */
+/** 書いた ACL が未確定か。role_entity は書かなくても plan で未確定になる */
+const isUnreadAcl = (a) => ACL_ATTRS.some((attr) => a.expressions[attr] && anyUnknown(a.unknown?.[attr]));
+
+/** ACL の効くバケット。バケット全体の IAM に統一したバケットでは効かない */
+const aclBuckets = (a, index) => refsOf(a.expressions.bucket, index).filter((id) => index.get(id).type === 'google_storage_bucket' && index.get(id).values.uniform_bucket_level_access !== true);
+
+const acls = (index) => ACL_TYPES.flatMap((t) => resourcesOfType(index, t));
+
 function aclAccesses(index) {
-  const refsToBucket = (r) => refsOf(r.expressions.bucket, index).filter((a) => index.get(a).type === 'google_storage_bucket');
-  return ACL_TYPES.flatMap((t) => resourcesOfType(index, t))
+  return acls(index)
     .filter((a) => isPublicAcl(a.values))
-    .flatMap((a) => refsToBucket(a).map((target) => ({ target, via: 'acl', ports: [], basis: 'declared', evidence: [{ text: '公開 ACL', address: a.address }] })))
-    .filter(({ target }) => index.get(target).values.uniform_bucket_level_access !== true);
+    .flatMap((a) => aclBuckets(a, index).map((target) => ({ target, via: 'acl', ports: [], basis: 'declared', evidence: [{ text: '公開 ACL', address: a.address }] })));
 }
 
 /** バケットの公開防止。これがあれば、誰でもへの権限は届かない */
@@ -205,7 +219,8 @@ export function exposureOf({ index, ctx, nodes, relations }) {
   const byPolicy = publicBindings.flatMap((b) => b.owners.filter((o) => !(index.get(o).type in INGRESS) && !isPrevented(index.get(o))).map((target) => ({ target, via: 'policy', ports: [], basis: 'declared', evidence: [{ text: '公開の IAM', address: b.address }] })));
   const dataset = datasetPublicAccess(index).map((a) => ({ target: a.target, via: 'policy', ports: [], basis: 'declared', evidence: [{ text: '公開の IAM', address: a.address }] }));
   const direct = [...byPolicy, ...dataset, ...aclAccesses(index).filter((a) => !isPrevented(index.get(a.target)))];
-  const unread = [...unreadOwners].filter((id) => !decided.has(id));
+  const unreadAcls = acls(index).filter(isUnreadAcl).flatMap((a) => aclBuckets(a, index)).filter((id) => !isPrevented(index.get(id)));
+  const unread = [...unreadOwners, ...unreadAcls, ...datasetUnreadAccess(index), ...datasetsUnread(index)].filter((id) => !decided.has(id));
   return {
     states: new Map([...vms, ...others].map(([id, { state }]) => [id, state]).concat(unread.map((id) => [id, 'unknown']), direct.map((a) => [a.target, 'public']))),
     accesses: [...[...vms, ...others].flatMap(([, { access }]) => (access ? [access] : [])), ...new Map(direct.map((a) => [`${a.target}|${a.via}`, a])).values()],

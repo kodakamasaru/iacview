@@ -11,10 +11,11 @@ export const reference = (...refs) => ({ references: refs.flat() });
  * @param {{ resources: Array<{ type: string, name: string, label?: string, values?: object, unknown?: object, sensitive?: object, expressions?: object, mode?: string, providerKey?: string }>,
  *   generatedFrom: string, version?: string, providers?: object, variables?: object }} stack
  *   resources の type と name で、アドレスは <type>.<name> になる。label は表示に使う元の名前（アドレスに使えない文字を含むとき）。
- *   unknown は apply まで決まらない値（after_unknown と同じ形）、sensitive は伏せる値（sensitive_values と同じ形）
+ *   unknown は apply まで決まらない値（after_unknown と同じ形）、sensitive は伏せる値（sensitive_values と同じ形）。
+ *   conditional は、作られるかどうかが読めないリソース。そのリソースに由来する関係は推定になる
  */
 export function toPlan({ resources, generatedFrom, version, providers = {}, variables = {} }) {
-  const entry = ({ type, name, label, mode = 'managed', providerKey }) => ({ address: `${mode === 'data' ? 'data.' : ''}${type}.${name}`, type, name: label ?? name, mode, ...(providerKey ? { provider_config_key: providerKey } : {}) });
+  const entry = ({ type, name, label, mode = 'managed', providerKey, conditional }) => ({ address: `${mode === 'data' ? 'data.' : ''}${type}.${name}`, type, name: label ?? name, mode, ...(providerKey ? { provider_config_key: providerKey } : {}), ...(conditional ? { conditional } : {}) });
   return {
     generated_from: generatedFrom,
     terraform_version: version,

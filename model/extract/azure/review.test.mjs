@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { extractFacts } from '../facts.mjs';
 import { arm } from '../iac/arm/index.mjs';
 import { constant, reference, toPlan } from '../iac/intermediate.mjs';
+import { unreadNsgs } from './network.mjs';
 
 const factsOf = (resources) => extractFacts(toPlan({ resources, generatedFrom: '手書き' }));
 const exposure = (facts, id) => facts.resources.find((r) => r.id === id).exposure;
@@ -14,7 +15,7 @@ const SUBNET_ID = reference('azurerm_subnet.s.id');
 /** 公開 IP の VM。NSG はサブネットに付ける。規則は引数で渡す */
 const vmWith = (...rules) => [
   { type: 'azurerm_virtual_network', name: 'v', values: { name: 'v', resource_group_name: 'rg' } },
-  { type: 'azurerm_subnet', name: 's', values: { name: 's', resource_group_name: 'rg' }, expressions: { virtual_network_name: reference('azurerm_virtual_network.v.name') } },
+  { type: 'azurerm_subnet', name: 's', values: { name: 's', resource_group_name: 'rg', address_prefixes: ['10.0.1.0/24'] }, expressions: { virtual_network_name: reference('azurerm_virtual_network.v.name') } },
   { type: 'azurerm_public_ip', name: 'p', values: { name: 'p', resource_group_name: 'rg' } },
   { type: 'azurerm_network_interface', name: 'n', values: { name: 'n', resource_group_name: 'rg' }, expressions: { ip_configuration: [{ subnet_id: SUBNET_ID, public_ip_address_id: reference('azurerm_public_ip.p.id') }] } },
   { type: 'azurerm_linux_virtual_machine', name: 'm', values: { name: 'm', resource_group_name: 'rg' }, expressions: { network_interface_ids: reference('azurerm_network_interface.n.id') } },
@@ -211,4 +212,152 @@ test('手書き: ネットワークの規則が未確定なら、開いている
   assert.equal(exposureOf('azurerm_cosmosdb_account', {}, { ip_range_filter: true }), 'public', '書かれていない属性は既定のまま');
   assert.equal(exposureOf('azurerm_cosmosdb_account', {}, { ip_range_filter: true }, written('ip_range_filter')), 'unknown');
   assert.equal(exposureOf('azurerm_storage_account', { network_rules: [{}] }, { network_rules: [{ default_action: true }] }, written('network_rules')), 'unknown');
+});
+
+// ---------- NSG の段ごとの 3 状態 ----------
+
+const OUTSIDE_ID = '/subscriptions/s/resourceGroups/net/providers/Microsoft.Network/networkSecurityGroups/outside';
+const RULES = [{ ...OPEN_RULE }];
+const SUBNET_ASSOCIATION = 'azurerm_subnet_network_security_group_association';
+
+/** 関連付けを差し替えた VM */
+const withAssociation = (expressions, values = {}, unknown = undefined, rest = [nsg({ security_rule: RULES })]) =>
+  vmWith(...rest).map((r) => (r.type === SUBNET_ASSOCIATION ? { ...r, expressions, values, ...(unknown ? { unknown } : {}) } : r));
+
+const accessOf = (facts) => facts.relations.filter((r) => r.type === 'internet-access');
+
+test('手書き: 関連付けの NSG が plan の外の ID なら、NSG なしではなく unknown', () => {
+  const facts = factsOf(withAssociation({ subnet_id: SUBNET_ID, network_security_group_id: reference('var.nsg') }, { network_security_group_id: OUTSIDE_ID }));
+  assert.equal(exposure(facts, VM), 'unknown');
+  assert.deepEqual(accessOf(facts), []);
+});
+
+test('手書き: 関連付けの NSG の ID が plan の NSG に解決すれば、その規則で決まる', () => {
+  const id = '/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/g';
+  const facts = factsOf(withAssociation({ subnet_id: SUBNET_ID, network_security_group_id: reference('var.nsg') }, { network_security_group_id: id }));
+  assert.equal(exposure(facts, VM), 'public');
+  assert.deepEqual(accessOf(facts)[0].detail.ports, [{ protocol: 'tcp', from: 22, to: 22 }]);
+});
+
+for (const [title, expressions, values, unknown] of [
+  ['値が未確定で参照先が plan に無い', { subnet_id: SUBNET_ID, network_security_group_id: reference('data.x.y.id') }, {}, { network_security_group_id: true }],
+  ['属性が無い（条件式で入口が読めなかった）', { subnet_id: SUBNET_ID }, {}, undefined],
+]) {
+  test(`手書き: 関連付けの NSG が ${title} なら unknown`, () => {
+    assert.equal(exposure(factsOf(withAssociation(expressions, values, unknown)), VM), 'unknown');
+  });
+}
+
+test('手書き: 関連付けのサブネットが ID の文字列で読めなければ unknown。名前が違えば別のサブネットの関連付け', () => {
+  const nsgRef = { network_security_group_id: reference('azurerm_network_security_group.g.id') };
+  const id = (name) => `/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/${name}`;
+  assert.equal(exposure(factsOf(withAssociation({ subnet_id: reference('var.s'), ...nsgRef }, { subnet_id: id('s') })), VM), 'unknown');
+  assert.equal(accessOf(factsOf(withAssociation({ subnet_id: reference('var.s'), ...nsgRef }, { subnet_id: id('other') })))[0].detail.ports[0].to, 65535);
+});
+
+test('手書き: 読めた段が閉じていれば、もう 1 段が読めなくても届かない', () => {
+  const closedNic = { type: 'azurerm_network_interface_security_group_association', name: 'n', expressions: { network_interface_id: reference('azurerm_network_interface.n.id'), network_security_group_id: reference('azurerm_network_security_group.c.id') } };
+  const closedNsg = { type: 'azurerm_network_security_group', name: 'c', values: { name: 'c', resource_group_name: 'rg', security_rule: [] } };
+  assert.equal(exposure(factsOf([...withAssociation({ subnet_id: SUBNET_ID }), closedNic, closedNsg]), VM), 'private');
+});
+
+const dataNsg = (values) => ({ type: 'azurerm_network_security_group', name: 'o', mode: 'data', values: { name: 'o', resource_group_name: 'net', ...values } });
+const dataNsgRef = { subnet_id: SUBNET_ID, network_security_group_id: reference('data.azurerm_network_security_group.o.id') };
+
+test('手書き: データソースの NSG の規則を読む。規則が値に無ければ unknown', () => {
+  const open = withAssociation(dataNsgRef, {}, undefined, [nsg(), dataNsg({ security_rule: [{ ...OPEN_RULE, protocol: '*', destination_port_range: '*' }] })]);
+  assert.deepEqual(accessOf(factsOf(open))[0].detail.ports, [{ protocol: '-1', from: 0, to: 65535 }]);
+  assert.equal(exposure(factsOf(withAssociation(dataNsgRef, {}, undefined, [nsg(), dataNsg({ security_rule: [] })])), VM), 'private');
+  assert.equal(exposure(factsOf(withAssociation(dataNsgRef, {}, undefined, [nsg(), dataNsg({})])), VM), 'unknown');
+});
+
+/** 別の VNet のサブネットを、データソースで指す VM */
+const inHubSubnet = (subnetValues) => [
+  { type: 'azurerm_subnet', name: 'hub', mode: 'data', values: { name: 'hub', resource_group_name: 'net', ...subnetValues } },
+  { type: 'azurerm_public_ip', name: 'p', values: { name: 'p', resource_group_name: 'rg' } },
+  { type: 'azurerm_network_interface', name: 'n', values: { name: 'n', resource_group_name: 'rg' }, expressions: { ip_configuration: [{ subnet_id: reference('data.azurerm_subnet.hub.id'), public_ip_address_id: reference('azurerm_public_ip.p.id') }] } },
+  { type: 'azurerm_linux_virtual_machine', name: 'm', values: { name: 'm', resource_group_name: 'rg' }, expressions: { network_interface_ids: reference('azurerm_network_interface.n.id') } },
+];
+
+test('手書き: 別の VNet のサブネットの NSG は属性で読む。plan の外の NSG か属性が無ければ unknown、空なら NSG なし', () => {
+  assert.equal(exposure(factsOf(inHubSubnet({ network_security_group_id: OUTSIDE_ID })), VM), 'unknown');
+  assert.equal(exposure(factsOf(inHubSubnet({})), VM), 'unknown');
+  assert.equal(exposure(factsOf(inHubSubnet({ network_security_group_id: '' })), VM), 'public');
+});
+
+test('手書き: 本体の属性が読めないサブネットは、NSG も読めない', () => {
+  const resources = vmWith().filter((r) => r.type !== SUBNET_ASSOCIATION).map((r) => (r.type === 'azurerm_subnet' ? { ...r, values: { name: 's', resource_group_name: 'rg' } } : r));
+  assert.equal(exposure(factsOf(resources), VM), 'unknown');
+});
+
+test('手書き: どの NSG か読めない別のリソースの規則は、許可にも拒否にも数えず unknown', () => {
+  const orphan = { type: 'azurerm_network_security_rule', name: 'r', values: { ...OPEN_RULE, access: 'Deny', resource_group_name: 'rg' }, unknown: { network_security_group_name: true } };
+  assert.equal(exposure(factsOf(vmWith(nsg({ security_rule: RULES }), orphan)), VM), 'unknown');
+});
+
+test('手書き: 作られるか読めない規則と関連付けは、確定の扱いにしない', () => {
+  const resource = (address, type, values, expressions = {}, conditional = false) => [address, { address, type, mode: 'managed', values, unknown: {}, expressions, ...(conditional ? { conditional } : {}) }];
+  const nsgRow = resource('azurerm_network_security_group.g', 'azurerm_network_security_group', { name: 'g' });
+  const denyRow = (conditional) => resource('azurerm_network_security_rule.d', 'azurerm_network_security_rule', { ...OPEN_RULE, access: 'Deny', priority: 50 }, { network_security_group_name: { resolved: ['azurerm_network_security_group.g'] } }, conditional);
+  assert.deepEqual([...unreadNsgs(new Map([nsgRow, denyRow(true)]))], ['azurerm_network_security_group.g']);
+  assert.deepEqual([...unreadNsgs(new Map([nsgRow, denyRow(false)]))], []);
+});
+
+// ---------- ID の文字列で書いたファイアウォールの規則 ----------
+
+const SQL_ID = (group, name) => `/subscriptions/s/resourceGroups/${group}/providers/Microsoft.Sql/servers/${name}`;
+const sqlServer = { type: 'azurerm_mssql_server', name: 'd', values: { name: 'd', resource_group_name: 'rg', public_network_access_enabled: true } };
+const wideRule = (values, unknown) => ({ type: 'azurerm_mssql_firewall_rule', name: 'fw', values: { name: 'all', start_ip_address: '0.0.0.0', end_ip_address: '255.255.255.255', ...values }, expressions: { server_id: reference('var.server') }, ...(unknown ? { unknown } : {}) });
+const SERVER = 'azurerm_mssql_server.d';
+
+for (const [title, values, unknown, state] of [
+  ['ID が解決すれば公開', { server_id: SQL_ID('rg', 'd') }, undefined, 'public'],
+  ['名前だけ合ってリソースグループが違えば unknown', { server_id: SQL_ID('other', 'd') }, undefined, 'unknown'],
+  ['値が未確定なら unknown', {}, { server_id: true }, 'unknown'],
+  ['別のサーバーの ID なら関係しない', { server_id: SQL_ID('rg', 'other') }, undefined, 'private'],
+]) {
+  test(`手書き: ID の文字列の規則: ${title}`, () => {
+    assert.equal(exposure(factsOf([sqlServer, wideRule(values, unknown)]), SERVER), state);
+  });
+}
+
+test('手書き: 親の読めない規則でも、全開放でなければ関係しない', () => {
+  assert.equal(exposure(factsOf([sqlServer, wideRule({ end_ip_address: '10.0.0.1' }, { server_id: true })]), SERVER), 'private');
+});
+
+test('手書き: 親の読めない Redis の規則は、絞られているかもしれないので unknown', () => {
+  const redis = { type: 'azurerm_redis_cache', name: 'd', values: { name: 'd', resource_group_name: 'rg', public_network_access_enabled: true } };
+  const redisRule = { type: 'azurerm_redis_firewall_rule', name: 'fw', values: { name: 'x', resource_group_name: 'rg', start_ip: '10.0.0.1', end_ip: '10.0.0.2' }, unknown: { redis_cache_name: true } };
+  assert.equal(exposure(factsOf([redis, redisRule]), 'azurerm_redis_cache.d'), 'unknown');
+});
+
+// ---------- 低 ----------
+
+test('手書き: NIC の public_ip_address_id が空文字なら、外部アドレスは無い', () => {
+  const resources = vmWith(nsg({ security_rule: RULES })).map((r) => (r.type === 'azurerm_network_interface' ? { ...r, values: { ...r.values, ip_configuration: [{ public_ip_address_id: '' }] }, expressions: { ip_configuration: [{ subnet_id: SUBNET_ID }] } } : r));
+  assert.equal(exposure(factsOf(resources), VM), 'private');
+});
+
+const roleAssignment = (values, unknown, expressions = {}) => ({ type: 'azurerm_role_assignment', name: 'a', values: { principal_id: 'p', role_definition_name: 'Contributor', ...values }, ...(unknown ? { unknown } : {}), expressions });
+const SUBSCRIPTION = { scope: '/subscriptions/s' };
+
+test('手書き: 条件付きの割り当ては、Contributor でも全操作と言わない（GCP の条件付きと同じ）', () => {
+  const [plain] = grants(factsOf([roleAssignment(SUBSCRIPTION)]));
+  assert.deepEqual(plain.detail.scope, { targets: 'all', actions: 'all' });
+  for (const written of [roleAssignment({ ...SUBSCRIPTION, condition: '@Resource[x] == 1' }), roleAssignment(SUBSCRIPTION, { condition: true }, { condition: reference('var.c') })]) {
+    const [grant] = grants(factsOf([written]));
+    assert.deepEqual(grant.detail.scope, { targets: 'unknown', actions: 'unknown' });
+    assert.equal(grant.detail.conditional, true);
+    assert.equal(grant.detail.known, false);
+  }
+});
+
+test('手書き: 書いていない condition が plan で未確定でも、条件付きにしない', () => {
+  assert.deepEqual(grants(factsOf([roleAssignment(SUBSCRIPTION, { condition: true })]))[0].detail.scope, { targets: 'all', actions: 'all' });
+});
+
+test('手書き: ID の種類が読めなくても、割り当てが本体の ID を指していれば権限は消えない', () => {
+  const app = { type: 'azurerm_linux_web_app', name: 'w', values: { name: 'w', resource_group_name: 'rg' }, unknown: { identity: true }, expressions: { identity: reference('var.identity') } };
+  const [grant] = grants(factsOf([app, roleAssignment(SUBSCRIPTION, undefined, { principal_id: reference('azurerm_linux_web_app.w.identity[0].principal_id') })]));
+  assert.equal(grant.from, 'azurerm_linux_web_app.w.identity');
 });

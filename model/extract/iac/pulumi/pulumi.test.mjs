@@ -120,7 +120,7 @@ test('dependencies は配線の根拠にしない（手書き）', () => {
 test('秘密の値は伏せ、平文を中間形に入れない', () => {
   const { plan } = read('pulumi/base/export.json');
   assert.equal(resource(plan, 'aws_db_instance.d').values.password, '(sensitive)');
-  assert.equal(config(plan, 'aws_db_instance.d').expressions.password.constant_value, '(sensitive)');
+  assert.equal('constant_value' in config(plan, 'aws_db_instance.d').expressions.password, false);
   assert.equal(resource(read('pulumi/base/preview.json').plan, 'aws_db_instance.d').values.password, '(sensitive)');
   assert.equal(resource(read('pulumi/mixed/export.json').plan, 'aws_ssm_parameter.p').values.value, '(sensitive)');
   // --show-secrets の形は実際の出力と同じ（手書き）
@@ -131,8 +131,8 @@ test('秘密の値は伏せ、平文を中間形に入れない', () => {
 
 test('プロバイダの認証情報は、preview の config からも入れない', () => {
   const { plan } = read('pulumi/mixed/preview.json');
-  assert.equal(plan.configuration.provider_config.aws.expressions.access_key.constant_value, '(sensitive)');
-  assert.equal(plan.configuration.provider_config.aws.expressions.secret_key.constant_value, '(sensitive)');
+  assert.equal('constant_value' in plan.configuration.provider_config.aws.expressions.access_key, false);
+  assert.equal('constant_value' in plan.configuration.provider_config.aws.expressions.secret_key, false);
   assert.equal(plan.configuration.provider_config.aws.expressions.region.constant_value, 'ap-northeast-1');
 });
 

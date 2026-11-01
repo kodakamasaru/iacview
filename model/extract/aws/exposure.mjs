@@ -1,7 +1,7 @@
 // 抽出（公開の状態）: インターネットから届くかを、AWS の規則で解決して事実にする。
 // 「届く」は、外部アドレス・IGW への経路・SG の許可がすべてそろった状態。どれかが読めなければ unknown にする。
 // 誰にでも許可したポリシー・ACL、認証なしの URL も、届くものとして記録する。良し悪しは決めない（evaluate/ が決める）。
-import { exprAt, referencing, refsOfType, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
+import { exprAt, referencing, refsOfType, resourcesOfType, UNKNOWN, unreadText, valueAt } from '../plan.mjs';
 import { hasSgOutside, hasSubnetOutside, subnetsOf, unreadRouteTables, unreadSgs } from './network.mjs';
 import { SERVICE_NODES } from './services.mjs';
 import { weakerBasis } from '../../common.mjs';
@@ -44,8 +44,9 @@ function allOf(values) {
 /** EIP が付いていれば外部アドレスあり。指定が無ければサブネットの既定に従う */
 function instanceAddress(r, index) {
   if (referencing(index, r.address, 'aws_eip').length || referencing(index, r.address, 'aws_eip_association').length) return true;
-  const own = read(r, 'associate_public_ip_address');
-  if (own !== UNKNOWN && own != null) return own === true;
+  const own = readWritten(r, 'associate_public_ip_address');
+  if (own === UNKNOWN) return null;
+  if (own != null) return own === true;
   const subnets = subnetsOf(r, index).map((s) => index.get(s));
   return subnets.length ? anyOf(subnets.map((s) => flag(s, 'map_public_ip_on_launch'))) : null;
 }
@@ -247,6 +248,21 @@ function functionUrlAccess(grants) {
   return grants.filter((g) => g.open === true).map(({ target, address }) => ({ target, via: 'endpoint', ports: [], basis: 'declared', evidence: [{ text: '認証なしの関数 URL', address }] }));
 }
 
+// 別のリソースに付けて公開を変えるルール。付け先の属性と、付け先の種類
+const ATTACHED_RULES = Object.freeze([
+  ['aws_sqs_queue_policy', 'queue_url', 'aws_sqs_queue'],
+  ['aws_sns_topic_policy', 'arn', 'aws_sns_topic'],
+  ['aws_s3_bucket_policy', 'bucket', 'aws_s3_bucket'],
+  ['aws_s3_bucket_acl', 'bucket', 'aws_s3_bucket'],
+  ['aws_lambda_function_url', 'function_name', 'aws_lambda_function'],
+  ['aws_lambda_permission', 'function_name', 'aws_lambda_function'],
+]);
+
+/** 付け先の読めないルールがある種類のリソース。どれに付いたか分からないので、どれも決まらない */
+function ownerlessTargets(index) {
+  return ATTACHED_RULES.filter(([type, attr]) => resourcesOfType(index, type).some((rule) => unreadText(rule, attr, index))).flatMap(([, , owner]) => resourcesOfType(index, owner).map((r) => r.address));
+}
+
 /**
  * @param {Array<object>} nodeResources 図に出すリソース
  * @param {Map<string, object>} index
@@ -264,7 +280,7 @@ export function exposureOf(nodeResources, index, relations, policies) {
   const urls = functionUrlGrants(index);
   const direct = [...policyAccess(policies, index), ...aclAccess(acls), ...functionUrlAccess(urls)];
   const public_ = new Set([...direct.map((a) => a.target), ...network.filter(([, { state }]) => state === 'public').map(([id]) => id)]);
-  const undecided = [...policies.filter((p) => policyOpen(p, index) === null).map((p) => p.owner), ...[...acls, ...urls].filter((g) => g.open === null).map((g) => g.target)];
+  const undecided = [...policies.filter((p) => policyOpen(p, index) === null).map((p) => p.owner), ...[...acls, ...urls].filter((g) => g.open === null).map((g) => g.target), ...ownerlessTargets(index)];
   return {
     states: new Map([...network.map(([id, { state }]) => [id, state]), ...undecided.map((id) => [id, 'unknown']), ...[...public_].map((id) => [id, 'public'])]),
     accesses: [...network.flatMap(([, { access }]) => (access ? [access] : [])), ...direct],

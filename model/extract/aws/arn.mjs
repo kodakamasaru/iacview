@@ -5,7 +5,7 @@
 // テーブル名もポリシーの JSON も確定しているので、ARN の「リソース部分」を名前と比べれば対応が取れる。
 import { UNKNOWN, valueAt } from '../plan.mjs';
 
-const str = (v) => (typeof v === 'string' && v !== '(sensitive)' ? v : null);
+const str = (v) => (typeof v === 'string' ? v : null);
 
 /** リソースの種類ごとに「サービス名」と「ARN のリソース部分の候補」を作る */
 const IDENTITY = Object.freeze({

@@ -1,0 +1,15 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Resources": {
+    "WorkerLambdaFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "Runtime": "nodejs20.x",
+        "Handler": "index.handler",
+        "Role": "arn:aws:iam::123456789012:role/worker",
+        "Code": { "ZipFile": "x" },
+        "Environment": { "Variables": { "DB_PASSWORD": "JsonEnvS3cret", "STAGE": "dev" } }
+      }
+    }
+  }
+}

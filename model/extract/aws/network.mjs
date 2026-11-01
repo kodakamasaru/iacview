@@ -1,6 +1,6 @@
 // 抽出（NW）: plan から「どこに置かれ、どの SG を持ち、どんなルールと経路があるか」を事実として読む。
 // 図のどこに描くか（サブネット層・IGW を入口にするか など）は derive/network.mjs が決める。
-import { refsOf, refsOfType, constOf, resourcesOfType, allRefsOf, exprAt, valueAt } from '../plan.mjs';
+import { blocksOf, refsOf, refsOfType, constOf, resourcesOfType, allRefsOf, exprAt, unreadText, valueAt } from '../plan.mjs';
 import { CATALOG, isGenericNode } from './catalog.mjs';
 
 function placementOf(resource) {
@@ -163,8 +163,11 @@ export function normalizeSgRules(index) {
   return [...ingressRules, ...legacyRules, ...inlineRules(index)].filter((r) => r.target);
 }
 
-/** 許可を読み切れない SG。読めないルールを持つか、plan の外にあってルールが無いデータソース */
+const SG_RULES = ['aws_vpc_security_group_ingress_rule', 'aws_security_group_rule'];
+
+/** 許可を読み切れない SG。読めないルールを持つか、plan の外にあってルールが無いデータソース。付け先の読めないルールがあれば、どの SG も読み切れない */
 export function unreadSgs(index) {
+  if (SG_RULES.flatMap((type) => resourcesOfType(index, type)).some((rule) => rule.values.type !== 'egress' && unreadText(rule, 'security_group_id', index))) return new Set(resourcesOfType(index, 'aws_security_group').map((sg) => sg.address));
   const fromRules = normalizeSgRules(index).filter((rule) => rule.unread).map((rule) => rule.target);
   return new Set([...fromRules, ...resourcesOfType(index, 'aws_security_group', 'data').map((sg) => sg.address)]);
 }
@@ -210,7 +213,7 @@ export function routesOf(rt, index) {
   const inline = Array.isArray(expr)
     ? expr.map((route) => ({ cidr: constOf(route.cidr_block), targets: ROUTE_TARGET_KEYS.flatMap((k) => refsOf(route[k], index)), via: rt.address }))
     : (() => {
-        const cidrs = (rt.values.route ?? []).map((r) => r.cidr_block).filter(Boolean);
+        const cidrs = blocksOf(rt.values.route).map((r) => r.cidr_block).filter(Boolean);
         const targets = refsOf(expr, index).filter(isTarget);
         return targets.length ? [{ cidr: cidrs.join(', ') || null, targets, via: rt.address }] : [];
       })();
@@ -232,7 +235,7 @@ function gatewayOutside(rt, index) {
   const rows = [expr].flat().filter((row) => row?.gateway_id !== undefined);
   const inBlocks = rows.some(({ gateway_id: gateway }) => leavesPlan(index, { value: external(constOf(gateway)), unknown: constOf(gateway) === undefined, refs: refsOf(gateway, index) }));
   const inValues = leavesPlan(index, {
-    value: (rt.values.route ?? []).map((r) => external(r.gateway_id)),
+    value: blocksOf(rt.values.route).map((r) => external(r.gateway_id)),
     unknown: expr === undefined || Array.isArray(expr) ? false : rt.unknown.route,
     refs: allRefsOf(expr, index),
   });
@@ -242,7 +245,12 @@ function gatewayOutside(rt, index) {
   return inBlocks || inValues || standalone;
 }
 
-/** ゲートウェイの経路が plan の外を指しているルートテーブル。そこが IGW かどうかは読めない */
+// 別のリソースに付ける経路。ルートテーブルに足す経路と、サブネットに付ける関連付け
+const ATTACHED_ROUTES = [['aws_route', 'route_table_id'], ['aws_route_table_association', 'subnet_id']];
+
+/** ゲートウェイの経路が plan の外を指しているルートテーブル。そこが IGW かどうかは読めない。付け先の読めない経路があれば、どのテーブルも読み切れない */
 export function unreadRouteTables(index) {
-  return new Set(resourcesOfType(index, 'aws_route_table').filter((rt) => gatewayOutside(rt, index)).map((rt) => rt.address));
+  const tables = resourcesOfType(index, 'aws_route_table');
+  const ownerless = ATTACHED_ROUTES.some(([type, attr]) => resourcesOfType(index, type).some((r) => unreadText(r, attr, index)));
+  return new Set((ownerless ? tables : tables.filter((rt) => gatewayOutside(rt, index))).map((rt) => rt.address));
 }

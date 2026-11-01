@@ -77,8 +77,6 @@
         "max_allocated_storage": 200,
         "monitoring_interval": 0,
         "multi_az": true,
-        "password": "(sensitive)",
-        "password_wo": "(sensitive)",
         "performance_insights_enabled": true,
         "storage_encrypted": true,
         "storage_type": "gp3",
@@ -1724,14 +1722,6 @@
         {
           "key": "multi_az",
           "value": "true"
-        },
-        {
-          "key": "password",
-          "value": "(sensitive)"
-        },
-        {
-          "key": "password_wo",
-          "value": "(sensitive)"
         },
         {
           "key": "performance_insights_enabled",

@@ -1,6 +1,6 @@
 // 抽出（権限、GCP）: *_iam_member / binding / policy を「誰に、どのロールを、何に対して」に読み解く。
 // 誰でも（allUsers など）は権限ではなく公開の事実にする（exposure.mjs）。
-import { allRefsOf, refsOf, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
+import { allRefsOf, blocksOf, refsOf, resourcesOfType, sameStack, UNKNOWN, unreadText, valueAt } from '../plan.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { displayName, isNodeResource, rowOf } from './catalog.mjs';
 import { anyUnknown, inProject, matchesEmail, projectOfPath } from './values.mjs';
@@ -66,6 +66,7 @@ function parsedPolicy(text) {
 
 const UNREAD_POLICY = Object.freeze([{ members: { accounts: [], others: [], isPublic: false, unread: true, inferred: [] } }]);
 const strings = (list) => (list ?? []).filter((m) => typeof m === 'string');
+const isReadList = (list) => Array.isArray(list) && list.every((m) => typeof m === 'string');
 
 /**
  * policy_data の JSON と、参照している google_iam_policy データソースのブロックを合わせて読む。
@@ -74,10 +75,12 @@ const strings = (list) => (list ?? []).filter((m) => typeof m === 'string');
 function policyBindings(r, index) {
   const policy = refsOf(r.expressions.policy_data, index).map((a) => index.get(a)).find((d) => d.type === 'google_iam_policy');
   const parsed = typeof r.values.policy_data === 'string' ? parsedPolicy(r.values.policy_data) : null;
-  const written = policy?.expressions.binding ?? [];
+  const written = blocksOf(policy?.expressions.binding);
   const exprsOf = (role) => written.filter((e) => e.role?.constant_value === role);
   const blocks = policy?.values.binding ?? parsed;
-  if (blocks) return blocks.map((b) => ({ role: b.role, roleExpr: exprsOf(b.role)[0]?.role, members: membersOf(strings(b.members), false, exprsOf(b.role).map((e) => e.members), index, r), conditional: b.condition?.length > 0 || (Boolean(b.condition) && !Array.isArray(b.condition)) }));
+  // 読めない部分のあるブロックは、誰に許可したかが残りの値からは言えない
+  const unreadBlocks = (Array.isArray(blocks) && blocks.includes(null)) || anyUnknown(policy?.unknown?.binding) ? UNREAD_POLICY : [];
+  if (blocks) return [...blocksOf(blocks).map((b) => ({ role: b.role, roleExpr: exprsOf(b.role)[0]?.role, members: membersOf(strings(b.members), !isReadList(b.members), exprsOf(b.role).map((e) => e.members), index, r), conditional: b.condition?.length > 0 || (Boolean(b.condition) && !Array.isArray(b.condition)) })), ...unreadBlocks];
   if (!written.length) return UNREAD_POLICY;
   // 値が未確定のときは、書かれた式だけを読む
   return written.map((expr) => {
@@ -138,7 +141,7 @@ const BASIC_SCOPE = Object.freeze({
 /** カスタムロールは、定義の permissions が plan に書かれている */
 function customRole(binding, index) {
   const refs = refsOf(binding.roleExpr, index).filter((a) => CUSTOM_ROLE_TYPES.includes(index.get(a).type));
-  const byId = CUSTOM_ROLE_TYPES.flatMap((type) => resourcesOfType(index, type)).filter((c) => binding.role?.split('/').at(-1) === c.values.role_id && binding.role.includes('/roles/') && inProject(c, projectOfPath(binding.role)));
+  const byId = CUSTOM_ROLE_TYPES.flatMap((type) => resourcesOfType(index, type)).filter((c) => typeof binding.role === 'string' && binding.role.split('/').at(-1) === c.values.role_id && binding.role.includes('/roles/') && inProject(c, projectOfPath(binding.role)));
   return index.get(refs[0]) ?? byId[0];
 }
 
@@ -166,7 +169,7 @@ function operationsOfGrant(actions, custom) {
   return { operations: Object.fromEntries(actions.map((a) => [a, custom ? permissionOperation(a) : roleOperation(a)])), operationsBasis: 'inferred' };
 }
 
-const actionsOf = (custom) => (custom.values.permissions ?? []).map((p) => p.replace('.', ':'));
+const actionsOf = (custom) => blocksOf(custom.values.permissions).map((p) => p.replace('.', ':'));
 
 /** 階層に付けたロール: 定義済みのロールは中身が plan に無いので、範囲を言えるのは基本ロールだけ */
 function hierarchyGrant({ role, conditional }, custom) {
@@ -201,18 +204,37 @@ function grantsOf(binding, index) {
   return principals.flatMap((from) => grants.map((g) => relation({ type: 'grant', from, to: g.to, ...basisOf(binding.members.inferred.includes(from)), detail: { ...g.detail, ...conditionally }, evidence, key: binding.address })));
 }
 
+const DATASET_MEMBER_ATTRS = ['iam_member', 'user_by_email', 'group_by_email', 'domain', 'special_group'];
+
 /** BigQuery のデータセットは、IAM のリソースのほかに access ブロックでも権限を書く */
 function datasetAccess(index) {
   const memberOf = (a) => a.iam_member || (a.user_by_email && `user:${a.user_by_email}`) || (a.group_by_email && `group:${a.group_by_email}`) || (a.domain && `domain:${a.domain}`) || a.special_group;
-  const inline = resourcesOfType(index, 'google_bigquery_dataset').flatMap((d) => (d.values.access ?? []).map((a) => ({ address: d.address, target: d.address, role: a.role, member: memberOf(a) })));
+  const inline = resourcesOfType(index, 'google_bigquery_dataset').flatMap((d) => blocksOf(d.values.access).map((a) => ({ address: d.address, target: d.address, role: a.role, member: memberOf(a) })));
   const separate = resourcesOfType(index, 'google_bigquery_dataset_access').flatMap((a) =>
     allRefsOf(a.expressions.dataset_id, index).filter((d) => index.get(d).type === 'google_bigquery_dataset').map((target) => ({ address: a.address, target, role: a.values.role, member: memberOf(a.values) })),
   );
   return [...inline, ...separate].filter((a) => a.member && !/^project(?:Owners|Readers|Writers)$/.test(a.member));
 }
 
+const MEMBER_ATTRS = ['iam_member', 'user_by_email', 'group_by_email', 'domain', 'special_group'];
+
+/** 誰に許可したかが読めないデータセット */
+export function datasetsUnread(index) {
+  const inline = resourcesOfType(index, 'google_bigquery_dataset').filter((d) => unreadText(d, 'access', index)).map((d) => d.address);
+  const separate = resourcesOfType(index, 'google_bigquery_dataset_access').filter((a) => MEMBER_ATTRS.some((attr) => unreadText(a, attr, index))).flatMap((a) => allRefsOf(a.expressions.dataset_id, index));
+  return [...inline, ...separate];
+}
+
 export function datasetPublicAccess(index) {
   return datasetAccess(index).filter((a) => isPublicMember(a.member));
+}
+
+/** 書いた権限が未確定のデータセット。access は書かなくても plan で未確定になる */
+export function datasetUnreadAccess(index) {
+  const inline = resourcesOfType(index, 'google_bigquery_dataset').filter((d) => d.expressions.access && anyUnknown(d.unknown?.access)).map((d) => d.address);
+  const member = (a) => DATASET_MEMBER_ATTRS.some((attr) => a.expressions[attr] && anyUnknown(a.unknown?.[attr]));
+  const separate = resourcesOfType(index, 'google_bigquery_dataset_access').filter(member).flatMap((a) => allRefsOf(a.expressions.dataset_id, index).filter((d) => index.get(d).type === 'google_bigquery_dataset'));
+  return [...inline, ...separate];
 }
 
 function datasetGrants(index) {

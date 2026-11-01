@@ -12,11 +12,13 @@ import { NON_RESOURCE_ROOTS } from './terraform/syntax.mjs';
 
 /**
  * @typedef {{ address: string, blockKey: string, modulePath: string, type: string, name: string, mode: string,
- *   providerKey?: string, expressions: object, values: object, unknown: object, stack?: string }} Resource
- *   stack は複数のスタックをまとめたときの、属するスタックの名前
+ *   providerKey?: string, expressions: object, values: object, unknown: object, shown: { values: object, unknown: object }, stack?: string }} Resource
+ *   values と unknown は判定が読む形で、伏せた値は未確定と同じになっている。shown は画面に出す形で、伏せた値は '(sensitive)'
+ *   stack は複数のスタックをまとめたときの、属するスタックの名前。conditional は作られるかどうかが読めないリソース
  */
 
-const SENSITIVE = '(sensitive)';
+/** 伏せた値の印。入口はマスクの代わりに、値としてこの文字列を書いてもよい */
+export const SENSITIVE = '(sensitive)';
 
 
 /** インスタンスのアドレスから、count / for_each のキーを落としたブロックのアドレス */
@@ -46,12 +48,36 @@ export function sensitiveStrings(plan) {
   return [...new Set([...fromValues, ...fromChanges])].filter(Boolean);
 }
 
-/** sensitive_values / after_sensitive で true になっている値を伏せる */
+/** sensitive_values / after_sensitive で true になっている値を伏せる。null は値が無いと分かっているので伏せない */
 function redact(values, mask) {
-  if (mask === true) return SENSITIVE;
+  if (mask === true) return values == null ? values : SENSITIVE;
   if (mask == null || mask === false || values == null || typeof values !== 'object') return values;
   if (Array.isArray(values)) return values.map((v, i) => redact(v, Array.isArray(mask) ? mask[i] : undefined));
   return Object.fromEntries(Object.entries(values).map(([k, v]) => [k, redact(v, mask[k])]));
+}
+
+/**
+ * 伏せた値を取り除き、after_unknown と同じ形の木（hidden）に分ける。
+ * 値が読めないことは未確定と同じなので、判定は 1 つの読み方で済む
+ */
+function splitHidden(value) {
+  if (value === SENSITIVE) return { hidden: true };
+  if (value == null || typeof value !== 'object') return { known: value };
+  if (Array.isArray(value)) {
+    const parts = value.map(splitHidden);
+    return { known: parts.map((p) => p.known ?? null), ...(parts.some((p) => p.hidden) ? { hidden: parts.map((p) => p.hidden ?? false) } : {}) };
+  }
+  const parts = Object.entries(value).map(([k, v]) => [k, splitHidden(v)]);
+  const hidden = parts.filter(([, p]) => p.hidden);
+  return { known: Object.fromEntries(parts.filter(([, p]) => 'known' in p).map(([k, p]) => [k, p.known])), ...(hidden.length ? { hidden: Object.fromEntries(hidden.map(([k, p]) => [k, p.hidden])) } : {}) };
+}
+
+/** after_unknown に hidden を重ねる */
+function withHidden(unknown, hidden) {
+  if (!hidden) return unknown;
+  if (unknown === true || hidden === true) return true;
+  if (Array.isArray(hidden)) return hidden.map((h, i) => withHidden(unknown?.[i], h) ?? false);
+  return { ...unknown, ...Object.fromEntries(Object.entries(hidden).map(([k, h]) => [k, withHidden(unknown?.[k], h)])) };
 }
 
 function* walkModule(module) {
@@ -262,7 +288,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
   const annotatedCache = new Map();
   const identifiersOf = (address) => {
     const values = instances.get(address)?.values ?? {};
-    return [...IDENTIFIER_ATTRS, ...identifierAttrs].map((attr) => values[attr]).filter((v) => typeof v === 'string' && v.length >= MIN_IDENTIFIER_LENGTH);
+    return [...IDENTIFIER_ATTRS, ...identifierAttrs].map((attr) => values[attr]).filter((v) => typeof v === 'string' && v.length >= MIN_IDENTIFIER_LENGTH && v !== SENSITIVE);
   };
   const annotatedFor = (address, blockKey, key) => {
     // 自分の値で絞るので、結果はインスタンスごとに違う
@@ -304,6 +330,9 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
       // for_each / count のインスタンスは、キー・番号ごとに参照の指す先が違うことがあるので分けて解決する
       // （for_each = toset(["a", "b"]) のように参照の無い式は plan JSON に for_each_expression が出ないので、アドレスで見る）
       const block = annotatedFor(r.address, blockKey, instanceKey(r.address));
+      const shown = (masks.get(r.address) ?? []).reduce(redact, r.values ?? {});
+      const { known, hidden } = splitHidden(shown);
+      const unknown = changes.get(r.address)?.change?.after_unknown ?? {};
       return [
         r.address,
         Object.freeze({
@@ -315,10 +344,12 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
           mode: r.mode,
           providerKey: blocks.get(blockKey)?.cfg.provider_config_key,
           expressions: block?.expressions ?? {},
-          values: (masks.get(r.address) ?? []).reduce(redact, r.values ?? {}),
-          unknown: changes.get(r.address)?.change?.after_unknown ?? {},
+          values: known,
+          unknown: withHidden(unknown, hidden),
+          shown: { values: shown, unknown },
           keyNamed: block?.keyNamed ?? new Set(),
           ...(r.stack ? { stack: r.stack } : {}),
+          ...(r.conditional ? { conditional: true } : {}),
         }),
       ];
     }),
@@ -483,6 +514,12 @@ export function allRefsOf(expr, index) {
   return [...new Set([...own, ...nested])];
 }
 
+/**
+ * ブロックの並びを読む。式や値が 1 つにまとまっているとき（未確定、条件式、for の式）は、ブロックに分かれないので空。
+ * 未確定の要素（null）も除く。読めないことは after_unknown か式の参照で見る
+ */
+export const blocksOf = (tree) => (Array.isArray(tree) ? tree.filter((block) => block != null) : []);
+
 export function constOf(expr) {
   return expr?.constant_value;
 }
@@ -498,7 +535,19 @@ export function referencing(index, address, type) {
 
 export const UNKNOWN = Symbol('unknown');
 
-/** planned_values から値を取る。apply まで決まらない値は UNKNOWN を返す */
+/** after_unknown のどこかに true があるか（部分的に未確定な集合やブロック） */
+export const anyUnknown = (mask) => mask === true || (mask != null && typeof mask === 'object' && Object.values(mask).some(anyUnknown));
+
+/**
+ * 書かれた属性の値が読めず、参照も無いか。別のリソースに付けるルールなら、どのリソースのものか決まらない。
+ * 参照があれば、指す先は分かっている（plan の中のリソースの属性）
+ */
+export const unreadText = (r, attr, index) => r.expressions[attr] !== undefined && anyUnknown(r.unknown?.[attr]) && !allRefsOf(r.expressions[attr], index).length;
+
+/** 画面に出す値と未確定の木。判定には使わない */
+export const shownOf = (resource) => resource.shown ?? resource;
+
+/** planned_values から値を取る。apply まで決まらない値と伏せた値は UNKNOWN を返す */
 export function valueAt(resource, path) {
   const keys = path.split('.');
   const pick = (obj) => keys.reduce((cur, k) => (cur == null ? undefined : cur[k]), obj);

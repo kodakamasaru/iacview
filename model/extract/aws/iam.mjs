@@ -2,7 +2,7 @@
 //   - リソース → ロール     : Lambda の role、ECS タスク定義の task_role_arn など（ロールを使う側）
 //   - ロール → リソース     : ロールに付いたポリシー（インライン、アタッチ、inline_policy、AWS 管理ポリシー）。ユーザーとグループも同じ
 //   - リソースベースポリシー : Lambda の実行許可、SQS / SNS / S3 のポリシー（誰から呼ばれてよいか）
-import { refsOf, refsOfType, resourcesOfType, valueAt, UNKNOWN } from '../plan.mjs';
+import { blocksOf, refsOf, refsOfType, resourcesOfType, unreadText, valueAt, UNKNOWN } from '../plan.mjs';
 import { withManagedTwins } from './twins.mjs';
 import { isNodeResource } from './catalog.mjs';
 import { statementsOf, inlinePoliciesOf, managedPolicyOf, policyContext } from './policy.mjs';
@@ -96,8 +96,11 @@ function policiesOfIdentity(identity, kind, index, ctx) {
   const inline = attachedTo(`aws_iam_${kind}_policy`, kind).map((rp) => ({ statements: statementsOf(rp, 'policy', ctx), evidence: { text: 'インラインポリシー', address: rp.address } }));
   const attached = [...attachedTo(`aws_iam_${kind}_policy_attachment`, kind), ...attachedTo('aws_iam_policy_attachment', `${kind}s`)].flatMap((att) => policiesOfArn(att, index, ctx));
   const roleInline = { statements: inlinePoliciesOf(identity, ctx), evidence: { text: 'ロールの inline_policy', address: identity.address } };
-  const roleManaged = (identity.values.managed_policy_arns ?? []).map(managedPolicyOf).filter(Boolean).map((p) => ({ ...p, evidence: { text: 'managed_policy_arns', address: identity.address } }));
-  return [...inline, ...attached, roleInline, ...roleManaged];
+  const roleManaged = blocksOf(identity.values.managed_policy_arns).map(managedPolicyOf).filter(Boolean).map((p) => ({ ...p, evidence: { text: 'managed_policy_arns', address: identity.address } }));
+  // 付け先の読めないポリシーは、どの主体のものか決まらないので、どの主体にも「付いているかもしれない」と残す
+  const ownerless = [[`aws_iam_${kind}_policy`, kind], [`aws_iam_${kind}_policy_attachment`, kind], ['aws_iam_policy_attachment', `${kind}s`]].flatMap(([type, attr]) => resourcesOfType(index, type).filter((x) => unreadText(x, attr, index)));
+  const unattached = ownerless.map((x) => ({ managed: UNREAD_POLICY, customer: true, estimated: true, evidence: { text: '付け先の読めないポリシー', address: x.address } }));
+  return [...inline, ...attached, roleInline, ...roleManaged, ...unattached];
 }
 
 const IDENTITY_KINDS = ['role', 'user', 'group'];
@@ -110,7 +113,7 @@ export function rolePermissions(index, ctx = policyContext(index)) {
   const identities = IDENTITY_KINDS.flatMap((kind) => resourcesOfType(index, `aws_iam_${kind}`).map((role) => [role, kind]));
   return identities.flatMap(([role, kind]) =>
     policiesOfIdentity(role, kind, index, ctx).flatMap((p) => {
-      if (p.managed) return [{ role: role.address, target: `preset:${p.managed}`, actions: [], managed: p.managed, customer: p.customer, evidence: [p.evidence] }];
+      if (p.managed) return [{ role: role.address, target: `preset:${p.managed}`, actions: [], managed: p.managed, customer: p.customer, estimated: p.estimated, evidence: [p.evidence] }];
       return p.statements.flatMap((st) => {
         const evidence = [p.evidence, ...(st.source !== p.evidence.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])];
         // 対象が読めない文も、許可があったことは残す（対象は any:*、範囲は unknown）

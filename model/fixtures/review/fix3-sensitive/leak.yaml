@@ -1,0 +1,26 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Resources:
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: {Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}]}
+  Fn:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: nodejs20.x
+      Handler: i.h
+      Role: !GetAtt Role.Arn
+      Code: {ZipFile: x}
+      Environment:
+        Variables:
+          DB_PASSWORD: YamlEnvS3cret
+          API_TOKEN: YamlTokenS3cret
+  Td:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      ContainerDefinitions:
+        - Name: c
+          Image: i
+          Environment:
+            - Name: DB_PASSWORD
+              Value: YamlEcsS3cret

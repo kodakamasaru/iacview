@@ -2,8 +2,9 @@
 // VM は「外部アドレスがある」かつ「サブネットと NIC の両方の NSG が許可している」ときに届く。NSG が付いていなければ全ポートが通る。
 // PaaS は public_network_access と既定の拒否、データベースはファイアウォールの規則で読む。
 // どれかが読めなければ unknown にする。良し悪しは決めない（evaluate/ が決める）。
-import { allRefsOf, referencing, refsOfType, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
+import { allRefsOf, blocksOf, referencing, refsOfType, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
 import { nicsOf, normalizeNsgRules, nsgLevels, subnetsOf, unreadNsgs } from './network.mjs';
+import { pointsAt } from './resource-id.mjs';
 
 const PUBLIC_IP = 'azurerm_public_ip';
 const PUBLIC_IP_PREFIX = 'azurerm_public_ip_prefix';
@@ -46,10 +47,9 @@ const hasPublicIpRef = (r, index) => allRefsOf(r.expressions, index).some((a) =>
 /** NIC の外部アドレス。IP 構成のどれかが public_ip を持つか。値が未確定で参照も無ければ読めない */
 function nicAddress(nic, index) {
   if (hasPublicIpRef(nic, index)) return true;
-  const configs = nic.values.ip_configuration ?? [];
-  if (configs.some((c) => typeof c.public_ip_address_id === 'string')) return true;
+  if (blocksOf(nic.values.ip_configuration).some((c) => typeof c.public_ip_address_id === 'string' && c.public_ip_address_id !== '')) return true;
   const unknown = nic.unknown.ip_configuration ?? [];
-  return unknown === true || unknown.some((c) => c?.public_ip_address_id === true) ? null : false;
+  return unknown === true || unknown.some((c) => c === true || c?.public_ip_address_id === true) ? null : false;
 }
 
 /** NAT Gateway の公開 IP は別のリソースで関連付ける */
@@ -71,20 +71,16 @@ function nsgContext(index) {
 const overlaps = (a, b) => a.from <= b.to && b.from <= a.to && (a.protocol === '-1' || b.protocol === '-1' || a.protocol === b.protocol);
 
 /**
- * NSG で開いているポート。1 段に NSG が無ければ、その段は全部通す。
- * @returns {{ open: boolean|null, ports: object[], rules: object[] }} 読めない NSG があれば open は null
+ * NSG で開いているポート。NSG の無い段は全部通し、読めた段が閉じていれば、読めない段があっても届かない。
+ * @returns {{ open: boolean|null, ports: object[], rules: object[] }} 開いたポートがあって読めない段もあれば open は null
  */
 function firewallOf(r, index, nsg) {
-  const { nic, subnet } = nsgLevels(r, index);
-  const levels = [nic, subnet].filter((list) => list.length);
-  if (levels.flat().some((a) => nsg.unread.has(a))) return { open: null, ports: [], rules: [] };
-  if (!levels.length) return { open: subnetsOf(r, index).length ? true : null, ports: [ALL_PORTS], rules: [] };
-  const opens = levels.map((list) => nsg.openIn(list));
+  const levels = Object.values(nsgLevels(r, index, nsg.unread));
+  const opens = levels.filter((level) => level.state === 'read').map((level) => nsg.openIn(level.nsgs));
   if (opens.some((rules) => !rules.length)) return { open: false, ports: [], rules: [] };
-  const [nearest, ...rest] = opens.map((rules) => rules.flatMap((rule) => rule.ports));
+  const [nearest = [ALL_PORTS], ...rest] = opens.map((rules) => rules.flatMap((rule) => rule.ports));
   const ports = nearest.filter((port) => rest.every((others) => others.some((other) => overlaps(port, other))));
-  // サブネットが読めなければ、そちらの NSG も読めない
-  const open = ports.length > 0 && !subnetsOf(r, index).length ? null : ports.length > 0;
+  const open = ports.length > 0 && levels.some((level) => level.state === 'unread') ? null : ports.length > 0;
   return { open, ports: [...new Map(ports.map((p) => [JSON.stringify(p), p])).values()], rules: opens.flat() };
 }
 
@@ -192,22 +188,22 @@ function boundIs(rule, attrs, expected) {
 /** 全アドレスを許可するファイアウォールの規則か。true / false / null（読めない）。0.0.0.0 だけの規則は Azure 内のサービスの許可で、インターネットは含まない */
 const isWideRule = (rule) => allOf([boundIs(rule, ['start_ip_address', 'start_ip'], WIDE_START), boundIs(rule, ['end_ip_address', 'end_ip'], WIDE_END)]);
 
-/** ファイアウォールの規則の親の書き方は、ID の参照か、名前の文字列。名前はスタックとリソースグループの中でだけ一意 */
-function rulesOf(r, index, type, nameAttr) {
-  const sameGroup = (rule) => sameStack(rule, r) && rule.values.resource_group_name === r.values.resource_group_name;
-  const byName = nameAttr ? resourcesOfType(index, type).filter((rule) => rule.values[nameAttr] === r.values.name && sameGroup(rule)) : [];
-  return [...new Map([...referencing(index, r.address, type), ...byName].map((rule) => [rule.address, rule])).values()];
+/** ファイアウォールの規則を、この親のもの（rules）と、親が読めずこの親のものかもしれないもの（maybe）に分ける */
+function rulesOf(r, index, type, parentAttr) {
+  const all = resourcesOfType(index, type).map((rule) => [rule, pointsAt(rule, parentAttr, r, index)]);
+  const pick = (state) => all.filter(([, attached]) => attached === state).map(([rule]) => rule);
+  return { rules: pick(true), maybe: pick(null) };
 }
 
-/** 既定で閉じていて、規則で開ける種類 */
-function firewallRuleAccess(type, nameAttr) {
+/** 既定で閉じていて、規則で開ける種類。parentAttr は規則の親を指す属性 */
+function firewallRuleAccess(type, parentAttr) {
   return (r, index) => {
     const access = publicAccessFlag(r);
     if (access === false) return closed();
     if (r.values.delegated_subnet_id != null || r.unknown.delegated_subnet_id === true) return closed();
-    const rules = rulesOf(r, index, type, nameAttr);
+    const { rules, maybe } = rulesOf(r, index, type, parentAttr);
     const wide = rules.find((rule) => isWideRule(rule) === true);
-    if (!wide) return closed(rules.some((rule) => isWideRule(rule) === null) ? 'unknown' : 'private');
+    if (!wide) return closed([...rules, ...maybe].some((rule) => isWideRule(rule) !== false) ? 'unknown' : 'private');
     return access === null ? closed('unknown') : opened(r, 'policy', 'ファイアウォール規則の全開放', { address: wide.address });
   };
 }
@@ -217,9 +213,9 @@ function redisAccess(r, index) {
   if (r.values.subnet_id != null || r.unknown.subnet_id === true) return closed();
   const network = serviceAccess(r, index);
   if (network.state !== 'public') return network;
-  const rules = rulesOf(r, index, 'azurerm_redis_firewall_rule', 'redis_cache_name');
-  if (!rules.length) return network;
-  const wide = anyOf(rules.map(isWideRule));
+  const { rules, maybe } = rulesOf(r, index, 'azurerm_redis_firewall_rule', 'redis_cache_name');
+  if (!rules.length && !maybe.length) return network;
+  const wide = anyOf([...rules.map(isWideRule), ...maybe.map(() => null)]);
   return wide === null ? closed('unknown') : wide ? network : closed();
 }
 
@@ -328,16 +324,16 @@ const READERS = Object.freeze({
   azurerm_container_group: containerGroupAccess,
   azurerm_api_management: apiManagementAccess,
   azurerm_mssql_managed_instance: managedInstanceAccess,
-  azurerm_mssql_server: firewallRuleAccess('azurerm_mssql_firewall_rule'),
+  azurerm_mssql_server: firewallRuleAccess('azurerm_mssql_firewall_rule', 'server_id'),
   azurerm_sql_server: firewallRuleAccess('azurerm_sql_firewall_rule', 'server_name'),
-  azurerm_postgresql_flexible_server: firewallRuleAccess('azurerm_postgresql_flexible_server_firewall_rule'),
+  azurerm_postgresql_flexible_server: firewallRuleAccess('azurerm_postgresql_flexible_server_firewall_rule', 'server_id'),
   azurerm_postgresql_server: firewallRuleAccess('azurerm_postgresql_firewall_rule', 'server_name'),
   azurerm_mysql_flexible_server: firewallRuleAccess('azurerm_mysql_flexible_server_firewall_rule', 'server_name'),
   azurerm_mysql_server: firewallRuleAccess('azurerm_mysql_firewall_rule', 'server_name'),
   azurerm_mariadb_server: firewallRuleAccess('azurerm_mariadb_firewall_rule', 'server_name'),
-  azurerm_synapse_workspace: firewallRuleAccess('azurerm_synapse_firewall_rule'),
-  azurerm_cosmosdb_postgresql_cluster: firewallRuleAccess('azurerm_cosmosdb_postgresql_firewall_rule'),
-  azurerm_mongo_cluster: firewallRuleAccess('azurerm_mongo_cluster_firewall_rule'),
+  azurerm_synapse_workspace: firewallRuleAccess('azurerm_synapse_firewall_rule', 'synapse_workspace_id'),
+  azurerm_cosmosdb_postgresql_cluster: firewallRuleAccess('azurerm_cosmosdb_postgresql_firewall_rule', 'cluster_id'),
+  azurerm_mongo_cluster: firewallRuleAccess('azurerm_mongo_cluster_firewall_rule', 'mongo_cluster_id'),
 });
 
 // VNet の中に置いても、外から直接は届かない種類

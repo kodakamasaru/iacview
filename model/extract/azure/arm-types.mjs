@@ -18,8 +18,12 @@ function virtualMachine({ properties }) {
 
 function scaleSet({ properties }) {
   if (textOf(properties.orchestrationMode) === 'flexible') return 'azurerm_orchestrated_virtual_machine_scale_set';
-  const os = properties.virtualMachineProfile?.osProfile;
-  return os?.windowsConfiguration ? 'azurerm_windows_virtual_machine_scale_set' : os?.linuxConfiguration ? 'azurerm_linux_virtual_machine_scale_set' : 'azurerm_virtual_machine_scale_set';
+  const { osProfile, storageProfile } = properties.virtualMachineProfile ?? {};
+  const disk = textOf(storageProfile?.osDisk?.osType);
+  if (osProfile?.windowsConfiguration || disk === 'windows') return 'azurerm_windows_virtual_machine_scale_set';
+  if (osProfile?.linuxConfiguration || disk === 'linux') return 'azurerm_linux_virtual_machine_scale_set';
+  // OS が書かれていなければ、OS を問わない種類にする
+  return 'azurerm_orchestrated_virtual_machine_scale_set';
 }
 
 /** kind の値で種類が決まる。書かれていなければ Windows の Web App（ARM の既定） */
@@ -286,7 +290,7 @@ export const ARM_ROWS = Object.freeze(ROWS);
 // 関数の行が返す種類
 export const VARIANT_TYPES = Object.freeze([
   'azurerm_linux_virtual_machine', 'azurerm_windows_virtual_machine', 'azurerm_virtual_machine', 'azurerm_linux_virtual_machine_scale_set', 'azurerm_windows_virtual_machine_scale_set',
-  'azurerm_virtual_machine_scale_set', 'azurerm_orchestrated_virtual_machine_scale_set', 'azurerm_linux_web_app', 'azurerm_windows_web_app', 'azurerm_linux_function_app',
+  'azurerm_orchestrated_virtual_machine_scale_set', 'azurerm_linux_web_app', 'azurerm_windows_web_app', 'azurerm_linux_function_app',
   'azurerm_windows_function_app', 'azurerm_function_app_flex_consumption', 'azurerm_logic_app_standard', 'azurerm_app_service_environment', 'azurerm_app_service_environment_v3',
   'azurerm_cdn_frontdoor_profile', 'azurerm_cdn_profile', 'azurerm_cdn_frontdoor_firewall_policy', 'azurerm_frontdoor_firewall_policy', 'azurerm_virtual_hub', 'azurerm_route_server',
   'azurerm_dev_test_linux_virtual_machine', 'azurerm_dev_test_windows_virtual_machine', 'azurerm_ai_foundry', 'azurerm_ai_foundry_project', 'azurerm_machine_learning_workspace',
@@ -299,6 +303,7 @@ export const WITHOUT_ARM_ROW = Object.freeze({
   azurerm_app_service: '旧名: Microsoft.Web/sites',
   azurerm_app_service_plan: '旧名: Microsoft.Web/serverfarms',
   azurerm_function_app: '旧名: Microsoft.Web/sites',
+  azurerm_virtual_machine_scale_set: '旧名: Microsoft.Compute/virtualMachineScaleSets',
   azurerm_sql_server: '旧名: Microsoft.Sql/servers',
   azurerm_sql_database: '旧名: Microsoft.Sql/servers/databases',
   azurerm_sql_firewall_rule: '旧名: Microsoft.Sql/servers/firewallRules',

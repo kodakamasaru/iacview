@@ -161,16 +161,19 @@ export function deriveModel(facts, findings = []) {
   const multiAccount = accounts.length > 1;
   // アカウントが複数なら、同じリージョンでもアカウントごとに別の枠にする
   const regionKey = (account, name) => (multiAccount ? `${REGION_PREFIX}${account}:${name}` : `${REGION_PREFIX}${name}`);
-  const primaryAccount = accounts.includes(DEFAULT_ACCOUNT) ? DEFAULT_ACCOUNT : accounts[0];
+  // 主リージョンは最も多いクラウドのものなので、枠もそのクラウドのアカウントに置く
+  const mainNode = nodeResources.find((r) => cloudOf(r.type) === main.name);
+  const primaryAccount = accounts.includes(DEFAULT_ACCOUNT) ? DEFAULT_ACCOUNT : mainNode ? accountOf(mainNode) : accounts[0];
   const regionId = regionKey(primaryAccount, region);
-  // リージョンの分からないリソースとグローバルなサービスは、主リージョンの枠に置く
+  // リージョンの分からないリソースとグローバルなサービスは、自分のクラウドの主リージョンの枠に置く
+  const regionNameOf = (r) => r.region ?? r.primaryRegion ?? region;
   const regionIdOf = (id) => {
     const r = f.resource(id);
-    return r ? regionKey(accountOf(r), r.region ?? region) : regionId;
+    return r ? regionKey(accountOf(r), regionNameOf(r)) : regionId;
   };
   const regionFrames = [
     { id: regionId, name: region, account: primaryAccount },
-    ...nodeResources.map((r) => ({ id: regionIdOf(r.id), name: r.region ?? region, account: accountOf(r) })),
+    ...nodeResources.map((r) => ({ id: regionIdOf(r.id), name: regionNameOf(r), account: accountOf(r) })),
   ].filter((frame, i, all) => all.findIndex((x) => x.id === frame.id) === i);
   const accountIdOfRegion = new Map(regionFrames.map((frame) => [frame.id, `${ACCOUNT_PREFIX}${frame.account}`]));
   /** 枠の入れ子の一番外にアカウントを足す */

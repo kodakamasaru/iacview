@@ -1,7 +1,7 @@
 // リソースの種類ごとに「運用で見たい設定値」を集める。
 // 本体の属性だけでなく、関連リソース（タスク定義、リスナー、バケットの暗号化設定など）からも拾う。
 // plan 時点で値が決まらないもの（jsonencode の中で ARN を参照しているコンテナ定義など）は、ソースの HCL から拾う。
-import { refsOf, refsOfType, referencing, valueAt, UNKNOWN, resourcesOfType, stripIndex } from '../plan.mjs';
+import { blocksOf, refsOf, refsOfType, referencing, valueAt, UNKNOWN, resourcesOfType, stripIndex } from '../plan.mjs';
 import { withManagedTwins } from './twins.mjs';
 import { maskByName } from '../config.mjs';
 
@@ -84,8 +84,8 @@ function natGateway(r, ctx) {
 
 function listenerText(l, index, prefix) {
   const v = l.values;
-  const action = (v.default_action ?? [])[0] ?? {};
-  const tg = (l.expressions.default_action ?? []).flatMap((a) => refsOf(a.target_group_arn, index))[0];
+  const action = blocksOf(v.default_action)[0] ?? {};
+  const tg = blocksOf(l.expressions.default_action).flatMap((a) => refsOf(a.target_group_arn, index))[0];
   if (action.type === 'redirect') {
     const rd = action.redirect?.[0] ?? {};
     return `${v.protocol}:${v.port} → リダイレクト ${rd.protocol}:${rd.port} (${rd.status_code?.replace('HTTP_', '')})`;
@@ -122,7 +122,7 @@ function summaryOf(parts) {
 
 function ecsLaunchLabel(v) {
   if (v.launch_type === 'FARGATE') return 'Fargate';
-  return v.launch_type || (v.capacity_provider_strategy ?? []).map((c) => c.capacity_provider).filter(Boolean).join(' + ') || null;
+  return v.launch_type || blocksOf(v.capacity_provider_strategy).map((c) => c.capacity_provider).filter(Boolean).join(' + ') || null;
 }
 
 function ecsService(r, ctx) {
@@ -132,7 +132,7 @@ function ecsService(r, ctx) {
   const tdv = td?.values ?? {};
   const code = td ? codeOf(sources, td.address) : '';
   const env = envFromSource(code);
-  const tg = index.get((r.expressions.load_balancer ?? []).flatMap((b) => refsOf(b.target_group_arn, index))[0]);
+  const tg = index.get(blocksOf(r.expressions.load_balancer).flatMap((b) => refsOf(b.target_group_arn, index))[0]);
   const vcpu = tdv.cpu ? Number(tdv.cpu) / 1024 : null;
   const memGb = tdv.memory ? Number(tdv.memory) / 1024 : null;
   const arch = tdv.runtime_platform?.[0]?.cpu_architecture;
@@ -231,7 +231,7 @@ function s3Bucket(r, ctx) {
       ['バージョニング', versioning === 'Enabled' ? '有効' : '無効'],
       ['パブリックアクセス', allBlocked ? 'すべてブロック' : 'ブロックなし'],
       ['ライフサイクル', lifecycle.map((l) => l.id)],
-      ['イベント通知', (notify?.queue ?? []).map((q) => `${q.events.join(', ')}${q.filter_prefix ? `（${q.filter_prefix}）` : ''} → SQS`)],
+      ['イベント通知', blocksOf(notify?.queue).map((q) => `${(q.events ?? []).join(', ')}${q.filter_prefix ? `（${q.filter_prefix}）` : ''} → SQS`)],
     ]),
   };
 }
