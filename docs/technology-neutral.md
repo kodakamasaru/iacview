@@ -28,12 +28,14 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | 事実 | 意味 | 解決する内容（AWS の場合） |
 |---|---|---|
 | `resource.role: 'entry'` | インターネットからの通信を受ける実体 | ロードバランサー、CDN、API Gateway など |
-| `resource.exposure` | `public` / `private` / `unknown` | 外部アドレス、IGW への経路、SG、公開ポリシー、公開 ACL、認証なしの URL |
+| `resource.exposure` | `public` / `private` / `unknown` | 外部アドレス、IGW への経路、SG、公開ポリシー、公開 ACL、認証なしの URL、公開エンドポイントの設定 |
 | `internet-access` | 届く経路とポート | SG の許可と経路の根拠 |
 | `runs-as` | 処理が使う権限の主体 | 実行ロールなど |
 | `grant.detail.scope` | 対象と操作の範囲（`all` / `pattern` / `listed` / `unknown`）。絞り込まず、すべての権限を記録する | `*` と `s3:*` は `all`、`bucket/*` と `s3:Get*` は `pattern`。サービスの意味は解釈しない。管理ポリシーは `AdministratorAccess` だけ `all`、ほかは `unknown` |
 
 `role` は実体の分類に限る。「公開してよいか」は持たせない。
+
+`exposure` が無い種類は、ネットワークの入口を持たず、IAM で守られた API など。公開経路はリソースポリシーとして読む。全部を `unknown` にはしない。
 
 値が未確定のポリシーは、ソースの `Principal` から読んで `basis: 'inferred'` を付ける。読めなければ `exposure: 'unknown'` にする。
 

@@ -1,6 +1,7 @@
 // 公開の状態: 外部アドレス・経路・SG がそろって初めて「届く」。読めない値があれば unknown
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { extractFacts } from '../facts.mjs';
 
 const ref = (address) => ({ references: [`${address}.id`, address] });
@@ -176,4 +177,17 @@ test('添字で受けたサブネットは、apply 後の値で 1 つに絞る�
   subnets.find((r) => r.address === 'aws_subnet.priv').values.id = 'subnet-2';
   assert.deepEqual(inSubnets(extractFacts(withIds)), ['aws_subnet.priv']);
   assert.deepEqual(inSubnets(extractFacts(planOf([known({})]))), ['aws_subnet.priv', 'aws_subnet.pub']);
+});
+
+test('設定で公開エンドポイントを持つ種類を読む（実際の plan）', () => {
+  const facts = extractFacts(JSON.parse(readFileSync(new URL('../../fixtures/endpoints/plan.json', import.meta.url), 'utf8')));
+  const states = Object.fromEntries(facts.resources.filter((r) => r.exposure).map((r) => [r.id, r.exposure]));
+  assert.deepEqual(states, {
+    'aws_eks_cluster.default': 'public',
+    'aws_eks_cluster.limited': 'private',
+    'aws_eks_cluster.private': 'private',
+    'aws_opensearch_domain.public': 'public',
+    'aws_opensearch_domain.vpc': 'private',
+  });
+  assert.deepEqual(accessesOf(facts, 'aws_eks_cluster.default')[0].detail, { via: 'endpoint', ports: [] });
 });

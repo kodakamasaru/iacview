@@ -54,6 +54,19 @@ const PUBLIC_ADDRESS = Object.freeze({
   aws_rds_cluster: (r, index) => anyOf(referencing(index, r.address, 'aws_rds_cluster_instance').map((i) => flag(i, 'publicly_accessible'))),
 });
 
+/** EKS の API は、切らない限り公開で、CIDR の指定が無ければ全開放 */
+function clusterEndpointOpen(r) {
+  const config = r.values.vpc_config?.[0];
+  if (config?.endpoint_public_access === false) return false;
+  return !config?.public_access_cidrs || config.public_access_cidrs.some((cidr) => EVERYWHERE.has(`cidr:${cidr}`));
+}
+
+// サブネットや SG によらず、設定だけで公開エンドポイントを持つ種類
+const PUBLIC_ENDPOINT = Object.freeze({
+  aws_opensearch_domain: (r) => !r.values.vpc_options?.length,
+  aws_eks_cluster: clusterEndpointOpen,
+});
+
 // VPC の中に置いても外部アドレスを持たない種類
 const NO_ADDRESS = new Set([
   'aws_lambda_function',
@@ -61,12 +74,17 @@ const NO_ADDRESS = new Set([
   'aws_elasticache_replication_group',
   'aws_db_proxy',
   'aws_efs_file_system',
-  'aws_opensearch_domain',
   'aws_nat_gateway',
   'aws_vpc_endpoint',
 ]);
 
+function endpointAccess(r) {
+  if (!PUBLIC_ENDPOINT[r.type](r)) return { state: 'private' };
+  return { state: 'public', access: { target: r.address, via: 'endpoint', ports: [], basis: 'declared', evidence: [{ text: '公開エンドポイント', address: r.address }] } };
+}
+
 function networkAccess(r, index, relations) {
+  if (r.type in PUBLIC_ENDPOINT) return endpointAccess(r);
   const subnets = relations.filter((x) => x.type === 'in-subnet' && x.from === r.address);
   if (!subnets.length && !(r.type in PUBLIC_ADDRESS)) return null;
   if (NO_ADDRESS.has(r.type)) return { state: 'private' };
