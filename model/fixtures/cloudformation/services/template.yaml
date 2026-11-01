@@ -1,0 +1,519 @@
+# main.tf と同じ構成の CloudFormation テンプレート。論理 ID は Terraform の名前と同じ
+AWSTemplateFormatVersion: '2010-09-09'
+Parameters:
+  Env:
+    Type: String
+    Default: svc
+  Cidr:
+    Type: String
+    Default: 10.1
+  DbPassword:
+    Type: String
+    NoEcho: true
+    Default: dummy-password
+Conditions:
+  IsSvc: !Equals [!Ref Env, svc]
+  IsOther: !Not [!Condition IsSvc]
+Mappings:
+  Zones:
+    primary:
+      A: ap-northeast-1a
+Resources:
+  main:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Sub '${Cidr}.0.0/16'
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${Env}-vpc'
+  igw:
+    Type: AWS::EC2::InternetGateway
+  attach:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref main
+      InternetGatewayId: !Ref igw
+  pub:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref main
+      CidrBlock: !Join ['.', [!Ref Cidr, '1.0/24']]
+      AvailabilityZone: !FindInMap [Zones, primary, A]
+      Tags:
+        - Key: Name
+          Value: svc-pub
+  app:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref main
+      CidrBlock: !Select [1, ['10.1.1.0/24', '10.1.2.0/24']]
+      AvailabilityZone: !FindInMap [Zones, primary, A]
+      Tags:
+        - Key: Name
+          Value: svc-app
+  nat:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+  natgw:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId: !GetAtt nat.AllocationId
+      SubnetId: !Ref pub
+      Tags:
+        - Key: Name
+          Value: svc-nat
+  pubrt:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref main
+  apprt:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref main
+  pubdefault:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref pubrt
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref igw
+  appdefault:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref apprt
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref natgw
+  pubassoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref pub
+      RouteTableId: !Ref pubrt
+  appassoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref app
+      RouteTableId: !Ref apprt
+  albsg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: svc-alb
+      GroupDescription: alb
+      VpcId: !Ref main
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+  appsg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: svc-app
+      GroupDescription: app
+      VpcId: !Ref main
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: '8080'
+          ToPort: '8080'
+          SourceSecurityGroupId: !Ref albsg
+  datasg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: svc-data
+      GroupDescription: data
+      VpcId: !Ref main
+  datafromapp:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref datasg
+      SourceSecurityGroupId: !Ref appsg
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+  web:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: svc-alb
+      Type: application
+      Scheme: internet-facing
+      Subnets:
+        - !Ref pub
+      SecurityGroups:
+        - !Ref albsg
+  tg:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: svc-tg
+      Port: 8080
+      Protocol: HTTP
+      TargetType: ip
+      VpcId: !Ref main
+  https:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref web
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref tg
+  cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: svc
+  task:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: svc-task
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonS3ReadOnlyAccess'
+      Policies:
+        - PolicyName: taskqueue
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                Resource: !GetAtt jobs.Arn
+  repo:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: svc-app
+  taskdef:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: svc-app
+      Cpu: '256'
+      Memory: '512'
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      TaskRoleArn: !GetAtt task.Arn
+      ExecutionRoleArn: !GetAtt task.Arn
+      ContainerDefinitions:
+        - Name: app
+          Image: !Sub '${repo.RepositoryUri}:latest'
+          Environment:
+            - Name: QUEUE
+              Value: !Ref jobs
+          PortMappings:
+            - ContainerPort: 8080
+  service:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: svc-app
+      Cluster: !Ref cluster
+      TaskDefinition: !Ref taskdef
+      DesiredCount: 2
+      LaunchType: FARGATE
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets:
+            - !Ref app
+          SecurityGroups:
+            - !Ref appsg
+          AssignPublicIp: DISABLED
+      LoadBalancers:
+        - TargetGroupArn: !Ref tg
+          ContainerName: app
+          ContainerPort: 8080
+  dlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: svc-dlq
+  jobs:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: svc-jobs
+      VisibilityTimeout: 60
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt dlq.Arn
+        maxReceiveCount: 3
+  alerts:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: svc-alerts
+      Subscription:
+        - Protocol: sqs
+          Endpoint: !GetAtt jobs.Arn
+  jobspolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref jobs
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: sns.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt jobs.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Ref alerts
+  fn:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: svc-fn
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+  tableaccess:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: svc-table
+      Roles:
+        - !Ref fn
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - dynamodb:GetItem
+            Resource: !GetAtt orders.Arn
+  orders:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: svc-orders
+      BillingMode: PAY_PER_REQUEST
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+  worker:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: svc-worker
+      Role: !GetAtt fn.Arn
+      Handler: i.h
+      Runtime: python3.12
+      Code:
+        S3Bucket: code
+        S3Key: worker.zip
+      Environment:
+        Variables:
+          TABLE: !Ref orders
+      VpcConfig:
+        SubnetIds:
+          - !Ref app
+        SecurityGroupIds:
+          - !Ref appsg
+  mapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt jobs.Arn
+      FunctionName: !GetAtt worker.Arn
+      BatchSize: 5
+  workerurl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt worker.Arn
+      AuthType: NONE
+  uploads:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: svc-uploads
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      NotificationConfiguration:
+        LambdaConfigurations:
+          - Event: s3:ObjectCreated:*
+            Function: !GetAtt worker.Arn
+  fromuploads:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref worker
+      Action: lambda:InvokeFunction
+      Principal: s3.amazonaws.com
+      SourceArn: !GetAtt uploads.Arn
+  nightly:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: svc-nightly
+      ScheduleExpression: rate(1 day)
+      Targets:
+        - Id: worker
+          Arn: !GetAtt worker.Arn
+  http:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: svc-http
+      ProtocolType: HTTP
+  workerinteg:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref http
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${worker.Arn}/invocations'
+  getworker:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref http
+      RouteKey: GET /work
+      Target: !Join ['/', [integrations, !Ref workerinteg]]
+  rest:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: svc-rest
+  items:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref rest
+      ParentId: !GetAtt rest.RootResourceId
+      PathPart: items
+  get:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref rest
+      ResourceId: !Ref items
+      HttpMethod: GET
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${worker.Arn}/invocations'
+  flowrole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: svc-flow
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: states.amazonaws.com
+            Action: sts:AssumeRole
+  flow:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineName: svc-flow
+      RoleArn: !GetAtt flowrole.Arn
+      DefinitionString: !Sub
+        - '{"StartAt":"Work","States":{"Work":{"Type":"Task","Resource":"${Target}","End":true}}}'
+        - Target: !GetAtt worker.Arn
+  db:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupName: svc-db
+      DBSubnetGroupDescription: db
+      SubnetIds:
+        - !Ref app
+  aurora:
+    Type: AWS::RDS::DBCluster
+    Properties:
+      DBClusterIdentifier: svc-aurora
+      Engine: aurora-postgresql
+      MasterUsername: app
+      MasterUserPassword: !Ref DbPassword
+      DBSubnetGroupName: !Ref db
+      VpcSecurityGroupIds:
+        - !Ref datasg
+  aurora1:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceIdentifier: svc-aurora-1
+      DBClusterIdentifier: !Ref aurora
+      Engine: aurora-postgresql
+      DBInstanceClass: db.t4g.medium
+  cachesubnets:
+    Type: AWS::ElastiCache::SubnetGroup
+    Properties:
+      CacheSubnetGroupName: svc-cache
+      Description: cache
+      SubnetIds:
+        - !Ref app
+  cache:
+    Type: AWS::ElastiCache::ReplicationGroup
+    Properties:
+      ReplicationGroupId: svc-cache
+      ReplicationGroupDescription: cache
+      CacheNodeType: cache.t4g.micro
+      CacheSubnetGroupName: !Ref cachesubnets
+      SecurityGroupIds:
+        - !Ref datasg
+  shared:
+    Type: AWS::EFS::FileSystem
+    Properties:
+      FileSystemTags:
+        - Key: Name
+          Value: svc-efs
+  sharedapp:
+    Type: AWS::EFS::MountTarget
+    Properties:
+      FileSystemId: !Ref shared
+      SubnetId: !Ref app
+      SecurityGroups:
+        - !Ref datasg
+  api:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: svc-api
+  cdn:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Origins:
+          - DomainName: !GetAtt uploads.RegionalDomainName
+            Id: s3
+            S3OriginConfig: {}
+        DefaultCacheBehavior:
+          TargetOriginId: s3
+          ViewerProtocolPolicy: redirect-to-https
+  public:
+    Type: AWS::Route53::HostedZone
+    Properties:
+      Name: example.test
+  www:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref public
+      Name: www.example.test
+      Type: A
+      AliasTarget:
+        DNSName: !GetAtt web.DNSName
+        HostedZoneId: !GetAtt web.CanonicalHostedZoneID
+  edge:
+    Type: AWS::WAFv2::WebACL
+    Properties:
+      Name: svc-waf
+      Scope: REGIONAL
+      DefaultAction:
+        Allow: {}
+      VisibilityConfig:
+        CloudWatchMetricsEnabled: false
+        MetricName: waf
+        SampledRequestsEnabled: false
+  users:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: svc-users
+  data:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: svc
+  skipped:
+    Type: AWS::SQS::Queue
+    Condition: IsOther
+    Properties:
+      QueueName: never

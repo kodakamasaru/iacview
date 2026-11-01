@@ -178,6 +178,43 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 **未対応:** `aws-native:*`、`azure-native:*` は `translate.mjs` に変換が無く、未対応の件数として残る。invoke（`getPolicyDocument` など）は状態に残らないので、結果の値だけが読める。
 
+## 入口
+
+入力の判別は `extract/iac/load.mjs`。入口は中間形だけを作り、クラウドの解釈は `extract/<クラウド>/` のものをそのまま使う。
+
+| 入力 | 入口 | 読むもの |
+|---|---|---|
+| `terraform show -json` の出力 | `iac/terraform.mjs` | plan と `.tf` のソース |
+| CloudFormation のテンプレート（JSON / YAML） | `iac/cloudformation/` | テンプレート |
+| SAM のテンプレート | 同上 | `sam.mjs` が展開後の種類にしてから読む |
+| `cdk.out` のディレクトリか `manifest.json` | 同上 | `manifest.json` の全スタック（ステージを含む） |
+| Serverless Framework のプロジェクト | 同上 | `.serverless/cloudformation-template-update-stack.json` |
+| テンプレートのディレクトリ | 同上 | 直下のテンプレートの全部。ネストで読むものを除く |
+
+### CloudFormation
+
+| ファイル | 持つもの |
+|---|---|
+| `template.mjs` | JSON / YAML の読み取り、短縮形（`!Ref` など）の完全形への変換、判別、`Fn::ForEach` の展開 |
+| `intrinsics.mjs` | 組み込み関数の評価。結果は値の木で、参照や未確定の値は `Expr` |
+| `types.mjs` | 種類の表。CloudFormation の種類 → Terraform の種類 |
+| `attributes.mjs` | 属性の既定の変換（snake_case、ブロック、タグ）と、中間形への分解 |
+| `resources.mjs` | 種類ごとの属性の表と、インラインで書くものの分解 |
+| `policies.mjs` | ポリシーの文書の変換 |
+| `sam.mjs` | SAM の展開 |
+| `stacks.mjs` | スタックの組み立て、ネスト、Export |
+
+- **値:** `Parameters` の既定値と `Conditions` を解決する。確定する値は `values` に入れ、確定しない値は plan の `after_unknown` と同じ形にする。名前を書いたリソースの `Ref` は確定する。ARN は Terraform と同じく確定しない
+- **既定値:** 書かなかったときに AWS が決める値のうち、詳細パネルが読むものは `resources.mjs` の `defaults` に持つ。Terraform の plan には値として現れるので、同じ値にする
+- **インラインの分解:** S3 の公開ブロック・バージョニング・暗号化・通知、ロールの `Policies`・`ManagedPolicyArns`、ルールの `Targets`、トピックの `Subscription`、`Method` の `Integration`、ターゲットグループの `Targets` は、Terraform と同じ別のリソースにする。IGW の `VPCGatewayAttachment` は `vpc_id` に畳む
+- **ポリシー:** すべて確定する文書は JSON の文字列にする。参照を含む文書は `aws_iam_policy_document` のデータソースの形にして、文ごとの参照をそのまま渡す。値が確定しなくても構造が読めるので、Terraform の plan のような文字列の推定が要らず、`basis` は `resolved` になる
+- **スタックをまたぐ参照:** パラメータ、ネストの出力、`Export` は式の評価の中でたどる。別のスタックのリソースは、解決済みのアドレス（`resolved`）で渡す
+- **未読:** 表に無い種類は `cloudformation_` を頭に付けて残し、`meta.unsupported` の `cloudformation` に数える。読めないネストのテンプレート（S3 の URL など）、マクロの `Transform`、対応していない SAM のイベントとポリシーは `meta.unreadModules` に出す
+
+`--stack` で別々に読んだスタックの間では `Fn::ImportValue` が解決しない。ディレクトリか `cdk.out` を渡す。
+
+CloudFormation と Terraform の比較は `model/extract/iac/cloudformation/cloudformation.test.mjs` で固定している。`model/fixtures/cloudformation/` のうち、`services/plan.json` は実際の terraform plan、`*.expanded.json` は aws-sam-translator の出力、`cdk*.out/` は実際の `cdk synth` の出力、`serverless/` は実際の `serverless package` の出力。ほかの YAML は手書き。
+
 ## 種類の扱い
 
 | 区分 | 意味 | 置き場所 |

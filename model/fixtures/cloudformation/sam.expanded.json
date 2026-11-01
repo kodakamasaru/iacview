@@ -1,0 +1,356 @@
+{
+ "AWSTemplateFormatVersion": "2010-09-09",
+ "Description": "style base",
+ "Resources": {
+  "AssociationA": {
+   "Properties": {
+    "RouteTableId": {
+     "Ref": "PublicRoutes"
+    },
+    "SubnetId": {
+     "Ref": "SubnetA"
+    }
+   },
+   "Type": "AWS::EC2::SubnetRouteTableAssociation"
+  },
+  "AssociationC": {
+   "Properties": {
+    "RouteTableId": {
+     "Ref": "PublicRoutes"
+    },
+    "SubnetId": {
+     "Ref": "SubnetC"
+    }
+   },
+   "Type": "AWS::EC2::SubnetRouteTableAssociation"
+  },
+  "Bucket": {
+   "Properties": {
+    "BucketName": "style-data"
+   },
+   "Type": "AWS::S3::Bucket"
+  },
+  "BucketPolicy": {
+   "Properties": {
+    "Bucket": {
+     "Ref": "Bucket"
+    },
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": "s3:GetObject",
+       "Effect": "Allow",
+       "Principal": "*",
+       "Resource": {
+        "Fn::Sub": "${Bucket.Arn}/*"
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    }
+   },
+   "Type": "AWS::S3::BucketPolicy"
+  },
+  "Db": {
+   "Properties": {
+    "AllocatedStorage": "20",
+    "DBInstanceClass": "db.t3.micro",
+    "DBInstanceIdentifier": "main",
+    "DBSubnetGroupName": {
+     "Ref": "DbSubnets"
+    },
+    "Engine": "postgres",
+    "MasterUserPassword": "dummy-password",
+    "MasterUsername": "app",
+    "PubliclyAccessible": true,
+    "VPCSecurityGroups": [
+     {
+      "Ref": "DbSg"
+     }
+    ]
+   },
+   "Type": "AWS::RDS::DBInstance"
+  },
+  "DbSg": {
+   "Properties": {
+    "GroupDescription": "db",
+    "GroupName": "style-db",
+    "SecurityGroupIngress": [
+     {
+      "CidrIp": "0.0.0.0/0",
+      "FromPort": 5432,
+      "IpProtocol": "tcp",
+      "ToPort": 5432
+     }
+    ],
+    "VpcId": {
+     "Ref": "Vpc"
+    }
+   },
+   "Type": "AWS::EC2::SecurityGroup"
+  },
+  "DbSubnets": {
+   "Properties": {
+    "DBSubnetGroupDescription": "db",
+    "DBSubnetGroupName": "style-group",
+    "SubnetIds": [
+     {
+      "Ref": "SubnetA"
+     },
+     {
+      "Ref": "SubnetC"
+     }
+    ]
+   },
+   "Type": "AWS::RDS::DBSubnetGroup"
+  },
+  "DefaultRoute": {
+   "DependsOn": "IgwAttachment",
+   "Properties": {
+    "DestinationCidrBlock": "0.0.0.0/0",
+    "GatewayId": {
+     "Ref": "Igw"
+    },
+    "RouteTableId": {
+     "Ref": "PublicRoutes"
+    }
+   },
+   "Type": "AWS::EC2::Route"
+  },
+  "Fn": {
+   "Properties": {
+    "Code": {
+     "S3Bucket": "x",
+     "S3Key": "y"
+    },
+    "FunctionName": "worker",
+    "Handler": "i.h",
+    "Role": {
+     "Fn::GetAtt": [
+      "FnRole",
+      "Arn"
+     ]
+    },
+    "Runtime": "python3.12",
+    "Tags": [
+     {
+      "Key": "lambda:createdBy",
+      "Value": "SAM"
+     }
+    ]
+   },
+   "Type": "AWS::Lambda::Function"
+  },
+  "FnRole": {
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "sts:AssumeRole"
+       ],
+       "Effect": "Allow",
+       "Principal": {
+        "Service": [
+         "lambda.amazonaws.com"
+        ]
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [
+     "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+    ],
+    "Policies": [
+     {
+      "PolicyDocument": {
+       "Statement": [
+        {
+         "Action": "*",
+         "Effect": "Allow",
+         "Resource": "*"
+        }
+       ],
+       "Version": "2012-10-17"
+      },
+      "PolicyName": "FnRolePolicy0"
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "lambda:createdBy",
+      "Value": "SAM"
+     }
+    ]
+   },
+   "Type": "AWS::IAM::Role"
+  },
+  "Igw": {
+   "Type": "AWS::EC2::InternetGateway"
+  },
+  "IgwAttachment": {
+   "Properties": {
+    "InternetGatewayId": {
+     "Ref": "Igw"
+    },
+    "VpcId": {
+     "Ref": "Vpc"
+    }
+   },
+   "Type": "AWS::EC2::VPCGatewayAttachment"
+  },
+  "PublicRoutes": {
+   "Properties": {
+    "VpcId": {
+     "Ref": "Vpc"
+    }
+   },
+   "Type": "AWS::EC2::RouteTable"
+  },
+  "SubnetA": {
+   "Properties": {
+    "CidrBlock": "10.0.1.0/24",
+    "Tags": [
+     {
+      "Key": "Name",
+      "Value": "style-a"
+     }
+    ],
+    "VpcId": {
+     "Ref": "Vpc"
+    }
+   },
+   "Type": "AWS::EC2::Subnet"
+  },
+  "SubnetC": {
+   "Properties": {
+    "CidrBlock": "10.0.2.0/24",
+    "Tags": [
+     {
+      "Key": "Name",
+      "Value": "style-c"
+     }
+    ],
+    "VpcId": {
+     "Ref": "Vpc"
+    }
+   },
+   "Type": "AWS::EC2::Subnet"
+  },
+  "Vpc": {
+   "Properties": {
+    "CidrBlock": "10.0.0.0/16",
+    "Tags": [
+     {
+      "Key": "Name",
+      "Value": "style-vpc"
+     }
+    ]
+   },
+   "Type": "AWS::EC2::VPC"
+  },
+  "Web": {
+   "Properties": {
+    "IamInstanceProfile": {
+     "Ref": "WebProfile"
+    },
+    "ImageId": "ami-12345678",
+    "InstanceType": "t3.micro",
+    "NetworkInterfaces": [
+     {
+      "AssociatePublicIpAddress": true,
+      "DeviceIndex": 0,
+      "GroupSet": [
+       {
+        "Ref": "WebSg"
+       }
+      ],
+      "SubnetId": {
+       "Ref": "SubnetA"
+      }
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "Name",
+      "Value": "web"
+     }
+    ]
+   },
+   "Type": "AWS::EC2::Instance"
+  },
+  "WebProfile": {
+   "Properties": {
+    "InstanceProfileName": "web-profile",
+    "Roles": [
+     {
+      "Ref": "WebRole"
+     }
+    ]
+   },
+   "Type": "AWS::IAM::InstanceProfile"
+  },
+  "WebRole": {
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": "sts:AssumeRole",
+       "Effect": "Allow",
+       "Principal": {
+        "Service": "ec2.amazonaws.com"
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "Policies": [
+     {
+      "PolicyDocument": {
+       "Statement": [
+        {
+         "Action": "s3:*",
+         "Effect": "Allow",
+         "Resource": [
+          {
+           "Fn::GetAtt": [
+            "Bucket",
+            "Arn"
+           ]
+          },
+          {
+           "Fn::Sub": "${Bucket.Arn}/*"
+          }
+         ]
+        }
+       ],
+       "Version": "2012-10-17"
+      },
+      "PolicyName": "wide"
+     }
+    ],
+    "RoleName": "web-role"
+   },
+   "Type": "AWS::IAM::Role"
+  },
+  "WebSg": {
+   "Properties": {
+    "GroupDescription": "web",
+    "GroupName": "style-web",
+    "SecurityGroupIngress": [
+     {
+      "CidrIp": "0.0.0.0/0",
+      "FromPort": 22,
+      "IpProtocol": "tcp",
+      "ToPort": 22
+     }
+    ],
+    "VpcId": {
+     "Ref": "Vpc"
+    }
+   },
+   "Type": "AWS::EC2::SecurityGroup"
+  }
+ }
+}
