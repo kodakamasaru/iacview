@@ -1,5 +1,5 @@
 // 抽出（参照）: コンピュートが設定の中で参照しているリソース（環境変数・コンテナ定義・パイプラインのステージ）
-import { refsOf, refsOfType, resourcesOfType, allRefsOf, valueAt } from '../plan.mjs';
+import { blocksOf, refsOf, refsOfType, resourcesOfType, allRefsOf, valueAt } from '../plan.mjs';
 import { resourcesForValue } from './arn.mjs';
 import { policyContext } from './policy.mjs';
 
@@ -22,7 +22,7 @@ function envValuesOf(resource, index) {
 
 /** CodeBuild の環境変数は environment.environment_variable に1件ずつ入る */
 function codeBuildEnvValues(resource) {
-  return (resource.values.environment?.[0]?.environment_variable ?? []).map((e) => e.value);
+  return blocksOf(resource.values.environment?.[0]?.environment_variable).map((e) => e.value);
 }
 
 /** コンピュートが設定として「知っている」リソース（環境変数やコンテナ定義、パイプラインのステージで参照・記載しているもの） */

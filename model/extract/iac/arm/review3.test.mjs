@@ -125,10 +125,10 @@ test('手書き: osDisk の osType で OS を読む', () => {
   assert.equal(facts.resources[0].type, 'azurerm_windows_virtual_machine_scale_set');
 });
 
-test('手書き vm-nsg-rule-cond-open: 読めない条件の規則から作る関係は推定。公開は弱めない', () => {
+test('手書き vm-nsg-rule-cond-open: 読めない条件の規則から作る関係は推定。作られるか分からない許可なので公開と断定しない', () => {
   const facts = factsOf('vm-nsg-rule-cond-open');
   assert.deepEqual(relationsOf(facts, 'firewall-allow').map((r) => r.basis), ['inferred']);
-  assert.deepEqual(exposures(facts), ['public']);
+  assert.deepEqual(exposures(facts), ['unknown']);
 });
 
 test('手書き vm-pip-cond-open: 読めない条件の公開 IP でも、公開は弱めない', () => {
@@ -144,4 +144,14 @@ test('手書き: 条件の読めないモジュールと親の中のリソース
   assert.deepEqual(relationsOf(inModule, 'firewall-allow').map((r) => r.basis), ['inferred']);
   const inParent = template([{ type: 'Microsoft.Network/networkSecurityGroups', name: 'n', condition: "[parameters('x')]", properties: {}, resources: [{ ...rule, type: 'securityRules', name: 'ssh' }] }]);
   assert.deepEqual(relationsOf(inParent, 'firewall-allow').map((r) => r.basis), ['inferred']);
+});
+
+test('手書き: 作られるか読めない拒否の規則があれば、閉じていると断定しない', () => {
+  assert.deepEqual(exposures(factsOf('vm-deny-cond-open')), ['unknown']);
+});
+
+test('手書き: ロールの割り当ての条件を読み、範囲を unknown にする', () => {
+  const grants = factsOf('i-ra_cond').relations.filter((r) => r.type === 'grant');
+  assert.ok(grants.length > 0);
+  for (const g of grants) assert.deepEqual(g.detail.scope, { targets: 'unknown', actions: 'unknown' });
 });

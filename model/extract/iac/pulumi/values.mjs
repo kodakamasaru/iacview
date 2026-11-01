@@ -1,8 +1,9 @@
 // 入口（Pulumi）: 値を Terraform の形にする。
-//   秘密      → plan の sensitive を伏せた結果と同じ '(sensitive)'。平文は中間形に入れない
+//   秘密      → 伏せた値の印 SENSITIVE。平文は中間形に入れない
 //   未確定    → UNKNOWN。values から除き、after_unknown と同じ形の木にする
 //   属性      → snake_case。ブロックは配列、map のキーはそのまま
-const SECRET = '(sensitive)';
+import { SENSITIVE } from '../../plan.mjs';
+
 const SIGNATURE = '4dabf18193072939515e22adb298388d';
 const SIG_SECRET = '1b47061264138c4ac30d75fd1eb44270';
 const SIG_RESOURCE = '5cf8f73096256a8f31e491e813e4eb8e';
@@ -19,10 +20,10 @@ const isObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 /** 目印の付いた値（秘密、リソースの参照、Output、ファイル）を解く */
 function fromMarker(value) {
   const signature = value[SIGNATURE] ?? value[ASSET_SIGNATURE];
-  if (signature === SIG_SECRET) return SECRET;
+  if (signature === SIG_SECRET) return SENSITIVE;
   if (signature === SIG_RESOURCE) return value.id || value.urn;
   if (signature === SIG_OUTPUT) {
-    if (value.secret) return SECRET;
+    if (value.secret) return SENSITIVE;
     return 'value' in value ? plainValue(value.value) : UNKNOWN;
   }
   return value.path ?? value.uri ?? value.text ?? value.hash ?? null;
@@ -31,7 +32,7 @@ function fromMarker(value) {
 /** 目印と内部の項目（__defaults、__meta など）を取り除く */
 export function plainValue(value) {
   if (value === UNKNOWN_TEXT) return UNKNOWN;
-  if (value === SECRET_TEXT) return SECRET;
+  if (value === SECRET_TEXT) return SENSITIVE;
   if (Array.isArray(value)) return value.map(plainValue);
   if (!isObject(value)) return value;
   if (SIGNATURE in value || ASSET_SIGNATURE in value) return fromMarker(value);

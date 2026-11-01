@@ -3,7 +3,9 @@
 //   値が未確定       : 式に参照が書かれていれば、参照先を出す。書かれていなければ計算される値（識別子など）なので出さない
 //   値が空           : null・空文字・空のリストは出さない（false と 0 は設定なので出す）
 //   クラウドの設定でない : IaC の動作オプション（force_destroy など）は出さない
-// 値は indexPlan で sensitive を伏せたもの。別の属性に同じ文字列が書かれていても漏れないよう、secrets でも伏せる。
+// 値は indexPlan が画面用に残した shown で、sensitive を '(sensitive)' と書いたもの。別の属性に同じ文字列が書かれていても漏れないよう、secrets でも伏せる。
+import { shownOf } from './plan.mjs';
+
 // クラウドの設定ではないもの: IaC の動作オプション、plan の都合の値、同じ内容の別表現
 const HIDDEN_KEYS = new Set(['tags_all', 'revoke_rules_on_delete', 'apply_immediately', 'timeouts', 'triggers', 'filename', 'source_code_hash', 'json', 'minified_json']);
 const HIDDEN_PREFIX = /^(force_|skip_|wait_for_|track_)/;
@@ -93,5 +95,6 @@ function entryOf(key, value, unknown, expr, secrets) {
  * @returns {ConfigEntry[]}
  */
 export function configOf(resource, secrets = []) {
-  return childEntries(resource.values, resource.unknown, resource.expressions, secrets);
+  const { values, unknown } = shownOf(resource);
+  return childEntries(values, unknown, resource.expressions, secrets);
 }

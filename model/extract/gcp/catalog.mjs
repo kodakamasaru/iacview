@@ -30,7 +30,7 @@ export function variantOf(resource) {
 // 名前の属性。種類ごとに違うので、よく使うものから順に見る
 const NAME_KEYS = ['name', 'account_id', 'display_name', 'instance_id', 'cluster_id', 'repository_id', 'dataset_id', 'secret_id', 'pipeline_id', 'workstation_id', 'catalog_id', 'stream_id', 'bucket', 'site_id'];
 
-const usable = (value) => typeof value === 'string' && value !== '' && value !== '(sensitive)';
+const usable = (value) => typeof value === 'string' && value !== '';
 
 /** モジュールの中のリソースは名前が "this" などになりがちなので、モジュール名を補う */
 function fallbackName(resource) {

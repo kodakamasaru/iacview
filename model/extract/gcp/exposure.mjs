@@ -7,7 +7,7 @@
 // 良し悪しは決めない（evaluate/ が決める）。どれかが読めなければ unknown にする。
 import { exprAt, refsOf, resourcesOfType, UNKNOWN } from '../plan.mjs';
 import { weakerBasis } from '../../common.mjs';
-import { datasetPublicAccess, datasetUnreadAccess, shapesOf } from './iam.mjs';
+import { datasetPublicAccess, datasetsUnread, datasetUnreadAccess, shapesOf } from './iam.mjs';
 import { FORWARDING_RULES, listensExternally } from './loadbalancer.mjs';
 import { hasFirewallPolicy, ruleApplies } from './network.mjs';
 import { anyUnknown, readAt } from './values.mjs';
@@ -220,7 +220,7 @@ export function exposureOf({ index, ctx, nodes, relations }) {
   const dataset = datasetPublicAccess(index).map((a) => ({ target: a.target, via: 'policy', ports: [], basis: 'declared', evidence: [{ text: '公開の IAM', address: a.address }] }));
   const direct = [...byPolicy, ...dataset, ...aclAccesses(index).filter((a) => !isPrevented(index.get(a.target)))];
   const unreadAcls = acls(index).filter(isUnreadAcl).flatMap((a) => aclBuckets(a, index)).filter((id) => !isPrevented(index.get(id)));
-  const unread = [...unreadOwners, ...unreadAcls, ...datasetUnreadAccess(index)].filter((id) => !decided.has(id));
+  const unread = [...unreadOwners, ...unreadAcls, ...datasetUnreadAccess(index), ...datasetsUnread(index)].filter((id) => !decided.has(id));
   return {
     states: new Map([...vms, ...others].map(([id, { state }]) => [id, state]).concat(unread.map((id) => [id, 'unknown']), direct.map((a) => [a.target, 'public']))),
     accesses: [...[...vms, ...others].flatMap(([, { access }]) => (access ? [access] : [])), ...new Map(direct.map((a) => [`${a.target}|${a.via}`, a])).values()],

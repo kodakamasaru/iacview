@@ -11,7 +11,7 @@ import { conditionValue, deployedExpr, evaluate, Expr, knownExpr, NO_VALUE, plai
 import { policyAttribute } from './policies.mjs';
 import { shapeResource } from './resources.mjs';
 import { expandSam } from './sam.mjs';
-import { isTemplate, parseTemplate, writtenForms } from './template.mjs';
+import { isTemplate, maskNamedValues, parseTemplate, writtenForms } from './template.mjs';
 import { isResource, LAMBDA_ALIAS, LAMBDA_VERSION, snake, terraformType } from './types.mjs';
 
 // Ref が名前を返す種類と、名前の Properties。名前が書かれていれば値が確定する
@@ -95,11 +95,11 @@ function partlyNamed(exported, name) {
 }
 
 class Stack {
-  constructor({ world, name, file, parsed, overrides = {}, region, account, stackName, version }) {
+  constructor({ world, name, file, parsed, overrides = {}, region, account, stackName, version, conditional = false }) {
     world.region ??= region;
     const { template, unread } = expandSam(parsed.template, dirname(file));
     world.unread.push(...[...parsed.unread, ...unread].map((item) => `${name}: ${item}`));
-    Object.assign(this, { world, name, file, template, overrides, region, account, stackName, version, sources: parsed.sources, mappings: template.Mappings, prefix: '', memo: new Map(), computing: new Set(), children: new Map() });
+    Object.assign(this, { world, name, file, template, overrides, region, account, stackName, version, conditional, sources: parsed.sources, mappings: template.Mappings, prefix: '', memo: new Map(), computing: new Set(), children: new Map() });
     world.stacks.push(this);
     const transforms = [...arr(template.Transform), ...(template.Resources?.['Fn::Transform'] ? [template.Resources['Fn::Transform']] : [])];
     transforms.filter((t) => typeof t !== 'string' || !READABLE_TRANSFORMS.has(t)).forEach((t) => world.unread.push(`${name}: Transform ${typeof t === 'string' ? t : (t?.Name ?? '')}`.trim()));
@@ -226,19 +226,25 @@ class Stack {
       }
       const parameters = r.Properties?.Parameters ?? {};
       const overrides = Object.fromEntries(Object.keys(parameters).map((key) => [key, () => evaluate(parameters[key], this)]));
-      const child = new Stack({ world: this.world, name: moduleName(`${this.name}-${id}`), file: path, parsed, overrides, region: this.region, account: this.account });
+      const child = new Stack({ world: this.world, name: moduleName(`${this.name}-${id}`), file: path, parsed, overrides, region: this.region, account: this.account, conditional: this.isConditional(r) });
       this.children.set(id, child);
       child.loadChildren([...ancestors, path]);
     });
+  }
+
+  /** 条件が読めず、作られるかどうかが決まらないリソースか。ネストしたスタックは親に従う */
+  isConditional(r) {
+    return this.conditional || (r.Condition != null && this.condition(r.Condition) === null);
   }
 
   /** このスタックの中間形 */
   convert() {
     const output = [];
     const providerKey = this.region ? this.world.providerKey(this.region) : undefined;
-    const add = (r) => output.push({ ...r, providerKey });
-    const emit = (type, name, attrs) => output.push({ type, name, attrs: defined(attrs), providerKey });
     Object.entries(this.resources).filter(([id, r]) => isResource(r.Type) && !this.children.has(id)).forEach(([id, r]) => {
+      const common = { providerKey, ...(this.isConditional(r) ? { conditional: true } : {}) };
+      const add = (data) => output.push({ ...data, ...common });
+      const emit = (type, name, attrs) => output.push({ type, name, attrs: defined(attrs), ...common });
       const context = {
         id,
         emit,
@@ -274,7 +280,8 @@ class Stack {
     const plan = toPlan({ resources: resources.map((r) => withLocalRefs(r, this.prefix)), generatedFrom: 'cloudformation', version: this.version ?? this.template.AWSTemplateFormatVersion, providers });
     // テンプレートの文字列は引用符が無いことも多いので、ここで伏せる
     const secrets = sensitiveStrings(plan);
-    const sourceOf = (r) => ({ file: basename(this.file), ...this.sources[r.name], code: maskText(this.sources[r.name].code, [...writtenForms(this.sources[r.name].code, secrets), ...secrets]) });
+    const maskedCode = (code) => maskText(maskNamedValues(code), [...writtenForms(code, secrets), ...secrets]);
+    const sourceOf = (r) => ({ file: basename(this.file), ...this.sources[r.name], code: maskedCode(this.sources[r.name].code) });
     const sources = Object.fromEntries(resources.filter((r) => this.sources[r.name] && r.mode !== 'data').map((r) => [`${r.type}.${r.name}`, sourceOf(r)]));
     return { name: this.name, plan, sources };
   }

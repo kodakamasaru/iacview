@@ -1,0 +1,151 @@
+{
+ "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+ "contentVersion": "1.0.0.0",
+ "parameters": {
+  "pw": {
+   "type": "securestring"
+  },
+  "flag": {
+   "type": "bool"
+  },
+  "obj": {
+   "type": "object"
+  },
+  "arr": {
+   "type": "array"
+  },
+  "str": {
+   "type": "string"
+  }
+ },
+ "resources": [
+  {
+   "type": "Microsoft.Network/virtualNetworks",
+   "apiVersion": "2023-05-01",
+   "name": "v",
+   "location": "japaneast",
+   "properties": {
+    "addressSpace": {
+     "addressPrefixes": [
+      "10.0.0.0/16"
+     ]
+    },
+    "subnets": [
+     {
+      "name": "web",
+      "properties": {
+       "addressPrefix": "10.0.1.0/24"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "type": "Microsoft.Network/publicIPAddresses",
+   "apiVersion": "2023-05-01",
+   "name": "ip",
+   "location": "japaneast",
+   "sku": {
+    "name": "Standard"
+   },
+   "properties": {
+    "publicIPAllocationMethod": "Static"
+   }
+  },
+  {
+   "type": "Microsoft.Network/networkSecurityGroups",
+   "apiVersion": "2023-05-01",
+   "name": "n",
+   "location": "japaneast",
+   "properties": {
+    "securityRules": [
+     {
+      "name": "ssh",
+      "properties": {
+       "priority": 100,
+       "direction": "Inbound",
+       "access": "Allow",
+       "protocol": "Tcp",
+       "sourceAddressPrefix": "*",
+       "sourcePortRange": "*",
+       "destinationAddressPrefix": "*",
+       "destinationPortRange": "22"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "type": "Microsoft.Network/networkSecurityGroups/securityRules",
+   "apiVersion": "2023-05-01",
+   "name": "n/deny",
+   "condition": "[parameters('flag')]",
+   "properties": {
+    "priority": 50,
+    "direction": "Inbound",
+    "access": "Deny",
+    "protocol": "Tcp",
+    "sourceAddressPrefix": "*",
+    "sourcePortRange": "*",
+    "destinationAddressPrefix": "*",
+    "destinationPortRange": "22"
+   }
+  },
+  {
+   "type": "Microsoft.Network/networkInterfaces",
+   "apiVersion": "2023-05-01",
+   "name": "nic",
+   "location": "japaneast",
+   "properties": {
+    "ipConfigurations": [
+     {
+      "name": "c",
+      "properties": {
+       "subnet": {
+        "id": "[resourceId('Microsoft.Network/virtualNetworks/subnets','v','web')]"
+       },
+       "publicIPAddress": {
+        "id": "[resourceId('Microsoft.Network/publicIPAddresses','ip')]"
+       },
+       "privateIPAllocationMethod": "Dynamic"
+      }
+     }
+    ],
+    "networkSecurityGroup": {
+     "id": "[resourceId('Microsoft.Network/networkSecurityGroups','n')]"
+    }
+   }
+  },
+  {
+   "type": "Microsoft.Compute/virtualMachines",
+   "apiVersion": "2023-07-01",
+   "name": "vm",
+   "location": "japaneast",
+   "properties": {
+    "hardwareProfile": {
+     "vmSize": "Standard_B1s"
+    },
+    "osProfile": {
+     "computerName": "vm",
+     "adminUsername": "a",
+     "adminPassword": "[parameters('pw')]",
+     "linuxConfiguration": {
+      "disablePasswordAuthentication": false
+     }
+    },
+    "storageProfile": {
+     "osDisk": {
+      "createOption": "FromImage"
+     }
+    },
+    "networkProfile": {
+     "networkInterfaces": [
+      {
+       "id": "[resourceId('Microsoft.Network/networkInterfaces','nic')]"
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

@@ -1,11 +1,11 @@
 // 抽出（ネットワーク、GCP）: 置き場所と、ファイアウォールの読み解き。
 // ファイアウォールはリソースを直接指さず、タグかサービスアカウントで当たる先を決める。
 // どちらも書かれていなければ、ネットワークのすべてのインスタンスが対象になる。
-import { allRefsOf, refsOf, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
+import { allRefsOf, anyUnknown, blocksOf, exprAt, refsOf, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
 import { relation } from '../relation.mjs';
 import { rowOf } from './catalog.mjs';
 import { accountEmailsOf, serviceAccountsOf, shapesOf } from './iam.mjs';
-import { anyUnknown, matchesEmail } from './values.mjs';
+import { matchesEmail } from './values.mjs';
 
 const NETWORK = 'google_compute_network';
 const SUBNET = 'google_compute_subnetwork';
@@ -39,9 +39,9 @@ export const portRange = (text) => {
   return { from, to };
 };
 
-/** allow / deny のブロックを、ポートの範囲ごとにする */
+/** allow / deny のブロックを、ポートの範囲ごとにする。protocol の読めないブロックはポートにならない（ルールの unread で見る） */
 function portsOf(blocks) {
-  return (blocks ?? []).flatMap(({ protocol, ports }) => {
+  return blocksOf(blocks).filter(({ protocol }) => typeof protocol === 'string').flatMap(({ protocol, ports }) => {
     const name = protocol.toLowerCase();
     if (name === 'all') return [{ protocol: 'all' }];
     if (ports?.length) return ports.map((p) => ({ protocol: name, ...portRange(p) }));
@@ -97,7 +97,7 @@ function memberOf(r, index) {
   const row = rowOf(r);
   const own = row.tags ? valueAt(r, row.tags) : null;
   const inherited = shapesOf(r, index).filter((s) => s !== r).map((s) => s.values.tags);
-  const unknownTags = [own, ...shapesOf(r, index).filter((s) => s !== r).map((s) => valueAt(s, 'tags'))].includes(UNKNOWN);
+  const unknownTags = own === UNKNOWN || anyUnknown(exprAt(r.unknown, row.tags ?? '')) || shapesOf(r, index).some((s) => s !== r && anyUnknown(s.unknown?.tags));
   return {
     address: r.address,
     networks: placementOf(r, index).networks,

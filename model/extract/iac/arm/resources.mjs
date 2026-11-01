@@ -170,13 +170,13 @@ function targetOf(instance) {
 /** 組み込みロールは名前に、テンプレートのロールは参照に、読めなければ未確定のまま */
 function roleAttrs({ properties }, customRoles) {
   const id = at(properties, 'roleDefinitionId');
-  const principalId = at(properties, 'principalId');
+  const common = { principal_id: at(properties, 'principalId'), condition: at(properties, 'condition') };
   const text = id instanceof Ref ? id.names.at(-1) : isOpen(id) ? null : String(id);
   const guid = text?.match(GUID)?.[0].toLowerCase();
   const named = guid && !customRoles.has(guid) ? BUILT_IN_ROLES[guid] : undefined;
-  if (named) return { principal_id: principalId, role_definition_name: named };
-  if (id instanceof Ref && !customRoles.has(String(text).toLowerCase())) return { principal_id: principalId, role_definition_id: text };
-  return { principal_id: principalId, role_definition_id: id };
+  if (named) return { ...common, role_definition_name: named };
+  if (id instanceof Ref && !customRoles.has(String(text).toLowerCase())) return { ...common, role_definition_id: text };
+  return { ...common, role_definition_id: id };
 }
 
 function identityAttrs(identity) {
@@ -380,7 +380,7 @@ export function toResources(instances) {
 
   const finish = (draft) => {
     const split = splitter(addressesOf, addressOf, draft)(draft.attrs);
-    return { type: draft.type, name: nameOf(draft), mode: draft.mode ?? 'managed', values: split.value, expressions: split.expr, unknown: split.unknown };
+    return { type: draft.type, name: nameOf(draft), mode: draft.mode ?? 'managed', values: split.value, expressions: split.expr, unknown: split.unknown, conditional: draft.conditional };
   };
   const resources = drafts.map(finish);
   return [...resources, ...[...external.values()].map(finish)];
