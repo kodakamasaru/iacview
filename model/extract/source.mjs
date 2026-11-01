@@ -243,6 +243,17 @@ function keyedEntries(lines, map, extract) {
   return entries;
 }
 
+const MERGED_FOR_EACH = /^\s*(for_each)\s*=\s*merge\(\s*$/;
+const BARE_MAP = /^\s*()\{\s*$/;
+
+/** ブロック直下の for_each に行を分けて書いた map。merge(...) なら、その中の map すべて */
+function forEachMaps(lines, start) {
+  const end = blockEnd(lines, start);
+  const map = childBlocks(lines, start, end, MAP_ARGUMENT).find((c) => c.name === 'for_each');
+  if (map) return [map];
+  return childBlocks(lines, start, end, MERGED_FOR_EACH).flatMap((merged) => childBlocks(lines, merged.start, merged.end, BARE_MAP));
+}
+
 /**
  * resource ブロックに直接書いた for_each = { key = 参照, ... } の、キーごとの参照
  * （plan JSON の for_each_expression では全キーの参照がまとめて並ぶため）
@@ -255,8 +266,7 @@ export function parseInlineForEach(text, prefix = '') {
       const m = line.match(BLOCK_START);
       if (!m) return [];
       const [, mode, type, name] = m;
-      const map = childBlocks(lines, start, blockEnd(lines, start), MAP_ARGUMENT).find((c) => c.name === 'for_each');
-      const entries = map ? keyedEntries(lines, map, refsInText) : [];
+      const entries = forEachMaps(lines, start).flatMap((map) => keyedEntries(lines, map, refsInText));
       return entries.length ? [[`${prefix}${mode === 'data' ? `data.${type}.${name}` : `${type}.${name}`}`, Object.fromEntries(entries)]] : [];
     }),
   );

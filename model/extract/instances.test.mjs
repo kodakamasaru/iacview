@@ -207,6 +207,29 @@ test('for_each = { k = 参照 } の each.value は、そのキーに書かれた
   assert.deepEqual(targetsOf(plan, 'two', { inlineForEach: parseInlineForEach(code) }), ['aws_lambda_function.b']);
 });
 
+test('for_each = merge({ ... }, ...) も、キーごとの参照を読む', () => {
+  const code = `resource "aws_vpc_security_group_ingress_rule" "db" {
+  for_each = merge(
+    {
+      app = aws_security_group.app.id
+    },
+    {
+      batch = aws_security_group.batch.id
+    },
+    var.extra != null ? { extra = var.extra } : {}
+  )
+}
+`;
+  assert.deepEqual(parseInlineForEach(code), {
+    'aws_vpc_security_group_ingress_rule.db': { app: ['aws_security_group.app'], batch: ['aws_security_group.batch'] },
+  });
+});
+
+test('dynamic の中の for_each = merge(...) は、ブロックのキーとして読まない', () => {
+  const code = 'resource "aws_lb" "x" {\n  dynamic "a" {\n    for_each = merge(\n      {\n        k = aws_s3_bucket.b.id\n      }\n    )\n  }\n}\n';
+  assert.deepEqual(parseInlineForEach(code), {});
+});
+
 test('each を使わない参照は全インスタンスのままにする', () => {
   const plan = planOf({ sourceKeys: ['a'], targetKeys: ['a', 'b'], expression: refs('aws_lambda_function.fn') });
   assert.deepEqual(targetsOf(plan, 'a'), [FN('a'), FN('b')]);
