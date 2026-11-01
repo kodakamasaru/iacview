@@ -2,6 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runsAsNeighbors, connectionRows, connectionView, edgeSummary, edgesBetween, orderByOrigin, ownersOf, projectView, rangeOf, selectableOn, withinRange, visibleOwner, viewsContaining } from './graph.js';
+import { cyStyle } from './cyStyle.js';
+import { LAYERS, VIEWS, VIEW_NAMES } from './views.js';
+import { extractFacts } from '../../model/extract/facts.mjs';
+import { readStack } from '../../model/extract/iac/load.mjs';
+import { deriveModel } from '../../model/derive/model.mjs';
 
 const model = JSON.parse(readFileSync(new URL('../public/model.json', import.meta.url), 'utf8'));
 const ids = (els, group) => els.filter((e) => e.group === group).map((e) => e.data.id);
@@ -306,4 +311,39 @@ test('畳んだ枠には、中のノードへの指摘の件数をまとめて�
 test('評価しなかったモデルには、指摘の件数は 0 になる', () => {
   const { findings, ...withoutFindings } = findingsModel;
   assert.equal(dataOf(projectView(withoutFindings, 'unified'), 'a').errors, 0);
+});
+
+test('枠の種類はクラスになり、cyStyle の枠の選択子がすべて効く', () => {
+  const nodes = [
+    { id: 'acc', type: 'account', kind: 'Account', name: 'a', category: 'group' },
+    { id: 'reg', type: 'region', kind: 'Region', name: 'r', category: 'group' },
+    { id: 'net', type: 'net_type', role: 'network', kind: 'VPC', name: 'n', category: 'network' },
+    { id: 'pub', type: 'public-subnet', kind: 'Public subnet', name: 'p', category: 'group' },
+    { id: 'pri', type: 'private-subnet', kind: 'Private subnet', name: 'q', category: 'group' },
+    { id: 'a', type: 'res_type', kind: 'A', name: 'a', category: 'compute' },
+    { id: 'b', type: 'res_type', kind: 'A', name: 'b', category: 'compute' },
+  ];
+  const parents = { reg: 'acc', net: 'reg', pub: 'net', pri: 'net', a: 'pub', b: 'pri' };
+  const view = { nodes: nodes.map((n) => n.id), parents, edges: [] };
+  const els = projectView({ nodes, views: { v: view } }, 'v');
+  const classes = els.map((e) => e.classes.split(' '));
+  const tokens = { frame: {}, views: {}, diff: {} };
+  const frameRules = cyStyle(tokens, 'v').map((s) => s.selector).filter((s) => s.startsWith('node.group.'));
+  assert.equal(frameRules.length, 5);
+  frameRules.forEach((selector) => {
+    const wanted = selector.split('.').slice(1);
+    assert.ok(classes.some((list) => wanted.every((c) => list.includes(c))), selector);
+  });
+  assert.doesNotMatch(els.find((e) => e.data.id === 'a').classes, /res_type/);
+});
+
+test('どの視点の線の種類にも画面の呼び方がある', () => {
+  const { plan, sources, ...scanned } = readStack(new URL('../../model/fixtures/gcp/deep/plan.json', import.meta.url).pathname);
+  const samples = [deriveModel(extractFacts(plan, sources, scanned)), model];
+  samples.forEach((m) => {
+    VIEW_NAMES.forEach((name) => {
+      m.views[name].edges.forEach((e) => assert.ok(LAYERS[e.layer]?.label ?? VIEWS[name].kinds?.[e.kind], `${name}: ${e.kind}`));
+    });
+  });
+  assert.ok(samples[0].views.permission.edges.some((e) => e.kind === 'preset'));
 });

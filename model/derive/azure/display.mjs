@@ -32,11 +32,12 @@ const AZURE_INDEX_FACETS = Object.freeze({
 });
 
 export const azureDisplay = Object.freeze({
+  name: 'azure',
   owns,
   rows: AZURE_DISPLAY,
   facets: AZURE_INDEX_FACETS,
   // リソースではないノードのアイコン
   frameIcons: Object.freeze({ account: 'azure-subscriptions', subnet: 'azure-subnet', preset: 'azure-managed-identities', wildcard: 'azure-managed-identities', 'all-scope': 'azure-managed-identities' }),
   shortType,
-  principalIcon: () => null,
+  principal: () => null,
 });

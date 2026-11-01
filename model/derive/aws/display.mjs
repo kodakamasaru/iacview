@@ -92,11 +92,22 @@ const ICON_OF_PRINCIPAL = Object.freeze({
   cloudfront: 'aws-cloudfront', pipes: 'aws-eventbridge-pipes', firehose: 'aws-firehose', logs: 'aws-iam',
 });
 
-function principalIcon(name) {
-  return ICON_OF_PRINCIPAL[name.split('.')[0]] ?? 'aws-iam';
+// 主体の名前の形（サービス、IAM の ARN、アカウント ID）
+const KIND_OF_PRINCIPAL = Object.freeze([
+  [/\.amazonaws\.com(?:\.cn)?$/, 'サービス'],
+  [/:user\//, 'ユーザー'],
+  [/:role\//, 'ロール'],
+  [/:root$|^\d{12}$/, 'アカウント'],
+]);
+
+/** 形の読めない主体もここで受ける（クラウドの表の最後） */
+function principal(name) {
+  const kind = KIND_OF_PRINCIPAL.find(([shape]) => shape.test(name))?.[1] ?? '主体';
+  return { kind, icon: ICON_OF_PRINCIPAL[name.split('.')[0]] ?? 'aws-iam' };
 }
 
 export const awsDisplay = Object.freeze({
+  name: 'aws',
   owns: (type) => type.startsWith('aws_'),
   rows: AWS_DISPLAY,
   facets: AWS_INDEX_FACETS,
@@ -113,5 +124,5 @@ export const awsDisplay = Object.freeze({
   }),
   actions: Object.freeze({ ...awsActions, owns: (action) => action === '*' || action.includes(':') }),
   shortType,
-  principalIcon,
+  principal,
 });

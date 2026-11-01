@@ -47,6 +47,11 @@ function edgeKindText(e, view) {
   return LAYERS[e.layer]?.label ?? VIEWS[view].kinds?.[e.kind] ?? e.kind;
 }
 
+/** 線の種類の札。ラベルと同じ呼び方は重ねない */
+function edgeKindTags(edges, view, label) {
+  return [...new Set(edges.map((e) => edgeKindText(e, view)))].filter((text) => text !== label).map((text) => h('span', { class: 'conn-kind' }, text));
+}
+
 /** リスト 1 行: 相手の種類と名前、線の中身。押すと相手の詳細を開く */
 function linkRow({ icon, service, name, lines = [], onClick }) {
   return h('li', {}, h('button', { type: 'button', class: 'conn-row', onClick }, [
@@ -76,7 +81,7 @@ function edgeLines(row, view) {
   return row.labels.map(({ label, edges }) =>
     h('span', { class: 'conn-line' }, [
       h('span', { class: 'what' }, label),
-      [...new Set(edges.map((e) => edgeKindText(e, view)))].map((text) => h('span', { class: 'conn-kind' }, text)),
+      edgeKindTags(edges, view, label),
       edges.every((e) => e.inferred) ? h('span', { class: 'conn-kind inferred' }, '推定') : null,
     ]),
   );
@@ -296,7 +301,7 @@ function edgeDetail(model, state, actions, ids) {
         line.reversed ? '← ' : null,
         line.other ? h('span', { class: 'edge-other' }, nameOf(model, line.other)) : null,
         line.label,
-        [...new Set(line.edges.map((e) => edgeKindText(e, state.view)))].map((text) => h('span', { class: 'conn-kind' }, text)),
+        edgeKindTags(line.edges, state.view, line.label),
         line.edges.every((e) => e.inferred) ? h('span', { class: 'conn-kind inferred' }, '推定') : null,
       ]),
     ),
