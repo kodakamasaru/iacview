@@ -76,10 +76,10 @@ const REGION_PREFIX = 'region:';
 const ACCOUNT_PREFIX = 'account:';
 const DEFAULT_ACCOUNT = 'default';
 
-function accountNode(account, aliases) {
+function accountNode(account, aliases, { accountKind, labels }) {
   const alias = aliases[account];
-  const name = account === DEFAULT_ACCOUNT ? '既定のアカウント' : alias && alias !== account ? `${alias} (${account})` : account;
-  return { id: `${ACCOUNT_PREFIX}${account}`, type: 'account', kind: 'Account', name, category: 'group', summary: '', settings: [], attrs: {}, related: [], address: null };
+  const name = account === DEFAULT_ACCOUNT ? `既定の${labels.account}` : alias && alias !== account ? `${alias} (${account})` : account;
+  return { id: `${ACCOUNT_PREFIX}${account}`, type: 'account', kind: accountKind, name, category: 'group', summary: '', settings: [], attrs: {}, related: [], address: null };
 }
 
 function regionNode(id, region) {
@@ -148,6 +148,7 @@ export function deriveModel(facts, findings = []) {
   const { region, prefix } = facts.meta;
   const nodeResources = facts.resources.filter((r) => r.node);
   const nodeIds = new Set(nodeResources.map((r) => r.id));
+  const cloudFacets = indexFacetsFor(nodeResources.map((r) => r.type));
   // サービスが使うタスク定義は、デプロイの視点と索引にだけ出す
   const shownResources = facts.resources.filter((r) => r.node || (r.managed && r.role === 'delivery'));
   const accountOf = (r) => r?.account ?? DEFAULT_ACCOUNT;
@@ -198,7 +199,7 @@ export function deriveModel(facts, findings = []) {
     .filter(Boolean);
 
   const nodes = (() => {
-    const all = disambiguate([...shownResources.map((r) => resourceNode(r, prefix)), ...(multiAccount ? accounts.map((a) => accountNode(a, facts.meta.accounts ?? {})) : []), ...regionFrames.map((frame) => regionNode(frame.id, frame.name)), ...groupNodes, ...synthetic], f);
+    const all = disambiguate([...shownResources.map((r) => resourceNode(r, prefix)), ...(multiAccount ? accounts.map((a) => accountNode(a, facts.meta.accounts ?? {}, cloudFacets)) : []), ...regionFrames.map((frame) => regionNode(frame.id, frame.name)), ...groupNodes, ...synthetic], f);
     const byId = new Map(all.map((n) => [n.id, n]));
     const nameOf = (id) => {
       const n = byId.get(id);
@@ -229,7 +230,7 @@ export function deriveModel(facts, findings = []) {
   const displayed = [...nodes, ...extraNodes].map(withDisplay);
   const indexNodes = sortedForIndex(displayed.filter((n) => views.index.nodes.includes(n.id)));
   const facetsOf = indexFacets(indexNodes, {
-    ...indexFacetsFor(nodeResources.map((r) => r.type)),
+    ...cloudFacets,
     sections: INDEX_SECTIONS,
     isNetwork: (id) => f.roleOf(id) === 'network',
     parents: network.parents,

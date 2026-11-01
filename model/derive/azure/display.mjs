@@ -26,6 +26,7 @@ export const AZURE_DISPLAY = Object.freeze({ ...PART_DISPLAY, ...SERVICE_DISPLAY
 
 // 索引の絞り込みの呼び方。outside はネットワークの外
 const AZURE_INDEX_FACETS = Object.freeze({
+  accountKind: 'Subscription',
   labels: { place: 'VNet・サブネット', region: 'リージョン', account: 'サブスクリプション', firewall: 'NSG', role: 'マネージド ID' },
   outside: 'VNet外',
 });

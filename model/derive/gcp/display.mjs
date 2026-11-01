@@ -7,6 +7,7 @@ const shortType = (type) => type.replace(/^google_/, '');
 
 // 索引の絞り込みの呼び方。outside はネットワークの外
 const GCP_INDEX_FACETS = Object.freeze({
+  accountKind: 'Project',
   labels: { place: 'VPC・サブネット', region: 'リージョン', account: 'プロジェクト', firewall: 'ファイアウォール', role: 'サービスアカウント' },
   outside: 'VPC外',
 });

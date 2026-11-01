@@ -79,6 +79,7 @@ export const AWS_DISPLAY = Object.freeze({ ...SERVICE_DISPLAY, ...CORE_DISPLAY }
 
 // 索引の絞り込みの呼び方。outside はネットワークの外
 const AWS_INDEX_FACETS = Object.freeze({
+  accountKind: 'Account',
   labels: { place: 'VPC・サブネット', region: 'リージョン', account: 'アカウント', firewall: 'セキュリティグループ', role: 'IAM ロール' },
   outside: 'VPC外',
 });
