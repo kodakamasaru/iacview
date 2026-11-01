@@ -13,10 +13,10 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 | 層 | 固有の知識 | 中立な部分 |
 |---|---|---|
-| 抽出器 | 属性の読み方、種類の定義、権限とネットワークの解決、文字列の解釈（`extract/aws/`） | 正本の形、式をたどる仕組み（`extract/literals.mjs`） |
+| 抽出器 | 属性の読み方、種類の定義、権限とネットワークの解決、文字列の解釈（`extract/aws/`、`extract/gcp/`） | 正本の形、式をたどる仕組み（`extract/literals.mjs`） |
 | 正本 | `type`、`id`（中身を解釈しない識別子） | `role`、`variant`、`exposure`、`values`、関係 |
 | 評価器 | 持たない | ルールのすべて |
-| 表示器 | 種類 → 表示名・アイコン・段の表（`derive/aws/display.mjs`） | 視点、枠、線 |
+| 表示器 | 種類 → 表示名・アイコン・段の表（`derive/aws/display.mjs`、`derive/gcp/display.mjs`） | 視点、枠、線 |
 | viewer | 持たない | `model.json` の `stage`、`icon`、`plumbing`、`role` を描く |
 
 `biome/no-cloud-vocabulary.grit` が、評価器・表示器の共通部分・viewer で `aws_` などを書くと落とす。`<層>/aws/` だけが例外。
@@ -61,23 +61,56 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 `id` は文字列を分解しない。分けて使う情報は抽出器が別の項目で渡す。
 
-## GCP での確認
+## GCP
 
-`model/fixtures/gcp/` に、実際の terraform plan（`main.tf`、google プロバイダ 6 系、ダミーのトークンで取得）と、それを正本の語彙にする試作の変換を置いた。実際の GCP には接続していない。
+`extract/gcp/` と `derive/gcp/` にある。`model/fixtures/gcp/` に実際の terraform plan（`plan.json`、`deep/plan.json`。google プロバイダ 6 系、ダミーのトークンで取得）を置いた。実際の GCP には接続していない。
 
-評価器と表示器の共通部分を変えずに、この正本で 6 件を正しく指摘し、図が描けた（`model/neutrality.test.mjs`）。
+評価器を変えずに、AWS と同じ考え方の 6 件を指摘する（`model/neutrality.test.mjs`）。読み解きの確認は `model/extract/gcp/deep.test.mjs`。
 
-| 正本 | AWS | GCP（plan で確認） | 結果 |
+| 正本 | AWS | GCP | 読み方 |
 |---|---|---|---|
-| `role: network`、`subnet`、`in-vpc`、`in-subnet` | VPC、サブネット | `google_compute_network`、`subnetwork` | そのまま使える |
-| `role: identity`、`runs-as` | IAM ロール | サービスアカウント（`service_account.email`） | そのまま使える |
-| `grant` | ロールに付けたポリシー、管理ポリシー | `*_iam_member`。`member` をリソースへの関係に解決する。`roles/editor` などは `preset:` | そのまま使える |
-| `in-firewall`、`firewall-allow` | SG | ファイアウォールの `target_tags`、`target_service_accounts`。タグの値の一致で実体に解決する | 使える。送信元のタグやサービスアカウントは、仮のグループとして表す |
-| `exposure`、`internet-access` | 経路 + SG + アドレス | `access_config`、`authorized_networks`、`allUsers` | そのまま使える |
-| `route-table`、`route` | サブネットごとの表 | 既定の経路は plan に現れず、`next_hop_gateway` は文字列 | 使わない。無ければ `Subnet` と表示する |
-| `role: internet-gateway` | IGW | リソースが無い | 使わない。線は `Internet` から直接引く |
+| `role: network`、`subnet`、`in-vpc`、`in-subnet` | VPC、サブネット | `google_compute_network`、`subnetwork` | ノードの参照から読む。MIG はテンプレート、ノードプールはクラスタから受け継ぐ（`via`）。URL と名前の文字列も解決する |
+| `role: identity`、`runs-as` | IAM ロール | サービスアカウント | 名前に `service_account` を含む属性の参照とメールアドレス |
+| `grant` | ロールに付けたポリシー、管理ポリシー | `*_iam_member` / `binding` / `policy`、BigQuery の `access` | 下の表 |
+| `in-firewall`、`firewall-allow` | SG | ファイアウォール | `target_tags`、`target_service_accounts` で実体に解決する。どちらも無ければネットワークの全インスタンス。送信のルールと無効のルールは読まない。送信元のタグは仮のグループ（`tag:<ネットワーク>/<タグ>`）、送信元のサービスアカウントはそのアカウントを持つ実体の集まり |
+| `exposure`、`internet-access` | 経路 + SG + アドレス | 下の表 | |
+| `role: entry` | ALB、CloudFront など | 転送ルール、API Gateway、Endpoints、Firebase Hosting | 転送ルールが本体で、プロキシ・URL マップ・バックエンドサービスは部品。たどってバックエンドへの線にする |
+| `uses-image` | ECR | Artifact Registry | `*-docker.pkg.dev/<プロジェクト>/<リポジトリ>/` の文字列 |
+| `route-table`、`route` | サブネットごとの表 | 使わない | 既定の経路は plan に現れず、`next_hop_gateway` は文字列。無ければ `Subnet` と表示する |
+| `role: internet-gateway` | IGW | 使わない | リソースが無い。線は `Internet` から直接引く |
 
-**図で合っていないところ:** GCP の VPC はリージョンをまたぐが、Region の枠の中に描かれる。バケットのマルチリージョンも同じ。
+**権限:**
+
+| 対象 | ロール | `grant.to` | `scope` |
+|---|---|---|---|
+| プロジェクト・フォルダ・組織 | `roles/owner`、`roles/editor` | `preset:<ロール>` | `all` |
+| プロジェクト・フォルダ・組織 | ほかの定義済みロール | `preset:<ロール>` | `unknown` |
+| プロジェクト・フォルダ・組織 | カスタムロール | `any:*` | 対象 `all`、操作 `listed` |
+| 個別のリソース | `roles/owner`、`roles/editor` | リソース | 対象 `listed`、操作 `all` |
+| 個別のリソース | ほかの定義済みロール | リソース | 対象 `listed`、操作 `unknown` |
+| 個別のリソース | カスタムロール | リソース | `listed` |
+| plan の中に見つからない | どれでも | `preset:<ロール>` | `unknown` |
+
+`condition` の付いた権限の範囲は `unknown`。カスタムロールの権限は `storage:objects.get` の形にする。plan の外の主体は `principal:<member>` から出す。
+
+**公開:**
+
+| 実体 | `public` になる条件 | `detail.via` | 読めないとき |
+|---|---|---|---|
+| VM、MIG | `access_config` があり、全開放の許可がファイアウォールにある。優先する拒否に隠れた許可は数えない | `network` | ネットワークが plan の外（既定のネットワークなど）、ファイアウォールポリシーがある、ルールの値が未確定なら `unknown` |
+| Cloud SQL、AlloyDB | 公開 IP があり、承認済みネットワークが全開放 | `policy` | `unknown` |
+| GKE | 制御プレーンの公開エンドポイントがあり、承認済みネットワークが無いか全開放 | `endpoint` | `unknown` |
+| Cloud Run、Cloud Functions | ingress が全開放で、`allUsers` / `allAuthenticatedUsers` に権限がある | `endpoint` | `unknown` |
+| 転送ルール | スキームが外部 | `network` | `unknown` |
+| その他 | `allUsers` / `allAuthenticatedUsers` への IAM。バケットの公開 ACL も同じ。`public_access_prevention` で防いだバケットは除く | `policy`、`acl` | `unknown` |
+| Memorystore、Filestore | 外部アドレスを持たない | | |
+| App Engine | ファイアウォールを読まない | | 常に `unknown` |
+
+**場所:** ゾーンはリージョンに丸める。マルチリージョンは `ASIA` のように大文字のまま 1 つの枠にする。VPC、サービスアカウント、Pub/Sub などのグローバルな種類は `global` の枠に置く。VPC の中のリソースは自分のリージョンの値を持つが、図では VPC の枠に入る。リソースがすべて VPC の枠に入るリージョンは枠にしない。アカウントの枠に相当するのは `project`（リソースの属性 → provider の順に読む）。
+
+**種類:** `model/fixtures/coverage/gcp.txt` の 267 種類は、`extract/gcp/services.mjs` でノード 168、部品、除外 9 のどれかに入る（`coverage.test.mjs`）。実在は `terraform providers schema -json`（google / google-beta の 6.50 と 8.9）で確かめた。除外は、どちらの版にもリソースとして無い種類で、データソースだけのものと種類の呼び名だけのもの。
+
+**アイコン:** `viewer/public/icons/gcp-*.svg` は Google Cloud 公式の配布物（`scripts/copy-gcp-icons.mjs`、`viewer/public/icons/NOTICE.md`）。
 
 ## 抽出器の置き場所
 
@@ -106,10 +139,14 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 既定の読み方の線はラベルが `参照` で、向きは参照元 → 参照先。実行時のリクエストの向きとは限らない。読み方が分かっている配線は `CONNECTIONS` に書く。
 
-`model/fixtures/coverage/` は Terravision の `docs/node-types.md` の種類の一覧。すべての種類がノードか部品のどちらかに入ることをテストで確かめる。
+`model/fixtures/coverage/` は Terravision の `docs/node-types.md` の種類の一覧。すべての種類がノードか部品のどちらかに入ることをテストで確かめる。GCP は、リソースとして存在しない種類を `EXCLUDED` に理由付きで置く。
 
 ## 未対応
 
 - `extract/plan.mjs` の `TYPE_ALIASES` は AWS の種類の別名で、中立な場所に残っている
 - `Public subnet` / `Private subnet` は AWS の経路の事実があるときだけ出る文言として残す
 - 読めないリソースの件数は、図が空のときだけ画面に出る。AWS と混在した plan では CLI の警告だけ
+- GCP のファイアウォールで、優先する拒否に隠れた許可は、`exposure` では数えないが、線としては残る
+- GCP の VPC の枠の中では、サブネットのリージョンを描かない
+- GCP のファイアウォールポリシーは読まない。plan にあれば VM の `exposure` を `unknown` にする
+- GCP の個別の読み方が無い公開経路（Workbench の外部 IP、Dataproc、App Engine のファイアウォールなど）は `exposure` を持たないか `unknown`

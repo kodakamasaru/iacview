@@ -45,9 +45,12 @@ const SETTINGS = Object.freeze({
 
 /** @returns {{ summary: string, settings: Array<{ label: string, value: string, items?: string[], pending?: boolean }> }} */
 export function settingsOf(r) {
-  const settings = (SETTINGS[r.type] ?? []).flatMap(([label, path]) => {
-    const f = fmt(valueAt(r, path));
+  const read = (SETTINGS[r.type] ?? []).map(([label, path]) => ({ label, raw: valueAt(r, path) }));
+  const settings = read.flatMap(({ label, raw }) => {
+    const f = fmt(raw);
     return f ? [{ label, ...f }] : [];
   });
-  return { summary: settings.find((s) => !s.pending)?.value ?? '', settings };
+  // 有効・無効だけでは、何のことか要約にならない
+  const summary = read.find(({ raw }) => ['string', 'number'].includes(typeof raw) && raw !== '');
+  return { summary: summary ? String(summary.raw) : '', settings };
 }

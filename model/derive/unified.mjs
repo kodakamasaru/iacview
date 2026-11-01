@@ -203,8 +203,10 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
   };
   const broad = broadEdges(views.permission, isKept, targetsOf, parents);
   // extraNodes（サービスの枠）は model.nodes に足す。nodes の順番が並び順（ELK に入力順を尊重させる）
+  // リソースがすべて VPC の枠に入るリージョンは、枠にしない（リージョンをまたぐ VPC）
+  const inFrames = new Set(Object.values(parents));
   return {
-    nodes: [...ordered, ...service.extraNodes.map((n) => n.id)],
+    nodes: [...ordered.filter((id) => !isRegion(id) || inFrames.has(id) || ordered.every((other) => isRegion(other))), ...service.extraNodes.map((n) => n.id)],
     parents,
     edges: [...edges, ...broad.filter((e) => !isScope(e.target))],
     collapsed: service.collapsed,

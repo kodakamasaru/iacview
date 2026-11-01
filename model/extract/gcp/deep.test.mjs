@@ -37,6 +37,8 @@ test('グローバルな VPC とマルチリージョンのバケットは、リ
   const { network, unified } = deriveModel(facts).views;
   assert.ok(network.parents['google_compute_network.vpc'].endsWith(':global'));
   assert.ok(unified.parents['google_storage_bucket.legacy'].endsWith(':NAM4'));
+  assert.deepEqual(unified.nodes.filter((id) => id.endsWith(':us-central1')), [], 'VPC の枠に入るリソースだけのリージョン');
+  assert.ok(unified.nodes.some((id) => id.endsWith(':global')));
 });
 
 test('置き場所: URL・名前で書いたネットワークも、参照と同じ', () => {
@@ -127,7 +129,7 @@ test('権限: 基本ロールは preset で all、ほかの定義済みロール
 test('権限: 個別の対象、カスタムロール、binding、policy', () => {
   const to = (target) => relations('grant').filter((r) => r.to === target);
   assert.deepEqual(to('google_storage_bucket.uniform').map((r) => r.from).sort(), ['google_service_account.web', 'principal:user:alice@example.com']);
-  assert.deepEqual(to('google_storage_bucket.assets')[0].detail.actions, ['storage.objects.get', 'storage.objects.list']);
+  assert.deepEqual(to('google_storage_bucket.assets')[0].detail.actions, ['storage:objects.get', 'storage:objects.list']);
   assert.deepEqual(to('google_storage_bucket.assets')[0].detail.scope, { targets: 'listed', actions: 'listed' });
   assert.deepEqual(to('google_secret_manager_secret.policed').map((r) => [r.from, r.detail.actions[0]]), [['google_service_account.worker', 'roles/secretmanager.admin']]);
   assert.deepEqual(to('google_secret_manager_secret.token').map((r) => r.from), ['google_service_account.web'], '名前で書いた対象');

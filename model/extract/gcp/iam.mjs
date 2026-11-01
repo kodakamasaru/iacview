@@ -130,12 +130,15 @@ function customRole(binding, index) {
   return index.get(refs[0]) ?? byId[0];
 }
 
-const permissionService = (permission) => permission.split('.')[0];
+const permissionService = (permission) => permission.split(':')[0];
+
+/** storage.objects.get → storage:objects.get。正本の「サービス:操作」の形にする */
+const actionsOf = (custom) => (custom.values.permissions ?? []).map((p) => p.replace('.', ':'));
 
 /** 階層に付けたロール: 定義済みのロールは中身が plan に無いので、範囲を言えるのは基本ロールだけ */
 function hierarchyGrant({ role, conditional }, custom) {
   if (custom) {
-    const actions = custom.values.permissions ?? [];
+    const actions = actionsOf(custom);
     return { to: 'any:*', detail: { scope: { targets: conditional ? 'unknown' : 'all', actions: actions.length ? 'listed' : 'unknown' }, actions, services: [...new Set(actions.map(permissionService))] } };
   }
   const level = WIDE_ROLES.has(role) && !conditional ? 'all' : 'unknown';
@@ -145,7 +148,7 @@ function hierarchyGrant({ role, conditional }, custom) {
 
 /** 個別の対象に付けたロール */
 function resourceGrant(target, { role, conditional }, custom) {
-  const actions = custom?.values.permissions ?? (role ? [role] : []);
+  const actions = custom ? actionsOf(custom) : role ? [role] : [];
   const level = conditional ? 'unknown' : WIDE_ROLES.has(role) ? 'all' : custom ? 'listed' : 'unknown';
   return { to: target, detail: { scope: { targets: conditional ? 'unknown' : 'listed', actions: level }, actions, services: [...new Set(custom ? actions.map(permissionService) : [])] } };
 }
