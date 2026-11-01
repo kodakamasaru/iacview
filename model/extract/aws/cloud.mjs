@@ -3,7 +3,7 @@ import { allRefsOf, refsOfType, resourcesOfType } from '../plan.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { referenceFlows, tableFlows } from '../links.mjs';
 import { CONNECTIONS } from './services.mjs';
-import { displayName, isGenericNode, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, roleOf } from './catalog.mjs';
+import { displayName, isGenericNode, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, roleOf, STRUCTURAL_TYPES } from './catalog.mjs';
 import { settingsOf } from './settings.mjs';
 import { policyContext } from './policy.mjs';
 import { iamServiceOf } from './arn.mjs';
@@ -14,9 +14,6 @@ import { knownTargets } from './references.mjs';
 import { grantDetail } from './grants.mjs';
 import { exposureOf } from './exposure.mjs';
 import { withAwsLiteralRefs } from './literals.mjs';
-
-// ノードでなくても、置き場所を決めるのに使うので正本に残す種類
-const STRUCTURAL_TYPES = new Set(['aws_vpc', 'aws_subnet', 'aws_internet_gateway', 'aws_security_group']);
 
 // ---------- 置き場所・経路・SG ----------
 

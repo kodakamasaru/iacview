@@ -113,6 +113,9 @@ export const isSupportedType = (type) => type.startsWith('aws_');
 export const isNetworkOnly = (resource) => CATALOG[resource.type]?.networkOnly === true;
 export const isOffPath = (resource) => CATALOG[resource.type]?.offPath === true;
 
+// ノードでなくても、置き場所を決めるのに使うので正本に残す種類
+export const STRUCTURAL_TYPES = new Set(['aws_vpc', 'aws_subnet', 'aws_internet_gateway', 'aws_security_group']);
+
 const NAME_KEYS = ['name', 'bucket', 'function_name', 'identifier', 'family', 'cluster_identifier', 'domain_name', 'cluster_name', 'node_group_name'];
 
 /** モジュールの中のリソースは名前が "this" などになりがちなので、モジュール名を補う */

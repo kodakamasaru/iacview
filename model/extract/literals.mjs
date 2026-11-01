@@ -10,8 +10,9 @@ function resolveTree(expr, value, resolveValue, index) {
   if (expr == null || typeof expr !== 'object') return expr;
   const isLeaf = 'constant_value' in expr || 'references' in expr;
   if (!isLeaf) return Object.fromEntries(Object.entries(expr).map(([k, v]) => [k, resolveTree(v, value?.[k], resolveValue, index)]));
-  if (typeof value !== 'string' || refsOf(expr, index).length) return expr;
-  const resolved = resolveValue(value);
+  if (refsOf(expr, index).length) return expr;
+  // [var.x] のように、リストの式でも値の方が要素ごとに読める
+  const resolved = [...new Set([value].flat().filter((v) => typeof v === 'string').flatMap(resolveValue))];
   return resolved.length ? { ...expr, resolved } : expr;
 }
 
