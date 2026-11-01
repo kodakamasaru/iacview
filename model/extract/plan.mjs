@@ -160,15 +160,31 @@ function createResolver(scopes, blockKeys, locals, moduleMapArgs = {}) {
  * 式の木をたどり、references がある所に resolved（解決済みのブロックのアドレス）を付ける。
  * for_each で作るリソースの each.value / each.key は、for_each に渡した式の参照を引き継ぐ
  * （モジュールの SG ルールなどは for_each = var.rules と each.value.xxx で書かれていることが多い）。
+ * expand は、参照をキーで絞った形に置き換える（localEntryRefs）。
  */
-function annotate(expr, scope, resolve, eachBlocks = []) {
-  if (Array.isArray(expr)) return expr.map((e) => annotate(e, scope, resolve, eachBlocks));
+function annotate(expr, scope, resolve, eachBlocks = [], expand = (refs) => refs) {
+  if (Array.isArray(expr)) return expr.map((e) => annotate(e, scope, resolve, eachBlocks, expand));
   if (expr == null || typeof expr !== 'object') return expr;
-  const entries = Object.entries(expr).map(([k, v]) => [k, k === 'references' || k === 'constant_value' ? v : annotate(v, scope, resolve, eachBlocks)]);
+  const entries = Object.entries(expr).map(([k, v]) => [k, k === 'references' || k === 'constant_value' ? v : annotate(v, scope, resolve, eachBlocks, expand)]);
   if (!Array.isArray(expr.references)) return Object.fromEntries(entries);
   const usesEach = expr.references.some((r) => r.startsWith('each.'));
-  const own = resolve(expr.references, scope);
-  return { ...Object.fromEntries(entries), resolvedBlocks: usesEach ? [...new Set([...own, ...eachBlocks])] : own };
+  const resolvedRefs = expand(expr.references);
+  const own = resolve(resolvedRefs, scope);
+  return { ...Object.fromEntries(entries), resolvedBlocks: usesEach ? [...new Set([...own, ...eachBlocks])] : own, resolvedRefs };
+}
+
+/**
+ * local.m[each.key] / local.m["a"] を、map のそのキーのエントリに書かれた参照に置き換える。
+ * エントリが読めない local は、map 全体の参照のまま
+ */
+function localEntryRefs(lookups = {}, maps = {}, key = null) {
+  return (refs) =>
+    refs.flatMap((ref) => {
+      const name = stripIndex(ref).split('.')[1];
+      if (!ref.startsWith('local.') || !Object.hasOwn(lookups, name)) return [ref];
+      const entries = lookups[name].map((k) => maps[name]?.[k === 'each.key' ? key : k]);
+      return entries.every(Boolean) ? entries.flat() : [ref];
+    });
 }
 
 /** for_each の式から、たどり着く var の名前（local を経由していれば locals の中も見る） */
@@ -217,11 +233,11 @@ function eachValuesFor(cfg, scope, key, locals, localMapLiterals, moduleMapLiter
 /**
  * @param {object} plan terraform show -json の出力
  * @param {{ locals?: Record<string, Record<string, string[]>>, dynamics?: Record<string, object>, moduleMapArgs?: object, localMaps?: object,
- *   localMapLiterals?: object, moduleMapLiterals?: object, indexTemplates?: object, indirectIndexes?: object, inlineForEach?: object, dynamicGuards?: object }} [options]
- *   scanStack() で読んだ locals、dynamic ブロックの参照、map のキーごとの参照と文字列、添字のテンプレート、インラインの for_each、dynamic の展開条件
+ *   localMapLiterals?: object, moduleMapLiterals?: object, indexTemplates?: object, indirectIndexes?: object, localLookups?: object, inlineForEach?: object, dynamicGuards?: object }} [options]
+ *   scanStack() で読んだ locals、dynamic ブロックの参照、map のキーごとの参照と文字列、添字のテンプレート、キーで引く local、インラインの for_each、dynamic の展開条件
  * @returns {Map<string, Resource>}
  */
-export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}, localMaps = {}, localMapLiterals = {}, moduleMapLiterals = {}, indexTemplates = {}, indirectIndexes = {}, inlineForEach = {}, dynamicGuards = {} } = {}) {
+export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}, localMaps = {}, localMapLiterals = {}, moduleMapLiterals = {}, indexTemplates = {}, indirectIndexes = {}, localLookups = {}, inlineForEach = {}, dynamicGuards = {} } = {}) {
   const rootConfig = plan?.configuration?.root_module;
   if (!rootConfig || typeof rootConfig !== 'object') {
     throw new Error('configuration.root_module なし（terraform show -json の出力が必要）');
@@ -279,7 +295,8 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
     };
     // 値の照合は属性ごと（SG のルールの security_group_id と referenced_security_group_id は別のインスタンスを指す）
     const ownValues = instances.get(address)?.values ?? {};
-    const annotated = Object.entries(annotate(expressions, scope, resolve, eachBlocks)).map(([attr, expr]) => [
+    const expand = localEntryRefs(localLookups[blockKey], localMaps[scope.path], key);
+    const annotated = Object.entries(annotate(expressions, scope, resolve, eachBlocks, expand)).map(([attr, expr]) => [
       attr,
       withInstances(expr, toInstances, { ...each, ownText: JSON.stringify(ownValues[attr] ?? null) }),
     ]);
@@ -443,9 +460,9 @@ function narrowInstances(addresses, refs, each) {
 function withInstances(expr, toInstances, each) {
   if (Array.isArray(expr)) return expr.map((e) => withInstances(e, toInstances, each));
   if (expr == null || typeof expr !== 'object') return expr;
-  const { resolvedBlocks, ...rest } = expr;
+  const { resolvedBlocks, resolvedRefs, ...rest } = expr;
   const mapped = Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, k === 'references' || k === 'constant_value' ? v : withInstances(v, toInstances, each)]));
-  return resolvedBlocks ? { ...mapped, resolved: narrowInstances(toInstances(resolvedBlocks), expr.references ?? [], each) } : mapped;
+  return resolvedBlocks ? { ...mapped, resolved: narrowInstances(toInstances(resolvedBlocks), resolvedRefs, each) } : mapped;
 }
 
 /** "a.0.b" のようなパスで expressions を辿る（ネストしたブロックは配列になっている） */

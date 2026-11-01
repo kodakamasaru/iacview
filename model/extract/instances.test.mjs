@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { allRefsOf, indexPlan, refsOf, sensitiveStrings } from './plan.mjs';
 import { explicitFlows } from './wiring.mjs';
 import { withKeyNameBasis } from './facts.mjs';
-import { parseDynamicGuards, parseIndexTemplates, parseIndirectIndexes, parseInlineForEach, parseLocalMapLiterals, parseModuleMapLiterals } from './source.mjs';
+import { parseDynamicGuards, parseIndexTemplates, parseIndirectIndexes, parseInlineForEach, parseLocalLookups, parseLocalMapLiterals, parseLocalMaps, parseModuleMapLiterals } from './source.mjs';
 
 const refs = (...r) => ({ references: r });
 const cfg = (address, type, expressions = {}, extra = {}) => ({ address, type, name: address.split('.').at(-1), mode: 'managed', expressions, ...extra });
@@ -413,4 +413,47 @@ test('キー名で絞った参照から作った関係は、正本で inferred �
   assert.equal(named.basis, 'inferred');
   assert.equal(named.rule, 'key-name-in-address');
   assert.equal(other.basis, 'declared');
+});
+
+const lookupPlan = (keys) => ({
+  configuration: {
+    root_module: {
+      resources: [
+        cfg('aws_s3_bucket.b', 'aws_s3_bucket'),
+        cfg('aws_sqs_queue.q', 'aws_sqs_queue'),
+        cfg('aws_lambda_function.fn', 'aws_lambda_function', { environment: [{ variables: refs('local.env', 'each.key') }] }),
+      ],
+    },
+  },
+  planned_values: {
+    root_module: {
+      resources: [
+        instance('aws_s3_bucket', 'b', 'x'),
+        instance('aws_s3_bucket', 'b', 'y'),
+        { address: 'aws_sqs_queue.q', type: 'aws_sqs_queue', name: 'q', mode: 'managed', values: {} },
+        ...keys.map((k) => instance('aws_lambda_function', 'fn', k)),
+      ],
+    },
+  },
+});
+const ENV_LOCAL = 'locals {\n  env = {\n    a = { BUCKET = aws_s3_bucket.b["x"].id }\n    b = { QUEUE = aws_sqs_queue.q.id }\n  }\n}\n';
+const envTargets = (key, code) => {
+  const index = indexPlan(lookupPlan(['a', 'b']), { locals: { '': { env: ['aws_s3_bucket.b', 'aws_sqs_queue.q'] } }, localMaps: { '': parseLocalMaps(ENV_LOCAL) }, localLookups: parseLocalLookups(code) });
+  return allRefsOf(index.get(FN(key)).expressions.environment, index);
+};
+
+test('local.m[each.key] は、自分のキーのエントリの参照だけを指す。書かれた添字のインスタンスに絞る', () => {
+  const code = 'resource "aws_lambda_function" "fn" {\n  environment {\n    variables = local.env[each.key]\n  }\n}\n';
+  assert.deepEqual(envTargets('a', code), ['aws_s3_bucket.b["x"]']);
+  assert.deepEqual(envTargets('b', code), ['aws_sqs_queue.q']);
+});
+
+test('local.m["k"] は、書かれたキーのエントリの参照だけを指す', () => {
+  const code = 'resource "aws_lambda_function" "fn" {\n  environment {\n    variables = local.env["b"]\n  }\n}\n';
+  assert.deepEqual(envTargets('a', code), ['aws_sqs_queue.q']);
+});
+
+test('map 全体も参照しているブロックは、キーで絞らない', () => {
+  const code = 'resource "aws_lambda_function" "fn" {\n  environment {\n    variables = merge(local.env[each.key], { ALL = jsonencode(local.env) })\n  }\n}\n';
+  assert.deepEqual(envTargets('b', code).sort(), ['aws_s3_bucket.b["x"]', 'aws_s3_bucket.b["y"]', 'aws_sqs_queue.q']);
 });
