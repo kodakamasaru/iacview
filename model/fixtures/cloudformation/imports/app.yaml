@@ -1,0 +1,16 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Resources:
+  Fn:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: import-fn
+      Handler: i.h
+      Runtime: python3.12
+      Role: arn:aws:iam::123456789012:role/outside
+      Code:
+        S3Bucket: x
+        S3Key: y
+      VpcConfig:
+        SubnetIds:
+          - !ImportValue network-subnet
+        SecurityGroupIds: []

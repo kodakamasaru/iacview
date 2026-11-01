@@ -64,14 +64,14 @@ const MAX_LABEL_ACTIONS = 3;
 
 /**
  * 図の線に出すラベル。action が多いと図からはみ出すので、先頭の数件と残りの件数にする（全部は詳細パネルに出す）
- * 例: ["ecs:RunTask", "ecs:DescribeTasks", ...12件] -> "ecs:RunTask/DescribeTasks/StopTask ほか 9 件"
+ * 例: ["svc:Run", "svc:Describe", ...12件] -> "svc:Run/Describe/Stop ほか 9 件"
  */
 export function actionLabel(actions) {
   if (actions.length <= MAX_LABEL_ACTIONS) return compactActions(actions);
   return `${compactActions(actions.slice(0, MAX_LABEL_ACTIONS))} ほか ${actions.length - MAX_LABEL_ACTIONS} 件`;
 }
 
-/** ["dynamodb:PutItem", "dynamodb:UpdateItem"] -> "dynamodb:PutItem/UpdateItem" */
+/** ["svc:Put", "svc:Update"] -> "svc:Put/Update" */
 export function compactActions(actions) {
   const byService = actions.reduce((acc, a) => {
     // 「サービス:操作」の形でない権限の名前（ロール名など）は、そのまま出す

@@ -1,0 +1,163 @@
+// 抽出（IAM）: 「誰がどのロールを使い」「ロールに何が許可され」「誰から呼ばれてよいか」を事実として読む。
+//   - リソース → ロール     : Lambda の role、ECS タスク定義の task_role_arn など（ロールを使う側）
+//   - ロール → リソース     : ロールに付いたポリシー（インライン、アタッチ、inline_policy、AWS 管理ポリシー）
+//   - リソースベースポリシー : Lambda の実行許可、SQS / SNS / S3 のポリシー（誰から呼ばれてよいか）
+import { refsOf, refsOfType, resourcesOfType, valueAt, UNKNOWN } from '../plan.mjs';
+import { withManagedTwins } from './twins.mjs';
+import { isNodeResource } from './catalog.mjs';
+import { statementsOf, inlinePoliciesOf, managedPolicyName, policyContext } from './policy.mjs';
+import { resourcesForArn } from './arn.mjs';
+
+// ロールを使う側の属性。キーは属性名、値は詳細パネルでの呼び方
+export const ROLE_ATTRIBUTES = Object.freeze({
+  role: '実行ロール',
+  role_arn: 'サービスロール',
+  service_role: 'サービスロール',
+  iam_role_arn: 'サービスロール',
+  execution_role_arn: '実行ロール',
+  node_role_arn: 'ノードロール',
+  iam_roles: '関連付けたロール',
+  compute_role_arn: '実行ロール',
+  iam_service_role_arn: 'サービスロール',
+  instance_role_arn: 'インスタンスロール',
+  service_role_arn: 'サービスロール',
+  execution_role: '実行ロール',
+  agent_resource_role_arn: 'サービスロール',
+  pod_execution_role_arn: '実行ロール',
+  memory_execution_role_arn: '実行ロール',
+  data_access_role_arn: 'サービスロール',
+  service_execution_role: '実行ロール',
+  service_execution_role_arn: '実行ロール',
+  pipeline_role_arn: 'サービスロール',
+});
+
+
+/** @returns {Array<{ compute: string, role: string, as: string, evidence: string }>} */
+export function roleBindings(index) {
+  const direct = [...index.values()].filter(isNodeResource).flatMap((r) =>
+    Object.entries(ROLE_ATTRIBUTES).flatMap(([attr, as]) =>
+      refsOfType(r.expressions[attr], index, 'aws_iam_role').map((role) => ({ compute: r.address, role, as, evidence: r.address })),
+    ),
+  );
+  const ecs = resourcesOfType(index, 'aws_ecs_service').flatMap((svc) =>
+    withManagedTwins(refsOfType(svc.expressions.task_definition, index, 'aws_ecs_task_definition'), index).flatMap((td) => {
+      const def = index.get(td).expressions;
+      return [
+        ...refsOfType(def.task_role_arn, index, 'aws_iam_role').map((role) => ({ compute: svc.address, role, as: 'タスクロール', evidence: td })),
+        ...refsOfType(def.execution_role_arn, index, 'aws_iam_role').map((role) => ({ compute: svc.address, role, as: 'タスク実行ロール', evidence: td })),
+      ];
+    }),
+  );
+  const viaProfile = (inst, expr) =>
+    refsOfType(expr, index, 'aws_iam_instance_profile').flatMap((ip) =>
+      refsOfType(index.get(ip).expressions.role, index, 'aws_iam_role').map((role) => ({ compute: inst.address, role, as: 'インスタンスプロファイル', evidence: ip })),
+    );
+  const ec2 = resourcesOfType(index, 'aws_instance').flatMap((inst) => viaProfile(inst, inst.expressions.iam_instance_profile));
+  const emr = resourcesOfType(index, 'aws_emr_cluster').flatMap((c) => viaProfile(c, c.expressions.ec2_attributes?.[0]?.instance_profile));
+  // Scheduler はターゲットごとにロールを持つ（target.role_arn）
+  const scheduler = resourcesOfType(index, 'aws_scheduler_schedule').flatMap((s) =>
+    refsOfType(s.expressions.target?.[0]?.role_arn, index, 'aws_iam_role').map((role) => ({ compute: s.address, role, as: 'サービスロール', evidence: s.address })),
+  );
+  const appRunner = resourcesOfType(index, 'aws_apprunner_service').flatMap((s) =>
+    refsOfType(s.expressions.instance_configuration?.[0]?.instance_role_arn, index, 'aws_iam_role').map((role) => ({ compute: s.address, role, as: ROLE_ATTRIBUTES.instance_role_arn, evidence: s.address })),
+  );
+  // Redshift Serverless のロールは namespace に付く（図のノードは workgroup）
+  const redshiftServerless = resourcesOfType(index, 'aws_redshiftserverless_workgroup').flatMap((w) =>
+    refsOfType(w.expressions.namespace_name, index, 'aws_redshiftserverless_namespace').flatMap((ns) =>
+      refsOfType(index.get(ns).expressions.iam_roles, index, 'aws_iam_role').map((role) => ({ compute: w.address, role, as: ROLE_ATTRIBUTES.iam_roles, evidence: ns })),
+    ),
+  );
+  return [...direct, ...ecs, ...ec2, ...emr, ...scheduler, ...appRunner, ...redshiftServerless];
+}
+
+/** ロールに付いているポリシーを、出どころ（根拠）付きで集める */
+function policiesOfRole(role, index, ctx) {
+  const attachedTo = (type, attr) => resourcesOfType(index, type).filter((x) => refsOfType(x.expressions[attr], index, 'aws_iam_role').includes(role.address));
+  const inline = attachedTo('aws_iam_role_policy', 'role').map((rp) => ({ statements: statementsOf(rp, 'policy', ctx), evidence: { text: 'インラインポリシー', address: rp.address } }));
+  const attached = [...attachedTo('aws_iam_role_policy_attachment', 'role'), ...attachedTo('aws_iam_policy_attachment', 'roles')].flatMap((att) => {
+    const custom = refsOfType(att.expressions.policy_arn, index, 'aws_iam_policy').map((p) => ({
+      statements: statementsOf(index.get(p), 'policy', ctx),
+      evidence: { text: 'アタッチしたポリシー', address: p },
+    }));
+    const managedByData = refsOfType(att.expressions.policy_arn, index, 'aws_iam_policy').length ? [] : refsOf(att.expressions.policy_arn, index).map((d) => index.get(d)).filter((d) => d.mode === 'data');
+    const managedArn = valueAt(att, 'policy_arn');
+    const managedNames = [
+      ...managedByData.map((d) => d.values.name ?? managedPolicyName(d.values.arn)),
+      ...(managedArn !== UNKNOWN ? [managedPolicyName(managedArn)] : []),
+    ].filter(Boolean);
+    return [...custom, ...managedNames.map((name) => ({ managed: name, evidence: { text: 'AWS 管理ポリシー', address: att.address } }))];
+  });
+  const roleInline = { statements: inlinePoliciesOf(role, ctx), evidence: { text: 'ロールの inline_policy', address: role.address } };
+  const roleManaged = (role.values.managed_policy_arns ?? []).map(managedPolicyName).filter(Boolean).map((name) => ({ managed: name, evidence: { text: 'managed_policy_arns', address: role.address } }));
+  return [...inline, ...attached, roleInline, ...roleManaged];
+}
+
+/**
+ * ロールに付いている権限を「ロール → 対象」の単位に並べる
+ * @returns {Array<{ role: string, target: string, actions: string[], evidence: object[], estimated?: boolean }>}
+ */
+export function rolePermissions(index, ctx = policyContext(index)) {
+  return resourcesOfType(index, 'aws_iam_role').flatMap((role) =>
+    policiesOfRole(role, index, ctx).flatMap((p) => {
+      if (p.managed) return [{ role: role.address, target: `preset:${p.managed}`, actions: [], managed: p.managed, evidence: [p.evidence] }];
+      return p.statements.flatMap((st) => {
+        const evidence = [p.evidence, ...(st.source !== p.evidence.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])];
+        // 対象が読めない文も、許可があったことは残す（対象は any:*、範囲は unknown）
+        const targetsUnread = st.targetsUnread === true && !st.wildcard;
+        const targets = [...st.resources, ...(st.wildcard || targetsUnread ? ['any:*'] : [])];
+        return targets.map((target) => ({ role: role.address, target, actions: st.actions, patterned: st.patterned, targetsUnread: targetsUnread && target === 'any:*', evidence, estimated: st.estimated && !st.certain?.includes(target) }));
+      });
+    }),
+  );
+}
+
+/**
+ * リソースベースポリシー: 誰（caller）が、どのリソース（owner）を呼んでよいか
+ * @returns {Array<{ owner: string, callers: string[], actions: string[], principals: string[], evidence: object[], estimated?: boolean }>}
+ */
+export function resourcePolicies(index, ctx = policyContext(index)) {
+  const lambdaPermissions = resourcesOfType(index, 'aws_lambda_permission').flatMap((perm) => {
+    const owner = refsOfType(perm.expressions.function_name, index, 'aws_lambda_function')[0];
+    if (!owner) return [];
+    const sourceArn = valueAt(perm, 'source_arn');
+    const callers = [
+      ...refsOf(perm.expressions.source_arn, index).filter((a) => isNodeResource(index.get(a))),
+      ...(typeof sourceArn === 'string' ? resourcesForArn(sourceArn, ctx.candidates) : []),
+    ];
+    // リソースの属性を指す値は、未確定でも誰でも（*）にはならない
+    const unread = valueAt(perm, 'principal') === UNKNOWN && !refsOf(perm.expressions.principal, index).length;
+    return [{ owner, callers: [...new Set(callers)], actions: [perm.values.action ?? 'lambda:InvokeFunction'], principals: [perm.values.principal].filter(Boolean), unread, evidence: [{ text: 'Lambda の実行許可', address: perm.address }] }];
+  });
+  const policyResources = [
+    ['aws_sqs_queue_policy', 'queue_url', 'aws_sqs_queue'],
+    ['aws_sns_topic_policy', 'arn', 'aws_sns_topic'],
+    ['aws_s3_bucket_policy', 'bucket', 'aws_s3_bucket'],
+  ].flatMap(([type, ownerAttr, ownerType]) =>
+    resourcesOfType(index, type).flatMap((p) => {
+      const owner = refsOfType(p.expressions[ownerAttr], index, ownerType)[0];
+      if (!owner) return [];
+      return statementsOf(p, 'policy', ctx).map((st) => {
+        // 値が確定しない JSON の場合は、ポリシーが参照している自分以外のリソースを呼び出し元とみなす（推定）
+        const assumed = st.estimated && !st.sourceArns.length ? st.resources.filter((a) => a !== owner) : [];
+        return {
+          owner,
+          callers: st.sourceArns.length ? st.sourceArns : assumed,
+          estimated: assumed.length > 0,
+          actions: st.actions,
+          principals: st.principals,
+          unread: st.unread === true,
+          fromSource: st.estimated === true,
+          evidence: [{ text: 'リソースベースポリシー', address: p.address }, ...(st.source !== p.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])],
+        };
+      });
+    }),
+  );
+  return [...lambdaPermissions, ...policyResources];
+}
+
+/** ロールごとの Resource: "*" に対する操作（図では線にせず、ロールの警告として出す） */
+
+/** ロールを信頼している（AssumeRole できる）サービス */
+export function trustedBy(role, index, ctx = policyContext(index)) {
+  return [...new Set(statementsOf(role, 'assume_role_policy', ctx).flatMap((st) => st.principals))];
+}

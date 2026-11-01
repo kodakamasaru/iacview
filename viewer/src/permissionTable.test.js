@@ -8,7 +8,7 @@ const model = {
   views: {
     permission: {
       nodes: ['fn', 'r', 't', 'u', 'x', 'all:db'],
-      edges: [{ id: 'a', kind: 'assume', source: 'fn', target: 'r' }, { id: 'g', kind: 'allow', source: 'r', target: 't' }, { id: 'h', kind: 'allow', source: 'r', target: 'u' }, { id: 'w', kind: 'allow-broad', source: 'x', target: 'all:db' }, { id: 'b', kind: 'managed', source: 'r', target: 'preset:B' }],
+      edges: [{ id: 'a', kind: 'runs-as', source: 'fn', target: 'r' }, { id: 'g', kind: 'allow', source: 'r', target: 't' }, { id: 'h', kind: 'allow', source: 'r', target: 'u' }, { id: 'w', kind: 'allow-broad', source: 'x', target: 'all:db' }, { id: 'b', kind: 'managed', source: 'r', target: 'preset:B' }],
       table: {
         rows: [row('g', 'r', 't', ['読み取り']), row('h', 'r', 'u', ['読み取り']), row('w', 'x', 'all:db', ['書き込み'], 'other', { targetKind: '全リソース' }), row('b', 'r', 'preset:B', ['ログ出力'], 'fn', { serviceOperation: true, targetKind: '管理ポリシー' })],
         scopes: { t: ['all:db'] },
@@ -54,7 +54,7 @@ test('使うものが読めないロールの空欄は、リソースの一覧�
 
 test('リソースで選ぶと、同じロールを使う別のリソースは出さない', () => {
   const shared = structuredClone(model);
-  shared.views.permission.edges.push({ id: 'c', kind: 'assume', source: 'sibling', target: 'r' });
+  shared.views.permission.edges.push({ id: 'c', kind: 'runs-as', source: 'sibling', target: 'r' });
   const rows = rowsOf(shared, 'source', 'fn');
   assert.ok(!permissionRange(shared, rows, 'source', 'fn').nodes.includes('sibling'));
   assert.ok(permissionRange(shared, rowsOf(shared, 'role', 'r'), 'role', 'r').nodes.includes('sibling'));

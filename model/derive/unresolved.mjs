@@ -1,27 +1,27 @@
-// 参照しているが、依存の線にならなかった相手（Terraform で参照しているのに、その相手への個別の許可が見つからない）。
+// 参照しているが、依存の線にならなかった相手（IaC で参照しているのに、その相手への個別の許可が見つからない）。
 // 図に線として足すと増えすぎるので、参照元のノードの詳細に理由付きで残す。
-// 理由は正本の事実から決める（全リソース許可・範囲の分からない AWS 管理ポリシー・SG 許可なし・許可なし など）。
-import { broadGrants, unknownPresets } from './aws/grants.mjs';
+// 理由は正本の事実から決める（全リソース許可・範囲の分からない定義済みの権限・ファイアウォール許可なし・許可なし など）。
+import { broadGrants, unknownPresets } from './grants.mjs';
 
 export const UNRESOLVED_TEXT = Object.freeze({
   network: '通信許可なし',
   broad: '全リソース許可',
-  managed: '管理ポリシー',
+  preset: '定義済みの権限',
   'no-role': 'ロールなし',
   none: '許可なし',
 });
 
 function reasonOf(f, compute, target, grantsOf) {
-  // 権限ではなく、ネットワークで届くかどうかで使える相手（SG の許可が無ければ届かない）
+  // 権限ではなく、ネットワークで届くかどうかで使える相手（ファイアウォールの許可が無ければ届かない）
   if (f.resource(target)?.networkOnly) return { reason: 'network' };
   const roles = f.out('runs-as', compute).map((r) => r.to);
   if (roles.length === 0) return { reason: 'no-role' };
   const service = f.resource(target)?.service;
   const grant = roles.flatMap(grantsOf).find((g) => g.service === '*' || g.service === service);
   if (grant) return { reason: 'broad', detail: grant.label };
-  // 範囲の分からない管理ポリシーは、何を許可しているか言えないので、ポリシー名だけを事実として出す
-  const managed = roles.flatMap((role) => unknownPresets(f, role));
-  if (managed.length) return { reason: 'managed', detail: managed.join(', ') };
+  // 範囲の分からない定義済みの権限は、何を許可しているか言えないので、ポリシー名だけを事実として出す
+  const presets = roles.flatMap((role) => unknownPresets(f, role));
+  if (presets.length) return { reason: 'preset', detail: presets.join(', ') };
   return { reason: 'none' };
 }
 

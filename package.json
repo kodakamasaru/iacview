@@ -15,13 +15,14 @@
     "check": "npm run lint && npm test && npm run build",
     "test": "node --test 'model/**/*.test.mjs' 'viewer/src/*.test.js' 'scripts/*.test.mjs'",
     "record": "node scripts/record-demo.mjs",
-    "icons": "node scripts/copy-icons.mjs",
+    "icons": "node scripts/icons/aws.mjs",
     "samples": "node scripts/samples.mjs"
   },
   "dependencies": {
     "cytoscape": "^3.34.4",
     "cytoscape-elk": "^2.3.0",
-    "elkjs": "^0.12.0"
+    "elkjs": "^0.12.0",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",

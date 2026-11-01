@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { moduleCalls, scanStack } from './source.mjs';
+import { moduleCalls, scanStack } from './terraform/source.mjs';
 
 /** ファイルの木を一時ディレクトリに作って、fn に渡す */
 function withStack(files, fn) {

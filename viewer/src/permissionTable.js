@@ -65,7 +65,7 @@ export function tableLines(rows, axis, key) {
 export function permissionRange(model, rows, axis, key) {
   const shown = new Set(rows.map((r) => r.id));
   const roles = new Set(rows.flatMap((r) => r.role ?? []));
-  const uses = (e) => e.kind === 'assume' && roles.has(e.target) && (axis !== 'source' || e.source === key);
+  const uses = (e) => e.kind === 'runs-as' && roles.has(e.target) && (axis !== 'source' || e.source === key);
   const edges = model.views.permission.edges.filter((e) => shown.has(e.id) || uses(e));
   return { nodes: [...new Set(edges.flatMap((e) => [e.source, e.target]))], edges: edges.map((e) => e.id) };
 }

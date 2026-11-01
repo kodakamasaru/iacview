@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { extractFacts } from '../facts.mjs';
 import { indexPlan, refsOf } from '../plan.mjs';
 import { withAwsLiteralRefs } from './literals.mjs';
-import { scanStack } from '../source.mjs';
+import { scanStack } from '../terraform/source.mjs';
 
 const resource = (address, expressions = {}, values = {}) => {
   const [type, name] = address.split('.');
@@ -79,4 +79,29 @@ test('同じ接続を参照で書いても文字列で書いても、同じ関�
   const written = relationsOf('ref');
   assert.equal(written.length, 12);
   assert.deepEqual(relationsOf('literal'), written);
+});
+
+test('適用済みの ID の文字列は、ノードでない置き場所の種類でも、どの属性でも解決する', () => {
+  const subnet = resource('aws_subnet.a', {}, { id: 'subnet-0123456789abcdef0' });
+  const index = indexOf(subnet, resource('aws_instance.i', { subnet_id: constant('subnet-0123456789abcdef0') }, { subnet_id: 'subnet-0123456789abcdef0' }));
+  assert.deepEqual(refsOf(index.get('aws_instance.i').expressions.subnet_id, index), ['aws_subnet.a']);
+});
+
+test('リストの値は、要素ごとに解決する', () => {
+  const groups = ['sg-0123456789abcdef0', 'sg-0123456789abcdef1'];
+  const [a, b] = groups.map((id, i) => resource(`aws_security_group.g${i}`, {}, { id }));
+  const index = indexOf(a, b, resource('aws_instance.i', { vpc_security_group_ids: { references: ['var.groups'] } }, { vpc_security_group_ids: groups }));
+  assert.deepEqual(refsOf(index.get('aws_instance.i').expressions.vpc_security_group_ids, index).sort(), ['aws_security_group.g0', 'aws_security_group.g1']);
+});
+
+test('ID の形をした名前は、ID で見つからなければ名前で解決する', () => {
+  const bucket = resource('aws_s3_bucket.b', {}, { bucket: 'data-0123456789' });
+  const index = indexOf(bucket, resource('aws_s3_bucket_policy.p', { bucket: constant('data-0123456789') }, { bucket: 'data-0123456789' }));
+  assert.deepEqual(refsOf(index.get('aws_s3_bucket_policy.p').expressions.bucket, index), ['aws_s3_bucket.b']);
+});
+
+test('ARN が値として一致すれば、名前の読み方を持たない種類でも解決する', () => {
+  const arn = 'arn:aws:elasticloadbalancing:ap-northeast-1:123456789012:loadbalancer/app/web/0123456789abcdef';
+  const index = indexOf(resource('aws_lb.l', {}, { arn }), resource('aws_lb_listener.h', { load_balancer_arn: constant(arn) }, { load_balancer_arn: arn }));
+  assert.deepEqual(refsOf(index.get('aws_lb_listener.h').expressions.load_balancer_arn, index), ['aws_lb.l']);
 });

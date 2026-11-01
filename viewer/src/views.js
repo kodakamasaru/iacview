@@ -4,7 +4,7 @@
 const TOP_DOWN = { direction: 'DOWN', layerGap: 56, nodeGap: 48, elk: { 'elk.hierarchyHandling': 'INHERIT', 'elk.separateConnectedComponents': true, 'elk.layered.considerModelOrder.components': 'MODEL_ORDER', 'elk.spacing.componentComponent': 96, 'elk.aspectRatio': 1.6 } };
 
 export const VIEWS = Object.freeze({
-  // 図ではなく一覧（main.js の renderList）
+  // 図ではなく一覧（main.js の renderIndex）
   index: {
     key: '1',
     layout: { kind: 'list' },
@@ -32,11 +32,17 @@ export const VIEWS = Object.freeze({
     key: '5',
     layout: TOP_DOWN,
     ja: '権限',
-    kinds: { assume: '権限の利用', allow: '許可', 'resource-policy': 'リソース側の許可', 'allow-broad': '全リソース許可' },
+    kinds: { 'runs-as': '権限の利用', allow: '許可', 'resource-policy': 'リソース側の許可', 'allow-broad': '全リソース許可' },
   },
 });
 
 export const VIEW_NAMES = Object.keys(VIEWS);
+
+// 権限の視点の見せ方。全体は 1 つの塊で図では読めないので、既定は表。図は選んだ項目の周りを描く
+export const PERMISSION_MODES = Object.freeze([
+  { key: 'table', label: '表' },
+  { key: 'graph', label: '図' },
+]);
 
 // 権限の見方の軸と、表の列
 export const PERMISSION_AXES = Object.freeze([
@@ -45,12 +51,6 @@ export const PERMISSION_AXES = Object.freeze([
   { key: 'target', label: '許可先' },
 ]);
 export const PERMISSION_COLUMNS = Object.freeze([...PERMISSION_AXES, { key: 'operation', label: '許可内容' }]);
-
-// 権限の視点の見せ方。全体は 1 つの塊で図では読めないので、絞り込みが主で、既定は表。図は絞り込んだ結果を描く
-export const PERMISSION_MODES = Object.freeze([
-  { key: 'table', label: '表' },
-  { key: 'graph', label: '図' },
-]);
 
 // 統合ビューの線のレイヤー。色は各視点の色（--view-*）を使う
 export const LAYERS = Object.freeze({

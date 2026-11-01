@@ -13,13 +13,15 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 | 層 | 固有の知識 | 中立な部分 |
 |---|---|---|
-| 抽出器 | 属性の読み方、種類の定義、権限とネットワークの解決、文字列の解釈（`extract/aws/`） | 正本の形、式をたどる仕組み（`extract/literals.mjs`） |
+| 抽出器 | 属性の読み方、種類の定義、権限とネットワークの解決、文字列の解釈（`extract/aws/`、`extract/gcp/`） | 正本の形、式をたどる仕組み（`extract/literals.mjs`） |
 | 正本 | `type`、`id`（中身を解釈しない識別子） | `role`、`variant`、`exposure`、`values`、関係 |
 | 評価器 | 持たない | ルールのすべて |
-| 表示器 | 種類 → 表示名・アイコン・段の表（`derive/aws/display.mjs`） | 視点、枠、線 |
+| 表示器 | 種類 → 表示名・アイコン・段の表（`derive/aws/display.mjs`、`derive/gcp/display.mjs`） | 視点、枠、線 |
 | viewer | 持たない | `model.json` の `stage`、`icon`、`plumbing`、`role` を描く |
 
-`biome/no-cloud-vocabulary.grit` が、評価器・表示器の共通部分・viewer で `aws_` などを書くと落とす。`<層>/aws/` だけが例外。
+層の共通部分に固有の語を残さない。`scripts/neutral-vocabulary.test.mjs` が、コード・コメント・画面の文言を検査する。例外は `<層>/<クラウド名>/`、`extract/iac/`、`extract/terraform/` と、クラウドを登録する import だけ。`biome/no-cloud-vocabulary.grit` は、種類名と固有の語を文字列で書くと落とす。
+
+アイコンのファイルは `<クラウド名>-<名前>.svg`。枠などリソースではないノードのアイコンは、`derive/<クラウド名>/display.mjs` の `frameIcons` がノードの最も多いクラウドの分を決める。権限の操作の読み方（読み取り、書き込み、基本の実行権限）は `derive/<クラウド名>/` の `actions` が持つ。今は AWS だけで、持たないクラウドの操作は線にしない。
 
 固有のルールが必要になったら `model/evaluate/<クラウド名>/` に置く。今は無い。
 
@@ -27,7 +29,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 | 事実 | 意味 | 解決する内容（AWS の場合） |
 |---|---|---|
-| `resource.role: 'entry'` | インターネットからの通信を受ける実体 | ロードバランサー、CDN、API Gateway など |
+| `resource.role: 'entry'` | インターネットからの通信を受ける実体 | ロードバランサー、CDN、API Gateway、AppSync、App Runner、Transfer Family など |
 | `resource.exposure` | `public` / `private` / `unknown` | 外部アドレス、IGW への経路、SG、公開ポリシー、公開 ACL、認証なしの URL、公開エンドポイントの設定 |
 | `internet-access` | 届く経路とポート | SG の許可と経路の根拠 |
 | `runs-as` | 処理が使う権限の主体 | 実行ロールなど |
@@ -51,38 +53,297 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 | 事実 | 意味 |
 |---|---|
-| `role` | `network`、`subnet`、`internet-gateway`、`nat`、`identity`、`entry` |
+| `role` | `network`、`subnet`、`internet-gateway`、`nat`、`identity`、`entry`、`delivery` |
 | `variant` | 種類の中の区別（ロードバランサーの application / network など） |
 | `networkOnly` | 権限ではなく、ネットワークで届くかどうかで使える相手 |
 | `values` | `name`、`cidr`、`zone`、`tier`、`label` |
 | `nameHints` | 名前が重なったときに補う手がかり |
-| `meta.unsupported` | 読めなかったリソースの、プロバイダごとの件数 |
+| `meta.unsupported` | 読めなかったリソースの、種類ごとの件数 |
 | `sourceAliases` | インスタンスの ID → ソースのキー |
 
 `id` は文字列を分解しない。分けて使う情報は抽出器が別の項目で渡す。
 
-## GCP での確認
+## GCP
 
-`model/fixtures/gcp/` に、実際の terraform plan（`main.tf`、google プロバイダ 6 系、ダミーのトークンで取得）と、それを正本の語彙にする試作の変換を置いた。実際の GCP には接続していない。
+`extract/gcp/` と `derive/gcp/` にある。`model/fixtures/gcp/` に実際の terraform plan（`plan.json`、`deep/plan.json`。google プロバイダ 6 系、ダミーのトークンで取得）を置いた。実際の GCP には接続していない。
 
-評価器と表示器の共通部分を変えずに、この正本で 6 件を正しく指摘し、図が描けた（`model/neutrality.test.mjs`）。
+評価器を変えずに、AWS と同じ考え方の 6 件を指摘する（`model/neutrality.test.mjs`）。読み解きの確認は `model/extract/gcp/deep.test.mjs`。
 
-| 正本 | AWS | GCP（plan で確認） | 結果 |
+| 正本 | AWS | GCP | 読み方 |
 |---|---|---|---|
-| `role: network`、`subnet`、`in-vpc`、`in-subnet` | VPC、サブネット | `google_compute_network`、`subnetwork` | そのまま使える |
-| `role: identity`、`runs-as` | IAM ロール | サービスアカウント（`service_account.email`） | そのまま使える |
-| `grant` | ロールに付けたポリシー、管理ポリシー | `*_iam_member`。`member` をリソースへの関係に解決する。`roles/editor` などは `preset:` | そのまま使える |
-| `in-firewall`、`firewall-allow` | SG | ファイアウォールの `target_tags`、`target_service_accounts`。タグの値の一致で実体に解決する | 使える。送信元のタグやサービスアカウントは、仮のグループとして表す |
-| `exposure`、`internet-access` | 経路 + SG + アドレス | `access_config`、`authorized_networks`、`allUsers` | そのまま使える |
-| `route-table`、`route` | サブネットごとの表 | 既定の経路は plan に現れず、`next_hop_gateway` は文字列 | 使わない。無ければ `Subnet` と表示する |
+| `role: network`、`subnet`、`in-network`、`in-subnet` | VPC、サブネット | `google_compute_network`、`subnetwork` | ノードの参照から読む。MIG はテンプレート、ノードプールはクラスタから受け継ぐ（`via`）。URL と名前の文字列も解決する |
+| `role: identity`、`runs-as` | IAM ロール | サービスアカウント | 名前に `service_account` を含む属性の参照とメールアドレス |
+| `grant` | ロールに付けたポリシー、管理ポリシー | `*_iam_member` / `binding` / `policy`、BigQuery の `access` | 下の表 |
+| `in-firewall`、`firewall-allow` | SG | ファイアウォール | `target_tags`、`target_service_accounts` で実体に解決する。どちらも無ければネットワークの全インスタンス。送信のルールと無効のルールは読まない。送信元のタグは仮のグループ（`tag:<ネットワーク>/<タグ>`）、送信元のサービスアカウントはそのアカウントを持つ実体の集まり |
+| `exposure`、`internet-access` | 経路 + SG + アドレス | 下の表 | |
+| `role: entry` | ALB、CloudFront など | 転送ルール、API Gateway、Endpoints、Firebase Hosting | 転送ルールが本体で、プロキシ・URL マップ・バックエンドサービスは部品。たどってバックエンドへの線にする |
+| `uses-image` | ECR | Artifact Registry | `*-docker.pkg.dev/<プロジェクト>/<リポジトリ>/` の文字列 |
+| `route-table`、`route` | サブネットごとの表 | 使わない | 既定の経路は plan に現れず、`next_hop_gateway` は文字列。無ければ `Subnet` と表示する |
+| `role: internet-gateway` | IGW | 使わない | リソースが無い。線は `Internet` から直接引く |
+
+**権限:**
+
+| 対象 | ロール | `grant.to` | `scope` |
+|---|---|---|---|
+| プロジェクト・フォルダ・組織 | `roles/owner`、`roles/editor` | `preset:<ロール>` | `all` |
+| プロジェクト・フォルダ・組織 | ほかの定義済みロール | `preset:<ロール>` | `unknown` |
+| プロジェクト・フォルダ・組織 | カスタムロール | `any:*` | 対象 `all`、操作 `listed` |
+| 個別のリソース | `roles/owner`、`roles/editor` | リソース | 対象 `listed`、操作 `all` |
+| 個別のリソース | ほかの定義済みロール | リソース | 対象 `listed`、操作 `unknown` |
+| 個別のリソース | カスタムロール | リソース | `listed` |
+| plan の中に見つからない | どれでも | `preset:<ロール>` | `unknown` |
+
+`condition` の付いた権限の範囲は `unknown`。カスタムロールの権限は `storage:objects.get` の形にする。plan の外の主体は `principal:<member>` から出す。メールアドレスとパスはプロジェクトまで比べ、アカウントのプロジェクトが読めなければ `basis: 'inferred'`。
+
+**公開:**
+
+| 実体 | `public` になる条件 | `detail.via` | 読めないとき |
+|---|---|---|---|
+| VM、MIG | `access_config` と `0.0.0.0/0`、または `ipv6_access_config` と `::/0` の許可がそろう。優先する拒否に隠れた許可は数えない | `network` | ネットワークが plan の外（既定のネットワークなど）、ファイアウォールポリシーがある、ルールの値が未確定なら `unknown` |
+| Cloud SQL、AlloyDB | 公開 IP があり、承認済みネットワークが全開放 | `policy` | `unknown` |
+| GKE | 制御プレーンの IP のエンドポイントがあり承認済みネットワークが無いか全開放、または DNS のエンドポイントが外部に開いている | `endpoint` | `unknown` |
+| Cloud Run、Cloud Functions | ingress が全開放で、`allUsers` / `allAuthenticatedUsers` に権限がある | `endpoint` | `unknown` |
+| 転送ルール | スキームが外部 | `network` | `unknown` |
+| その他 | `allUsers` / `allAuthenticatedUsers` への IAM。バケットの公開 ACL も同じ。`public_access_prevention` で防いだバケットは除く | `policy`、`acl` | `unknown` |
+| Memorystore、Filestore | 外部アドレスを持たない | | |
+| App Engine | ファイアウォールを読まない | | 常に `unknown` |
+
+**場所:** ゾーンはリージョンに丸める。マルチリージョンは `ASIA` のように大文字のまま 1 つの枠にする。VPC、サービスアカウント、Pub/Sub などのグローバルな種類は `global` の枠に置く。VPC の中のリソースは自分のリージョンの値を持つが、図では VPC の枠に入る。リソースがすべて VPC の枠に入るリージョンは枠にしない。アカウントの枠に相当するのは `project`（リソースの属性 → provider の順に読む）。
+
+**種類:** `model/fixtures/coverage/gcp.txt` の 267 種類は、`extract/gcp/services.mjs` でノード 168、部品、除外 9 のどれかに入る（`coverage.test.mjs`）。実在は `terraform providers schema -json`（google / google-beta の 6.50 と 8.9）で確かめた。除外は、どちらの版にもリソースとして無い種類で、データソースだけのものと種類の呼び名だけのもの。
+
+**アイコン:** `viewer/public/icons/gcp-*.svg` は Google Cloud 公式の配布物（`scripts/icons/gcp.mjs`、`viewer/public/icons/NOTICE.md`）。
+
+## Azure での確認
+
+`extract/azure/` と `derive/azure/` を製品に入れた。`model/fixtures/azure/` に実際の terraform plan（`main.tf`、azurerm 5.12）を置き、評価器と表示器の共通部分を変えずに 7 件を正しく指摘し、図が描けた（`extract/azure/azure.test.mjs`）。実際の Azure には接続していない。トークンは `fake-msi.mjs` が返し、外への HTTPS を塞いで plan を取る。
+
+| 正本 | AWS | Azure（plan で確認） | 結果 |
+|---|---|---|---|
+| `role: network`、`subnet`、`in-network`、`in-subnet` | VPC、サブネット | `azurerm_virtual_network`、`azurerm_subnet`。VM は NIC を経由する | そのまま使える |
+| `role: identity`、`runs-as` | IAM ロール | ユーザー割り当て ID と `identity` ブロック。システム割り当て ID はリソースとして書かれないので、本体ごとに実体を足す（`<本体>.identity`） | そのまま使える |
+| `grant` | ロールに付けたポリシー、管理ポリシー | `azurerm_role_assignment`。`scope` をリソースに解決する。サブスクリプションと管理グループは `preset:`、リソースグループは中のリソースに広げて `pattern`、読めない範囲は `unknown`。文字列の ID は名前、リソースグループ、種類まで比べ、種類が 1 つに決まらなければ `basis: 'inferred'` | そのまま使える |
+| `grant.detail.scope` | `AdministratorAccess` だけ `all` | `Owner` と `Contributor` は `all`、ほかの組み込みロールは `unknown`。独自ロールは `permissions` の操作から決める | そのまま使える |
+| `in-firewall`、`firewall-allow` | SG | NSG と ASG。NIC とサブネットの両方の関連付けを読む。`Internet`・`*`・`0.0.0.0/0` は同じ CIDR にそろえ、優先度の高い拒否に覆われた許可は出さない | 使える。拒否は事実にせず、抽出器で解決する |
+| `exposure`、`internet-access` | 経路 + SG + アドレス | 公開 IP + NIC とサブネットの NSG。PaaS は `public_network_access`、既定の拒否、データベースのファイアウォール規則。NSG が無ければ全ポートが通る。NSG とファイアウォールの規則の値が未確定、入口の公開 IP が plan の外なら `unknown` | そのまま使える |
+| `route-table`、`route` | サブネットごとの表 | 既定の経路は plan に現れない | 使わない。無ければ `Subnet` と表示する |
 | `role: internet-gateway` | IGW | リソースが無い | 使わない。線は `Internet` から直接引く |
 
-**図で合っていないところ:** GCP の VPC はリージョンをまたぐが、Region の枠の中に描かれる。バケットのマルチリージョンも同じ。
+**種類の扱い:** `model/fixtures/coverage/azure.txt` の 263 種類は、ノード・部品に加えて、どの版のプロバイダにも無い 12 種類を `EXCLUDED` に理由付きで置く（確かめた版は azurerm 2.99 / 3.117 / 4.70 / 5.12）。リソースグループは部品で、枠にしない。権限の範囲を解決するときだけ読む。
+
+**未対応:**
+
+- `azurerm_virtual_network` の中に書いたインラインの `subnet` は枠にならない。NIC からは VNet までしか読めず、VM の `exposure` は `unknown` になる
+- ロードバランサーの NAT 規則と、Azure Firewall の DNAT は `internet-access` にしない
+- Key Vault のアクセスポリシーは `grant` にしない
+- ユーザー定義ルートは読まない
+
+## 抽出器の置き場所
+
+| 場所 | 持つもの |
+|---|---|
+| `extract/iac/` | IaC ごとの入口。ファイルやディレクトリの判別と中間形への変換 |
+| `extract/terraform/` | Terraform のソースの読み取り（JSON 構文を含む） |
+| `extract/plan.mjs` | 中間形の索引と問い合わせ |
+| `extract/<クラウド>/` | 種類の表と、クラウドの解釈（`cloud.mjs` が入口） |
+| `extract/clouds.mjs` | 種類の頭でクラウドを選ぶ |
+| `extract/links.mjs` | 読み方を個別に持たない種類の、既定の読み方 |
+
+## 入口: ARM と Bicep
+
+`extract/iac/arm/` が ARM テンプレートの JSON を中間形にする。`$schema` が `deploymentTemplate.json` で終わるものを読む（リソースグループ、サブスクリプション、管理グループ、テナント）。
+
+`.bicep` は `bicep build main.bicep --outfile main.json` の出力を読む。`.bicep` を渡すと手順を示すエラーにする。子プロセスを実行しないのは、plan を読むのと同じ形にそろえ、CLI とレジストリの module の解決を入口の依存にしないため。
+
+| 場所 | 持つもの |
+|---|---|
+| `expressions.mjs` | 式の解釈。確定する値は定数、読めない値は `Open`。`resourceId` は `Ref`、`reference` は参照先を持つ |
+| `template.mjs` | 配列とシンボリック名の `resources`、子リソース、`copy`、ネストしたデプロイ。種類の意味は知らない |
+| `types.mjs` | ARM の種類 → Terraform の種類。`kind` や属性で分かれるものは関数 |
+| `attributes.mjs` | 属性の読み替え。既定は camelCase → snake_case で、合わないものだけ表に書く |
+| `resources.mjs` | 分解と、ID からアドレスへの解決 |
+| `roles.mjs` | 組み込みロールの GUID → 名前。Microsoft の built-in-roles の全件 |
+
+**分解:** ARM で本体に書かれ、Terraform で別のリソースになるものは、Terraform と同じリソースにする。本体に書いても子リソースで書いても、同じ事実になる。
+
+| ARM | 中間形 |
+|---|---|
+| VNet の `subnets` | `azurerm_subnet` |
+| NSG の `securityRules` | `azurerm_network_security_rule` |
+| ロードバランサーの `backendAddressPools` | `azurerm_lb_backend_address_pool` |
+| サブネットの `networkSecurityGroup`、`natGateway`、`routeTable` | それぞれの関連付け |
+| NIC の `networkSecurityGroup`、プール、ASG | それぞれの関連付け |
+| NAT Gateway の `publicIpAddresses` | 関連付け |
+| AKS の 2 つ目以降の `agentPoolProfiles` | `azurerm_kubernetes_cluster_node_pool` |
+| `Microsoft.Web/sites/config` | 本体の `site_config` と `app_settings` |
+
+**既定値の違い:** ARM には provider の既定値が入らない。
+
+| 属性 | 書かれていないときの扱い |
+|---|---|
+| `publicNetworkAccess` | schema に公開の属性がある種類は開いている。azurerm 5.12 の schema で種類を確かめた |
+| `allowBlobPublicAccess` | 許可しない。REST API の説明どおりで、Terraform の既定（許可）とは逆 |
+| コンテナグループの `ipAddress` | 公開 IP なし。Terraform の既定（Public）とは逆 |
+
+**上限:** `copy` は ARM の 800 件、`range` は 10000 件。リソースの総数は 4000 件、評価は 300 万回、1 つの値の大きさは 100 万まで。超えた分と、自分を呼ぶ関数は `meta.unreadModules` に残し、値は未確定にする。
+
+**機密の値:** 属性の名前で伏せる（`resources.mjs` の `SENSITIVE_ATTR`）。azurerm 5.12 の schema の sensitive の属性と照らした。ブロックの中はすべて伏せる。`value`、`key`、`data` のように名前だけでは決まらない属性は、種類かブロックで決まるものだけを伏せる。
+
+**読めないもの:**
+
+- 値: `resourceGroup().location`、既定値の無い `parameters`、`@secure()` の値、`uniqueString`、`guid` は未確定。パラメータの既定値は定数として読む
+- 名前が式のリソース: 同じ式の ID で指せる。値は未確定で、表示は読める部分だけ
+- リソースグループの名前: 指定の無いデプロイでは読めないので、デプロイ先を 1 つの実体にする
+- テンプレートの外の実体: Terraform のデータソースと同じ形で残す
+- 件数の読めない `copy`、条件の読めないリソース、`templateLink`: `meta.unreadModules` に残す
+- 表に無い種類: `arm_` を付けて残し、`meta.unsupported` の `arm` の件数に出す
+- `dependsOn`: 順番の指定なので配線にしない
+
+**確認:** `model/fixtures/arm/` の `.bicep` を CLI 0.48.1 で build した実出力を置いた。`main.json` と `modular/main.json` は `model/fixtures/azure/main.tf` と同じ構成で、Terraform の plan と指摘・公開の状態・実体が一致する（`extract/iac/arm/arm.test.mjs`）。`paas.json` は既定値と PaaS の読み方を確かめる。実際の Azure にはデプロイしていない。
+
+**Terraform との差:** Bicep の `storage.name` は build で文字列になり、ARM に参照が残らない。`dependsOn` は読まないので、`app_settings` に名前で書いた線 1 本が出ない。
+
+**未対応:**
+
+- パラメータファイル（`*.parameters.json`、`.bicepparam`）
+- コメント付きの JSON
+- `templateLink` の外部テンプレート
+- VM の中に書いた NIC（`networkInterfaceConfigurations`）。VM の `exposure` は `unknown`
+- サブスクリプションの ID は読めないので、`account` は付かない
+
+## 中間形
+
+抽出器の内側の形は `terraform show -json` の部分集合にそろえる。`type` は Terraform の種類名を共通の語彙として使い、属性名も Terraform にそろえる。Terraform 以外の入口は `extract/iac/intermediate.mjs` で組み立てて渡す。こうすると、同じ実体が IaC によらず同じ事実になる。
+
+複数のスタックは `mergeStacks` がモジュールとして 1 つにまとめ、リソースに `stack` を付ける。スタックをまたぐ参照は、次の順で解決する。
+
+1. スタックの `inputs`（呼び出しの式）に書かれた参照をたどる。値によらず解決できる
+2. 適用済みの ID（`vpc-0abc...`）、ARN、GCP の URL とメールアドレスの、文字列の完全一致。リストは要素ごとに比べる
+
+どちらでも解決できなければ線は出ず、`exposure` は `unknown` になる。名前の文字列はスタックの中でだけ解決する。dev と prod に同じ名前のロールがあっても、別の実体。
+
+## 入口: Terraform の仲間
+
+OpenTofu、Terragrunt、CDK for Terraform の出力は、どれも `terraform show -json` と同じ形。実ツールの出力で確かめた。
+
+| 入口 | 手順 | 読み方 | 確かめた版 |
+|---|---|---|---|
+| OpenTofu | `tofu plan -out=plan.out`、`tofu show -json plan.out` | Terraform と同じ。`meta.generatedFrom` は `tofu show -json` | 1.13.2 |
+| Terragrunt | `terragrunt run --all --non-interactive --out-dir . --json-out-dir . -- plan`。入力は親のディレクトリ | `extract/iac/terragrunt.mjs`。`terragrunt.hcl` のあるディレクトリをユニットとして読む | 1.2.1 |
+| CDK for Terraform | `cdktf synth`、`cdktf.out/stacks/<名前>` で `terraform plan`、`terraform show -json` | Terraform と同じ。ソースは `cdk.tf.json` | 0.21.0 |
+
+**OpenTofu の判別:** plan の形は同じで、`terraform_version` に OpenTofu の版が入る。区別できるのはプロバイダの取得元（`registry.opentofu.org`）だけ。プロバイダの無い plan や、`registry.terraform.io` を明示した plan は Terraform として記録する。事実はどちらでも同じ。
+
+**Terragrunt のユニット:** plan は `tfplan.json` か `plan.json`。ソースは `.terragrunt-cache` の中で `.terragrunt-module-manifest` のあるディレクトリ、無ければユニット自身。plan の無いユニットは `meta.unreadModules` に残す。
+
+**ユニットをまたぐ参照:** `terragrunt.hcl` の `dependency` と `inputs` から、スタックの `inputs` を作る。plan の文字列は見ないので、`mock_outputs` でも実際の ID でも、同じ相手に解決する。
+
+| 状況 | ディレクトリを渡す | `--stack` で渡す |
+|---|---|---|
+| `mock_outputs`（未適用） | 解決する | 解決しない。`unknown` |
+| 実際の ID と ARN（適用済み） | 解決する | ID と ARN の一致で解決する |
+
+`include` で親から受け取る `dependency` と `inputs`、`inputs = merge(...)` は読まない。適用済みなら ID の一致で解決する。
+
+**JSON 構文のソース:** `*.tf.json` と `cdk.tf.json` は `extract/terraform/json-syntax.mjs` が HCL の形にしてから、`.tf` と同じ読み方をする。plan で未確定のポリシーはソースの式から読むので、読めないと結果が変わる。コード片は HCL の形で、行番号は JSON のファイルのもの。属性とブロックは区別しない。CDK for Terraform のスタックをまたぐ参照は `terraform_remote_state` で、確かめていない。
+
+## 入口: Pulumi
+
+`extract/iac/pulumi/` が `pulumi stack export` と `pulumi preview --json`（`--show-sames` を推奨）を中間形にする。
+
+| Pulumi | 中間形 |
+|---|---|
+| `aws:s3/bucket:Bucket`（aws、gcp、azure） | `aws_s3_bucket`。モジュールごとの頭 + 種類名の規則と、例外の表 |
+| `vpcId`、`routes` | `vpc_id`、`route`。`camelCase` → `snake_case` と、例外の表（複数形、`name` → `function_name` など） |
+| オブジェクトの値 | 1 要素の配列（`MaxItems 1` のブロック）。`tags` などの map はキーを変えない |
+| `outputs`、`inputs` | 値は出力を優先し、入力で補う。式は入力から作る |
+| `propertyDependencies` | 属性ごとの参照。ネストの中の位置は値の ID や ARN で決める。`dependencies` は使わない |
+| 秘密の目印、`[secret]` | `(sensitive)`。平文は入れない |
+| 未確定の目印 | `after_unknown` |
+| カスタムリソースの親（コンポーネント、`pulumi:pulumi:Stack`） | ノードにしない。子だけを残す |
+| `pulumi:providers:*`、preview の `config` | `provider_config`。リージョンとアカウントを読む |
+| `get` で読んだリソース（`external`） | データソース |
+
+アドレスは `<種類>.<論理名>`。使えない文字は `_` に置き換え、表示には元の名前を使う。
+
+表（`extract/iac/pulumi/tables/`）は `scripts/pulumi-tables.mjs` が、プロバイダの `get-mapping`、`get-schema`、`bridge-metadata.json` から生成する（いずれも Apache-2.0）。pulumi-aws 7.52.1、pulumi-gcp 10.2.0、pulumi-azure 6.40.2。
+
+`model/fixtures/pulumi/` は実際の出力。`base` は `style/base` と同じ構成で、Terraform と同じ指摘と公開の状態になることをテストで固定している。適用前の preview は、ポリシーの値が未確定で読めるソースも無いので、ソースを読まない Terraform の plan と同じ結果になる。
+
+Pulumi が古い名前を残すために作った `<種類>_legacy`（`BucketAclV2` など）は Terraform に無いので、生成のときに本来の種類にそろえる。
+
+**未対応:** `aws-native:*`、`azure-native:*` は `translate.mjs` に変換が無く、未対応の件数として残る。invoke（`getPolicyDocument` など）は状態に残らないので、結果の値だけが読める。
+
+## 入口
+
+入力の判別は `extract/iac/load.mjs`。入口は中間形だけを作り、クラウドの解釈は `extract/<クラウド>/` のものをそのまま使う。
+
+| 入力 | 入口 | 読むもの |
+|---|---|---|
+| `terraform show -json` の出力 | `iac/terraform.mjs` | plan と `.tf` のソース |
+| CloudFormation のテンプレート（JSON / YAML） | `iac/cloudformation/` | テンプレート |
+| SAM のテンプレート | 同上 | `sam.mjs` が展開後の種類にしてから読む |
+| `cdk.out` のディレクトリか `manifest.json` | 同上 | `manifest.json` の全スタック（ステージを含む） |
+| Serverless Framework のプロジェクト | 同上 | `.serverless/cloudformation-template-update-stack.json` |
+| テンプレートのディレクトリ | 同上 | 直下のテンプレートの全部。ネストで読むものを除く |
+
+### CloudFormation
+
+| ファイル | 持つもの |
+|---|---|
+| `template.mjs` | JSON / YAML の読み取り、短縮形（`!Ref` など）の完全形への変換、判別、`Fn::ForEach` の展開 |
+| `intrinsics.mjs` | 組み込み関数の評価。結果は値の木で、参照や未確定の値は `Expr` |
+| `types.mjs` | 種類の表。CloudFormation の種類 → Terraform の種類 |
+| `attributes.mjs` | 属性の既定の変換（snake_case、ブロック、タグ）と、中間形への分解 |
+| `resources.mjs` | 種類ごとの属性の表と、インラインで書くものの分解 |
+| `policies.mjs` | ポリシーの文書の変換 |
+| `sam.mjs` | SAM の展開 |
+| `stacks.mjs` | スタックの組み立て、ネスト、Export |
+
+- **値:** `Parameters` の既定値と `Conditions` を解決する。確定する値は `values` に入れ、確定しない値は plan の `after_unknown` と同じ形にする。名前を書いたリソースの `Ref` は確定する。ARN は Terraform と同じく確定しない
+- **既定値:** 書かなかったときに AWS が決める値のうち、詳細パネルが読むものは `resources.mjs` の `defaults` に持つ。Terraform の plan には値として現れるので、同じ値にする
+- **インラインの分解:** S3 の公開ブロック・バージョニング・暗号化・通知、ロールの `Policies`・`ManagedPolicyArns`、ルールの `Targets`、トピックの `Subscription`、`Method` の `Integration`、ターゲットグループの `Targets` は、Terraform と同じ別のリソースにする。IGW の `VPCGatewayAttachment` は `vpc_id` に畳む
+- **ポリシー:** すべて確定する文書は JSON の文字列にする。参照を含む文書は `aws_iam_policy_document` のデータソースの形にして、文ごとの参照をそのまま渡す。値が確定しなくても構造が読めるので、Terraform の plan のような文字列の推定が要らず、`basis` は `resolved` になる
+- **スタックをまたぐ参照:** パラメータ、ネストの出力、`Export` は式の評価の中でたどる。別のスタックのリソースは、解決済みのアドレス（`resolved`）で渡す
+- **未読:** 表に無い種類は `cloudformation_` を頭に付けて残し、`meta.unsupported` の `cloudformation` に数える。読めないネストのテンプレート（S3 の URL など）、マクロの `Transform`、対応していない SAM のイベントとポリシーは `meta.unreadModules` に出す
+
+`--stack` で別々に読んだスタックの間では `Fn::ImportValue` が解決しない。ディレクトリか `cdk.out` を渡す。
+
+CloudFormation と Terraform の比較は `model/extract/iac/cloudformation/cloudformation.test.mjs` で固定している。`model/fixtures/cloudformation/` のうち、`services/plan.json` は実際の terraform plan、`*.expanded.json` は aws-sam-translator の出力、`cdk*.out/` は実際の `cdk synth` の出力、`serverless/` は実際の `serverless package` の出力。ほかの YAML は手書き。
+
+## 種類の扱い
+
+| 区分 | 意味 | 置き場所 |
+|---|---|---|
+| ノード（個別の読み方あり） | 配線と権限を個別に読む | `extract/<クラウド>/catalog.mjs` |
+| ノード（既定の読み方） | 書かれた参照から、置き場所と線を読む | `extract/<クラウド>/services.mjs` の `SERVICE_NODES` |
+| 部品 | 本体の設定の一部。ノードにせず、関連リソースに出す | 同 `PART_TYPES` |
+
+既定の読み方の線はラベルが `参照` で、向きは参照元 → 参照先。実行時のリクエストの向きとは限らない。読み方が分かっている配線は `CONNECTIONS` に書く。
+
+分け方は「単独でサービスの実体として語れるか」だけで決める。association、attachment、rule、policy、stage、method、version、subscription のように本体があって初めて意味を持つものは部品。ロググループも書き込む処理の付属物として部品にする。
+
+`model/fixtures/coverage/` は Terravision の `docs/node-types.md` の種類の一覧。すべての種類がノードか部品に入るか、`aws-exclusions.json` の別名か理由付きの除外に入ることをテストで確かめる（`extract/aws/coverage.test.mjs`）。別名はアイコン用の仮の名前と実在の種類の対応、除外は枠やプロバイダに無い種類。 GCP は、リソースとして存在しない種類を `EXCLUDED` に理由付きで置く。
+
+### 配線の表
+
+`CONNECTIONS` の `from` と `to` は `type` のリソースの属性。`'self'` はそのリソース自身、`'a>b'` は `a` が指すリソースの `b` の属性、`'*'` はそのリソースの参照のすべて。部品の先の本体につなぐときに使う。表に書いた組には参照の線を引かない。
+
+### 運用の種類
+
+監視、バックアップ、統制、費用、証明書、パラメータは、実行時のリクエストが通らない。抽出器は `offPath` にし、表示器は `category: 'operations'` にする。索引の「運用」に出て、NW と処理フローには置かない。権限の視点には、許可の事実として出る。
 
 ## 未対応
 
-- GCP の抽出器は試作だけで、製品には入っていない。plan を渡すと、未対応のリソースとして件数を出す
-- 抽出器の既存のコード（`wiring.mjs`、`network.mjs`、`iam.mjs`、`policy.mjs`、`settings.mjs`、`arn.mjs` など）は、Terraform の読み取りと AWS の解釈が分かれていない。2 つ目の実装に着手するときに分ける。新しいコードは最初から `extract/aws/` と中立な仕組みに分ける
-- 表示器の種類の表はクラウドごとに選ばず、`derive/aws/display.mjs` を常に使う
+- 複数のスタックの名前の解決は同じスタックの中だけ。またぐのは `inputs` と ID、ARN の完全一致
+- 対象の読めない許可は `any:*`、`scope.targets: 'unknown'` で記録し、図の線にしない
+- Azure の NSG に未確定の規則が 1 つでもあれば、優先度の高い拒否の可能性があるので `unknown` にする
+- Terraform の未確定 JSON の `Resource = var.x` は、文字列の外部 ARN と区別できず、許可が残らない
+- リスト全体が未確定の SG の参照（`[sg.id, var.x]`）は、plan の外の SG を数えられない
+
 - `Public subnet` / `Private subnet` は AWS の経路の事実があるときだけ出る文言として残す
-- 読めないリソースの件数は、図が空のときだけ画面に出る。AWS と混在した plan では CLI の警告だけ
+- 1 行で書いた `locals { a = b }` はソースから読めない。複数行なら読める
+- GCP のファイアウォールで、優先する拒否に隠れた許可は、`exposure` では数えないが、線としては残る
+- GCP の VPC の枠の中では、サブネットのリージョンを描かない
+- GCP のファイアウォールポリシーは読まない。plan にあれば VM の `exposure` を `unknown` にする
+- GCP の個別の読み方が無い公開経路（Workbench の外部 IP、Dataproc、App Engine のファイアウォールなど）は `exposure` を持たないか `unknown`

@@ -1,17 +1,22 @@
 // plan の値を、詳細パネルで読める設定の木にする。種類ごとの知識を持たず、どのリソースにも同じ規則を当てる。
 //   値が決まっている : そのまま出す（ネストしたブロックも、ポリシーのような JSON の文字列も開く）
-//   値が未確定       : 式に参照が書かれていれば、参照先を出す。書かれていなければ計算される値（arn など）なので出さない
+//   値が未確定       : 式に参照が書かれていれば、参照先を出す。書かれていなければ計算される値（識別子など）なので出さない
 //   値が空           : null・空文字・空のリストは出さない（false と 0 は設定なので出す）
-//   AWS の設定でない : Terraform の動作オプション（force_destroy など）は出さない
+//   クラウドの設定でない : IaC の動作オプション（force_destroy など）は出さない
 // 値は indexPlan で sensitive を伏せたもの。別の属性に同じ文字列が書かれていても漏れないよう、secrets でも伏せる。
-// AWS の設定ではないもの: Terraform の動作オプション、plan の都合の値、同じ内容の別表現
+// クラウドの設定ではないもの: IaC の動作オプション、plan の都合の値、同じ内容の別表現
 const HIDDEN_KEYS = new Set(['tags_all', 'revoke_rules_on_delete', 'apply_immediately', 'timeouts', 'triggers', 'filename', 'source_code_hash', 'json', 'minified_json']);
 const HIDDEN_PREFIX = /^(force_|skip_|wait_for_|track_)/;
 const MASK = '********';
 
 /** @typedef {{ key: string, value?: string, pending?: boolean, children?: ConfigEntry[] }} ConfigEntry */
 
-/** sensitive の文字列を、値の途中に入っていても伏せる（ARN の中のアカウント ID など） */
+/** sensitive だった値が文字列リテラルとして書かれていたら伏せる（属性名で判別できない value = "..." など） */
+export function maskLiterals(code, secrets) {
+  return secrets.reduce((acc, s) => acc.replaceAll(`"${s}"`, '"********"'), code);
+}
+
+/** sensitive の文字列を、値の途中に入っていても伏せる（識別子の中のアカウント ID など） */
 export function maskText(text, secrets) {
   return secrets.reduce((acc, s) => acc.replaceAll(s, MASK), text);
 }
@@ -25,7 +30,7 @@ function parsedJson(text) {
   }
 }
 
-/** 式の参照。aws_x.y.id と aws_x.y が両方あれば、詳しいほうだけ残す */
+/** 式の参照。x.y.id と x.y が両方あれば、詳しいほうだけ残す */
 function referencesOf(expr) {
   const refs = expr?.references ?? [];
   return refs.filter((r) => !refs.some((other) => other.startsWith(`${r}.`)));

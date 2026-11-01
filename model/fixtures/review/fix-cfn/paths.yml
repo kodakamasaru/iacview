@@ -1,0 +1,44 @@
+Parameters:
+  P: {Type: String}
+  C2: {Type: String}
+  Pw: {Type: String, NoEcho: "true", Default: JsonEchoSecret1}
+Conditions: {C: !Equals [!Ref C2, "1"]}
+Resources:
+  T: {Type: AWS::DynamoDB::Table, Properties: {TableName: t1, BillingMode: PAY_PER_REQUEST, KeySchema: [{AttributeName: a, KeyType: HASH}], AttributeDefinitions: [{AttributeName: a, AttributeType: S}]}}
+  B: {Type: AWS::S3::Bucket, Properties: {BucketName: buck}}
+  BP: {Type: AWS::S3::BucketPolicy, Properties: {Bucket: !Ref B, PolicyDocument: {Statement: [{Effect: Allow, Principal: !If [C, '*', !GetAtt R.Arn], Action: s3:GetObject, Resource: arn:aws:s3:::buck/*}]}}}
+  B2: {Type: AWS::S3::Bucket, Properties: {BucketName: buck2}}
+  BP2: {Type: AWS::S3::BucketPolicy, Properties: {Bucket: !Ref B2, PolicyDocument: {Statement: [{Effect: Allow, Principal: {AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:root'}, Action: s3:GetObject, Resource: arn:aws:s3:::buck2/*}]}}}
+  B3: {Type: AWS::S3::Bucket, Properties: {BucketName: buck3}}
+  BP3: {Type: AWS::S3::BucketPolicy, Properties: {Bucket: !Ref B3, PolicyDocument: {Statement: [{Effect: Allow, NotPrincipal: {AWS: 'arn:aws:iam::1:root'}, Action: s3:GetObject, Resource: arn:aws:s3:::buck3/*}]}}}
+  B4: {Type: AWS::S3::Bucket, Properties: {BucketName: buck4}}
+  BP4: {Type: AWS::S3::BucketPolicy, Properties: {Bucket: !Ref B4, PolicyDocument: !Ref P}}
+  B5: {Type: AWS::S3::Bucket, Properties: {BucketName: buck5}}
+  BP5: {Type: AWS::S3::BucketPolicy, Properties: {Bucket: !Ref B5, PolicyDocument: {Statement: [{Effect: Allow, Principal: '*', Action: s3:GetObject, Resource: arn:aws:s3:::buck5/*, Condition: {StringEquals: {'aws:PrincipalOrgID': !Ref P}}}]}}}
+  Fn: {Type: AWS::Lambda::Function, Properties: {Role: !GetAtt R.Arn, Runtime: nodejs20.x, Handler: a.b, Code: {S3Bucket: x, S3Key: y}, Environment: {Variables: {T: !Ref T}}}}
+  R:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: {Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}]}
+      Policies:
+        - PolicyName: a
+          PolicyDocument: {Statement: [{Effect: Allow, Action: 'dynamodb:GetItem', Resource: !If [C, '*', !GetAtt T.Arn]}]}
+        - PolicyName: b
+          PolicyDocument: {Statement: [{Effect: Allow, Action: !Ref P, Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/t1'}]}
+        - PolicyName: c
+          PolicyDocument: {Statement: [!If [C, {Effect: Allow, Action: 's3:*', Resource: '*'}, !Ref AWS::NoValue]]}
+        - PolicyName: d
+          PolicyDocument: !Ref P
+        - PolicyName: e
+          PolicyDocument: {Statement: [{Effect: !Ref P, Action: 's3:*', Resource: '*'}]}
+        - PolicyName: f
+          PolicyDocument: {Statement: [{Effect: Allow, Action: logs:PutLogEvents, Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:*'}]}
+        - PolicyName: g
+          PolicyDocument: {Statement: [{Effect: Allow, Action: 's3:GetObject', Resource: [arn:aws:s3:::buck/*, !Ref P, !GetAtt B2.Arn]}]}
+  U:
+    Type: AWS::IAM::User
+    Properties:
+      ManagedPolicyArns: ['arn:aws:iam::aws:policy/AdministratorAccess']
+      Policies: [{PolicyName: x, PolicyDocument: {Statement: [{Effect: Allow, Action: 's3:*', Resource: '*'}]}}]
+  Fn2: {Type: AWS::Lambda::Function, Properties: {Role: arn:aws:iam::1:role/r, Runtime: nodejs20.x, Handler: a.b, Code: {S3Bucket: x, S3Key: y}, Environment: {Variables: {A: !Ref Pw, L: !Sub '${P}-${Pw}'}}}}
+  Perm: {Type: AWS::Lambda::Permission, Properties: {FunctionName: !Ref Fn, Action: lambda:InvokeFunction, Principal: !Ref P}}

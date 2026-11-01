@@ -179,6 +179,31 @@ test('添字で受けたサブネットは、apply 後の値で 1 つに絞る�
   assert.deepEqual(inSubnets(extractFacts(planOf([known({})]))), ['aws_subnet.priv', 'aws_subnet.pub']);
 });
 
+test('API は既定のエンドポイントを切るか PRIVATE にしない限り公開', () => {
+  const api = (name, type, values) => ({ address: `${type}.${name}`, type, name, mode: 'managed', values });
+  const resources = [
+    api('open', 'aws_apigatewayv2_api', {}),
+    api('off', 'aws_apigatewayv2_api', { disable_execute_api_endpoint: true }),
+    api('rest', 'aws_api_gateway_rest_api', {}),
+    api('private', 'aws_api_gateway_rest_api', { endpoint_configuration: [{ types: ['PRIVATE'] }] }),
+  ];
+  const plan = { configuration: { root_module: { resources: resources.map(({ values, ...r }) => ({ ...r, expressions: {} })) } }, planned_values: { root_module: { resources } } };
+  const states = Object.fromEntries(extractFacts(plan).resources.map((r) => [r.id, r.exposure]));
+  assert.deepEqual(states, {
+    'aws_apigatewayv2_api.open': 'public',
+    'aws_apigatewayv2_api.off': 'private',
+    'aws_api_gateway_rest_api.rest': 'public',
+    'aws_api_gateway_rest_api.private': 'private',
+  });
+});
+
+test('公開エンドポイントの CIDR が空のリストなら、指定が無いのと同じで全開放', () => {
+  const plan = JSON.parse(readFileSync(new URL('../../fixtures/endpoints/plan.json', import.meta.url), 'utf8'));
+  const cluster = plan.planned_values.root_module.resources.find((r) => r.address === 'aws_eks_cluster.limited');
+  cluster.values.vpc_config[0].public_access_cidrs = [];
+  assert.equal(extractFacts(plan).resources.find((r) => r.id === 'aws_eks_cluster.limited').exposure, 'public');
+});
+
 test('設定で公開エンドポイントを持つ種類を読む（実際の plan）', () => {
   const facts = extractFacts(JSON.parse(readFileSync(new URL('../../fixtures/endpoints/plan.json', import.meta.url), 'utf8')));
   const states = Object.fromEntries(facts.resources.filter((r) => r.exposure).map((r) => [r.id, r.exposure]));

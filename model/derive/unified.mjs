@@ -1,22 +1,22 @@
 // 統合ビュー: 配置は1つにして、視点の違いは「線のレイヤー」で表す。
-//   - 配置   : NW 視点の枠（Region / VPC / サブネット層）。VPC の外のリソースは Region の枠に入れる
-//   - 線     : network（SG・経路）、data（データの流れ）、permission（権限）の3レイヤー
-//   - 除外   : デプロイのためのもの（role: delivery）は置かない。デプロイの視点で見る
+//   - 配置   : NW 視点の枠（Region / ネットワーク / サブネット層）。ネットワークの外のリソースは Region の枠に入れる
+//   - 線     : network（ファイアウォール・経路）、data（データの流れ）、permission（権限）の3レイヤー
+//   - 除外   : デプロイのためのもの（role: delivery）は置かない。デプロイの視点で見る。運用のもの（category: operations）は索引で見る
 //   - 権限   : ロールはノードにせず、「ロールを使う側 → 許可された相手」の線に畳む（ロールとポリシーは根拠に残す）
 // タブを切り替えても配置が変わらないので、同じリソースを探し直さなくてよい。
 
 import { strongerBasis, weakerBasis } from '../common.mjs';
 
-// ノードにしない種類（権限の主体や管理ポリシー。権限の線の根拠として詳細パネルに出す）
-const NOT_A_RESOURCE = new Set(['managed-policy', 'principal', 'wildcard']);
+// ノードにしない種類（権限の主体や定義済みの権限。権限の線の根拠として詳細パネルに出す）
+const NOT_A_RESOURCE = new Set(['preset', 'principal', 'wildcard']);
 
-const isResource = (n) => n && n.role !== 'identity' && n.role !== 'delivery' && !NOT_A_RESOURCE.has(n.type) && !n.id.startsWith('any:');
-// 全リソース許可の行き先（サービス全体 / AWS 全体）。使われたものだけを置く
+const isResource = (n) => n && n.role !== 'identity' && n.role !== 'delivery' && n.category !== 'operations' && !NOT_A_RESOURCE.has(n.type) && !n.id.startsWith('any:');
+// 全リソース許可の行き先（サービス全体 / 全体）。使われたものだけを置く
 const isScope = (id) => id.startsWith('all:');
 
 /** 「コンピュート → ロール」と「ロール → 相手」をつないで「コンピュート → 相手」にする */
 function permissionEdges(permission, isKept) {
-  const usersOf = permission.edges.filter((e) => e.kind === 'assume').reduce((acc, e) => acc.set(e.target, [...(acc.get(e.target) ?? []), e]), new Map());
+  const usersOf = permission.edges.filter((e) => e.kind === 'runs-as').reduce((acc, e) => acc.set(e.target, [...(acc.get(e.target) ?? []), e]), new Map());
   const viaRole = permission.edges
     .filter((e) => e.kind === 'allow')
     .flatMap((allow) =>
@@ -57,12 +57,12 @@ function permissionEdges(permission, isKept) {
 /**
  * 全リソース許可: 「ロール → サービス全体」を「ロールを使う側 → そのサービスのリソース」に付け替える。
  * リソースは1本ずつではなく、種類の枠があれば枠にまとめる（線が集中しないように）。
- * 図に無いサービスと AWS 全体は行き先が描けないので線にしない（許可の指摘は評価器が出す）
+ * 図に無いサービスと全体は行き先が描けないので線にしない（許可の指摘は評価器が出す）
  * @param {(scope: string) => string[]} targetsOf サービス全体のノード ID → 線の行き先
  */
 function broadEdges(permission, isKept, targetsOf, parents) {
   const usersOf = Map.groupBy(
-    permission.edges.filter((e) => e.kind === 'assume' && isKept(e.source)),
+    permission.edges.filter((e) => e.kind === 'runs-as' && isKept(e.source)),
     (e) => e.target,
   );
   const edges = permission.edges
@@ -77,7 +77,7 @@ function broadEdges(permission, isKept, targetsOf, parents) {
             id: `broad:${assume.source}->${target}`,
             source: assume.source,
             target,
-            // IAM 許可と同じレイヤー（線の太さだけ変える）
+            // 権限と同じレイヤー（線の太さだけ変える）
             layer: 'permission',
             basis: weakerBasis(assume.basis, grant.basis),
             inferred: assume.inferred || grant.inferred,
@@ -116,9 +116,9 @@ function withCoverage(edges) {
 
 // ---------- 並べ方 ----------
 // レイアウトで見た目を整えるのではなく、インフラの構造の順に並べるだけにする。
-//   枠       : 置き場所（VPC の外、サブネット層）> サービス（種類）
-//   並び順   : 接続元（データの流れでつながる塊）> SG > ロール > 名前
-// 整理されたインフラなら同じ流れ・同じ SG・同じロールのものが隣り合い、使い回しがあれば混ざって見える。
+//   枠       : 置き場所（ネットワークの外、サブネット層）> サービス（種類）
+//   並び順   : 接続元（データの流れでつながる塊）> ファイアウォール > ロール > 名前
+// 整理されたインフラなら同じ流れ・同じファイアウォール・同じロールのものが隣り合い、使い回しがあれば混ざって見える。
 
 /** データの流れでつながる塊（union-find）の代表 */
 function flowComponents(dataEdges, isMember) {
@@ -156,8 +156,8 @@ function serviceFrames(leaves, placement, byId, connected) {
  * @param {{ network: object, permission: object, data: object }} views 各視点
  * @param {object[]} nodes モデルのノード
  * @param {string} regionId 主リージョンの枠のノード ID
- * @param {{ sgs?: Record<string, string[]>, roles?: Record<string, string[]>, regionOf?: (id: string) => string }} [facets]
- *   ノードごとの SG とロールの名前、ノードが属するリージョンの枠
+ * @param {{ firewalls?: Record<string, string[]>, roles?: Record<string, string[]>, regionOf?: (id: string) => string }} [facets]
+ *   ノードごとのファイアウォールとロールの名前、ノードが属するリージョンの枠
  */
 export function buildUnifiedView(views, nodes, regionId, facets = {}) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -166,9 +166,10 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
 
   const iamEdges = permissionEdges(views.permission, isKept);
   const dataEdges = views.data.edges.filter((e) => isKept(e.source) && isKept(e.target)).map((e) => ({ ...e, layer: 'data' }));
-  const edges = withCoverage([...views.network.edges.map((e) => ({ ...e, layer: 'network' })), ...dataEdges, ...iamEdges]);
+  const networkEdges = views.network.edges.filter((e) => isKept(e.source) && isKept(e.target)).map((e) => ({ ...e, layer: 'network' }));
+  const edges = withCoverage([...networkEdges, ...dataEdges, ...iamEdges]);
 
-  // 線のないリソース（ECR など）も構成図としては「ある」ことを見せたいので、すべて置く
+  // 線のないリソース（イメージの置き場所 など）も構成図としては「ある」ことを見せたいので、すべて置く
   const baseNodes = [...new Set([...views.network.nodes, ...edges.flatMap((e) => [e.source, e.target]), ...nodes.map((n) => n.id)])].filter(
     (id) => isKept(id) && !isScope(id),
   );
@@ -185,7 +186,7 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
   // 並び順のキー。塊に入らないもの（流れの無いもの）は後ろ
   const component = flowComponents(dataEdges, (id) => leaves.includes(id));
   const setKey = (names) => (names?.length ? [...names].sort().join(' + ') : '\uffff');
-  const sortKey = (id) => [component.get(id) ?? '\uffff', setKey(facets.sgs?.[id]), setKey(facets.roles?.[id]), byId.get(id)?.name ?? id];
+  const sortKey = (id) => [component.get(id) ?? '\uffff', setKey(facets.firewalls?.[id]), setKey(facets.roles?.[id]), byId.get(id)?.name ?? id];
   const compare = (a, b) => {
     const [ka, kb] = [sortKey(a), sortKey(b)];
     const i = ka.findIndex((k, n) => k !== kb[n]);
@@ -203,8 +204,10 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
   };
   const broad = broadEdges(views.permission, isKept, targetsOf, parents);
   // extraNodes（サービスの枠）は model.nodes に足す。nodes の順番が並び順（ELK に入力順を尊重させる）
+  // リソースがすべてネットワークの枠に入るリージョンは、枠にしない（リージョンをまたぐネットワーク）
+  const inFrames = new Set(Object.values(parents));
   return {
-    nodes: [...ordered, ...service.extraNodes.map((n) => n.id)],
+    nodes: [...ordered.filter((id) => !isRegion(id) || inFrames.has(id) || ordered.every((other) => isRegion(other))), ...service.extraNodes.map((n) => n.id)],
     parents,
     edges: [...edges, ...broad.filter((e) => !isScope(e.target))],
     collapsed: service.collapsed,

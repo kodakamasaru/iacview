@@ -122,3 +122,28 @@ test('設定の誤りはエラーにする', () => {
   assert.throws(() => evaluate(facts, { ignore: [{ rule: 'broad-permission' }] }), /target が不正/);
   assert.throws(() => evaluate(facts, { rule: {} }), /不明な項目: rule/);
 });
+
+const entryFacts = (targetExtra = {}, ...relations) => ({
+  resources: [resource('front', 'any-type', { role: 'entry', displayName: 'front' }), resource('back', 'any-type', targetExtra)],
+  relations: [relation('flow', 'front', 'back'), ...relations],
+});
+const openAccess = relation('internet-access', 'internet', 'back', { detail: { via: 'endpoint', ports: [] } });
+
+test('入口の後ろにあるのに直接も届くものは warning にする', () => {
+  const findings = evaluate(entryFacts({ role: 'entry' }, openAccess));
+  assert.deepEqual(summary(findings), ['warning entry-bypass back']);
+  assert.match(findings[0].message, /入口の迂回（front）/);
+});
+
+test('直接は届かない入口の後ろのものは指摘しない', () => {
+  assert.deepEqual(evaluate(entryFacts({ exposure: 'private' })), []);
+});
+
+test('直接届くかが読めないものは、問題とせず未評価として返す', () => {
+  assert.deepEqual(summary(evaluate(entryFacts({ role: 'entry', exposure: 'unknown' }))), ['unevaluated entry-bypass back']);
+});
+
+test('入口ではないものの後ろは迂回として扱わない', () => {
+  const facts = { resources: [resource('dns'), resource('back', 'any-type', { role: 'entry' })], relations: [relation('flow', 'dns', 'back'), openAccess] };
+  assert.deepEqual(evaluate(facts), []);
+});

@@ -1,0 +1,156 @@
+# SAM の種類とイベントを一通り使うテンプレート。sam-events.expanded.json は aws-sam-translator の変換の出力
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 30
+    Environment:
+      Variables:
+        STAGE: prod
+Resources:
+  Table:
+    Type: AWS::Serverless::SimpleTable
+    Properties:
+      TableName: orders
+      PrimaryKey:
+        Name: pk
+        Type: String
+  Uploads:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: uploads-bucket
+  Queue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: jobs
+  Topic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: alerts
+  Stream:
+    Type: AWS::Kinesis::Stream
+    Properties:
+      Name: clicks
+      ShardCount: 1
+  Layer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: shared
+      ContentUri: s3://artifacts/layer.zip
+  Rest:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      EndpointConfiguration: PRIVATE
+  Http:
+    Type: AWS::Serverless::HttpApi
+  ApiHandler:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: api-handler
+      Handler: app.api
+      CodeUri: s3://artifacts/api.zip
+      Layers:
+        - !Ref Layer
+      Environment:
+        Variables:
+          TABLE: !Ref Table
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Table
+      Events:
+        Implicit:
+          Type: Api
+          Properties:
+            Path: /orders
+            Method: get
+        Explicit:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Rest
+            Path: /private
+            Method: post
+        ImplicitHttp:
+          Type: HttpApi
+          Properties:
+            Path: /items
+            Method: get
+        ExplicitHttp:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Http
+            Path: /other
+            Method: post
+  Worker:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: event-worker
+      Handler: app.worker
+      CodeUri: s3://artifacts/worker.zip
+      Policies:
+        - AmazonS3ReadOnlyAccess
+        - S3ReadPolicy:
+            BucketName: !Ref Uploads
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt Queue.Arn
+      Events:
+        Upload:
+          Type: S3
+          Properties:
+            Bucket: !Ref Uploads
+            Events: s3:ObjectCreated:*
+        Nightly:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 day)
+        Pattern:
+          Type: EventBridgeRule
+          Properties:
+            Pattern:
+              source:
+                - aws.ec2
+        Notify:
+          Type: SNS
+          Properties:
+            Topic: !Ref Topic
+        Jobs:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt Queue.Arn
+            BatchSize: 5
+        Clicks:
+          Type: Kinesis
+          Properties:
+            Stream: !GetAtt Stream.Arn
+            StartingPosition: LATEST
+  Public:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: public-url
+      Handler: app.public
+      CodeUri: s3://artifacts/public.zip
+      FunctionUrlConfig:
+        AuthType: NONE
+  Flow:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: order-flow
+      Definition:
+        StartAt: Call
+        States:
+          Call:
+            Type: Task
+            Resource: !GetAtt Worker.Arn
+            End: true
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref Worker
+      Events:
+        Daily:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 day)

@@ -1,0 +1,10 @@
+{
+  "service": {
+    "service": "slsdemo",
+    "provider": {
+      "name": "aws",
+      "region": "ap-northeast-1",
+      "stage": "dev"
+    }
+  }
+}

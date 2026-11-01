@@ -58,7 +58,7 @@ function layoutOptions(viewName, elements) {
       'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
       ...extra,
     },
-    // 枠（Region / VPC / サブネット）の余白と最小幅を ELK にも伝えないと、Cytoscape 側の枠と重なる
+    // 枠（Region / ネットワーク / サブネット）の余白と最小幅を ELK にも伝えないと、Cytoscape 側の枠と重なる
     nodeLayoutOptions: (node) =>
       node.isParent()
         ? {
@@ -205,7 +205,7 @@ function projectOptions() {
 
 const actions = {
   selectNode: (id) => setState({ selection: { type: 'node', id } }),
-  // 図にノードがあるリソースはノードの詳細、無いリソース（SG、タスク定義など）はリソースの詳細を開く
+  // 図にノードがあるリソースはノードの詳細、無いリソース（ファイアウォール、タスク定義など）はリソースの詳細を開く
   // 視点は変えない。図に出ていないものは、持ち主を選んだまま詳細だけ開く
   openResource: (address) => setState({ selection: model.nodes.some((n) => n.id === address) ? { type: 'node', id: address } : { type: 'resource', address } }),
   toggleFacet: (key, label) => {
@@ -319,7 +319,10 @@ function renderChrome() {
   els.findingCount.replaceChildren(...findingCount());
   const unread = model.meta?.unreadModules ?? [];
   const unreadItem = unread.length ? [h('li', { class: 'legend-alert', title: unread.join('\n') }, `未読のモジュール ${unread.length} 件`)] : [];
-  els.legend.replaceChildren(...diffLegend(), ...byView, ...CERTAINTY_LEGEND.map(legendItem), ...unreadItem);
+  const unsupported = Object.entries(model.meta?.unsupported ?? {});
+  const unsupportedCount = unsupported.reduce((sum, [, count]) => sum + count, 0);
+  const unsupportedItem = unsupported.length ? [h('li', { class: 'legend-alert', title: unsupported.map(([type, count]) => `${type} ${count} 件`).join('\n') }, `未対応のリソース ${unsupportedCount} 件`)] : [];
+  els.legend.replaceChildren(...diffLegend(), ...byView, ...CERTAINTY_LEGEND.map(legendItem), ...unreadItem, ...unsupportedItem);
 }
 
 // ---------- 索引 ----------
@@ -585,7 +588,7 @@ async function renderGraph() {
     cy.add(elements);
     cy.style(cyStyle(tokens, state.view, { diff: diffOn() }));
   });
-  // 外向きの経路（サブネット → NAT → IGW）は、インターネットから入ってくる流れと逆向きの循環を作って
+  // 外向きの経路（サブネット → NAT → インターネットの出入口）は、インターネットから入ってくる流れと逆向きの循環を作って
   // 配置を崩すので、レイアウトの計算からは外す（線の表示は残す）
   const layoutEles = cy.elements().not(cy.edges('.route').filter((e) => e.source().id() !== 'internet'));
   const layout = layoutEles.layout(layoutOptions(state.view, elements));

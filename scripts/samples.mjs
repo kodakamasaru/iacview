@@ -16,7 +16,7 @@ import { join, resolve } from 'node:path';
 import { extractFacts } from '../model/extract/facts.mjs';
 import { evaluate } from '../model/evaluate/evaluate.mjs';
 import { deriveModel } from '../model/derive/model.mjs';
-import { scanStack } from '../model/extract/source.mjs';
+import { scanStack } from '../model/extract/terraform/source.mjs';
 import { coverageOf, recallOf } from './coverage.mjs';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
@@ -286,7 +286,7 @@ function modelSample(sample) {
   });
 }
 
-const VIEW_LABEL = Object.freeze({ network: 'NW', iam: 'IAM', data: 'Data' });
+const VIEW_LABEL = Object.freeze({ network: 'NW', permission: '権限', data: 'Data' });
 
 function printReport(rows) {
   const pct = (n, d) => (d ? `${Math.round((n / d) * 100)}%` : '-');

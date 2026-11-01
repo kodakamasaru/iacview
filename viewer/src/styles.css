@@ -1,4 +1,4 @@
-/* AWS の構成図に寄せた白基調。視点ごとのアクセント色は、選択中の線とタブにだけ使う */
+/* クラウドの構成図に寄せた白基調。視点ごとのアクセント色は、選択中の線とタブにだけ使う */
 :root {
   --paper: oklch(97.5% 0.004 250);
   --paper-deep: oklch(94.5% 0.006 250);
@@ -7,16 +7,16 @@
   --edge: #545b64;
   --warning: #d13212;
 
-  /* AWS Architecture Icons のグループ配色 */
-  --aws-account: #e7157b;
+  /* クラウド Architecture Icons のグループ配色 */
+  --frame-account: #e7157b;
   --finding-error: #d1242f;
   --finding-warning: #f0b429;
-    --aws-region: #00a4a6;
-  --aws-vpc: #8c4fff;
-  --aws-public: #7aa116;
-  --aws-public-fill: #f2f6e8;
-  --aws-private: #00a4a6;
-  --aws-private-fill: #e6f6f7;
+    --frame-region: #00a4a6;
+  --frame-network: #8c4fff;
+  --frame-public: #7aa116;
+  --frame-public-fill: #f2f6e8;
+  --frame-private: #00a4a6;
+  --frame-private-fill: #e6f6f7;
   --ink: oklch(24% 0.03 260);
   --ink-soft: oklch(45% 0.025 260);
   --ink-faint: oklch(62% 0.02 260);
@@ -423,11 +423,11 @@ kbd {
 .ov-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ov-toggle.is-faded { opacity: 0.25; }
 .ov-toggle[hidden] { display: none; }
-.ov-group.account .ov-group-kind { color: var(--aws-account); }
-.ov-group.region .ov-group-kind { color: var(--aws-region); }
-.ov-group.role-network .ov-group-kind { color: var(--aws-vpc); }
-.ov-group.public-subnet .ov-group-kind { color: var(--aws-public); }
-.ov-group.private-subnet .ov-group-kind { color: var(--aws-private); }
+.ov-group.account .ov-group-kind { color: var(--frame-account); }
+.ov-group.region .ov-group-kind { color: var(--frame-region); }
+.ov-group.role-network .ov-group-kind { color: var(--frame-network); }
+.ov-group.public-subnet .ov-group-kind { color: var(--frame-public); }
+.ov-group.private-subnet .ov-group-kind { color: var(--frame-private); }
 .is-faded { opacity: 0.18; }
 
 /* ---------- panel ---------- */

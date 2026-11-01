@@ -1,0 +1,16 @@
+Transform: AWS::LanguageExtensions
+Parameters:
+  Names: {Type: CommaDelimitedList}
+Resources:
+  Fn::ForEach::Buckets:
+    - N
+    - !Ref Names
+    - Bucket${N}: {Type: AWS::S3::Bucket, Properties: {AccessControl: PublicRead}}
+  Fn::ForEach::Inner:
+    - X
+    - [a, b]
+    - Fn::ForEach::Y:
+        - Z
+        - ["1", "2"]
+        - T${X}${Z}: {Type: AWS::S3::Bucket}
+  Keep: {Type: AWS::SNS::Topic}

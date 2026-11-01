@@ -1,0 +1,38 @@
+service: slsdemo
+frameworkVersion: '3'
+provider:
+  name: aws
+  runtime: python3.12
+  region: ap-northeast-1
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action: 'dynamodb:*'
+          Resource: !GetAtt Orders.Arn
+functions:
+  api:
+    handler: handler.main
+    environment:
+      TABLE: !Ref Orders
+    events:
+      - httpApi: 'GET /items'
+      - sqs:
+          arn: !GetAtt Jobs.Arn
+resources:
+  Resources:
+    Orders:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: sls-orders
+        BillingMode: PAY_PER_REQUEST
+        KeySchema:
+          - AttributeName: pk
+            KeyType: HASH
+        AttributeDefinitions:
+          - AttributeName: pk
+            AttributeType: S
+    Jobs:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: sls-jobs

@@ -1,13 +1,13 @@
 // 導出（権限の表）: 権限の線を「アクセス元 → 権限 → アクセス先 → 操作」の行にする。判定はしない。
-import { principalIcon } from './aws/display.mjs';
-import { scopeNodeId, trustName } from './aws/grants.mjs';
+import { principalIconOf, principalName } from './display.mjs';
+import { scopeNodeId } from './grants.mjs';
 
 const NO_GRANT = 'なし';
 const GRANT_KINDS = new Set(['allow', 'managed', 'allow-broad']);
 const OPERATION_LABEL = Object.freeze({ all: 'すべて', permission: '権限変更', write: '書き込み', invoke: '実行', read: '読み取り', unknown: '不明' });
 const OPERATION_ORDER = Object.keys(OPERATION_LABEL);
 
-/** 中身の分かる全リソース許可は、許可の内容をラベルに持つので、元の管理ポリシーの行は要らない */
+/** 中身の分かる全リソース許可は、許可の内容をラベルに持つので、元の定義済みの権限の行は要らない */
 function spelledOutGrants(edges) {
   return new Set(edges.filter((e) => e.kind === 'allow-broad' && e.actions.length === 0).flatMap((e) => e.via));
 }
@@ -29,9 +29,9 @@ function operationLabels(e, relationOf) {
  *   rows は線 1 本につき 1 行（target が null の行は、ロールの基本の実行権限か、許可の見つからないロール）。scopes はリソースを含む全リソース許可の行き先
  */
 export function permissionTable(view, { kindOf, relationOf, trustedBy, serviceOf, baselineOf }) {
-  const assumed = Map.groupBy(view.edges.filter((e) => e.kind === 'assume'), (e) => e.target);
+  const assumed = Map.groupBy(view.edges.filter((e) => e.kind === 'runs-as'), (e) => e.target);
   // 使うものが読めないロールは、信頼するサービスをアクセス元にする
-  const sourcesOf = (role) => assumed.get(role)?.map((e) => ({ id: e.source, kind: kindOf(e.source) })) ?? trustedBy(role).map((name) => ({ name: trustName(name), kind: 'サービス', icon: principalIcon(name) }));
+  const sourcesOf = (role) => assumed.get(role)?.map((e) => ({ id: e.source, kind: kindOf(e.source) })) ?? trustedBy(role).map((name) => ({ name: principalName(name), kind: 'サービス', icon: principalIconOf(name) }));
   const spelled = spelledOutGrants(view.edges);
   const isGrant = (e) => GRANT_KINDS.has(e.kind) && !(e.kind === 'managed' && e.via.some((id) => spelled.has(id)));
   const row = (e, role, sources) => ({ id: e.id, role, sources, target: e.target, targetKind: kindOf(e.target), operations: operationLabels(e, relationOf), serviceOperation: e.via.some((id) => relationOf(id)?.detail.access === 'service'), actions: e.actions, basis: e.basis });
