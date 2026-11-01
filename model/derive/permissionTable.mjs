@@ -3,7 +3,7 @@ import { principalIconOf, principalName } from './display.mjs';
 import { scopeNodeId } from './grants.mjs';
 
 const NO_GRANT = 'なし';
-const GRANT_KINDS = new Set(['allow', 'managed', 'allow-broad']);
+const GRANT_KINDS = new Set(['allow', 'preset', 'allow-broad']);
 const OPERATION_LABEL = Object.freeze({ all: 'すべて', permission: '権限変更', write: '書き込み', invoke: '実行', read: '読み取り', unknown: '不明' });
 const OPERATION_ORDER = Object.keys(OPERATION_LABEL);
 
@@ -33,7 +33,7 @@ export function permissionTable(view, { kindOf, relationOf, trustedBy, serviceOf
   // 使うものが読めないロールは、信頼するサービスをアクセス元にする
   const sourcesOf = (role) => assumed.get(role)?.map((e) => ({ id: e.source, kind: kindOf(e.source) })) ?? trustedBy(role).map((name) => ({ name: principalName(name), kind: 'サービス', icon: principalIconOf(name) }));
   const spelled = spelledOutGrants(view.edges);
-  const isGrant = (e) => GRANT_KINDS.has(e.kind) && !(e.kind === 'managed' && e.via.some((id) => spelled.has(id)));
+  const isGrant = (e) => GRANT_KINDS.has(e.kind) && !(e.kind === 'preset' && e.via.some((id) => spelled.has(id)));
   const row = (e, role, sources) => ({ id: e.id, role, sources, target: e.target, targetKind: kindOf(e.target), operations: operationLabels(e, relationOf), serviceOperation: e.via.some((id) => relationOf(id)?.detail.access === 'service'), actions: e.actions, basis: e.basis });
   const grants = view.edges.filter(isGrant).map((e) => row(e, e.source, sourcesOf(e.source)));
   const direct = view.edges.filter((e) => e.kind === 'resource-policy').map((e) => row(e, null, [{ id: e.source, kind: kindOf(e.source) }]));
