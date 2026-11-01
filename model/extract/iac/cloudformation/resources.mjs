@@ -155,6 +155,14 @@ function attachPolicies(arns, x, role) {
   arr(arns).forEach((arn, i) => x.emit('aws_iam_role_policy_attachment', `${x.id}_managed_${i}`, { role, policy_arn: arn }));
 }
 
+/** ユーザーとグループのポリシー。Terraform の aws_iam_user_policy などと同じ種類にする */
+const identityPolicies = (kind) => (p, x) => {
+  const owner = x.self('name');
+  arr(p.Policies).forEach((policy, i) => x.emit(`aws_iam_${kind}_policy`, `${x.id}_${i}`, { [kind]: owner, name: policy.PolicyName, policy: x.policy(policy.PolicyDocument, `${x.id}_${i}`) }));
+  arr(p.ManagedPolicyArns).forEach((arn, i) => x.emit(`aws_iam_${kind}_policy_attachment`, `${x.id}_managed_${i}`, { [kind]: owner, policy_arn: arn }));
+  return {};
+};
+
 function roleShape(p, x) {
   const role = x.self('name');
   arr(p.Policies).forEach((policy, i) => x.emit('aws_iam_role_policy', `${x.id}_${i}`, { role, name: policy.PolicyName, policy: x.policy(policy.PolicyDocument, `${x.id}_${i}`) }));
@@ -471,8 +479,8 @@ export const RESOURCES = Object.freeze({
   'AWS::IAM::Policy': { omit: 'all', shape: inlinePolicyShape },
   'AWS::IAM::ManagedPolicy': { rename: { ManagedPolicyName: 'name' }, omit: ['PolicyDocument', 'Roles', 'Users', 'Groups'], shape: managedPolicyShape },
   'AWS::IAM::InstanceProfile': { rename: { InstanceProfileName: 'name' }, omit: ['Roles'], shape: (p) => ({ role: arr(p.Roles)[0] }) },
-  'AWS::IAM::User': { rename: { UserName: 'name' }, omit: ['Policies', 'ManagedPolicyArns'] },
-  'AWS::IAM::Group': { rename: { GroupName: 'name' }, omit: ['Policies', 'ManagedPolicyArns'] },
+  'AWS::IAM::User': { rename: { UserName: 'name' }, omit: ['Policies', 'ManagedPolicyArns'], shape: identityPolicies('user') },
+  'AWS::IAM::Group': { rename: { GroupName: 'name' }, omit: ['Policies', 'ManagedPolicyArns'], shape: identityPolicies('group') },
   'AWS::KMS::Key': { rename: { KeyPolicy: 'policy', Enabled: 'is_enabled', PendingWindowInDays: 'deletion_window_in_days' } },
   'AWS::KMS::Alias': { rename: { AliasName: 'name' } },
   'AWS::SecretsManager::Secret': { defaults: { recovery_window_in_days: 30 } },

@@ -1,0 +1,35 @@
+Parameters:
+  P: {Type: String}
+  Arn: {Type: String}
+  All: {Type: String}
+Conditions: {C: !Equals [!Ref All, "1"]}
+Resources:
+  # principal comes from param without default
+  B1: {Type: AWS::S3::Bucket, Properties: {BucketName: b1}}
+  P1: {Type: AWS::S3::BucketPolicy, Properties: {Bucket: !Ref B1, PolicyDocument: {Statement: [{Effect: Allow, Principal: !Ref P, Action: s3:GetObject, Resource: arn:aws:s3:::b1/*}]}}}
+  # principal {AWS: ['*']}, ref resource
+  B2: {Type: AWS::S3::Bucket}
+  P2: {Type: AWS::S3::BucketPolicy, Properties: {Bucket: !Ref B2, PolicyDocument: {Statement: [{Effect: Allow, Principal: {AWS: ['*']}, Action: s3:GetObject, Resource: !Sub '${B2.Arn}/*'}]}}}
+  # principal {AWS: ['*']}, literal
+  B3: {Type: AWS::S3::Bucket, Properties: {BucketName: b3}}
+  P3: {Type: AWS::S3::BucketPolicy, Properties: {Bucket: !Ref B3, PolicyDocument: {Statement: [{Effect: Allow, Principal: {AWS: ['*']}, Action: s3:GetObject, Resource: arn:aws:s3:::b3/*}]}}}
+  # plain public
+  B4: {Type: AWS::S3::Bucket, Properties: {BucketName: b4}}
+  P4: {Type: AWS::S3::BucketPolicy, Properties: {Bucket: !Ref B4, PolicyDocument: {Statement: [{Effect: Allow, Principal: '*', Action: s3:GetObject, Resource: arn:aws:s3:::b4/*}]}}}
+  Fn: {Type: AWS::Lambda::Function, Properties: {Role: !GetAtt R1.Arn, Runtime: nodejs20.x, Handler: a.b, Code: {S3Bucket: x, S3Key: y}}}
+  # resource from param -> grant?
+  R1:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: {Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}]}
+      Policies:
+        - PolicyName: a
+          PolicyDocument: {Statement: [{Effect: Allow, Action: 'dynamodb:*', Resource: !Ref Arn}]}
+        - PolicyName: b
+          PolicyDocument: {Statement: [{Effect: Allow, Action: '*', Resource: !If [C, '*', !Ref Arn]}]}
+        - PolicyName: c
+          PolicyDocument: {Statement: [{Effect: Allow, Action: !Ref P, Resource: '*'}]}
+        - PolicyName: d
+          PolicyDocument: {Statement: [{Effect: Allow, NotAction: 'iam:*', Resource: '*'}]}
+        - PolicyName: e
+          PolicyDocument: {Statement: [{Effect: Allow, Action: '*', NotResource: 'arn:aws:s3:::secret'}]}

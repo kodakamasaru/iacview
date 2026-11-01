@@ -1,0 +1,6 @@
+Parameters: {Env: {Type: String}}
+Resources:
+  Vpc: {Type: AWS::EC2::VPC, Properties: {CidrBlock: 10.0.0.0/16}}
+  Sn: {Type: AWS::EC2::Subnet, Properties: {VpcId: !Ref Vpc, CidrBlock: 10.0.0.0/24, Tags: [{Key: Name, Value: wrong-subnet}]}}
+Outputs:
+  X: {Value: !Ref Sn, Export: {Name: !Sub "${Env}"}}

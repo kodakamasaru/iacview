@@ -1,0 +1,10 @@
+Parameters:
+  Pw: {Type: String, NoEcho: true, Default: NoEchoDefaultSecret1}
+  L: {Type: CommaDelimitedList, NoEcho: true, Default: "ListSecretAAA1,ListSecretBBB2"}
+  Csv: {Type: String, NoEcho: true, Default: "SplitSecretCCC3,SplitSecretDDD4"}
+Resources:
+  F1: {Type: AWS::Lambda::Function, Properties: {Role: arn:aws:iam::1:role/r, Runtime: nodejs20.x, Handler: a.b, Code: {S3Bucket: x, S3Key: y}, Environment: {Variables: {A: !Ref Pw, B: !Sub "x-${Pw}", C: !Select [0, !Ref L], D: !Join [",", !Ref L], E: !Select [1, !Split [",", !Ref Csv]]}}}}
+  Sp: {Type: AWS::SSM::Parameter, Properties: {Type: String, Name: /a, Value: SsmPlainSecret5}}
+  K: {Type: AWS::ApiGateway::ApiKey, Properties: {Value: ApiKeySecretValue66}}
+  Ag: {Type: AWS::ApiGateway::RestApi, Properties: {Name: a}}
+  Db: {Type: AWS::RDS::DBInstance, Properties: {Engine: postgres, DBInstanceClass: x, MasterUserPassword: "Quote\"dSecret7"}}

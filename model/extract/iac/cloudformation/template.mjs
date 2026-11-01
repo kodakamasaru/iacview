@@ -28,18 +28,25 @@ function replaceLoopVariable(node, name, value) {
   return Object.fromEntries(Object.entries(node).map(([k, v]) => [text(k), replaceLoopVariable(v, name, value)]));
 }
 
-/** Fn::ForEach の集まりが、書かれたリストかパラメータの既定値のとき、リソースに展開する */
-function expandForEach(template) {
-  const entries = Object.entries(template.Resources ?? {});
-  if (!entries.some(([key]) => key.startsWith(FOR_EACH))) return template;
-  const expanded = entries.flatMap(([key, value]) => {
+/** 繰り返す値の一覧。書かれたリストかパラメータの既定値。読めなければ null */
+function loopItems(collection, parameters) {
+  const fromParameter = parameters?.[collection?.Ref]?.Default;
+  const items = Array.isArray(collection) ? collection : typeof fromParameter === 'string' ? fromParameter.split(',').filter(Boolean) : fromParameter;
+  return Array.isArray(items) && items.every((item) => typeof item !== 'object') ? items.map((item) => String(item).trim()) : null;
+}
+
+/** Fn::ForEach をリソースに展開する（入れ子も）。読めない集まりは unread に記録する */
+function expandForEach(entries, parameters, unread) {
+  return entries.flatMap(([key, value]) => {
     if (!key.startsWith(FOR_EACH)) return [[key, value]];
-    const [name, collection, body] = value;
-    const fromParameter = template.Parameters?.[collection?.Ref]?.Default;
-    const items = Array.isArray(collection) ? collection : String(fromParameter ?? '').split(',').filter(Boolean);
-    return items.flatMap((item) => Object.entries(replaceLoopVariable(body, name, String(item).trim())));
+    const [name, collection, body] = Array.isArray(value) ? value : [];
+    const items = loopItems(collection, parameters);
+    if (!items || body == null) {
+      unread.push(key);
+      return [];
+    }
+    return items.flatMap((item) => expandForEach(Object.entries(replaceLoopVariable(body, name, item)), parameters, unread));
   });
-  return { ...template, Resources: Object.fromEntries(expanded) };
 }
 
 /** リソースごとのソースのコード片。行の頭から切り出す */
@@ -53,16 +60,30 @@ function resourceSources(doc, text) {
   );
 }
 
+/** 値が secrets に当たるスカラーの、書かれたままの文字列（引用符、エスケープ、複数行を含む） */
+export function writtenForms(code, secrets) {
+  const forms = [];
+  visit(parseDocument(code, { logLevel: 'silent', uniqueKeys: false }), {
+    Scalar(_, node) {
+      if (node.range && secrets.includes(String(node.value))) forms.push(code.slice(node.range[0], node.range[1]));
+    },
+  });
+  return forms;
+}
+
 /**
  * @param {string} text テンプレートの中身
- * @returns {{ template: object, sources: Record<string, { line: number, code: string }> } | null} YAML として読めなければ null
+ * @returns {{ template: object, sources: Record<string, { line: number, code: string }>, unread: string[] } | null} YAML として読めなければ null
  */
 export function parseTemplate(text) {
   try {
     const doc = parseDocument(text, { logLevel: 'silent', uniqueKeys: false });
     if (doc.errors.length) return null;
     expandShortTags(doc);
-    return { template: expandForEach(doc.toJS()), sources: resourceSources(doc, text) };
+    const template = doc.toJS();
+    const unread = [];
+    const resources = expandForEach(Object.entries(template?.Resources ?? {}), template?.Parameters, unread);
+    return { template: template?.Resources ? { ...template, Resources: Object.fromEntries(resources) } : template, sources: resourceSources(doc, text), unread };
   } catch {
     return null;
   }
@@ -73,5 +94,5 @@ export function isTemplate(doc) {
   if (doc == null || typeof doc !== 'object' || Array.isArray(doc) || doc.format_version) return false;
   if (doc.Resources == null || typeof doc.Resources !== 'object') return false;
   const resources = Object.entries(doc.Resources).filter(([key]) => !key.startsWith('Fn::')).map(([, r]) => r);
-  return resources.length ? resources.every((r) => typeof r?.Type === 'string' && r.Type.includes('::')) : doc.AWSTemplateFormatVersion != null;
+  return resources.length ? resources.every((r) => typeof r?.Type === 'string' && r.Type.includes('::')) : doc.AWSTemplateFormatVersion != null || doc.Transform != null;
 }
