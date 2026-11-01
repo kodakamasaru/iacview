@@ -108,8 +108,8 @@ function providerSubscription(plan, providerKey) {
 const subscriptionOf = (plan, providerKey) => providerSubscription(plan, providerKey?.startsWith('azuread') ? 'azurerm' : providerKey ?? 'azurerm');
 
 function accountAliases(plan) {
-  const keys = Object.keys(plan.configuration?.provider_config ?? {});
-  return Object.fromEntries(keys.map((k) => [providerSubscription(plan, k), plan.configuration.provider_config[k].alias]).filter(([account, alias]) => account && alias));
+  const providers = Object.entries(plan.configuration?.provider_config ?? {}).filter(([, p]) => p.name === 'azurerm');
+  return Object.fromEntries(providers.map(([k, p]) => [providerSubscription(plan, k), p.alias]).filter(([account, alias]) => account && alias));
 }
 
 export const azureCloud = Object.freeze({
