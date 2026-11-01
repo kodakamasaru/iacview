@@ -168,7 +168,7 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
 
 /** ロールごとの Resource: "*" に対する操作（図では線にせず、ロールの警告として出す） */
 
-/** ロールを信頼している（AssumeRole できる）サービス */
+/** ロールを信頼している（AssumeRole できる）サービスとアカウント、ID プロバイダ */
 export function trustedBy(role, index, ctx = policyContext(index)) {
-  return [...new Set(statementsOf(role, 'assume_role_policy', ctx).flatMap((st) => st.principals))];
+  return [...new Set(statementsOf(role, 'assume_role_policy', ctx).flatMap((st) => [...st.principals, ...(st.trustees ?? [])]))];
 }

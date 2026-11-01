@@ -17,14 +17,14 @@ function operationLabels(e, relationOf) {
   const details = e.via.map((id) => relationOf(id)?.detail ?? {});
   const purposes = details.flatMap((d) => d.purposes ?? []);
   if (purposes.length) return purposes;
-  const operations = e.actions.length ? e.actions.map((a) => details.map((d) => d.operations?.[a]).find(Boolean) ?? 'unknown') : details.map((d) => d.access ?? 'unknown');
+  const operations = e.actions.length ? e.actions.map((a) => details.map((d) => d.operations?.[a]).find(Boolean) ?? 'unknown') : details.map((d) => d.operation ?? d.access ?? 'unknown');
   return OPERATION_ORDER.filter((key) => operations.includes(key)).map((key) => OPERATION_LABEL[key]);
 }
 
-/** 信頼する相手。短い呼び方があればそれを使う */
+/** 信頼する相手。クラウドの呼び方があればそれを使う */
 function trustee(name) {
-  const { kind, icon, short } = principalOf(name);
-  return { name: short ?? name, kind, icon };
+  const { kind, icon, trusted } = principalOf(name);
+  return { name, kind, ...trusted, icon };
 }
 
 /**

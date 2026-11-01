@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { axisGroups, permissionRange, reachedDirectly, rowsOf, tableLines } from './permissionTable.js';
+import { axisGroups, permissionGraph, realNodeId, rowsOf, sharedColumns, tableLines } from './permissionTable.js';
 
 const row = (id, role, target, operations, source = 'fn', extra = {}) => ({ id, role, sources: [{ id: source, kind: 'Function' }], target, targetKind: 'Table', operations, actions: ['db:Get'], basis: 'resolved', ...extra });
 const model = {
@@ -52,22 +52,51 @@ test('使うものが読めないロールの空欄は、リソースの一覧�
   assert.ok(!axisGroups(unresolved, 'source', '').flatMap((g) => g.items).some((i) => i.key === '不明'));
 });
 
-test('リソースで選ぶと、同じロールを使う別のリソースは出さない', () => {
-  const shared = structuredClone(model);
-  shared.views.permission.edges.push({ id: 'c', kind: 'runs-as', source: 'sibling', target: 'r' });
-  const rows = rowsOf(shared, 'source', 'fn');
-  assert.ok(!permissionRange(shared, rows, 'source', 'fn').nodes.includes('sibling'));
-  assert.ok(permissionRange(shared, rowsOf(shared, 'role', 'r'), 'role', 'r').nodes.includes('sibling'));
+test('まとめた行の差分は、全部同じならその状態、混ざれば変更', () => {
+  const rows = [row('1', 'r', 'a', ['読み取り']), row('2', 'r', 'b', ['読み取り']), row('3', 'r', 'c', ['書き込み'])];
+  const status = { 1: 'added', 2: 'removed', 3: 'added' };
+  assert.deepEqual(tableLines(rows, 'role', 'r', (id) => status[id]).map((l) => l.diff), ['changed', 'added']);
+});
+
+test('全行で同じになるリソースとロールは、列から外す', () => {
+  const lines = tableLines(rowsOf(model, 'role', 'r'), 'role', 'r');
+  assert.deepEqual(sharedColumns(lines, 'role'), ['source']);
+  const mixed = tableLines(rowsOf(model, 'target', 't'), 'target', 't');
+  assert.deepEqual(sharedColumns(mixed, 'target'), []);
+});
+
+test('ロールで選ぶと、ロールの枠の中にリソースを置き、枠から許可先へ線を引く', () => {
+  const { view } = permissionGraph(model, rowsOf(model, 'role', 'r'), 'role', 'r');
+  assert.equal(view.parents.fn, 'r');
+  assert.deepEqual(view.edges.map((e) => [e.source, e.target, e.label]), [['r', 't', '読み取り'], ['r', 'u', '読み取り']]);
+});
+
+test('リソースで選ぶと、ロールを通さず、そのリソースから線を引く', () => {
+  const { view } = permissionGraph(model, rowsOf(model, 'source', 'fn'), 'source', 'fn');
+  assert.deepEqual(view.parents, {});
+  assert.deepEqual(view.edges.map((e) => [e.source, e.target]), [['fn', 't'], ['fn', 'u']]);
+  assert.ok(!view.nodes.includes('r'));
 });
 
 test('全リソース許可の線は、選んだリソースへ直接つなぐ', () => {
-  const elements = [
-    { group: 'nodes', data: { id: 't' } },
-    { group: 'nodes', data: { id: 'x' } },
-    { group: 'nodes', data: { id: 'all:db' } },
-    { group: 'edges', data: { id: 'e', source: 'x', target: 'all:db', edgeIds: ['w'] } },
-  ];
-  const result = reachedDirectly(elements, model, 'target', 't');
-  assert.deepEqual(result.filter((e) => e.group === 'nodes').map((e) => e.data.id), ['t', 'x']);
-  assert.deepEqual(result.filter((e) => e.group === 'edges').map((e) => [e.data.source, e.data.target]), [['x', 't']]);
+  const { view } = permissionGraph(model, rowsOf(model, 'target', 't'), 'target', 't');
+  assert.deepEqual(view.edges.map((e) => [e.source, e.target]), [['r', 't'], ['x', 't']]);
+  assert.ok(!view.nodes.includes('all:db'));
+});
+
+test('同じリソースが複数のロールを使うときは、それぞれの枠に写しを置く', () => {
+  const twoRoles = structuredClone(model);
+  twoRoles.views.permission.table.rows = [row('g', 'r', 't', ['読み取り']), row('w', 'x', 't', ['書き込み'])];
+  const { view, nodes } = permissionGraph(twoRoles, rowsOf(twoRoles, 'target', 't'), 'target', 't');
+  const copy = nodes.find((n) => view.parents[n.id] === 'x');
+  assert.equal(realNodeId(copy.id), 'fn');
+  assert.equal(view.parents.fn, 'r');
+});
+
+test('リソース名だけの相手は、図のノードを足す', () => {
+  const named = structuredClone(model);
+  named.views.permission.table.rows = [row('g', 'r', 't', ['読み取り'], 'fn', { sources: [{ name: 'すべての EKS', kind: 'EKS', icon: 'aws-eks' }] })];
+  const { nodes, view } = permissionGraph(named, rowsOf(named, 'source', 'すべての EKS'), 'source', 'すべての EKS');
+  assert.equal(nodes[0].kind, 'EKS');
+  assert.deepEqual(view.edges.map((e) => e.source), [nodes[0].id]);
 });

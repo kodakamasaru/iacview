@@ -172,14 +172,32 @@ function scopeOf(assignment, index) {
 
 const groupMembers = (name, index, assignment) => [...index.values()].filter((r) => isNodeResource(r) && sameStack(r, assignment) && r.values.resource_group_name === name && SERVICE_NODES[r.type].role !== 'identity').map((r) => r.address);
 
+// 役割の名前から決める操作の種類。名前で決める推定で、読めない名前は unknown にする
+const OPERATION_OF_ROLE = Object.freeze([
+  ['permission', /^(?:User Access Administrator|Role Based Access Control Administrator)$/],
+  ['all', /^Owner$|Data Owner$|Administrator$/],
+  ['read', /(?:Reader|Receiver|Viewer)$/],
+  ['write', /(?:Contributor|Sender|Writer)$/],
+  ['invoke', /(?:User|Operator)$/],
+]);
+const OPERATION_OF_ACTION = Object.freeze([
+  ['all', /(?:^|\/)\*$/],
+  ['read', /\/read$/],
+  ['write', /\/(?:write|delete)$/],
+  ['invoke', /\/action$/],
+]);
+
+const operationOfName = (name) => OPERATION_OF_ROLE.find(([, pattern]) => pattern.test(name))?.[0] ?? 'unknown';
+const operationOf = (action) => OPERATION_OF_ACTION.find(([, pattern]) => pattern.test(action))?.[0] ?? operationOfName(action);
+
 /** 定義済みのロールへの権限。図のサービス全体の線に使う services と access も持つ */
 function presetGrant(role, targets) {
   const known = role.level === 'all';
-  return { target: `preset:${role.name}`, scope: { targets: targets ?? (known ? 'all' : 'unknown'), actions: role.level }, actions: [], services: known ? ['*'] : [], access: 'all', known };
+  return { target: `preset:${role.name}`, scope: { targets: targets ?? (known ? 'all' : 'unknown'), actions: role.level }, actions: [], services: known ? ['*'] : [], access: 'all', operation: operationOfName(role.name), known };
 }
 
 function resourceGrant(role, target, targets) {
-  return { target, scope: { targets, actions: role.level }, actions: role.actions, services: [] };
+  return { target, scope: { targets, actions: role.level }, actions: role.actions, services: [], operations: Object.fromEntries(role.actions.map((a) => [a, operationOf(a)])) };
 }
 
 function assignmentGrants(assignment, index) {

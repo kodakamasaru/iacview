@@ -15,6 +15,12 @@ test('許可の線は、ロールを使うアクセス元と操作の種類を�
   assert.deepEqual(rows.map((r) => [r.sources.map((s) => s.id), r.role, r.target, r.operations]), [[['fn'], 'role', 'db', ['書き込み', '読み取り']]]);
 });
 
+test('内容の書かれていない許可は、ロールの種類を読む', () => {
+  const details = { reader: { detail: { access: 'all', operation: 'read' } } };
+  const { rows } = permissionTable({ edges: [edge('preset', 'role', 'preset:Reader', { via: ['reader'] })] }, { ...options, relationOf: (id) => details[id] });
+  assert.deepEqual(rows[0].operations, ['読み取り']);
+});
+
 test('読めない操作は不明にする', () => {
   const { rows } = permissionTable({ edges: [edge('allow', 'role', 'db', { actions: ['db:Odd'], via: ['read'] })] }, options);
   assert.deepEqual(rows[0].operations, ['不明']);
@@ -22,7 +28,7 @@ test('読めない操作は不明にする', () => {
 
 test('使うものが読めないロールは、信頼するサービスをアクセス元にする', () => {
   const { rows } = permissionTable({ edges: [edge('allow', 'role', 'db')] }, { ...options, trustedBy: () => ['pods.eks.amazonaws.com'] });
-  assert.deepEqual(rows[0].sources, [{ name: 'pods.eks', kind: 'サービス', icon: 'aws-eks' }]);
+  assert.deepEqual(rows[0].sources, [{ name: 'すべての EKS', kind: 'EKS', icon: 'aws-eks' }]);
 });
 
 test('リソース側の許可は、ロールのない行になる', () => {

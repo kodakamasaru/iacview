@@ -145,28 +145,49 @@ function customRole(binding, index) {
 const permissionService = (permission) => permission.split(':')[0];
 
 /** storage.objects.get → storage:objects.get。正本の「サービス:操作」の形にする */
+// 役割の名前から決める操作の種類。名前で決める推定で、読めない名前は unknown にする
+const OPERATION_OF_ROLE = Object.freeze([
+  ['permission', /\biam\.|securityAdmin$|IamAdmin$/i],
+  ['all', /^roles\/owner$|^OWNER$|admin$/i],
+  ['read', /(?:viewer|reader|subscriber)$/i],
+  ['write', /(?:editor|writer|creator|publisher)$/i],
+  ['invoke', /(?:invoker|user|runner)$/i],
+]);
+const OPERATION_OF_VERB = Object.freeze([
+  ['read', /(?:get|list)$/],
+  ['write', /(?:create|update|delete|setIamPolicy)$/],
+]);
+
+const roleOperation = (role) => OPERATION_OF_ROLE.find(([, pattern]) => pattern.test(role ?? ''))?.[0] ?? 'unknown';
+const permissionOperation = (permission) => OPERATION_OF_VERB.find(([, pattern]) => pattern.test(permission))?.[0] ?? 'unknown';
+
+/** 許可の操作の種類。カスタムロールは権限の動詞、定義済みのロールは名前から決める */
+function operationsOfGrant(actions, custom) {
+  return { operations: Object.fromEntries(actions.map((a) => [a, custom ? permissionOperation(a) : roleOperation(a)])), operationsBasis: 'inferred' };
+}
+
 const actionsOf = (custom) => (custom.values.permissions ?? []).map((p) => p.replace('.', ':'));
 
 /** 階層に付けたロール: 定義済みのロールは中身が plan に無いので、範囲を言えるのは基本ロールだけ */
 function hierarchyGrant({ role, conditional }, custom) {
   if (custom) {
     const actions = actionsOf(custom);
-    return { to: 'any:*', detail: { scope: { targets: conditional ? 'unknown' : 'all', actions: actions.length ? 'listed' : 'unknown' }, actions, services: [...new Set(actions.map(permissionService))] } };
+    return { to: 'any:*', detail: { scope: { targets: conditional ? 'unknown' : 'all', actions: actions.length ? 'listed' : 'unknown' }, actions, services: [...new Set(actions.map(permissionService))], ...operationsOfGrant(actions, true) } };
   }
   const level = WIDE_ROLES.has(role) && !conditional ? 'all' : 'unknown';
   const basic = BASIC_SCOPE[role];
-  return { to: `preset:${role ?? '未確定'}`, detail: { scope: { targets: level, actions: level }, actions: [], services: basic ? [basic.service] : [], access: basic?.access, known: Boolean(basic) } };
+  return { to: `preset:${role ?? '未確定'}`, detail: { scope: { targets: level, actions: level }, actions: [], services: basic ? [basic.service] : [], access: basic?.access, operation: roleOperation(role), operationsBasis: 'inferred', known: Boolean(basic) } };
 }
 
 /** 個別の対象に付けたロール */
 function resourceGrant(target, { role, conditional }, custom) {
   const actions = custom ? actionsOf(custom) : role ? [role] : [];
   const level = conditional ? 'unknown' : WIDE_ROLES.has(role) ? 'all' : custom ? 'listed' : 'unknown';
-  return { to: target, detail: { scope: { targets: conditional ? 'unknown' : 'listed', actions: level }, actions, services: [...new Set(custom ? actions.map(permissionService) : [])] } };
+  return { to: target, detail: { scope: { targets: conditional ? 'unknown' : 'listed', actions: level }, actions, services: [...new Set(custom ? actions.map(permissionService) : [])], ...operationsOfGrant(actions, Boolean(custom)) } };
 }
 
 /** 対象が plan の中に見つからないロール。権限があることだけを残す */
-const outsideGrant = ({ role }) => ({ to: `preset:${role ?? '未確定'}`, detail: { scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], known: false } });
+const outsideGrant = ({ role }) => ({ to: `preset:${role ?? '未確定'}`, detail: { scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], operation: roleOperation(role), operationsBasis: 'inferred', known: false } });
 
 const basisOf = (inferred) => (inferred ? { basis: 'inferred', rule: EXTRACT_RULES.nameWithoutOwner } : { basis: 'resolved' });
 
@@ -197,7 +218,7 @@ export function datasetPublicAccess(index) {
 function datasetGrants(index) {
   return datasetAccess(index).filter((a) => !isPublicMember(a.member)).map((a) => {
     const { account, certain } = accountOfMember(a.member.replace(/^user:/, ''), index, index.get(a.target));
-    return relation({ type: 'grant', from: account ?? `principal:${a.member}`, to: a.target, ...basisOf(account && !certain), detail: { scope: { targets: 'listed', actions: 'unknown' }, actions: a.role ? [a.role] : [], services: [] }, evidence: [{ text: a.role ?? 'IAM', address: a.address }], key: `${a.address}#${a.member}` });
+    return relation({ type: 'grant', from: account ?? `principal:${a.member}`, to: a.target, ...basisOf(account && !certain), detail: { scope: { targets: 'listed', actions: 'unknown' }, actions: a.role ? [a.role] : [], ...operationsOfGrant(a.role ? [a.role] : [], false), services: [] }, evidence: [{ text: a.role ?? 'IAM', address: a.address }], key: `${a.address}#${a.member}` });
   });
 }
 

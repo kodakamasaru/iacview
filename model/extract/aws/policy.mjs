@@ -50,6 +50,21 @@ export function principalsOf(principal) {
   return arr(principal?.Service).concat(principal === '*' || arr(principal?.AWS).includes('*') ? ['*'] : []);
 }
 
+/** 文の Principal が指す、サービス以外の相手（アカウント、ユーザー、ID プロバイダ）。信頼の相手として読む */
+function trusteesOf(principal) {
+  return [...arr(principal?.AWS), ...arr(principal?.Federated)].filter((p) => p !== '*');
+}
+
+/** ポリシードキュメントの principals から読む相手。ID プロバイダの ARN が未確定なら、条件のキーの発行元を使う */
+function documentTrustees(st) {
+  const issuers = (st.condition ?? []).flatMap((c) => String(c.variable?.constant_value ?? '').match(/^[a-z0-9.-]+\.[a-z]+(?=:)/) ?? []);
+  return (st.principals ?? []).flatMap((p) => {
+    const type = p.type?.constant_value;
+    if (type !== 'AWS' && type !== 'Federated') return [];
+    return arr(p.identifiers?.constant_value).filter((id) => id !== '*').concat(type === 'Federated' && p.identifiers?.constant_value === undefined ? issuers : []);
+  });
+}
+
 /** ARN が指すリソース。同じ名前が複数のスタックにあれば、ポリシーと同じスタックのものにする */
 function targetsOfArn(arn, ctx, source) {
   const found = resourcesForArn(arn, ctx.candidates);
@@ -69,6 +84,7 @@ function fromJson(doc, ctx, source) {
         wildcard: resources.includes('*'),
         patterned: resources.some(isPattern),
         principals: principalsOf(st.Principal),
+        trustees: trusteesOf(st.Principal),
         unread: st.NotPrincipal != null,
         targetsUnread: st.NotResource != null,
         sourceArns: [...new Set(sourceArnsOf(st.Condition).flatMap((a) => targetsOfArn(a, ctx, source)))],
@@ -95,6 +111,7 @@ function fromPolicyDocument(doc, ctx) {
     wildcard: (st.resources?.constant_value ?? []).includes('*'),
     patterned: (st.resources?.constant_value ?? []).some(isPattern),
     principals: (st.principals ?? []).flatMap((p) => p.identifiers?.constant_value ?? []),
+    trustees: documentTrustees(st),
     unread: pending && (st.not_principals?.length > 0 || (st.principals ?? []).some((p) => unreadExpr(p.identifiers))),
     targetsUnread: pending && (st.not_resources != null || unreadExpr(st.resources)),
     sourceArns: (st.condition ?? []).filter((c) => c.variable?.constant_value === 'aws:SourceArn').flatMap((c) => refsOf(c.values, ctx.index)),

@@ -289,7 +289,7 @@
       "summary": "trust: ecs-tasks",
       "settings": [
         {
-          "label": "信頼するサービス",
+          "label": "信頼する相手",
           "value": "ecs-tasks.amazonaws.com",
           "items": [
             "ecs-tasks.amazonaws.com"
@@ -337,7 +337,7 @@
       "summary": "trust: ecs-tasks",
       "settings": [
         {
-          "label": "信頼するサービス",
+          "label": "信頼する相手",
           "value": "ecs-tasks.amazonaws.com",
           "items": [
             "ecs-tasks.amazonaws.com"
@@ -385,7 +385,7 @@
       "summary": "trust: lambda",
       "settings": [
         {
-          "label": "信頼するサービス",
+          "label": "信頼する相手",
           "value": "lambda.amazonaws.com",
           "items": [
             "lambda.amazonaws.com"

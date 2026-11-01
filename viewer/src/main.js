@@ -7,7 +7,7 @@ import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, DEFAULT_LAYERS, CERTAINTY_LEGEN
 import { h } from './dom.js';
 import { iconOf } from './icons.js';
 import { facetRows, indexMatches, sortedIndex } from './indexTable.js';
-import { UNRESOLVED, axisGroups, permissionRange, reachedDirectly, rowsOf, tableLines } from './permissionTable.js';
+import { UNRESOLVED, axisGroups, permissionGraph, realNodeId, rowsOf, sharedColumns, tableLines } from './permissionTable.js';
 import { createOverlay } from './overlay.js';
 import { gridLayout } from './gridLayout.js';
 import { fitViewport, centerViewport } from './viewport.js';
@@ -406,7 +406,7 @@ function permissionRef(axis, id, { kind = true } = {}) {
   const icon = node && iconOf(node);
   return h('button', { type: 'button', class: 'perm-ref', title: node?.fullName ?? node?.name ?? id, onClick: () => actions.showPermission(axis, id) }, [
     icon ? h('img', { src: icon, alt: '', width: 16, height: 16 }) : null,
-    h('span', {}, [h('span', { class: 'perm-name' }, node?.name ?? id), kind && node ? h('span', { class: 'perm-kind' }, node.kind) : null]),
+    h('span', {}, [h('span', { class: 'perm-name' }, node?.name ?? id), kind && node && !node.name.includes(node.kind) ? h('span', { class: 'perm-kind' }, node.kind) : null]),
   ]);
 }
 
@@ -415,23 +415,35 @@ function sourceRef(source) {
   return h('button', { type: 'button', class: 'perm-ref', onClick: () => actions.showPermission('source', source.name) }, [source.icon ? h('img', { src: iconOf(source), alt: '', width: 16, height: 16 }) : null, h('span', {}, [h('span', { class: 'perm-name' }, source.name), h('span', { class: 'perm-kind' }, source.kind)])]);
 }
 
-const PERMISSION_CELLS = Object.freeze({
-  source: (line) => h('td', {}, line.sources.length ? line.sources.map(sourceRef) : h('span', { class: 'perm-none' }, UNRESOLVED)),
-  role: (line) => h('td', {}, line.role ? permissionRef('role', line.role, { kind: false }) : null),
-  target: (line) => h('td', {}, line.targets.map((id) => permissionRef('target', id))),
-  operation: (line) => h('td', { class: line.inferred ? 'perm-inferred' : null, title: line.actions.join('\n') || null }, line.operations.map((label) => h('span', { class: 'perm-operation' }, label))),
+const PERMISSION_VALUES = Object.freeze({
+  source: (line) => (line.sources.length ? line.sources.map(sourceRef) : h('span', { class: 'perm-none' }, UNRESOLVED)),
+  role: (line) => (line.role ? permissionRef('role', line.role, { kind: false }) : null),
+  target: (line) => line.targets.map((id) => permissionRef('target', id)),
+  operation: (line) => line.operations.map((label) => h('span', { class: 'perm-operation' }, label)),
 });
 
-/** 表。選んだ軸の列は見出しと同じなので出さない。全リソースの許可が混ざる列は残す */
+function permissionCell(key, line) {
+  const operation = key === 'operation' ? { class: line.inferred ? 'perm-inferred' : null, title: line.actions.join('\n') || null } : {};
+  return h('td', operation, PERMISSION_VALUES[key](line));
+}
+
+/** 表。選んだ軸の列と、全行で同じ列は繰り返さない。全リソースの許可が混ざる許可先の列は残す */
 function permissionDetail(axis, key) {
-  const lines = tableLines(permissionRows(), axis, key);
-  const hidden = (column) => column === axis && (axis !== 'target' || lines.every((l) => l.targets.every((id) => id === key)));
-  const columns = PERMISSION_COLUMNS.filter((c) => !hidden(c.key));
+  const edgeDiff = new Map(model.views.permission.edges.map((e) => [e.id, e.diff]));
+  const lines = tableLines(permissionRows(), axis, key, (id) => edgeDiff.get(id));
   if (lines.length === 0) return [h('p', { class: 'perm-empty' }, 'なし')];
-  return [h('table', { class: 'perm-table' }, [
-    h('thead', {}, h('tr', {}, columns.map((c) => h('th', {}, c.label)))),
-    h('tbody', {}, lines.map((line) => h('tr', {}, columns.map((c) => PERMISSION_CELLS[c.key](line))))),
-  ])];
+  const shared = sharedColumns(lines, axis);
+  const noTargets = lines.every((l) => l.targets.length === 0);
+  const hidden = (column) => shared.includes(column) || (column === 'target' && noTargets) || (column === axis && (axis !== 'target' || lines.every((l) => l.targets.every((id) => id === key))));
+  const columns = PERMISSION_COLUMNS.filter((c) => !hidden(c.key));
+  const common = PERMISSION_COLUMNS.filter((c) => shared.includes(c.key) && PERMISSION_VALUES[c.key](lines[0])).map((c) => h('div', { class: 'perm-common-row' }, [h('span', { class: 'perm-common-label' }, c.label), h('div', { class: 'perm-common-value' }, PERMISSION_VALUES[c.key](lines[0]))]));
+  return [
+    common.length ? h('div', { class: 'perm-common' }, common) : null,
+    h('table', { class: 'perm-table' }, [
+      h('thead', {}, h('tr', {}, columns.map((c) => h('th', {}, c.label)))),
+      h('tbody', {}, lines.map((line) => h('tr', { 'data-diff': diffOn() ? line.diff : null }, columns.map((c) => permissionCell(c.key, line))))),
+    ]),
+  ];
 }
 
 function permissionGroup({ group, items }, selected, searching) {
@@ -586,7 +598,7 @@ async function renderGraph() {
   cy.batch(() => {
     cy.elements().remove();
     cy.add(elements);
-    cy.style(cyStyle(tokens, state.view, { diff: diffOn() }));
+    cy.style(cyStyle(tokens, state.view, { diff: diffOn(), labelEnd: permissionPage() && state.permissionAxis === 'target' ? 'source' : 'target' }));
   });
   // 外向きの経路（サブネット → NAT → インターネットの出入口）は、インターネットから入ってくる流れと逆向きの循環を作って
   // 配置を崩すので、レイアウトの計算からは外す（線の表示は残す）
@@ -613,11 +625,11 @@ function readRange() {
 /** 今の視点の要素。処理フローは「範囲だけ表示」のとき、その上流と下流だけ */
 function viewElements() {
   if (!showsGraph()) return [];
-  const projected = projectView(model, state.view, state.collapsed[state.view], projectOptions());
   if (permissionPage()) {
-    const [axis, key] = [state.permissionAxis, permissionItem()];
-    return reachedDirectly(withinRange(projected, permissionRange(model, permissionRows(), axis, key)), model, axis, key);
+    const { view, nodes } = permissionGraph(model, permissionRows(), state.permissionAxis, permissionItem());
+    return projectView({ ...model, nodes: [...model.nodes, ...nodes], views: { ...model.views, permission: view } }, 'permission', state.collapsed.permission, projectOptions());
   }
+  const projected = projectView(model, state.view, state.collapsed[state.view], projectOptions());
   if (state.view === 'deploy') return orderByOrigin(projected);
   if (state.view !== 'flow') return projected;
   return orderByOrigin(state.flowRoots.length ? withinRange(projected, rangeOf(model.views.flow.edges, state.flowRoots)) : projected);
@@ -732,7 +744,10 @@ function initCy() {
   });
   cy.on('tapend', () => setTimeout(() => (drag = null)));
   const notDragged = (fn) => (evt) => !drag?.moved && fn(evt);
-  cy.on('tap', 'node', notDragged((evt) => actions.selectNode(evt.target.id())));
+  cy.on('tap', 'node', notDragged((evt) => {
+    const id = realNodeId(evt.target.id());
+    if (model.nodes.some((n) => n.id === id)) actions.selectNode(id);
+  }));
   cy.on('tap', 'edge', (evt) => actions.selectEdge(evt.target.data('edgeIds')));
   cy.on('tap', (evt) => evt.target === cy && actions.clear());
   cy.on('dbltap', 'node', (evt) => {

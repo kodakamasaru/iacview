@@ -30,7 +30,8 @@ export const VIEWS = Object.freeze({
   },
   permission: {
     key: '5',
-    layout: TOP_DOWN,
+    // 線に許可内容を書くので、段の間を広くとる
+    layout: { ...TOP_DOWN, layerGap: 130 },
     ja: '権限',
     kinds: { 'runs-as': '権限の利用', allow: '許可', preset: '定義済みの権限', 'resource-policy': 'リソース側の許可', 'allow-broad': '全リソース許可' },
   },

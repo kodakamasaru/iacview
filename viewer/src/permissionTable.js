@@ -48,8 +48,14 @@ export function rowsOf(model, axis, key) {
   return rows.filter((r) => itemsOfRow(r, axis, context).some((item) => item.key === key));
 }
 
+/** まとめた行の差分の状態。全部が同じならその状態、混ざれば変更 */
+function mergedDiff(statuses) {
+  const unique = [...new Set(statuses.filter(Boolean))];
+  return unique.length > 1 ? 'changed' : unique[0];
+}
+
 /** 表の行: 同じロールで同じ許可内容の相手をまとめる。用途の分かるポリシーは許可先を持たず、許可内容だけの行になる */
-export function tableLines(rows, axis, key) {
+export function tableLines(rows, axis, key, diffOf = () => undefined) {
   const lines = [...Map.groupBy(rows, (r) => `${r.role}|${r.operations.join()}|${r.targetKind}`).values()].map((group) => ({
     role: group[0].role,
     sources: axis === 'source' ? group[0].sources.filter((s) => sourceKey(s) === key) : [...new Map(group.flatMap((r) => r.sources).map((s) => [sourceKey(s), s])).values()],
@@ -57,24 +63,61 @@ export function tableLines(rows, axis, key) {
     operations: group[0].operations,
     actions: [...new Set(group.flatMap((r) => r.actions))],
     inferred: group.every((r) => r.basis === 'inferred'),
+    diff: mergedDiff(group.map((r) => diffOf(r.id))),
   }));
   return lines;
 }
 
-/** 図に残す範囲: 行の線と、その権限を使う線 */
-export function permissionRange(model, rows, axis, key) {
-  const shown = new Set(rows.map((r) => r.id));
-  const roles = new Set(rows.flatMap((r) => r.role ?? []));
-  const uses = (e) => e.kind === 'runs-as' && roles.has(e.target) && (axis !== 'source' || e.source === key);
-  const edges = model.views.permission.edges.filter((e) => shown.has(e.id) || uses(e));
-  return { nodes: [...new Set(edges.flatMap((e) => [e.source, e.target]))], edges: edges.map((e) => e.id) };
+/** 全行で同じになるリソースとロールの列。行ごとに繰り返さず、表の上に 1 回だけ出す */
+export function sharedColumns(lines, axis) {
+  const valueOf = { source: (line) => line.sources.map(sourceKey).join(), role: (line) => line.role ?? '' };
+  return Object.keys(valueOf).filter((column) => column !== axis && lines.length > 0 && new Set(lines.map(valueOf[column])).size === 1);
 }
 
-/** 全リソース許可で届く線は、「全体」のノードを通さず、選んだリソースへつなぐ（図を 1 つにする） */
-export function reachedDirectly(elements, model, axis, key) {
-  const scopes = new Set(model.views.permission.table.scopes?.[key] ?? []);
-  if (axis !== 'target' || scopes.size === 0) return elements;
-  const retargeted = elements.filter((e) => e.group === 'edges' && scopes.has(e.data.target)).map((e) => ({ ...e, data: { ...e.data, id: `${e.data.id}:reach`, target: key } }));
-  const kept = elements.filter((e) => !scopes.has(e.data.id) && !(e.group === 'edges' && scopes.has(e.data.target)));
-  return [...kept, ...retargeted];
+// 同じノードを複数の枠に置くときの、ID の区切り
+const COPY = '::';
+
+/** 図のノードの、元のリソースの ID */
+export const realNodeId = (id) => id.split(COPY)[0];
+
+/**
+ * 権限の図: ロールを枠にして、付いているリソースを中に置き、枠から許可先へ線を引く。
+ * リソースを選んだときは、そのリソースから直接引く。全リソース許可は、選んだリソースへ直接つなぐ
+ * @returns {{ view: { nodes: string[], parents: Record<string, string>, edges: object[] }, nodes: object[] }} nodes は足すノード
+ */
+export function permissionGraph(model, rows, axis, key) {
+  const nodeById = new Map(model.nodes.map((n) => [n.id, n]));
+  const edgeById = new Map(model.views.permission.edges.map((e) => [e.id, e]));
+  const scopes = new Set(axis === 'target' ? (model.views.permission.table.scopes?.[key] ?? []) : []);
+  const added = new Map();
+  const parents = {};
+  const place = (id, base) => {
+    if (!added.has(id)) added.set(id, { ...base, id });
+    return id;
+  };
+  const sourceNode = (s) => (s.id ? s.id : place(`${COPY}${s.name}`, { name: s.name, kind: s.kind, icon: s.icon, category: 'external', type: 'principal', summary: '', settings: [], attrs: {}, related: [] }));
+  /** 枠の中に置く。すでに別の枠にあれば、写しを置く */
+  const member = (source, role) => {
+    const id = sourceNode(source);
+    if (!parents[id] || parents[id] === role) {
+      parents[id] = role;
+      return;
+    }
+    parents[place(`${id}${COPY}${role}`, nodeById.get(id) ?? added.get(id))] = role;
+  };
+  const single = axis === 'source' ? (rows.flatMap((r) => r.sources).find((s) => sourceKey(s) === key) ?? null) : null;
+  const origin = single ? sourceNode(single) : null;
+  const drawn = rows.filter((r) => r.target && !r.serviceOperation);
+  if (!single) rows.forEach((r) => r.role && r.sources.forEach((s) => member(s, r.role)));
+  const roles = new Set(single ? [] : rows.flatMap((r) => r.role ?? []));
+  /** 枠の中のノードへは線を引けないので、許可先には写しを置く */
+  const targetNode = (id) => (parents[id] || roles.has(id) ? place(`${id}${COPY}target`, nodeById.get(id) ?? { name: id }) : id);
+  const edges = drawn.map((r) => ({
+    ...edgeById.get(r.id),
+    source: origin ?? r.role ?? sourceNode(r.sources[0]),
+    target: targetNode(scopes.has(r.target) ? key : r.target),
+    label: r.operations.join(' / '),
+  }));
+  const nodes = [...new Set([...roles, ...(origin ? [origin] : []), ...Object.keys(parents), ...edges.flatMap((e) => [e.source, e.target])])];
+  return { view: { nodes, parents, edges }, nodes: [...added.values()] };
 }

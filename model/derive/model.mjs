@@ -135,7 +135,8 @@ function syntheticNode(id, main) {
   if (id.startsWith('cidr:')) return { ...base, id, type: 'cidr', kind: 'CIDR', name: id.slice('cidr:'.length) };
   if (id.startsWith('all:')) {
     const service = id.slice('all:'.length);
-    return { ...base, id, type: 'all-scope', kind: '全リソース', name: service === '*' ? 'すべてのサービス' : `すべての ${main.serviceName?.(service) ?? service}`, category: 'security' };
+    const label = main.serviceName?.(service) ?? service;
+    return { ...base, id, type: 'all-scope', kind: service === '*' ? 'すべてのサービス' : label, name: service === '*' ? 'すべてのサービス' : `すべての ${label}`, category: 'security' };
   }
   if (id.startsWith('preset:')) return { ...base, id, type: 'preset', kind: '定義済みの権限', name: id.slice('preset:'.length), category: 'security' };
   return null;

@@ -99,7 +99,7 @@ function nodeStyles(t) {
 // 線の太さは種類でも選択でも変えない（種類は色、事実か推定かは線種、選択は周りを薄くして見分ける）。太くするのは差分だけ
 const LINE_WIDTH = 1.3;
 
-function edgeStyles(t, viewName) {
+function edgeStyles(t, viewName, labelEnd) {
   const accent = t.views[viewName];
   return [
     {
@@ -132,8 +132,8 @@ function edgeStyles(t, viewName) {
     { selector: 'edge.bidirectional', style: { 'source-arrow-shape': 'triangle' } },
     // ほかのノードの上を通る・重なる線は、edgeRouting.js が決めた量だけ曲げる
     { selector: 'edge.curved', style: { 'curve-style': 'unbundled-bezier', 'control-point-distances': 'data(curve)', 'control-point-weights': 0.5 } },
-    // 権限の線のラベルはノードの名前に重なるので描かない。操作は表と詳細パネルで読む
-    ...(viewName === 'permission' ? [{ selector: 'edge', style: { 'text-opacity': 0, 'text-background-opacity': 0 } }] : []),
+    // 権限の線は、線が広がる側の端にラベルを置く（中央だと線が集まって重なる）
+    ...(viewName === 'permission' ? [{ selector: 'edge', style: { label: '', [`${labelEnd}-label`]: 'data(label)', [`${labelEnd}-text-offset`]: 72, 'text-rotation': 'none' } }] : []),
     // 処理フローの全体では線のラベルを出さない（選んだ範囲だけ）
     ...(viewName === 'flow' || viewName === 'deploy' ? [{ selector: 'edge', style: { 'text-opacity': 0 } }, { selector: 'edge.neighbor, edge.selected', style: { 'text-opacity': 1 } }] : []),
 
@@ -197,8 +197,8 @@ function diffStyles(t) {
  * @param {string} viewName
  * @param {{ diff?: boolean }} [options] diff: 差分モード
  */
-export function cyStyle(t, viewName, { diff = false } = {}) {
-  return [...nodeStyles(t), ...edgeStyles(t, viewName), ...(viewName === 'unified' ? layerStyles(t) : []), ...(diff ? diffStyles(t) : [])];
+export function cyStyle(t, viewName, { diff = false, labelEnd = 'target' } = {}) {
+  return [...nodeStyles(t), ...edgeStyles(t, viewName, labelEnd), ...(viewName === 'unified' ? layerStyles(t) : []), ...(diff ? diffStyles(t) : [])];
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';

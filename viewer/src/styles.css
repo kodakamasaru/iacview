@@ -258,9 +258,18 @@ body[data-perm='graph'] .perm-body { display: none; }
 .perm-modes { display: inline-flex; gap: var(--space-1); }
 .perm-modes .detail-step[aria-pressed='true'] { border-color: var(--ink); background: var(--paper-deep); font-weight: 600; }
 .perm-body { overflow-y: auto; padding: var(--space-3) var(--space-4) calc(var(--space-4) * 3); }
+.perm-common { display: grid; gap: var(--space-1); margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--grid); }
+.perm-common-row { display: flex; gap: var(--space-3); }
+.perm-common-label { flex: none; width: 5rem; padding-top: 4px; color: var(--ink-faint); font-size: var(--text-sm); font-weight: 600; }
+.perm-common-value { display: flex; flex-wrap: wrap; column-gap: var(--space-4); min-width: 0; }
+.perm-common-value .perm-ref { width: auto; }
 .perm-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .perm-table th { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--grid); color: var(--ink-faint); font-size: var(--text-sm); font-weight: 600; text-align: left; }
 .perm-table td { padding: var(--space-1) var(--space-3); border-bottom: 1px solid color-mix(in srgb, var(--grid) 45%, transparent); vertical-align: top; overflow-wrap: anywhere; }
+.perm-table tr[data-diff='added'] { box-shadow: inset 3px 0 0 var(--diff-added); }
+.perm-table tr[data-diff='removed'] { box-shadow: inset 3px 0 0 var(--diff-removed); }
+.perm-table tr[data-diff='removed'] .perm-name { text-decoration: line-through; }
+.perm-table tr[data-diff='changed'] { box-shadow: inset 3px 0 0 var(--diff-changed); }
 .perm-ref { display: flex; align-items: flex-start; gap: var(--space-1); width: 100%; min-height: 24px; padding: 2px 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; }
 button.perm-ref { cursor: pointer; }
 button.perm-ref:hover .perm-name { text-decoration: underline; }

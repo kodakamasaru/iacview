@@ -280,7 +280,7 @@ function iamRole(r, ctx) {
   return {
     summary: `trust: ${(ctx.trustedBy ?? []).map((t) => t.replace('.amazonaws.com', '')).join(', ')}`,
     settings: rows([
-      ['信頼するサービス', ctx.trustedBy ?? []],
+      ['信頼する相手', ctx.trustedBy ?? []],
       ['インラインポリシー', policies.length ? `${policies.length} 件` : null],
       ['マネージドポリシー', attachments.map((a) => attachedPolicyName(a, ctx.index)).filter(Boolean)],
       ['最大セッション', seconds(valueAt(r, 'max_session_duration'))],

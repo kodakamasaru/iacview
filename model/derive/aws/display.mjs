@@ -80,8 +80,8 @@ export const AWS_DISPLAY = Object.freeze({ ...SERVICE_DISPLAY, ...CORE_DISPLAY }
 
 // 権限の短縮名（IAM のサービス名）の呼び方。無ければ短縮名のまま
 const SERVICE_NAME = Object.freeze({
-  acm: '証明書（ACM）', batch: 'AWS Batch', ce: 'Cost Explorer', codebuild: 'CodeBuild', codedeploy: 'CodeDeploy', 'cognito-idp': 'Cognito',
-  dynamodb: 'DynamoDB', ec2: 'EC2', ecr: 'ECR', ecs: 'ECS', elasticloadbalancing: 'ロードバランサー', es: 'OpenSearch', events: 'EventBridge',
+  acm: 'ACM', backup: 'AWS Backup', batch: 'AWS Batch', ce: 'Cost Explorer', codebuild: 'CodeBuild', codedeploy: 'CodeDeploy', 'cognito-idp': 'Cognito',
+  dynamodb: 'DynamoDB', ec2: 'EC2', ecr: 'ECR', ecs: 'ECS', eks: 'EKS', elasticloadbalancing: 'ロードバランサー', es: 'OpenSearch', events: 'EventBridge',
   firehose: 'Data Firehose', glue: 'Glue', iam: 'IAM', kinesis: 'Kinesis', kms: 'KMS', lambda: 'Lambda', logs: 'CloudWatch Logs', rds: 'RDS',
   'rds-db': 'RDS の接続', s3: 'S3', secretsmanager: 'Secrets Manager', ses: 'SES', shield: 'Shield', sns: 'SNS', sqs: 'SQS', ssm: 'Systems Manager',
   ssmmessages: 'Systems Manager の接続', states: 'Step Functions', 'waf-regional': 'WAF Classic', wafv2: 'WAF',
@@ -107,12 +107,31 @@ const KIND_OF_PRINCIPAL = Object.freeze([
   [/:user\//, 'ユーザー'],
   [/:role\//, 'ロール'],
   [/:root$|^\d{12}$/, 'アカウント'],
+  [/:(?:oidc|saml)-provider\/|^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/, 'ID プロバイダ'],
 ]);
+
+// 信頼の相手が指すサービス（IAM のサービス名）
+const SERVICE_OF_PRINCIPAL = Object.freeze({ 'ecs-tasks': 'ecs', 'pods.eks': 'eks', 'scheduler': 'events', 'vpc-flow-logs': 'logs' });
+// 外部 ID の発行元の呼び方
+const ISSUER = Object.freeze({ 'token.actions.githubusercontent.com': { name: 'GitHub Actions', kind: 'GitHub' } });
+
+/** 信頼の相手の呼び方。表の種類の欄と同じく、サービスや製品の名前で呼ぶ */
+function trusted(name) {
+  const service = name.match(/^(.+)\.amazonaws\.com(?:\.cn)?$/)?.[1];
+  if (service) {
+    const kind = SERVICE_NAME[SERVICE_OF_PRINCIPAL[service] ?? service] ?? service;
+    return { name: `すべての ${kind}`, kind };
+  }
+  const account = name.match(/^arn:[^:]+:iam::(\d{12}):root$/)?.[1] ?? name.match(/^\d{12}$/)?.[0];
+  if (account) return { name: account, kind: 'AWS アカウント' };
+  const issuer = name.replace(/^arn:[^:]+:iam::\d{12}:(?:oidc|saml)-provider\//, '');
+  return ISSUER[issuer] ?? { name: issuer, kind: '外部 ID' };
+}
 
 /** 形の読めない主体もここで受ける（クラウドの表の最後） */
 function principal(name) {
   const kind = KIND_OF_PRINCIPAL.find(([shape]) => shape.test(name))?.[1] ?? '主体';
-  return { kind, icon: ICON_OF_PRINCIPAL[name.split('.')[0]] ?? 'aws-iam', short: name.replace(/\.amazonaws\.com(?:\.cn)?$/, '') };
+  return { kind, icon: ICON_OF_PRINCIPAL[name.split('.')[0]] ?? 'aws-iam', trusted: trusted(name) };
 }
 
 export const awsDisplay = Object.freeze({
