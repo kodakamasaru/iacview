@@ -1,5 +1,5 @@
 // 抽出（AWS）: 中間形を AWS の実体として解釈し、正本の関係を作る。
-import { allRefsOf, refsOfType, resourcesOfType } from '../plan.mjs';
+import { allRefsOf, publicVariable, refsOfType, resourcesOfType } from '../plan.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { referenceFlows, tableFlows } from '../links.mjs';
 import { CONNECTIONS } from './services.mjs';
@@ -169,7 +169,7 @@ function providerAccount(plan, providerKey) {
   const provider = plan.configuration?.provider_config?.[providerKey];
   const role = provider?.expressions?.assume_role?.[0]?.role_arn;
   if (!role) return null;
-  const fromVars = (role.references ?? []).filter((r) => r.startsWith('var.')).map((r) => plan.variables?.[r.slice(4)]?.value);
+  const fromVars = (role.references ?? []).filter((r) => r.startsWith('var.')).map((r) => publicVariable(plan, r.slice(4)));
   const arn = [role.constant_value, ...fromVars].find((v) => typeof v === 'string' && ACCOUNT_IN_ARN.test(v));
   return arn ? arn.match(ACCOUNT_IN_ARN)[1] : provider.alias ?? providerKey;
 }

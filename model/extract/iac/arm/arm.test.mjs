@@ -327,7 +327,7 @@ test('.bicep は build の手順を示す', () => {
 
 test('CLI で model.json が出て、図が描ける', () => {
   const cli = fileURLToPath(new URL('../../../cli.mjs', import.meta.url));
-  const model = JSON.parse(execFileSync(process.execPath, [cli, `${FIXTURES}arm/main.json`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+  const model = JSON.parse(execFileSync(process.execPath, [cli, 'model', `${FIXTURES}arm/main.json`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
   assert.ok(model.nodes.some((n) => n.type === 'azurerm_linux_virtual_machine'));
   assert.ok(model.views.network.edges.some((e) => e.source === 'internet' && e.label === 'tcp/22'));
 });

@@ -1,23 +1,37 @@
 #!/usr/bin/env node
 // 使い方:
-//   node model/cli.mjs <入力> [ソースのディレクトリ]          > model.json   抽出と導出をまとめて行う
-//   node model/cli.mjs extract <入力> [ソースのディレクトリ]  > facts.json   依存関係の正本だけを作る
-//   入力は extract/iac/load.mjs が判別する。複数のスタックは --stack <名前>=<ファイル>[:<ディレクトリ>] を繰り返す
-//   node model/cli.mjs evaluate <facts.json>          > findings.json  正本を評価して指摘を出す
-//   node model/cli.mjs derive <facts.json>            > model.json   正本を評価して、モデルを作る（plan は読まない）
-//   node model/cli.mjs diff <before.facts.json> <after.facts.json> > model.json   2つの時点の差分を付けたモデルを作る
+//   infralens <入力> [ソースのディレクトリ] [-o path]    構成図の HTML を出す（既定は infralens.html）
+//   infralens model <入力> [ソースのディレクトリ]        > model.json   抽出と導出をまとめて行う
+//   infralens extract <入力> [ソースのディレクトリ]      > facts.json   依存関係の正本だけを作る
+//   入力は extract/iac/load.mjs が判別する。- は標準入力。複数のスタックは --stack <名前>=<ファイル>[:<ディレクトリ>] を繰り返す
+//   infralens evaluate <facts.json>                      > findings.json  正本を評価して指摘を出す
+//   infralens derive <facts.json>                        > model.json   正本を評価して、モデルを作る（plan は読まない）
+//   infralens diff <before.facts.json> <after.facts.json> > model.json   2つの時点の差分を付けたモデルを作る
 // ソースのディレクトリを渡すと、コード片と locals（モジュールの中も含む）を読んで参照の解決に使う。
 // 評価の設定は --config <path>。無ければカレントディレクトリの infralens.json を読む（evaluate/config.mjs）。
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { extractFacts, FACTS_SCHEMA } from './extract/facts.mjs';
 import { evaluate } from './evaluate/evaluate.mjs';
 import { deriveModel } from './derive/model.mjs';
 import { deriveDiffModel } from './derive/diff.mjs';
-import { mergeStacks, readStack } from './extract/iac/load.mjs';
+import { renderHtml } from './derive/html.mjs';
+import { inputError, mergeStacks, readStack } from './extract/iac/load.mjs';
 
-const USAGE = 'usage: infralens [extract] <input> [dir] [--stack <name>=<file>[:<dir>]] | infralens evaluate <facts.json> | infralens derive <facts.json> | infralens diff <before.facts.json> <after.facts.json> [--config <path>]';
+const USAGE = `usage:
+  infralens <input|-> [dir] [-o path] [--force] [--stack <name>=<file>[:<dir>]] [--config path]
+  infralens model <input|-> [dir] [--stack <name>=<file>[:<dir>]] [--config path]
+  infralens extract <input|-> [dir] [--stack <name>=<file>[:<dir>]]
+  infralens evaluate <facts.json> [--config path]
+  infralens derive <facts.json> [--config path]
+  infralens diff <before.facts.json> <after.facts.json>`;
+const MIN_NODE = 22;
 const DEFAULT_CONFIG = 'infralens.json';
+const DEFAULT_OUTPUT = 'infralens.html';
+const VIEWER = new URL('../dist/index.html', import.meta.url);
+const ICONS = new URL('../dist/icons.json', import.meta.url);
+const PACKAGE = new URL('../package.json', import.meta.url);
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -30,8 +44,28 @@ function readStacks(specs) {
   });
 }
 
-function extract(input, dir, stacks) {
-  const { plan, sources, ...scanned } = stacks.length ? mergeStacks(readStacks(stacks)) : readStack(input, dir);
+const STDIN = '標準入力';
+
+async function readStdin() {
+  if (process.stdin.isTTY) throw inputError(STDIN, '入力なし');
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+
+async function readInput(input, dir) {
+  if (dir && !statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`${dir}: ディレクトリなし`);
+  if (input === '-') return readStack(STDIN, dir, await readStdin());
+  try {
+    return readStack(input, dir);
+  } catch (err) {
+    throw err.code === 'ENOENT' && err.path === input ? inputError(input, 'ファイルなし') : err;
+  }
+}
+
+async function extract(input, dir, stacks) {
+  const { plan, sources, notes = [], ...scanned } = stacks.length ? mergeStacks(readStacks(stacks)) : await readInput(input, dir);
+  notes.forEach((note) => console.error(`infralens: ${note}`));
   const facts = extractFacts(plan, sources, scanned);
   const unsupported = Object.entries(facts.meta.unsupported).map(([type, count]) => `${type} ${count} 件`);
   if (unsupported.length) console.error(`infralens: 未対応のリソース（${unsupported.join('、')}）`);
@@ -52,26 +86,60 @@ function readConfig(path) {
 
 const toModel = (facts, configPath) => deriveModel(facts, evaluate(facts, readConfig(configPath)));
 
+function readViewer() {
+  if (!existsSync(VIEWER)) throw new Error('dist/index.html なし（npm run build）');
+  return { template: readFileSync(VIEWER, 'utf8'), icons: readJson(ICONS) };
+}
+
+function writeNew(path, text, force) {
+  try {
+    writeFileSync(path, text, { flag: force ? 'w' : 'wx' });
+  } catch (err) {
+    throw err.code === 'EEXIST' ? new Error(`${path}: 既存のファイル（別名は -o、上書きは --force）`) : new Error(`${path}: 書き込み失敗（${err.code}）`);
+  }
+}
+
+async function writeHtml([input, dir], { config, stack, output = DEFAULT_OUTPUT, force }) {
+  const { template, icons } = readViewer();
+  writeNew(output, renderHtml(template, toModel(await extract(input, dir, stack), config), icons), force);
+  console.log(resolve(output));
+}
+
 const COMMANDS = Object.freeze({
-  extract: ([input, dir], { stack }) => (input || stack.length) && extract(input, dir, stack),
+  model: async ([input, dir], { config, stack }) => (input || stack.length) && toModel(await extract(input, dir, stack), config),
+  extract: async ([input, dir], { stack }) => (input || stack.length) && extract(input, dir, stack),
   evaluate: ([factsPath], { config }) => factsPath && evaluate(readFacts(factsPath), readConfig(config)),
   derive: ([factsPath], { config }) => factsPath && toModel(readFacts(factsPath), config),
   diff: ([beforePath, afterPath]) => beforePath && afterPath && deriveDiffModel(readFacts(beforePath), readFacts(afterPath)),
 });
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { config: { type: 'string' }, stack: { type: 'string', multiple: true, default: [] } } });
-const [first, ...rest] = positionals;
-const command = COMMANDS[first] ?? (([input, dir], { config, stack }) => (input || stack.length) && toModel(extract(input, dir, stack), config));
-const args = first in COMMANDS ? rest : positionals;
+const OPTIONS = Object.freeze({
+  config: { type: 'string' },
+  stack: { type: 'string', multiple: true, default: [] },
+  output: { type: 'string', short: 'o' },
+  force: { type: 'boolean' },
+  help: { type: 'boolean', short: 'h' },
+  version: { type: 'boolean' },
+});
 
-try {
-  const output = command(args, values);
-  if (!output) {
-    console.error(USAGE);
-    process.exit(1);
-  }
-  process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
-} catch (err) {
-  console.error(`infralens: ${err.message}`);
+function usageError() {
+  console.error(USAGE);
   process.exit(1);
 }
+
+async function main() {
+  if (Number.parseInt(process.versions.node, 10) < MIN_NODE) throw new Error(`Node ${MIN_NODE} 以降が必要（現在 ${process.version}）`);
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: OPTIONS });
+  if (values.help) return console.log(USAGE);
+  if (values.version) return console.log(readJson(PACKAGE).version);
+  const [first, ...rest] = positionals;
+  if (!Object.hasOwn(COMMANDS, first ?? '')) return first || values.stack.length ? writeHtml(positionals, values) : usageError();
+  const output = await COMMANDS[first](rest, values);
+  if (!output) return usageError();
+  process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
+}
+
+main().catch((err) => {
+  console.error(`infralens: ${err.message}`);
+  process.exit(1);
+});

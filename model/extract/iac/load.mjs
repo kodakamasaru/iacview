@@ -5,9 +5,12 @@
 import { readFileSync, statSync } from 'node:fs';
 import { cloudformation } from './cloudformation/index.mjs';
 import { arm } from './arm/index.mjs';
-import { terraform } from './terraform.mjs';
+import { publicVariable, sensitiveInputs } from '../plan.mjs';
+import { inputError, terraform } from './terraform.mjs';
 import { terragrunt } from './terragrunt.mjs';
 import { pulumi } from './pulumi/index.mjs';
+
+export { inputError };
 
 export const FRONTENDS = Object.freeze([terraform, pulumi, arm, cloudformation, terragrunt]);
 
@@ -19,7 +22,21 @@ function parseJson(text) {
   }
 }
 
-const STACK_FIELDS = new Set(['name', 'plan', 'inputs', 'unreadModules']);
+const STACK_FIELDS = new Set(['name', 'plan', 'inputs', 'unreadModules', 'notes']);
+const ZIP_MAGIC = Buffer.from('PK\x03\x04', 'latin1');
+const UTF16_BOM = Buffer.from([0xff, 0xfe]);
+
+/** Windows のツールが書く JSON には BOM が付き、PowerShell 5 のリダイレクトは UTF-16 になる */
+function decoded(buffer) {
+  if (buffer.subarray(0, 2).equals(UTF16_BOM)) return buffer.toString('utf16le', 2);
+  return buffer.toString('utf8').replace(/^\uFEFF/, '');
+}
+
+function readText(buffer, label) {
+  if (buffer.length === 0) throw inputError(label, '空のファイル');
+  if (buffer.subarray(0, ZIP_MAGIC.length).equals(ZIP_MAGIC)) throw inputError(label, 'バイナリの plan');
+  return decoded(buffer);
+}
 
 /** スタックの中のアドレスを、モジュールの中のアドレスにする。ルートは '' */
 const nested = (name, address) => (address ? `module.${name}.${address}` : `module.${name}`);
@@ -29,7 +46,7 @@ function inlineVariables(expr, variables) {
   if (Array.isArray(expr)) return expr.map((e) => inlineVariables(e, variables));
   if (expr == null || typeof expr !== 'object') return expr;
   if (!Array.isArray(expr.references)) return Object.fromEntries(Object.entries(expr).map(([k, v]) => [k, inlineVariables(v, variables)]));
-  const value = expr.references.map((r) => variables?.[r.replace(/^var\./, '')]?.value).find((v) => typeof v === 'string');
+  const value = expr.references.map((r) => variables(r.replace(/^var\./, ''))).find((v) => typeof v === 'string');
   return value === undefined ? expr : { constant_value: value };
 }
 
@@ -71,11 +88,12 @@ export function mergeStacks(stacks) {
     resources: (mod?.resources ?? []).map((r) => prefixed(name, r)),
     child_modules: (mod?.child_modules ?? []).map((c) => prefixModule(name, c)),
   });
-  const providersOf = (s) => Object.entries(s.plan.configuration?.provider_config ?? {}).map(([key, p]) => [key, { ...p, expressions: inlineVariables(p.expressions, s.plan.variables) }]);
+  const providersOf = (s) => Object.entries(s.plan.configuration?.provider_config ?? {}).map(([key, p]) => [key, { ...p, expressions: inlineVariables(p.expressions, (name) => publicVariable(s.plan, name)) }]);
   const first = stacks[0].plan;
   const plan = {
     ...first,
     variables: {},
+    sensitive_strings: stacks.flatMap((s) => sensitiveInputs(s.plan)),
     resource_changes: stacks.flatMap((s) => (s.plan.resource_changes ?? []).map((c) => prefixed(s.name, c))),
     configuration: {
       // スタックの中のキーのままの provider は、最初のスタックのもの（主リージョンを読むのに使う）
@@ -88,14 +106,18 @@ export function mergeStacks(stacks) {
   return { plan, ...mergeScanned(stacks), unreadModules: stacks.flatMap((s) => (s.unreadModules ?? []).map((m) => nested(s.name, m))) };
 }
 
-/** ファイルかディレクトリを読み、対応する入口で中間形にする */
-export function readStack(path, dir) {
-  const isDirectory = statSync(path).isDirectory();
-  // Windows のツールが書く JSON には BOM が付く
-  const text = isDirectory ? '' : readFileSync(path, 'utf8').replace(/^\uFEFF/, '');
+/**
+ * ファイルかディレクトリを読み、対応する入口で中間形にする
+ * @param {string} path
+ * @param {string} [dir]
+ * @param {Buffer} [content] 標準入力の中身。path はエラーに出す名前になる
+ */
+export function readStack(path, dir, content) {
+  const isDirectory = !content && statSync(path).isDirectory();
+  const text = isDirectory ? '' : readText(content ?? readFileSync(path), path);
   const input = { path, text, doc: parseJson(text), dir, isDirectory };
   const frontend = FRONTENDS.find((candidate) => candidate.detect(input));
-  if (!frontend) throw new Error(`${path}: 対応していない${isDirectory ? 'ディレクトリ' : '入力'}`);
+  if (!frontend) throw inputError(path, `対応していない${isDirectory ? 'ディレクトリ' : '入力'}`);
   const result = frontend.read(input);
   if (!result.stacks) return result;
   const merged = mergeStacks(result.stacks);

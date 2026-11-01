@@ -34,8 +34,10 @@ export function weakened(base, facts, { targets = false } = {}) {
   const gone = (id) => !after.ids.has(id) && unread;
   const exposure = [...base.exposure].filter(([id, state]) => OPEN_STATES.has(state) && !OPEN_STATES.has(after.exposure.get(id)) && !gone(id)).map(([id, state]) => `${id}: ${state} → ${after.exposure.get(id) ?? '無し'}`);
   const grants = [...base.granted].filter((id) => !after.granted.has(id) && !gone(id)).map((id) => `${id}: 権限が消えた`);
+  // sensitive な値の入った外部の対象は、値を伏せて残る
+  const hiddenExternal = (from, to) => to.startsWith('external:') && after.targets.has(`${from} → external:********`);
   const lost = [...base.targets]
-    .filter(([key, { from, to }]) => after.granted.has(from) && !after.targets.has(key) && !after.wide.has(from) && !gone(from) && !gone(to))
+    .filter(([key, { from, to }]) => after.granted.has(from) && !after.targets.has(key) && !after.wide.has(from) && !gone(from) && !gone(to) && !hiddenExternal(from, to))
     .map(([key]) => `${key}: 権限が消えた`);
   return [...exposure, ...grants, ...(targets ? lost : [])];
 }

@@ -29,7 +29,7 @@
 import { indexPlan, allRefsOf, sensitiveExpressions, sensitiveStrings, shownOf, stripIndex } from './plan.mjs';
 import { CLOUDS, NO_CLOUD, cloudOf, displayNameOf, isNodeResource } from './clouds.mjs';
 import { INTERNET_ID, commonPrefix } from '../common.mjs';
-import { configOf, maskByName, maskLiterals, maskText } from './config.mjs';
+import { configOf, maskByName, maskDeep, maskLiterals } from './config.mjs';
 import { EXTRACT_RULES, internetRelations } from './relation.mjs';
 import { maskExpressions } from './terraform/source.mjs';
 
@@ -87,17 +87,6 @@ function relatedResources(address, index, peripheral) {
   return { uses: [...new Set(referenced)], related: [...new Set([...referenced, ...referencing])] };
 }
 
-/** 主要な設定には環境変数の値も入るので、別のリソースで sensitive になっている文字列を伏せる */
-function maskSetting(setting, secrets) {
-  const value = maskText(setting.value, secrets);
-  return { ...setting, value, ...(setting.items ? { items: setting.items.filter((item) => item != null).map((item) => maskText(item, secrets)) } : {}) };
-}
-
-/** 別のリソースで sensitive になっている文字列（アカウント ID など）は、この種類の属性にも入る */
-function maskedAttrs(attrs, secrets) {
-  return Object.fromEntries(Object.entries(attrs).map(([k, v]) => [k, typeof v === 'string' ? maskText(v, secrets) : v]));
-}
-
 /** 名前が重なったときに補う手がかり（インスタンスのキー → モジュール名 → ブロック名） */
 function nameHints(r) {
   const key = r.address.match(/\[(?:"([^"]+)"|(\d+))\]$/);
@@ -110,7 +99,9 @@ function sourceAliases(index, sources) {
   return Object.fromEntries([...index.keys()].filter((a) => !sources[a] && sources[stripIndex(a)]).map((a) => [a, stripIndex(a)]));
 }
 
-function resourceFact(r, { index, ctxs, sources, prefix, isNode, plan, exposure, secrets, regions, peripheral }) {
+const withoutEmptyItems = (setting) => (setting.items ? { ...setting, items: setting.items.filter((item) => item != null) } : setting);
+
+function resourceFact(r, { index, ctxs, sources, prefix, isNode, plan, exposure, regions, peripheral }) {
   const cloud = cloudOf(r.type);
   const region = cloud.region(r, plan);
   const account = cloud.account(plan, r.providerKey, r);
@@ -137,7 +128,7 @@ function resourceFact(r, { index, ctxs, sources, prefix, isNode, plan, exposure,
   if (!isNode && !(base.managed && role === 'delivery')) return base;
   // 設定の一覧は画面に出す値なので、伏せた値は (sensitive) のまま読む
   const { summary, settings, attrs = {} } = cloud.settings({ ...r, ...shownOf(r) }, { index, ctx: ctxs.get(cloud), sources, prefix });
-  return { ...base, ...(exposure.has(r.address) ? { exposure: exposure.get(r.address) } : {}), summary, settings: settings.map((s) => maskSetting(s, secrets)), attrs: { ...maskedAttrs(primitiveAttrs(shownOf(r).values), secrets), ...attrs }, ...relatedResources(r.address, index, peripheral) };
+  return { ...base, ...(exposure.has(r.address) ? { exposure: exposure.get(r.address) } : {}), summary, settings: settings.map(withoutEmptyItems), attrs: { ...primitiveAttrs(shownOf(r).values), ...attrs }, ...relatedResources(r.address, index, peripheral) };
 }
 
 /** 読めなかった種類のリソースの、種類ごとの件数 */
@@ -190,9 +181,9 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const peripheral = peripheralReferences(index);
   const resources = [...index.values()]
     .filter((r) => nodeIds.has(r.address) || mentioned.has(r.address) || (r.mode === 'managed' && cloudOf(r.type).structural.has(r.type)))
-    .map((r) => resourceFact(r, { index, ctxs, sources, prefix, isNode: nodeIds.has(r.address), plan, exposure: states, secrets, regions, peripheral }));
+    .map((r) => resourceFact(r, { index, ctxs, sources, prefix, isNode: nodeIds.has(r.address), plan, exposure: states, regions, peripheral }));
 
-  return {
+  const facts = maskDeep({
     schema: FACTS_SCHEMA,
     meta: {
       region: regions.main,
@@ -209,5 +200,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
     sourceAliases: sourceAliases(index, sources),
     // 図にノードが無いリソースも詳細を開けるよう、すべてのリソースの設定を持つ
     configs: Object.fromEntries([...index.values()].map((r) => [r.address, { type: r.type, name: displayNameOf(r), config: configOf(r, secrets), refs: allRefsOf(r.expressions, index) }])),
-  };
+  }, secrets, new Set([...index.keys()].flatMap((address) => [address, stripIndex(address)])));
+  // 関係の id に入る値を伏せると、別の関係と同じ id になることがある
+  return { ...facts, relations: uniqueIds(facts.relations) };
 }

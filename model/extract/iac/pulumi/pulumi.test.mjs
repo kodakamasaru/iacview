@@ -77,7 +77,7 @@ test('バックエンドのチェックポイントの形も読む（手書き�
 
 test('CLI: stack export から model.json ができる', () => {
   const cli = fileURLToPath(new URL('../../../cli.mjs', import.meta.url));
-  const model = JSON.parse(execFileSync('node', [cli, path('pulumi/base/export.json')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+  const model = JSON.parse(execFileSync('node', [cli, 'model', path('pulumi/base/export.json')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
   assert.ok(model.nodes.some((n) => n.id === 'aws_instance.web'));
   assert.ok(model.findings.some((f) => f.rule === 'internet-reachable'));
 });

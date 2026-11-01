@@ -54,6 +54,34 @@ export function maskText(text, secrets) {
   return secrets.filter((s) => s.length >= MIN_EMBEDDED_SECRET).reduce((acc, s) => acc.replaceAll(s, MASK), text);
 }
 
+// 後段が値を比べて分岐する語彙。plan の値ではないので、秘密の値と同じ語でも書き換えない
+const VOCABULARY_KEYS = new Set(['schema', 'type', 'service', 'role', 'variant', 'exposure', 'basis', 'rule', 'via', 'key']);
+// キーが値になっている map。ほかのキーはスキーマの名前やアドレスなので書き換えない
+const VALUE_KEYED_MAPS = new Set(['accounts']);
+
+function maskKeys(map, secrets) {
+  return Object.fromEntries(Object.entries(map).map(([k, v]) => [maskText(k, secrets), v]));
+}
+
+/**
+ * 正本のすべての値から sensitive の文字列を伏せる。出口で 1 度通すので、経路によらず残らない。
+ * アドレスはコードに書かれた名前で、関係のつなぎ目なので、完全に一致する文字列は変えない
+ * @param {unknown} value
+ * @param {string[]} secrets
+ * @param {Set<string>} addresses
+ */
+export function maskDeep(value, secrets, addresses) {
+  if (typeof value === 'string') return addresses.has(value) ? value : maskText(value, secrets);
+  if (Array.isArray(value)) return value.map((v) => maskDeep(v, secrets, addresses));
+  if (value == null || typeof value !== 'object') return value;
+  const masked = Object.entries(value).map(([k, v]) => {
+    if (VOCABULARY_KEYS.has(k)) return [k, v];
+    const inner = maskDeep(v, secrets, addresses);
+    return [k, VALUE_KEYED_MAPS.has(k) ? maskKeys(inner, secrets) : inner];
+  });
+  return Object.fromEntries(masked);
+}
+
 function parsedJson(text) {
   if (!/^\s*[[{]/.test(text)) return null;
   try {

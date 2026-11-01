@@ -26,9 +26,20 @@ export function stripIndex(address) {
   return address.replace(/\[[^\]]*\]/g, '');
 }
 
-/** 値の木の中の文字列をすべて集める */
+function parsedJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** 値の木の中の文字列をすべて集める。文字列が JSON なら中の値も */
 function stringsIn(value) {
-  if (typeof value === 'string') return [value];
+  if (typeof value === 'string') {
+    const parsed = parsedJson(value);
+    return [value, ...(parsed != null && typeof parsed === 'object' ? stringsIn(parsed) : [])];
+  }
   return value != null && typeof value === 'object' ? Object.values(value).flatMap(stringsIn) : [];
 }
 
@@ -49,7 +60,30 @@ function walkResources(mod) {
   return mod ? [...(mod.resources ?? []), ...(mod.child_modules ?? []).flatMap(walkResources)] : [];
 }
 
-/** plan で sensitive になっている文字列（コード片に直書きされていたら伏せるため） */
+/** 値がほかの場所に現れるときの形。JSON の文字列の中ではエスケープされ、複数行の値はソースで字下げされる */
+function writtenForms(secret) {
+  return [secret, JSON.stringify(secret).slice(1, -1), ...secret.split('\n').map((line) => line.trim())];
+}
+
+const isSensitiveVar = (plan, name) => plan.configuration?.root_module?.variables?.[name]?.sensitive === true;
+
+/** root の変数の値。sensitive なら読まない（値の一部を取り出すと、全体を伏せても残るため） */
+export function publicVariable(plan, name) {
+  return isSensitiveVar(plan, name) ? undefined : plan.variables?.[name]?.value;
+}
+
+/** リソースの外にある sensitive の文字列（変数と output）。スタックをまとめると plan から消えるので、まとめる前にも読む */
+export function sensitiveInputs(plan) {
+  const variables = Object.keys(plan.variables ?? {}).filter((name) => isSensitiveVar(plan, name)).flatMap((name) => stringsIn(plan.variables[name].value));
+  const outputs = [plan.prior_state?.values, plan.planned_values].flatMap((state) => Object.values(state?.outputs ?? {})).filter((o) => o.sensitive).flatMap((o) => stringsIn(o.value));
+  const changes = Object.values(plan.output_changes ?? {}).flatMap((c) => [...sensitiveLeaves(c.before, c.before_sensitive), ...sensitiveLeaves(c.after, c.after_sensitive)]);
+  return [...variables, ...outputs, ...changes, ...(plan.sensitive_strings ?? [])];
+}
+
+/**
+ * plan で sensitive になっている文字列（別の属性やコード片に書かれていたら伏せるため）。
+ * 短い値が長い値の一部のとき、先に伏せると長い値の残りが出るので、長い順に並べる
+ */
 export function sensitiveStrings(plan) {
   const masks = masksOf(plan);
   const fromValues = [plan.prior_state?.values, plan.planned_values]
@@ -58,7 +92,8 @@ export function sensitiveStrings(plan) {
   const fromChanges = (plan.resource_changes ?? []).flatMap((c) =>
     (masks.get(c.address) ?? []).flatMap((mask) => [...sensitiveLeaves(c.change?.before, mask), ...sensitiveLeaves(c.change?.after, mask)]),
   );
-  return [...new Set([...fromValues, ...fromChanges])].filter(Boolean);
+  const written = [...fromValues, ...fromChanges, ...sensitiveInputs(plan)].flatMap(writtenForms);
+  return [...new Set(written)].filter(Boolean).sort((a, b) => b.length - a.length);
 }
 
 /** sensitive_values / after_sensitive で true になっている値を伏せる。null は値が無いと分かっているので伏せない */
