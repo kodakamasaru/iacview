@@ -23,11 +23,12 @@ test('variant ごとに表示が変わり、表に無い variant は種類の頭
 });
 
 test('表に無い種類でも落ちず、図に出せる', () => {
-  assert.deepEqual(resourceDisplay({ type: 'google_compute_instance' }), { type: 'google_compute_instance', kind: 'google_compute_instance', category: 'external' });
-  assert.deepEqual(withDisplay({ type: 'google_compute_instance', category: 'external' }), { type: 'google_compute_instance', category: 'external', section: 'other', stage: 'support', icon: null, plumbing: false });
+  assert.deepEqual(resourceDisplay({ type: 'acme_instance' }), { type: 'acme_instance', kind: 'acme_instance', category: 'external' });
+  assert.deepEqual(withDisplay({ type: 'acme_instance', category: 'external' }), { type: 'acme_instance', category: 'external', section: 'other', stage: 'support', icon: null, plumbing: false });
 });
 
 test('配管とプリンシパルのアイコンを決める', () => {
   assert.equal(withDisplay({ type: 'aws_nat_gateway', category: 'network' }).plumbing, true);
   assert.equal(withDisplay({ type: 'principal', name: 's3.amazonaws.com', category: 'external' }).icon, 's3');
+  assert.equal(withDisplay({ type: 'principal', name: 'user:alice@example.com', category: 'external' }).icon, 'gcp-iam');
 });

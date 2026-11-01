@@ -149,11 +149,13 @@ export function buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId) {
   const igws = igwOfVpc(f);
   const groupById = new Map(groups.map((g) => [g.id, g]));
 
-  const placed = [...nodeIds].map((id) => [id, placementOf(f, id, groupOfSubnet, groups)]).filter(([, parent]) => parent !== null);
+  // ネットワークの外で、自分のポートをインターネットに開いているもの（SG に頼らない入口）は、リージョンの枠に置いて線を引く
+  const listens = (id) => f.out('in-firewall', id).some((m) => m.to === id);
+  const placed = [...nodeIds].map((id) => [id, placementOf(f, id, groupOfSubnet, groups) ?? (listens(id) ? regionIdOf(id) : null)]).filter(([, parent]) => parent !== null);
 
   const vpcIds = [...nodeIds].filter((id) => f.roleOf(id) === 'network');
   const parents = Object.fromEntries([...placed, ...groups.map((g) => [g.id, g.vpc]), ...vpcIds.map((v) => [v, regionIdOf(v)])]);
-  const inView = new Set([primaryRegionId, ...vpcIds.map(regionIdOf), ...vpcIds, ...groups.map((g) => g.id), ...placed.map(([id]) => id)]);
+  const inView = new Set([primaryRegionId, ...vpcIds.map(regionIdOf), ...vpcIds, ...groups.map((g) => g.id), ...placed.flat()]);
 
   const placedIn = new Map(placed);
   const entryOf = (target) => {
