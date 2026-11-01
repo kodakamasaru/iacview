@@ -4,6 +4,7 @@
 import { exprAt, referencing, refsOfType, resourcesOfType, UNKNOWN, unreadText, valueAt } from '../plan.mjs';
 import { hasSgOutside, hasSubnetOutside, subnetsOf, unreadRouteTables, unreadSgs } from './network.mjs';
 import { SERVICE_NODES } from './services.mjs';
+import { ATTACHED_POLICIES } from './iam.mjs';
 import { weakerBasis } from '../../common.mjs';
 
 const EVERYWHERE = new Set(['cidr:0.0.0.0/0', 'cidr:::/0']);
@@ -217,7 +218,16 @@ function policyAccess(policies, index) {
   return [...new Map(accesses.map((a) => [a.target, a])).values()];
 }
 
-const PUBLIC_ACLS = new Set(['public-read', 'public-read-write']);
+const PUBLIC_ACLS = new Set(['public-read', 'public-read-write', 'authenticated-read']);
+// 誰にでも許可する ACL の grant の相手。AuthenticatedUsers はどの AWS アカウントでもよい
+const PUBLIC_GRANTEES = new Set(['AllUsers', 'AuthenticatedUsers'].map((group) => `http://acs.amazonaws.com/groups/global/${group}`));
+
+/** ACL の grant の一覧に、誰にでも許可したものがあるか。uri は grant からの相手の位置 */
+function grantsOpen(r, path, uri) {
+  const grants = readWritten(r, path);
+  if (grants === UNKNOWN) return null;
+  return anyOf((grants ?? []).map((_, i) => whenRead(read(r, `${path}.${i}.${uri}`), (group) => PUBLIC_GRANTEES.has(group))));
+}
 
 /** S3 バケットの ACL と、届くかどうか。ACL は別のリソースにも、バケットの属性にも書ける */
 function aclGrants(index) {
@@ -226,7 +236,10 @@ function aclGrants(index) {
   return [...separate, ...inline].map(({ target, source }) => ({
     target,
     address: source.address,
-    open: allOf([whenRead(readWritten(source, 'acl'), (acl) => PUBLIC_ACLS.has(acl)), notBlocked(target, index, ['block_public_acls', 'ignore_public_acls'])]),
+    open: allOf([
+      anyOf([whenRead(readWritten(source, 'acl'), (acl) => PUBLIC_ACLS.has(acl)), grantsOpen(source, 'access_control_policy.0.grant', 'grantee.0.uri'), grantsOpen(source, 'grant', 'uri')]),
+      notBlocked(target, index, ['block_public_acls', 'ignore_public_acls']),
+    ]),
   }));
 }
 
@@ -250,9 +263,7 @@ function functionUrlAccess(grants) {
 
 // 別のリソースに付けて公開を変えるルール。付け先の属性と、付け先の種類
 const ATTACHED_RULES = Object.freeze([
-  ['aws_sqs_queue_policy', 'queue_url', 'aws_sqs_queue'],
-  ['aws_sns_topic_policy', 'arn', 'aws_sns_topic'],
-  ['aws_s3_bucket_policy', 'bucket', 'aws_s3_bucket'],
+  ...ATTACHED_POLICIES,
   ['aws_s3_bucket_acl', 'bucket', 'aws_s3_bucket'],
   ['aws_lambda_function_url', 'function_name', 'aws_lambda_function'],
   ['aws_lambda_permission', 'function_name', 'aws_lambda_function'],

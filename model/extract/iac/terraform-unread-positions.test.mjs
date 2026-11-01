@@ -77,11 +77,11 @@ function* everyPosition(doc, kind) {
   }
 }
 
-for (const name of ['style/base/plan.json', 'cloudformation/services/plan.json']) {
+for (const name of ['style/base/plan.json', 'cloudformation/services/plan.json', 'review/fix4-policy/tf1/plan.json', 'review/fix4-policy/tf2/plan.json']) {
   for (const kind of Object.keys(MUTATIONS)) {
     test(`${name} の全位置を ${kind} に変えても、落ちず、弱まらない`, () => {
       const doc = JSON.parse(readFileSync(fixture(name), 'utf8'));
-      const { count, problems } = checkAll(factsOf(doc), everyPosition(doc, kind));
+      const { count, problems } = checkAll(factsOf(doc), everyPosition(doc, kind), { targets: true });
       assert.ok(count > 100);
       assert.deepEqual(problems, []);
     });

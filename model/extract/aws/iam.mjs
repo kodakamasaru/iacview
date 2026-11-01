@@ -1,7 +1,7 @@
 // 抽出（IAM）: 「誰がどのロールを使い」「ロールに何が許可され」「誰から呼ばれてよいか」を事実として読む。
 //   - リソース → ロール     : Lambda の role、ECS タスク定義の task_role_arn など（ロールを使う側）
 //   - ロール → リソース     : ロールに付いたポリシー（インライン、アタッチ、inline_policy、AWS 管理ポリシー）。ユーザーとグループも同じ
-//   - リソースベースポリシー : Lambda の実行許可、SQS / SNS / S3 のポリシー（誰から呼ばれてよいか）
+//   - リソースベースポリシー : Lambda の実行許可、SQS / SNS / S3 / KMS / Secrets Manager / ECR のポリシー（誰から呼ばれてよいか）
 import { blocksOf, refsOf, refsOfType, resourcesOfType, unreadText, valueAt, UNKNOWN } from '../plan.mjs';
 import { withManagedTwins } from './twins.mjs';
 import { isNodeResource } from './catalog.mjs';
@@ -125,6 +125,19 @@ export function rolePermissions(index, ctx = policyContext(index)) {
   );
 }
 
+// 別のリソースとして付けるリソースポリシー。付け先の属性と、付け先の種類
+export const ATTACHED_POLICIES = Object.freeze([
+  ['aws_sqs_queue_policy', 'queue_url', 'aws_sqs_queue'],
+  ['aws_sns_topic_policy', 'arn', 'aws_sns_topic'],
+  ['aws_s3_bucket_policy', 'bucket', 'aws_s3_bucket'],
+  ['aws_kms_key_policy', 'key_id', 'aws_kms_key'],
+  ['aws_secretsmanager_secret_policy', 'secret_arn', 'aws_secretsmanager_secret'],
+  ['aws_ecr_repository_policy', 'repository', 'aws_ecr_repository'],
+]);
+
+// リソース自身の policy 属性に書くリソースポリシー
+const OWN_POLICIES = Object.freeze(['aws_sqs_queue', 'aws_sns_topic', 'aws_s3_bucket', 'aws_kms_key', 'aws_secretsmanager_secret']);
+
 /**
  * リソースベースポリシー: 誰（caller）が、どのリソース（owner）を呼んでよいか
  * @returns {Array<{ owner: string, callers: string[], actions: string[], principals: string[], evidence: object[], estimated?: boolean }>}
@@ -142,30 +155,26 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
     const unread = valueAt(perm, 'principal') === UNKNOWN && !refsOf(perm.expressions.principal, index).length;
     return [{ owner, callers: [...new Set(callers)], actions: [perm.values.action ?? 'lambda:InvokeFunction'], principals: [perm.values.principal].filter(Boolean), unread, evidence: [{ text: 'Lambda の実行許可', address: perm.address }] }];
   });
-  const policyResources = [
-    ['aws_sqs_queue_policy', 'queue_url', 'aws_sqs_queue'],
-    ['aws_sns_topic_policy', 'arn', 'aws_sns_topic'],
-    ['aws_s3_bucket_policy', 'bucket', 'aws_s3_bucket'],
-  ].flatMap(([type, ownerAttr, ownerType]) =>
-    resourcesOfType(index, type).flatMap((p) => {
-      const owner = refsOfType(p.expressions[ownerAttr], index, ownerType)[0];
-      if (!owner) return [];
-      return statementsOf(p, 'policy', ctx).map((st) => {
-        // 値が確定しない JSON の場合は、ポリシーが参照している自分以外のリソースを呼び出し元とみなす（推定）
-        const assumed = st.estimated && !st.sourceArns.length ? st.resources.filter((a) => a !== owner) : [];
-        return {
-          owner,
-          callers: st.sourceArns.length ? st.sourceArns : assumed,
-          estimated: assumed.length > 0,
-          actions: st.actions,
-          principals: st.principals,
-          unread: st.unread === true,
-          fromSource: st.estimated === true,
-          evidence: [{ text: 'リソースベースポリシー', address: p.address }, ...(st.source !== p.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])],
-        };
-      });
-    }),
-  );
+  const attached = ATTACHED_POLICIES.flatMap(([type, ownerAttr, ownerType]) => resourcesOfType(index, type).map((p) => [p, refsOfType(p.expressions[ownerAttr], index, ownerType)[0]]));
+  // 書かなかった policy は plan で未確定になっても、ポリシーが無いのと同じ
+  const own = OWN_POLICIES.flatMap((type) => resourcesOfType(index, type)).filter((r) => valueAt(r, 'policy') !== UNKNOWN || r.expressions.policy !== undefined).map((r) => [r, r.address]);
+  const policyResources = [...attached, ...own].flatMap(([p, owner]) => {
+    if (!owner) return [];
+    return statementsOf(p, 'policy', ctx).map((st) => {
+      // 値が確定しない JSON の場合は、ポリシーが参照している自分以外のリソースを呼び出し元とみなす（推定）
+      const assumed = st.estimated && !st.sourceArns.length ? st.resources.filter((a) => a !== owner) : [];
+      return {
+        owner,
+        callers: st.sourceArns.length ? st.sourceArns : assumed,
+        estimated: assumed.length > 0,
+        actions: st.actions,
+        principals: st.principals,
+        unread: st.unread === true,
+        fromSource: st.estimated === true,
+        evidence: [{ text: 'リソースベースポリシー', address: p.address }, ...(st.source !== p.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])],
+      };
+    });
+  });
   return [...lambdaPermissions, ...policyResources];
 }
 

@@ -1,11 +1,11 @@
 // IAM ポリシーを、書き方によらず同じ形（statement の配列）にそろえて読む。
 //
 // 実際のコードでのポリシーの書き方はいくつもあるので、取れるところから順に使う。
-//   1. data "aws_iam_policy_document" … configuration の statement（actions は定数、resources は参照）
-//   2. plan で値が確定した JSON     … jsonencode / ヒアドキュメント / 確定したポリシードキュメント
+//   1. plan で値が確定した JSON     … jsonencode / ヒアドキュメント / 確定したポリシードキュメント
 //                                       （Resource は ARN の文字列なので、arn.mjs で名前と突き合わせる）
-//   3. 値が確定しない JSON          … 式の参照（どのリソースか）と、ソースに書かれた Action の文字列
-import { blocksOf, refsOf, refsOfType, sameStack, valueAt, UNKNOWN, stripIndex } from '../plan.mjs';
+//   2. data "aws_iam_policy_document" … plan の値の statement（dynamic も展開済み）と、configuration の参照
+//   3. 値が確定しない JSON          … 式の参照（どのリソースか）と、ソースに文ごとに書かれた Action と Principal
+import { allRefsOf, anyUnknown, blocksOf, refsOf, refsOfType, sameStack, valueAt, UNKNOWN, stripIndex } from '../plan.mjs';
 import { resourcesForArn } from './arn.mjs';
 import { isNodeResource } from './catalog.mjs';
 import { attributeText, stripComments } from '../terraform/source.mjs';
@@ -80,34 +80,84 @@ function fromJson(doc, ctx, source) {
 // Resource の式に参照が出ても、権限の対象にはならないもの（ARN の組み立てや、モジュールの出力の依存）
 const NOT_A_TARGET = new Set(['aws_s3_bucket_policy', 'aws_caller_identity', 'aws_region', 'aws_partition']);
 
-/** 定数も参照も無い式。入口が、読めない部分をこの形で渡す */
-const unreadExpr = (expr) => expr?.references?.length === 0 && expr.constant_value === undefined;
+/** ブロックの式の定数を、plan の値の形にする */
+const constantsOf = (block) => Object.fromEntries(Object.entries(block).map(([key, expr]) => [key, Array.isArray(expr) ? blocksOf(expr).map(constantsOf) : expr.constant_value]));
+
+/** ブロックの式のうち定数でないところを、after_unknown の形にする */
+const nonConstantsOf = (block) => Object.fromEntries(Object.entries(block).map(([key, expr]) => [key, Array.isArray(expr) ? blocksOf(expr).map(nonConstantsOf) : expr.constant_value === undefined]));
+
+const sameItems = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+
+/**
+ * 文書の文を、plan の値と未確定の印と式の組にする。式は dynamic の文には無いので、書かれた順に、操作の定数が合う値に当てる。
+ * JSON が確定しているか値の無い文書は、式の定数を値として読む
+ */
+function documentStatements(doc, pending) {
+  const blocks = blocksOf(doc.expressions.statement).filter((block) => !block.dynamic);
+  const fromConfig = (cfg) => ({ value: constantsOf(cfg), mask: nonConstantsOf(cfg), cfg });
+  const values = pending && Array.isArray(doc.values.statement) ? doc.values.statement : [];
+  if (!values.length) return [...blocks.map(fromConfig), ...(pending && doc.unknown?.statement === true ? [{ mask: true }] : [])];
+  let next = 0;
+  const statements = values.map((value, i) => {
+    const actions = blocks[next]?.actions?.constant_value;
+    const cfg = blocks[next] && (!actions || !value?.actions || sameItems(actions, value.actions)) ? blocks[next++] : undefined;
+    return { value, mask: doc.unknown?.statement?.[i], cfg };
+  });
+  return [...statements, ...blocks.slice(next).map(fromConfig)];
+}
+
+/** aws_iam_policy_document の文 1 つ。読めない属性は、式に plan の中の参照があれば指す先が分かっている */
+function fromDocumentStatement({ value, mask, cfg }, ctx, doc) {
+  const unknownAt = (key) => mask === true || anyUnknown(mask?.[key]);
+  const unreadAt = (key) => unknownAt(key) && !allRefsOf(cfg?.[key], ctx.index).length;
+  const list = (key) => arr(value?.[key]).filter((item) => item != null);
+  const resources = list('resources');
+  const effectUnread = unknownAt('effect');
+  const isSourceArn = (variable) => typeof variable === 'string' && variable.toLowerCase() === 'aws:sourcearn';
+  const targets = refsOf(cfg?.resources, ctx.index).filter((a) => !NOT_A_TARGET.has(ctx.index.get(a).type));
+  return {
+    actions: unknownAt('actions') || unknownAt('not_actions') || list('not_actions').length ? [] : list('actions'),
+    resources: [...new Set([...targets, ...resources.flatMap((r) => targetsOfArn(r, ctx, doc.address))])],
+    wildcard: resources.includes('*'),
+    patterned: resources.some(isPattern),
+    principals: effectUnread ? [] : blocksOf(value?.principals).flatMap((p) => arr(p.identifiers).filter((id) => id != null)),
+    unread: effectUnread || unreadAt('principals') || unreadAt('not_principals') || list('not_principals').length > 0,
+    targetsUnread: unreadAt('resources') || unreadAt('not_resources') || list('not_resources').length > 0,
+    sourceArns: [
+      ...blocksOf(cfg?.condition).filter((c) => isSourceArn(c.variable?.constant_value)).flatMap((c) => refsOf(c.values, ctx.index)),
+      ...blocksOf(value?.condition).filter((c) => isSourceArn(c.variable)).flatMap((c) => arr(c.values).filter(Boolean).flatMap((a) => targetsOfArn(a, ctx, doc.address))),
+    ],
+    source: doc.address,
+    // Deny かもしれない文の許可は、確かとは言わない
+    ...(effectUnread ? { estimated: true } : {}),
+  };
+}
+
+// 文書に重ねる別の文書。文書を指す参照はその文書を読む
+const NESTED_DOCUMENTS = ['source_policy_documents', 'override_policy_documents', 'source_json', 'override_json'];
+
+function fromNestedDocuments(doc, attr, ctx) {
+  const written = arr(doc.values[attr]).flatMap((text) => fromJson(parseJson(text), ctx, doc.address));
+  if (!anyUnknown(doc.unknown?.[attr])) return written;
+  const nested = refsOfType(doc.expressions[attr], ctx.index, 'aws_iam_policy_document');
+  return [...written, ...(nested.length ? nested.flatMap((d) => fromPolicyDocument(ctx.index.get(d), ctx)) : [fromDocumentStatement({ mask: true }, ctx, doc)])];
+}
 
 function fromPolicyDocument(doc, ctx) {
   const json = valueAt(doc, 'json');
   const pending = json === UNKNOWN;
-  const configStatements = blocksOf(doc.expressions.statement).filter((st) => st.effect?.constant_value !== 'Deny').map((st) => ({
-    actions: st.actions?.constant_value ?? [],
-    resources: [
-      ...refsOf(st.resources, ctx.index).filter((a) => !NOT_A_TARGET.has(ctx.index.get(a).type)),
-      ...(pending ? arr(st.resources?.constant_value).flatMap((r) => targetsOfArn(r, ctx, doc.address)) : []),
-    ],
-    wildcard: (st.resources?.constant_value ?? []).includes('*'),
-    patterned: (st.resources?.constant_value ?? []).some(isPattern),
-    principals: blocksOf(st.principals).flatMap((p) => p.identifiers?.constant_value ?? []),
-    unread: pending && (st.not_principals?.length > 0 || blocksOf(st.principals).some((p) => unreadExpr(p.identifiers))),
-    targetsUnread: pending && (st.not_resources != null || unreadExpr(st.resources)),
-    sourceArns: blocksOf(st.condition).filter((c) => c.variable?.constant_value === 'aws:SourceArn').flatMap((c) => refsOf(c.values, ctx.index)),
-    source: doc.address,
-  }));
-  // dynamic "statement" や source_policy_documents は configuration に現れないので、確定した JSON も読む
-  const documents = pending ? arr(valueAt(doc, 'source_policy_documents')) : [json];
-  return [...configStatements, ...documents.flatMap((text) => fromJson(parseJson(text), ctx, doc.address))];
+  const statements = documentStatements(doc, pending)
+    .filter(({ value }) => value?.effect !== 'Deny')
+    .map((statement) => fromDocumentStatement(statement, ctx, doc));
+  if (pending) return [...statements, ...NESTED_DOCUMENTS.flatMap((attr) => fromNestedDocuments(doc, attr, ctx))];
+  // 確定した JSON が正。式は、ARN の文字列では突き合わせられない対象を拾うためだけに読む
+  return [...statements.map((st) => ({ ...st, unread: false, targetsUnread: false })), ...fromJson(parseJson(json), ctx, doc.address)];
 }
 
-// 誰にでも許可する文（Principal = "*"、Principal = { AWS = "*" }、AWS は配列も）。Principal 自体が読めなければ、誰に許可したかは分からない
-const PUBLIC_PRINCIPAL = /\bPrincipal"?\s*[=:]\s*(?:"\*"|\{[^}]*\bAWS"?\s*[=:]\s*(?:\[[^\]]*)?"\*")/;
-const ANY_PRINCIPAL = /\bprincipals?"?\s*[=:{]/i;
+// 文の Principal の書き出し。値は続きの式を読む
+const PRINCIPAL_KEY = /\bprincipals?"?\s*[=:{]/gi;
+const EFFECT_KEY = /\bEffect"?\s*[=:]/;
+const ALLOW_EFFECT = /\bEffect"?\s*[=:]\s*"Allow"/;
 // 書かれた以外のすべてを指す書き方。何が残るかは書かれた値から決まらない
 const NOT_PRINCIPAL = /\b(?:NotPrincipal|not_principals)"?\s*[=:{]/;
 const NOT_RESOURCE = /\b(?:NotResource|not_resources)"?\s*[=:]/;
@@ -115,9 +165,56 @@ const NOT_RESOURCE = /\b(?:NotResource|not_resources)"?\s*[=:]/;
 const RESOURCE_IN_VARIABLE = /\b(?:Resource|resources)"?\s*[=:]\s*\[?\s*(?:var|local|each)\./;
 const NOT_ACTION = /^(?:NotAction|not_actions)/;
 
-/** コードから読める、誰に許可したかの手がかり。文には分けず、コード全体で見る */
-function principalHints(code) {
-  return { principals: PUBLIC_PRINCIPAL.test(code) ? ['*'] : [], unread: !ANY_PRINCIPAL.test(code) || NOT_PRINCIPAL.test(code) };
+/** at から始まる式の文字列。括弧の外の改行かカンマ、外側の閉じ括弧で終わる */
+function expressionAt(text, at) {
+  const start = at + text.slice(at).search(/\S/);
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i += 1) {
+    const c = text[i];
+    if (inString) {
+      if (c === '\\') i += 1;
+      else if (c === '"') inString = false;
+    } else if (c === '"') inString = true;
+    else if ('{[('.includes(c)) depth += 1;
+    else if ('}])'.includes(c)) depth -= 1;
+    if (depth < 0 || (depth === 0 && !inString && (c === ',' || c === '\n'))) return text.slice(start, i);
+  }
+  return text.slice(start);
+}
+
+const TEXT_STRING = /"(?:[^"\\]|\\.)*"/g;
+// 文字列全体が補間（"${var.x}"）。"arn:aws:iam::${var.account}:root" は値が変わっても ARN のまま
+const WHOLE_INTERPOLATION = /^"\$\{([^}]*)\}"$/;
+// 文字列のほかに Principal の値に書かれる語。括弧と鍵
+const PRINCIPAL_SYNTAX = /[{}[\],=:]|\b(?:AWS|Service|Federated|CanonicalUser|type|identifiers)\b/g;
+// 添字（x[0]、x["a"]、x[*]、x[each.key]）は参照の一部
+const REF_INDEX = /(?<=[\w\]])\[[^\]\s]*\]/g;
+const RESOURCE_ATTRIBUTE = /^(?!(?:var|local|each|count|path|terraform|self|module)\.)(?:data\.)?[a-z][a-z0-9_]*\.[\w.-]+$/;
+
+/** Principal の値が、文字列と known の参照だけでできているか。変数、関数、条件式は何を指すか読めない */
+function principalRead(value, known) {
+  const expressions = value.replace(TEXT_STRING, (text) => text.match(WHOLE_INTERPOLATION)?.[1] ?? '');
+  const words = expressions.replace(REF_INDEX, '').replace(PRINCIPAL_SYNTAX, ' ').split(/\s+/).filter(Boolean);
+  return words.every(known);
+}
+
+/** Principal の値に、必ず入る *。条件式の片方の * は、入るかどうかが決まらない */
+const includesAnyone = (value) => value.includes('"*"') && !value.replace(TEXT_STRING, '').includes('?');
+
+/**
+ * コードから読める、誰に許可したかの手がかり。code は文 1 つ。
+ * @param {string} code
+ * @param {(word: string) => boolean} known 値が plan の中のリソースの属性と分かる参照か
+ */
+function principalHints(code, known) {
+  const values = [...code.matchAll(PRINCIPAL_KEY)].map((m) => expressionAt(code, m.index + m[0].length - (m[0].endsWith('{') ? 1 : 0)));
+  const allowed = !EFFECT_KEY.test(code) || ALLOW_EFFECT.test(code);
+  const services = values.flatMap((value) => [...value.matchAll(/([a-z0-9-]+\.amazonaws\.com)/g)].map((m) => m[1]));
+  return {
+    principals: allowed ? [...new Set(services), ...(values.some(includesAnyone) ? ['*'] : [])] : [],
+    unread: !allowed || !values.length || NOT_PRINCIPAL.test(code) || !values.every((value) => principalRead(value, known)),
+  };
 }
 
 // 文の区切り（HCL の Action = / actions =、JSON の "Action":）と、コードに書かれた操作・参照
@@ -174,7 +271,7 @@ function patternInResource(segment) {
   return [...(end < 0 ? rest : rest.slice(0, end)).matchAll(/"([^"\n]*)"/g)].some((m) => isPattern(m[1]));
 }
 
-/** at を囲む { } の範囲の文字列。Effect は Action より前にも後にも書ける */
+/** at を囲む { } の範囲。Effect や Principal は Action より前にも後にも書ける */
 function enclosingBlock(text, at) {
   const edge = (from, step, open, close) => {
     let depth = 0;
@@ -185,13 +282,21 @@ function enclosingBlock(text, at) {
     }
     return step < 0 ? 0 : text.length;
   };
-  return text.slice(edge(at, -1, '}', '{'), edge(at, 1, '{', '}'));
+  return [edge(at, -1, '}', '{'), edge(at, 1, '{', '}')];
 }
 
-/** コードを「Action = / actions =」ごとに区切る（文の中は Action が Resource より前に書かれることが多い）。Deny の文は許可ではないので読まない */
+/**
+ * コードを「Action = / actions =」ごとに区切る（文の中は Action が Resource より前に書かれることが多い）。Deny の文は許可ではないので読まない
+ * @returns {Array<{ seg: string, block: string }>} seg は Action からの続き、block は文の全体
+ */
 function statementSegments(text) {
   const starts = [...text.matchAll(ACTION_KEY)].map((m) => m.index);
-  return starts.map((start, i) => text.slice(start, starts[i + 1] ?? text.length)).filter((_, i) => !DENY_EFFECT.test(enclosingBlock(text, starts[i])));
+  return starts
+    .map((start, i) => {
+      const [from, to] = enclosingBlock(text, start);
+      return { seg: text.slice(start, Math.min(starts[i + 1] ?? text.length, to)), block: text.slice(from, to) };
+    })
+    .filter(({ block }) => !DENY_EFFECT.test(block));
 }
 
 /** 文の先頭の Action の値に書かれた操作。読めない値なら空 */
@@ -242,7 +347,8 @@ function parentPrefix(modulePath) {
  */
 function fromUnknownJson(owner, attr, ctx) {
   const code = stripComments((ctx.sources[owner.address] ?? ctx.sources[stripIndex(owner.address)])?.code ?? '');
-  const resolved = refsOf(owner.expressions[attr], ctx.index).filter((a) => isNodeResource(ctx.index.get(a)));
+  const referenced = allRefsOf(owner.expressions[attr], ctx.index);
+  const resolved = referenced.filter((a) => isNodeResource(ctx.index.get(a)));
   const prefix = owner.modulePath ? `${owner.modulePath}.` : '';
   const vars = [...new Set((owner.expressions[attr]?.references ?? []).filter((r) => r.startsWith('var.')).map((r) => r.split('.')[1]))];
   const callCode = stripComments(owner.modulePath ? ctx.sources[owner.modulePath]?.code ?? '' : '');
@@ -251,17 +357,18 @@ function fromUnknownJson(owner, attr, ctx) {
     ...vars.map((v) => ({ text: attributeText(callCode, v), prefix: parentPrefix(owner.modulePath) })),
   ];
   // Deny の文に打ち消されるかもしれないので、Deny のあるコードではどの対象も確かとは言わない
-  const statements = texts.map(({ text, prefix: p }) => statementSegments(text).map((seg) => ({ actions: actionsOfSegment(seg), seg, p, denies: text.includes('"Deny"') })));
+  const statements = texts.map(({ text, prefix: p }) => statementSegments(text).map(({ seg, block }) => ({ actions: actionsOfSegment(seg), seg, block, p, denies: text.includes('"Deny"') })));
   // 呼び出し側の文の一覧を読めたら、モジュールの中の Action = s.actions はその要素を指す式なので、読めない文にしない
   const fromCaller = statements.slice(1).flat();
   const segmented = [...statements[0].filter((st) => !fromCaller.length || st.actions.length || NOT_ACTION.test(st.seg)), ...fromCaller];
-  const hints = principalHints(code);
+  /** リソースの属性は何を指すか分かる。モジュールの出力は、plan の中のリソースまでたどれたものだけ */
+  const knownIn = (p) => (word) => (word.startsWith('module.') ? matchTextRefs(word, p, referenced).length > 0 : RESOURCE_ATTRIBUTE.test(word));
+  // 呼び出し側の文に Principal が無ければ、モジュールの中に書かれている
+  const hintsOf = (block, p) => (p === prefix || block.search(PRINCIPAL_KEY) >= 0 ? principalHints(block, knownIn(p)) : principalHints(code, knownIn(prefix)));
   if (segmented.length || code.search(ACTION_KEY) >= 0) {
-    // 信頼ポリシーのプリンシパル（lambda.amazonaws.com など）は文に関係なくコード全体から拾う
-    const principals = [...new Set([...code.matchAll(/([a-z0-9-]+\.amazonaws\.com)/g)].map((m) => m[1])), ...hints.principals];
     /** コード片に書かれた参照を、var も呼び出し側までたどって、ポリシーの式が指しているリソースに当てる */
     const refsIn = (text, p) => [...new Set([...matchTextRefs(text, p, resolved), ...(p === prefix ? matchTextRefs(callArgsOf(text, callCode), parentPrefix(owner.modulePath), resolved) : [])])];
-    return segmented.map(({ actions, seg, p, denies }) => {
+    return segmented.map(({ actions, seg, block, p, denies }) => {
       const resources = refsIn(seg, p);
       const wildcard = WILDCARD_RESOURCE.test(seg);
       return {
@@ -270,8 +377,7 @@ function fromUnknownJson(owner, attr, ctx) {
         certain: denies ? [] : matchTextRefs(arnRefsInResource(seg, (block) => forEachOfBlock(`${p}${block}`, ctx.sources)), p, resolved),
         wildcard,
         patterned: patternInResource(seg),
-        principals,
-        unread: hints.unread,
+        ...hintsOf(block, p),
         // 図に無い相手（ログや ARN の文字列）を書いた文は、対象が読めないのとは違う。操作も読めなければ、残すために対象も読めないとする
         targetsUnread: NOT_RESOURCE.test(seg) || (!resources.length && !wildcard && (!actions.length || RESOURCE_IN_VARIABLE.test(seg))),
         sourceArns: denies ? [] : refsIn([...seg.matchAll(SOURCE_ARN_VALUE)].map((m) => m[1]).join('\n'), p),
@@ -280,17 +386,14 @@ function fromUnknownJson(owner, attr, ctx) {
       };
     });
   }
-  return fromWholeCode(owner, attr, ctx, code);
+  return fromWholeCode(owner, resolved, code, principalHints(code, knownIn(prefix)));
 }
 
 /** 文に分けられないときの推定: 参照しているノードと、ソースに書かれた Action / Service をまとめて使う */
-function fromWholeCode(owner, attr, ctx, code) {
+function fromWholeCode(owner, resources, code, hints) {
   const actions = [...new Set([...code.matchAll(ACTION_LITERAL)].map((m) => m[1]))].filter((a) => !a.startsWith('aws:'));
-  const hints = principalHints(code);
-  const principals = [...new Set([...code.matchAll(/([a-z0-9-]+\.amazonaws\.com)/g)].map((m) => m[1])), ...hints.principals];
-  const resources = refsOf(owner.expressions[attr], ctx.index).filter((a) => isNodeResource(ctx.index.get(a)));
   const wildcard = /"Resource"\s*:\s*"\*"|Resource\s*=\s*"\*"/.test(code);
-  return [{ actions, resources, wildcard, principals, unread: hints.unread, targetsUnread: !resources.length, sourceArns: [], source: owner.address, estimated: true }];
+  return [{ actions, resources, wildcard, ...hints, targetsUnread: !resources.length, sourceArns: [], source: owner.address, estimated: true }];
 }
 
 /**
