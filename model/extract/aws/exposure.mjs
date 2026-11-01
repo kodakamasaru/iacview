@@ -1,7 +1,7 @@
 // 抽出（公開の状態）: インターネットから届くかを、AWS の規則で解決して事実にする。
 // 「届く」は、外部アドレス・IGW への経路・SG の許可がすべてそろった状態。どれかが読めなければ unknown にする。
 // 誰にでも許可したポリシー・ACL、認証なしの URL も、届くものとして記録する。良し悪しは決めない（evaluate/ が決める）。
-import { exprAt, referencing, refsOfType, resourcesOfType, UNKNOWN, unreadText, valueAt } from '../plan.mjs';
+import { allRefsOf, exprAt, referencing, refsOfType, resourcesOfType, UNKNOWN, unreadText, valueAt } from '../plan.mjs';
 import { hasSgOutside, hasSubnetOutside, subnetsOf, unreadRouteTables, unreadSgs } from './network.mjs';
 import { SERVICE_NODES } from './services.mjs';
 import { weakerBasis } from '../../common.mjs';
@@ -89,10 +89,32 @@ function clusterEndpointOpen(r) {
   return allOf([enabled, whenRead(readWritten(r, 'vpc_config.0.public_access_cidrs'), cidrsOpen)]);
 }
 
-/** API の既定のエンドポイントは、切らない限り公開 */
-const apiEndpointOpen = (r) => whenRead(readWritten(r, 'disable_execute_api_endpoint'), (v) => v !== true);
+/** エンドポイントの種類の一覧が PRIVATE でないか。一部の要素が読めなければ null */
+function notPrivate(types) {
+  const list = types ?? [];
+  if (list.includes('PRIVATE')) return false;
+  return list.includes(null) ? null : true;
+}
 
-const restApiOpen = (r) => allOf([apiEndpointOpen(r), whenRead(readWritten(r, 'endpoint_configuration.0.types'), (types) => !(types ?? []).includes('PRIVATE'))]);
+const API_MAPPINGS = Object.freeze(['aws_apigatewayv2_api_mapping', 'aws_api_gateway_base_path_mapping']);
+const API_DOMAINS = new Set(['aws_apigatewayv2_domain_name', 'aws_api_gateway_domain_name']);
+
+const domainOpen = (domain) =>
+  allOf([whenRead(readWritten(domain, 'endpoint_configuration.0.types'), notPrivate), whenRead(readWritten(domain, 'domain_name_configuration.0.endpoint_type'), (type) => type !== 'PRIVATE')]);
+
+/** 対応づけの先のカスタムドメインが公開か。ドメインが読めなければ null */
+function mappingOpen(mapping, index) {
+  const domains = allRefsOf(mapping.expressions, index).map((a) => index.get(a)).filter((r) => API_DOMAINS.has(r.type));
+  return domains.length ? anyOf(domains.map(domainOpen)) : null;
+}
+
+/** REST API と HTTP API のどちらも、どちらの種類のカスタムドメインにも対応づけられる */
+const customDomainOpen = (r, index) => anyOf(API_MAPPINGS.flatMap((type) => referencing(index, r.address, type)).map((mapping) => mappingOpen(mapping, index)));
+
+/** API は、切らない限り既定のエンドポイントで公開され、切ってもカスタムドメインで公開される */
+const apiOpen = (r, index) => anyOf([whenRead(readWritten(r, 'disable_execute_api_endpoint'), (v) => v !== true), customDomainOpen(r, index)]);
+
+const restApiOpen = (r, index) => allOf([apiOpen(r, index), whenRead(readWritten(r, 'endpoint_configuration.0.types'), notPrivate)]);
 
 /** SFTP などの VPC のエンドポイントは、Elastic IP を付けるとインターネットに向く */
 function transferServerOpen(r) {
@@ -111,7 +133,7 @@ const PUBLIC_ENDPOINT = Object.freeze({
   aws_opensearch_domain: domainOutsideVpc,
   aws_elasticsearch_domain: domainOutsideVpc,
   aws_eks_cluster: clusterEndpointOpen,
-  aws_apigatewayv2_api: apiEndpointOpen,
+  aws_apigatewayv2_api: apiOpen,
   aws_api_gateway_rest_api: restApiOpen,
   aws_amplify_app: alwaysPublic,
   aws_appsync_api: alwaysPublic,
@@ -127,7 +149,10 @@ const PUBLIC_ENDPOINT = Object.freeze({
 });
 
 /** 種類の表で入口にした種類のうち、設定からインターネットに向いていると読めるもの */
-export const facesInternet = (r, index) => SERVICE_NODES[r.type]?.role === 'entry' && (PUBLIC_ADDRESS[r.type]?.(r, index) ?? PUBLIC_ENDPOINT[r.type]?.(r)) === true;
+export const facesInternet = (r, index) => SERVICE_NODES[r.type]?.role === 'entry' && (PUBLIC_ADDRESS[r.type]?.(r, index) ?? PUBLIC_ENDPOINT[r.type]?.(r, index)) === true;
+
+/** 公開エンドポイントが設定から公開と読めるか */
+export const endpointOpen = (r, index) => PUBLIC_ENDPOINT[r.type](r, index) === true;
 
 // VPC の中に置いても外部アドレスを持たない種類
 const NO_ADDRESS = new Set([
@@ -157,15 +182,15 @@ const NO_ADDRESS = new Set([
   'aws_vpclattice_resource_gateway',
 ]);
 
-function endpointAccess(r) {
-  const open = PUBLIC_ENDPOINT[r.type](r);
+function endpointAccess(r, index) {
+  const open = PUBLIC_ENDPOINT[r.type](r, index);
   if (open === null) return { state: 'unknown' };
   if (!open) return { state: 'private' };
   return { state: 'public', access: { target: r.address, via: 'endpoint', ports: [], basis: 'declared', evidence: [{ text: '公開エンドポイント', address: r.address }] } };
 }
 
 function networkAccess(r, index, relations, unread) {
-  if (r.type in PUBLIC_ENDPOINT) return endpointAccess(r);
+  if (r.type in PUBLIC_ENDPOINT) return endpointAccess(r, index);
   const subnets = relations.filter((x) => x.type === 'in-subnet' && x.from === r.address);
   if (!subnets.length && !(r.type in PUBLIC_ADDRESS)) return null;
   if (NO_ADDRESS.has(r.type)) return { state: 'private' };
@@ -256,6 +281,10 @@ const ATTACHED_RULES = Object.freeze([
   ['aws_s3_bucket_acl', 'bucket', 'aws_s3_bucket'],
   ['aws_lambda_function_url', 'function_name', 'aws_lambda_function'],
   ['aws_lambda_permission', 'function_name', 'aws_lambda_function'],
+  ['aws_apigatewayv2_api_mapping', 'api_id', 'aws_apigatewayv2_api'],
+  ['aws_apigatewayv2_api_mapping', 'api_id', 'aws_api_gateway_rest_api'],
+  ['aws_api_gateway_base_path_mapping', 'api_id', 'aws_api_gateway_rest_api'],
+  ['aws_api_gateway_base_path_mapping', 'rest_api_id', 'aws_api_gateway_rest_api'],
 ]);
 
 /** 付け先の読めないルールがある種類のリソース。どれに付いたか分からないので、どれも決まらない */
