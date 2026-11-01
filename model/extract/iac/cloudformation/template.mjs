@@ -18,6 +18,8 @@ function expandShortTags(doc) {
 }
 
 const FOR_EACH = 'Fn::ForEach::';
+// 1 つのテンプレートの Fn::ForEach の繰り返しの総数の上限。CloudFormation のリソースの上限（500）より大きい
+const MAX_LOOP_ITEMS = 1000;
 
 function replaceLoopVariable(node, name, value) {
   const text = (s) => s.replaceAll(`\${${name}}`, value).replaceAll(`&{${name}}`, value.replace(/[^A-Za-z0-9]/g, ''));
@@ -35,17 +37,18 @@ function loopItems(collection, parameters) {
   return Array.isArray(items) && items.every((item) => typeof item !== 'object') ? items.map((item) => String(item).trim()) : null;
 }
 
-/** Fn::ForEach をリソースに展開する（入れ子も）。読めない集まりは unread に記録する */
-function expandForEach(entries, parameters, unread) {
+/** Fn::ForEach をリソースに展開する（入れ子も）。読めない集まりと上限を超えた集まりは unread に記録する */
+function expandForEach(entries, parameters, unread, budget = { left: MAX_LOOP_ITEMS }) {
   return entries.flatMap(([key, value]) => {
     if (!key.startsWith(FOR_EACH)) return [[key, value]];
     const [name, collection, body] = Array.isArray(value) ? value : [];
     const items = loopItems(collection, parameters);
-    if (!items || body == null) {
-      unread.push(key);
+    if (!items || body == null || items.length > budget.left) {
+      if (!unread.includes(key)) unread.push(key);
       return [];
     }
-    return items.flatMap((item) => expandForEach(Object.entries(replaceLoopVariable(body, name, item)), parameters, unread));
+    budget.left -= items.length;
+    return items.flatMap((item) => expandForEach(Object.entries(replaceLoopVariable(body, name, item)), parameters, unread, budget));
   });
 }
 

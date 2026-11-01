@@ -62,7 +62,7 @@ function split(statement) {
  */
 export function policyAttribute(doc, name, addData) {
   const { known, secret } = summarize(doc);
-  if (doc == null || typeof doc !== 'object' || (doc instanceof Expr && !doc.open) || known) return jsonOf(doc);
+  if (doc == null || typeof doc !== 'object' || (doc instanceof Expr && !doc.open && doc.refs.length) || known) return jsonOf(doc);
   const parts = (doc instanceof Expr ? [doc] : arr(doc.Statement)).map(split);
   const statement = parts.flatMap((p) => p.referenced ?? []);
   const literal = parts.flatMap((p) => (p.literal ? [p.literal] : []));

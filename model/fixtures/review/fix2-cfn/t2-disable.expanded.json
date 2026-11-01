@@ -1,0 +1,208 @@
+{
+ "AWSTemplateFormatVersion": "2010-09-09",
+ "Resources": {
+  "Api": {
+   "Properties": {
+    "Body": {
+     "info": {
+      "title": {
+       "Ref": "AWS::StackName"
+      },
+      "version": "1.0"
+     },
+     "paths": {
+      "/a": {
+       "get": {
+        "responses": {},
+        "x-amazon-apigateway-integration": {
+         "httpMethod": "POST",
+         "type": "aws_proxy",
+         "uri": {
+          "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Fn.Arn}/invocations"
+         }
+        }
+       }
+      }
+     },
+     "swagger": "2.0",
+     "x-amazon-apigateway-endpoint-configuration": {
+      "disableExecuteApiEndpoint": true
+     }
+    }
+   },
+   "Type": "AWS::ApiGateway::RestApi"
+  },
+  "ApiDeploymentf601ba088a": {
+   "Properties": {
+    "Description": "RestApi deployment id: f601ba088ae0f499530cfa0638f110c031bf6781",
+    "RestApiId": {
+     "Ref": "Api"
+    },
+    "StageName": "Stage"
+   },
+   "Type": "AWS::ApiGateway::Deployment"
+  },
+  "ApiprodStage": {
+   "Properties": {
+    "DeploymentId": {
+     "Ref": "ApiDeploymentf601ba088a"
+    },
+    "RestApiId": {
+     "Ref": "Api"
+    },
+    "StageName": "prod"
+   },
+   "Type": "AWS::ApiGateway::Stage"
+  },
+  "Fn": {
+   "Properties": {
+    "Code": {
+     "S3Bucket": "b",
+     "S3Key": "k"
+    },
+    "Handler": "a.b",
+    "Role": {
+     "Fn::GetAtt": [
+      "FnRole",
+      "Arn"
+     ]
+    },
+    "Runtime": "python3.12",
+    "Tags": [
+     {
+      "Key": "lambda:createdBy",
+      "Value": "SAM"
+     }
+    ]
+   },
+   "Type": "AWS::Lambda::Function"
+  },
+  "FnAPermissionprod": {
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Ref": "Fn"
+    },
+    "Principal": "apigateway.amazonaws.com",
+    "SourceArn": {
+     "Fn::Sub": [
+      "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/a",
+      {
+       "__ApiId__": {
+        "Ref": "Api"
+       },
+       "__Stage__": "*"
+      }
+     ]
+    }
+   },
+   "Type": "AWS::Lambda::Permission"
+  },
+  "FnBPermission": {
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Ref": "Fn"
+    },
+    "Principal": "apigateway.amazonaws.com",
+    "SourceArn": {
+     "Fn::Sub": [
+      "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/b",
+      {
+       "__ApiId__": {
+        "Ref": "Http"
+       },
+       "__Stage__": "*"
+      }
+     ]
+    }
+   },
+   "Type": "AWS::Lambda::Permission"
+  },
+  "FnRole": {
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "sts:AssumeRole"
+       ],
+       "Effect": "Allow",
+       "Principal": {
+        "Service": [
+         "lambda.amazonaws.com"
+        ]
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [
+     "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+    ],
+    "Tags": [
+     {
+      "Key": "lambda:createdBy",
+      "Value": "SAM"
+     }
+    ]
+   },
+   "Type": "AWS::IAM::Role"
+  },
+  "Http": {
+   "Properties": {
+    "Body": {
+     "info": {
+      "title": {
+       "Ref": "AWS::StackName"
+      },
+      "version": "1.0"
+     },
+     "openapi": "3.0.1",
+     "paths": {
+      "/b": {
+       "get": {
+        "responses": {},
+        "x-amazon-apigateway-integration": {
+         "httpMethod": "POST",
+         "payloadFormatVersion": "2.0",
+         "type": "aws_proxy",
+         "uri": {
+          "Fn::Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Fn.Arn}/invocations"
+         }
+        }
+       }
+      }
+     },
+     "servers": [
+      {
+       "x-amazon-apigateway-endpoint-configuration": {
+        "disableExecuteApiEndpoint": true
+       }
+      }
+     ],
+     "tags": [
+      {
+       "name": "httpapi:createdBy",
+       "x-amazon-apigateway-tag-value": "SAM"
+      }
+     ]
+    }
+   },
+   "Type": "AWS::ApiGatewayV2::Api"
+  },
+  "HttpApiGatewayDefaultStage": {
+   "Properties": {
+    "ApiId": {
+     "Ref": "Http"
+    },
+    "AutoDeploy": true,
+    "StageName": "$default",
+    "Tags": {
+     "httpapi:createdBy": "SAM"
+    }
+   },
+   "Type": "AWS::ApiGatewayV2::Stage"
+  }
+ }
+}

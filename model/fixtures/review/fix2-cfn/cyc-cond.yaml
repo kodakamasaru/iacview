@@ -1,0 +1,5 @@
+Conditions:
+  A: !Condition B
+  B: !Condition A
+Resources:
+  X: {Type: AWS::S3::Bucket, Condition: A}
