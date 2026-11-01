@@ -6,6 +6,7 @@ import { refsOf, refsOfType, resourcesOfType, allRefsOf, stripIndex, withManaged
 import { isNodeResource } from './catalog.mjs';
 import { INTERNET_ID, edge } from '../../common.mjs';
 import { resourcesForValue, resourcesForPattern } from './arn.mjs';
+import { facesInternet } from './exposure.mjs';
 import { attributeLiterals } from '../terraform/source.mjs';
 
 const flow = (source, target, label, evidence) => edge({ source, target, kind: 'flow', labels: [label], evidence });
@@ -44,8 +45,18 @@ function loadBalancerFlows(index) {
     const toAttachments = resourcesOfType(index, 'aws_lb_target_group_attachment')
       .filter((att) => refsOfType(att.expressions.target_group_arn, index, 'aws_lb_target_group').some((tg) => tgs.includes(tg)))
       .flatMap((att) => nodeRefs(att.expressions.target_id, index).map((t) => flow(lb.address, t, 'ターゲット', [{ text: 'ターゲットグループへの登録', address: att.address }])));
-    return [...inbound, ...toServices, ...toAttachments];
+    return [...inbound, ...toServices, ...toAttachments, ...autoScalingTargets(lb.address, tgs, index)];
   });
+}
+
+/** Auto Scaling グループはターゲットグループを自分の属性か、別のアタッチメントで指す */
+function autoScalingTargets(lb, tgs, index) {
+  const usesGroup = (expr) => refsOf(expr, index).some((a) => tgs.includes(a));
+  const direct = resourcesOfType(index, 'aws_autoscaling_group').filter((g) => usesGroup(g.expressions.target_group_arns)).map((g) => ({ group: g.address, address: g.address }));
+  const attached = resourcesOfType(index, 'aws_autoscaling_attachment')
+    .filter((a) => usesGroup(a.expressions.lb_target_group_arn))
+    .flatMap((a) => refsOfType(a.expressions.autoscaling_group_name, index, 'aws_autoscaling_group').map((group) => ({ group, address: a.address })));
+  return [...direct, ...attached].map(({ group, address }) => flow(lb, group, 'ターゲット', [{ text: 'ターゲットグループへの登録', address }]));
 }
 
 // ---------- API Gateway ----------
@@ -105,7 +116,9 @@ const CONNECTIONS = Object.freeze([
   bridged('aws_ec2_transit_gateway_vpc_attachment', ['vpc_id', 'aws_vpc'], ['transit_gateway_id', 'aws_ec2_transit_gateway'], 'Transit Gateway アタッチメント'),
   bridged('aws_vpc_peering_connection', ['vpc_id', 'aws_vpc'], ['peer_vpc_id', 'aws_vpc'], 'VPC ピアリング'),
   bridged('aws_vpn_connection', ['customer_gateway_id', 'aws_customer_gateway'], ['vpn_gateway_id', 'aws_vpn_gateway'], 'Site-to-Site VPN'),
+  bridged('aws_vpn_connection', ['customer_gateway_id', 'aws_customer_gateway'], ['transit_gateway_id', 'aws_ec2_transit_gateway'], 'Site-to-Site VPN'),
   bridged('aws_dx_gateway_association', ['dx_gateway_id', 'aws_dx_gateway'], ['associated_gateway_id', 'aws_vpn_gateway'], 'Direct Connect'),
+  bridged('aws_dx_gateway_association', ['dx_gateway_id', 'aws_dx_gateway'], ['associated_gateway_id', 'aws_ec2_transit_gateway'], 'Direct Connect'),
 ]);
 
 /** 入口のサービスから向き先へ（DNS、Global Accelerator）と、VPC エンドポイントからサービスの提供側へ */
@@ -129,7 +142,8 @@ function entryFlows(index) {
       refsOfType(index.get(s).expressions.network_load_balancer_arns, index, 'aws_lb').map((lb) => flow(e.address, lb, 'PrivateLink', [{ text: 'エンドポイントサービス', address: s }])),
     ),
   );
-  return [...dns, ...zones, ...accelerators, ...acceleration, ...privateLink];
+  const services = [...index.values()].filter((r) => r.mode === 'managed' && facesInternet(r, index)).map((r) => flow(INTERNET_ID, r.address, '公開エンドポイント', [{ text: '公開エンドポイント', address: r.address }]));
+  return [...dns, ...zones, ...accelerators, ...acceleration, ...privateLink, ...services];
 }
 
 /** 分析系のサービスが設定で指している S3 と、EKS のクラスターとノードグループ */
@@ -156,7 +170,7 @@ function replicationFlows(index) {
 
 function eventSourceMappings(index) {
   return resourcesOfType(index, 'aws_lambda_event_source_mapping').flatMap((m) => {
-    const sources = refsOfType(m.expressions.event_source_arn, index, 'aws_sqs_queue', 'aws_kinesis_stream', 'aws_dynamodb_table', 'aws_msk_cluster');
+    const sources = refsOfType(m.expressions.event_source_arn, index, 'aws_sqs_queue', 'aws_kinesis_stream', 'aws_dynamodb_table', 'aws_msk_cluster', 'aws_msk_serverless_cluster', 'aws_mq_broker', 'aws_docdb_cluster');
     const fns = refsOfType(m.expressions.function_name, index, 'aws_lambda_function');
     const batch = m.values.batch_size ? ` (batch ${m.values.batch_size})` : '';
     // 相手を1つに絞れないときは、どれかを選ばずに候補すべてを推定として出す

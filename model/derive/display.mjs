@@ -38,11 +38,12 @@ export const INDEX_SECTIONS = Object.freeze([
   { key: 'network', label: 'ネットワーク' },
   { key: 'security', label: 'セキュリティ' },
   { key: 'delivery', label: 'デプロイ' },
+  { key: 'operations', label: '運用' },
   { key: 'other', label: 'その他' },
 ]);
 
 // 同じ種類は同じ機能に入れるので、種類の表 → 役割 → カテゴリの順に決める
-const SECTION_OF_CATEGORY = Object.freeze({ messaging: 'messaging', compute: 'compute', database: 'data', storage: 'data', network: 'network', security: 'security' });
+const SECTION_OF_CATEGORY = Object.freeze({ messaging: 'messaging', compute: 'compute', database: 'data', storage: 'data', network: 'network', security: 'security', operations: 'operations' });
 
 /** 種類の行。無ければ種類の頭（aws_lb.gateway → aws_lb）の行 */
 const rowOf = (type) => DISPLAY[type] ?? DISPLAY[type?.split('.')[0]] ?? {};

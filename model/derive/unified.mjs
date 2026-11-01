@@ -1,7 +1,7 @@
 // 統合ビュー: 配置は1つにして、視点の違いは「線のレイヤー」で表す。
 //   - 配置   : NW 視点の枠（Region / VPC / サブネット層）。VPC の外のリソースは Region の枠に入れる
 //   - 線     : network（SG・経路）、data（データの流れ）、permission（権限）の3レイヤー
-//   - 除外   : デプロイのためのもの（role: delivery）は置かない。デプロイの視点で見る
+//   - 除外   : デプロイのためのもの（role: delivery）は置かない。デプロイの視点で見る。運用のもの（category: operations）は索引で見る
 //   - 権限   : ロールはノードにせず、「ロールを使う側 → 許可された相手」の線に畳む（ロールとポリシーは根拠に残す）
 // タブを切り替えても配置が変わらないので、同じリソースを探し直さなくてよい。
 
@@ -10,7 +10,7 @@ import { strongerBasis, weakerBasis } from '../common.mjs';
 // ノードにしない種類（権限の主体や管理ポリシー。権限の線の根拠として詳細パネルに出す）
 const NOT_A_RESOURCE = new Set(['managed-policy', 'principal', 'wildcard']);
 
-const isResource = (n) => n && n.role !== 'identity' && n.role !== 'delivery' && !NOT_A_RESOURCE.has(n.type) && !n.id.startsWith('any:');
+const isResource = (n) => n && n.role !== 'identity' && n.role !== 'delivery' && n.category !== 'operations' && !NOT_A_RESOURCE.has(n.type) && !n.id.startsWith('any:');
 // 全リソース許可の行き先（サービス全体 / AWS 全体）。使われたものだけを置く
 const isScope = (id) => id.startsWith('all:');
 
@@ -166,7 +166,8 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
 
   const iamEdges = permissionEdges(views.permission, isKept);
   const dataEdges = views.data.edges.filter((e) => isKept(e.source) && isKept(e.target)).map((e) => ({ ...e, layer: 'data' }));
-  const edges = withCoverage([...views.network.edges.map((e) => ({ ...e, layer: 'network' })), ...dataEdges, ...iamEdges]);
+  const networkEdges = views.network.edges.filter((e) => isKept(e.source) && isKept(e.target)).map((e) => ({ ...e, layer: 'network' }));
+  const edges = withCoverage([...networkEdges, ...dataEdges, ...iamEdges]);
 
   // 線のないリソース（ECR など）も構成図としては「ある」ことを見せたいので、すべて置く
   const baseNodes = [...new Set([...views.network.nodes, ...edges.flatMap((e) => [e.source, e.target]), ...nodes.map((n) => n.id)])].filter(

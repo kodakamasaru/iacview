@@ -16,6 +16,18 @@ export const ROLE_ATTRIBUTES = Object.freeze({
   execution_role_arn: '実行ロール',
   node_role_arn: 'ノードロール',
   iam_roles: '関連付けたロール',
+  compute_role_arn: '実行ロール',
+  iam_service_role_arn: 'サービスロール',
+  instance_role_arn: 'インスタンスロール',
+  service_role_arn: 'サービスロール',
+  execution_role: '実行ロール',
+  agent_resource_role_arn: 'サービスロール',
+  pod_execution_role_arn: '実行ロール',
+  memory_execution_role_arn: '実行ロール',
+  data_access_role_arn: 'サービスロール',
+  service_execution_role: '実行ロール',
+  service_execution_role_arn: '実行ロール',
+  pipeline_role_arn: 'サービスロール',
 });
 
 
@@ -45,13 +57,16 @@ export function roleBindings(index) {
   const scheduler = resourcesOfType(index, 'aws_scheduler_schedule').flatMap((s) =>
     refsOfType(s.expressions.target?.[0]?.role_arn, index, 'aws_iam_role').map((role) => ({ compute: s.address, role, as: 'サービスロール', evidence: s.address })),
   );
+  const appRunner = resourcesOfType(index, 'aws_apprunner_service').flatMap((s) =>
+    refsOfType(s.expressions.instance_configuration?.[0]?.instance_role_arn, index, 'aws_iam_role').map((role) => ({ compute: s.address, role, as: ROLE_ATTRIBUTES.instance_role_arn, evidence: s.address })),
+  );
   // Redshift Serverless のロールは namespace に付く（図のノードは workgroup）
   const redshiftServerless = resourcesOfType(index, 'aws_redshiftserverless_workgroup').flatMap((w) =>
     refsOfType(w.expressions.namespace_name, index, 'aws_redshiftserverless_namespace').flatMap((ns) =>
       refsOfType(index.get(ns).expressions.iam_roles, index, 'aws_iam_role').map((role) => ({ compute: w.address, role, as: ROLE_ATTRIBUTES.iam_roles, evidence: ns })),
     ),
   );
-  return [...direct, ...ecs, ...ec2, ...emr, ...scheduler, ...redshiftServerless];
+  return [...direct, ...ecs, ...ec2, ...emr, ...scheduler, ...appRunner, ...redshiftServerless];
 }
 
 /** ロールに付いているポリシーを、出どころ（根拠）付きで集める */

@@ -10,7 +10,7 @@ import { SERVICE_NODES } from './services.mjs';
 //   sgs          : セキュリティグループを参照している属性
 //   attachments  : 別リソース経由（[種類, 本体を参照する属性]。EFS のマウントターゲットなど）
 // networkOnly は、権限ではなくネットワークで届くかどうかで使える相手
-// offPath は、実行時にリクエストが通らないもの（デプロイのときだけ使う（role: delivery）、名前解決だけをする）
+// offPath は、実行時にリクエストが通らないもの（デプロイのときだけ使う（role: delivery）、名前解決だけをする、監視や統制）
 const CORE = Object.freeze({
   aws_vpc: {},
   aws_internet_gateway: {},
@@ -112,8 +112,9 @@ export const isSupportedType = (type) => type.startsWith('aws_');
 
 export const isNetworkOnly = (resource) => CATALOG[resource.type]?.networkOnly === true;
 export const isOffPath = (resource) => CATALOG[resource.type]?.offPath === true;
+export const isGlobalType = (type) => CATALOG[type]?.global === true;
 
-const NAME_KEYS = ['name', 'bucket', 'function_name', 'identifier', 'family', 'cluster_identifier', 'domain_name', 'cluster_name', 'node_group_name'];
+const NAME_KEYS = ['name', 'bucket', 'function_name', 'identifier', 'family', 'cluster_identifier', 'domain_name', 'cluster_name', 'node_group_name', 'alarm_name', 'dashboard_name', 'repository_name', 'application_name', 'environment_name', 'pipeline_name', 'agent_name', 'cluster_id', 'replication_instance_id', 'replication_task_id'];
 
 /** モジュールの中のリソースは名前が "this" などになりがちなので、モジュール名を補う */
 function fallbackName(resource) {

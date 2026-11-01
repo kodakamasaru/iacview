@@ -3,7 +3,7 @@ import { allRefsOf, refsOfType, resourcesOfType } from '../plan.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { referenceFlows, tableFlows } from '../links.mjs';
 import { CONNECTIONS } from './services.mjs';
-import { displayName, isGenericNode, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, roleOf } from './catalog.mjs';
+import { displayName, isGenericNode, isGlobalType, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, roleOf } from './catalog.mjs';
 import { settingsOf } from './settings.mjs';
 import { policyContext } from './policy.mjs';
 import { iamServiceOf } from './arn.mjs';
@@ -118,10 +118,13 @@ function artifactRelations(index) {
 // 線にしない相手。置き場所と権限は別の関係で表す
 const NOT_LINKED = new Set(['network', 'subnet', 'identity']);
 
-/** 読み方を個別に持たない種類の線。表に書いた配線と、書かれた参照 */
+/** 読み方を個別に持たない種類の線。表に書いた配線と、書かれた参照。向きの分かる配線がある組には参照の線を引かない */
 function genericRelations(index, nodes) {
   const isTarget = (address) => isNodeResource(index.get(address)) && !NOT_LINKED.has(roleOf(index.get(address)));
-  return [...tableFlows(CONNECTIONS, index, isTarget), ...referenceFlows(nodes.filter(isGenericNode), index, isTarget)];
+  const pairOf = (r) => [r.from, r.to].sort().join('|');
+  const wired = tableFlows(CONNECTIONS, index, isTarget);
+  const wiredPairs = new Set(wired.map(pairOf));
+  return [...wired, ...referenceFlows(nodes.filter(isGenericNode), index, isTarget).filter((r) => !wiredPairs.has(pairOf(r)))];
 }
 
 function dataRelations(index, ctx, sources) {
@@ -185,7 +188,7 @@ function accountAliases(plan) {
 const REGION_NAME = /^[a-z]{2}-[a-z]+-\d$/;
 // どのリージョンにも属さないサービス。呼び出すエンドポイントの都合で us-east-1 の provider を使っていても、そこに「ある」わけではない
 const GLOBAL_TYPES = new Set(['aws_iam_role', 'aws_iam_policy', 'aws_cloudfront_distribution', 'aws_route53_zone', 'aws_globalaccelerator_accelerator']);
-const isGlobal = (r) => GLOBAL_TYPES.has(r.type) || (r.type === 'aws_wafv2_web_acl' && r.values.scope === 'CLOUDFRONT');
+const isGlobal = (r) => GLOBAL_TYPES.has(r.type) || isGlobalType(r.type) || (r.type === 'aws_wafv2_web_acl' && r.values.scope === 'CLOUDFRONT');
 
 /** リソースごとのリージョン。region 属性（AWS プロバイダ v6 以降）を優先し、無ければ provider から。分からなければ null */
 function resourceRegion(r, plan) {

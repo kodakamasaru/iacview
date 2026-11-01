@@ -27,7 +27,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 | 事実 | 意味 | 解決する内容（AWS の場合） |
 |---|---|---|
-| `resource.role: 'entry'` | インターネットからの通信を受ける実体 | ロードバランサー、CDN、API Gateway など |
+| `resource.role: 'entry'` | インターネットからの通信を受ける実体 | ロードバランサー、CDN、API Gateway、AppSync、App Runner、Transfer Family など |
 | `resource.exposure` | `public` / `private` / `unknown` | 外部アドレス、IGW への経路、SG、公開ポリシー、公開 ACL、認証なしの URL、公開エンドポイントの設定 |
 | `internet-access` | 届く経路とポート | SG の許可と経路の根拠 |
 | `runs-as` | 処理が使う権限の主体 | 実行ロールなど |
@@ -51,7 +51,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 | 事実 | 意味 |
 |---|---|
-| `role` | `network`、`subnet`、`internet-gateway`、`nat`、`identity`、`entry` |
+| `role` | `network`、`subnet`、`internet-gateway`、`nat`、`identity`、`entry`、`delivery` |
 | `variant` | 種類の中の区別（ロードバランサーの application / network など） |
 | `networkOnly` | 権限ではなく、ネットワークで届くかどうかで使える相手 |
 | `values` | `name`、`cidr`、`zone`、`tier`、`label` |
@@ -106,7 +106,17 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 既定の読み方の線はラベルが `参照` で、向きは参照元 → 参照先。実行時のリクエストの向きとは限らない。読み方が分かっている配線は `CONNECTIONS` に書く。
 
-`model/fixtures/coverage/` は Terravision の `docs/node-types.md` の種類の一覧。すべての種類がノードか部品のどちらかに入ることをテストで確かめる。
+分け方は「単独でサービスの実体として語れるか」だけで決める。association、attachment、rule、policy、stage、method、version、subscription のように本体があって初めて意味を持つものは部品。ロググループも書き込む処理の付属物として部品にする。
+
+`model/fixtures/coverage/` は Terravision の `docs/node-types.md` の種類の一覧。すべての種類がノードか部品に入るか、`aws-exclusions.json` の別名か理由付きの除外に入ることをテストで確かめる（`extract/aws/coverage.test.mjs`）。別名はアイコン用の仮の名前と実在の種類の対応、除外は枠やプロバイダに無い種類。
+
+### 配線の表
+
+`CONNECTIONS` の `from` と `to` は `type` のリソースの属性。`'self'` はそのリソース自身、`'a>b'` は `a` が指すリソースの `b` の属性、`'*'` はそのリソースの参照のすべて。部品の先の本体につなぐときに使う。表に書いた組には参照の線を引かない。
+
+### 運用の種類
+
+監視、バックアップ、統制、費用、証明書、パラメータは、実行時のリクエストが通らない。抽出器は `offPath` にし、表示器は `category: 'operations'` にする。索引の「運用」に出て、NW と処理フローには置かない。権限の視点には、許可の事実として出る。
 
 ## 未対応
 

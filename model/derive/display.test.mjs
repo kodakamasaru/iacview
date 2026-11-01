@@ -19,7 +19,7 @@ test('抽出器がノードにする種類は、すべて表示の行を持つ',
 
 test('variant ごとに表示が変わり、表に無い variant は種類の頭に戻る', () => {
   assert.deepEqual(resourceDisplay({ type: 'aws_lb', variant: 'network' }), { type: 'aws_lb.network', kind: 'NLB', category: 'network' });
-  assert.equal(resourceDisplay({ type: 'aws_lb', variant: 'gateway' }).kind, 'ALB');
+  assert.equal(resourceDisplay({ type: 'aws_lb', variant: 'unknown' }).kind, 'ALB');
 });
 
 test('表に無い種類でも落ちず、図に出せる', () => {

@@ -82,6 +82,11 @@ function maskSetting(setting, secrets) {
   return { ...setting, value, ...(setting.items ? { items: setting.items.map((item) => maskText(item, secrets)) } : {}) };
 }
 
+/** 別のリソースで sensitive になっている文字列（アカウント ID など）は、この種類の属性にも入る */
+function maskedAttrs(attrs, secrets) {
+  return Object.fromEntries(Object.entries(attrs).map(([k, v]) => [k, typeof v === 'string' ? maskText(v, secrets) : v]));
+}
+
 /** 名前が重なったときに補う手がかり（インスタンスのキー → モジュール名 → ブロック名） */
 function nameHints(r) {
   const key = r.address.match(/\[(?:"([^"]+)"|(\d+))\]$/);
@@ -119,7 +124,7 @@ function resourceFact(r, { index, ctxs, sources, prefix, isNode, plan, exposure,
   };
   if (!isNode && !(base.managed && role === 'delivery')) return base;
   const { summary, settings, attrs = {} } = cloud.settings(r, { index, ctx: ctxs.get(cloud), sources, prefix });
-  return { ...base, ...(exposure.has(r.address) ? { exposure: exposure.get(r.address) } : {}), summary, settings: settings.map((s) => maskSetting(s, secrets)), attrs: { ...primitiveAttrs(r.values), ...attrs }, ...relatedResources(r.address, index) };
+  return { ...base, ...(exposure.has(r.address) ? { exposure: exposure.get(r.address) } : {}), summary, settings: settings.map((s) => maskSetting(s, secrets)), attrs: { ...maskedAttrs(primitiveAttrs(r.values), secrets), ...attrs }, ...relatedResources(r.address, index) };
 }
 
 /** 読めなかった種類のリソースの、プロバイダごとの件数 */

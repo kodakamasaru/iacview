@@ -3,6 +3,7 @@
 // 誰にでも許可したポリシー・ACL、認証なしの URL も、届くものとして記録する。良し悪しは決めない（evaluate/ が決める）。
 import { referencing, refsOfType, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
 import { subnetsOf } from './network.mjs';
+import { SERVICE_NODES } from './services.mjs';
 import { weakerBasis } from '../../common.mjs';
 
 const EVERYWHERE = new Set(['cidr:0.0.0.0/0', 'cidr:::/0']);
@@ -32,7 +33,9 @@ function instanceAddress(r, index) {
   return subnets.length ? anyOf(subnets.map((s) => flag(s, 'map_public_ip_on_launch'))) : null;
 }
 
+/** internal は書かなければインターネット向き。plan では未確定になる */
 function loadBalancerAddress(r) {
+  if (r.expressions?.internal === undefined) return true;
   const internal = valueAt(r, 'internal');
   return internal === UNKNOWN ? null : internal !== true;
 }
@@ -46,11 +49,14 @@ function brokerAddress(r) {
 const PUBLIC_ADDRESS = Object.freeze({
   aws_instance: instanceAddress,
   aws_lb: loadBalancerAddress,
+  aws_elb: loadBalancerAddress,
   aws_msk_cluster: brokerAddress,
   aws_ecs_service: (r) => flag(r, 'network_configuration.0.assign_public_ip'),
   aws_db_instance: (r) => flag(r, 'publicly_accessible'),
   aws_redshift_cluster: (r) => flag(r, 'publicly_accessible'),
   aws_redshiftserverless_workgroup: (r) => flag(r, 'publicly_accessible'),
+  aws_dms_replication_instance: (r) => flag(r, 'publicly_accessible'),
+  aws_timestreaminfluxdb_db_instance: (r) => flag(r, 'publicly_accessible'),
   aws_rds_cluster: (r, index) => anyOf(referencing(index, r.address, 'aws_rds_cluster_instance').map((i) => flag(i, 'publicly_accessible'))),
 });
 
@@ -61,11 +67,35 @@ function clusterEndpointOpen(r) {
   return !config?.public_access_cidrs || config.public_access_cidrs.some((cidr) => EVERYWHERE.has(`cidr:${cidr}`));
 }
 
+/** SFTP などの VPC のエンドポイントは、Elastic IP を付けるとインターネットに向く */
+function transferServerOpen(r) {
+  return r.values.endpoint_type === 'PUBLIC' || Boolean(r.values.endpoint_details?.[0]?.address_allocation_ids?.length);
+}
+
+const domainOutsideVpc = (r) => !r.values.vpc_options?.length;
+const alwaysPublic = () => true;
+const publiclyAccessible = (r) => r.values.publicly_accessible === true;
+
 // サブネットや SG によらず、設定だけで公開エンドポイントを持つ種類
 const PUBLIC_ENDPOINT = Object.freeze({
-  aws_opensearch_domain: (r) => !r.values.vpc_options?.length,
+  aws_opensearch_domain: domainOutsideVpc,
+  aws_elasticsearch_domain: domainOutsideVpc,
   aws_eks_cluster: clusterEndpointOpen,
+  aws_amplify_app: alwaysPublic,
+  aws_appsync_api: alwaysPublic,
+  aws_appsync_graphql_api: (r) => r.values.visibility !== 'PRIVATE',
+  aws_apprunner_service: (r) => r.values.network_configuration?.[0]?.ingress_configuration?.[0]?.is_publicly_accessible !== false,
+  aws_lightsail_database: publiclyAccessible,
+  aws_lightsail_distribution: alwaysPublic,
+  aws_lightsail_lb: alwaysPublic,
+  aws_mq_broker: publiclyAccessible,
+  aws_neptunegraph_graph: (r) => r.values.public_connectivity === true,
+  aws_transfer_server: transferServerOpen,
+  aws_verifiedaccess_endpoint: alwaysPublic,
 });
+
+/** 種類の表で入口にした種類のうち、設定からインターネットに向いていると読めるもの */
+export const facesInternet = (r, index) => SERVICE_NODES[r.type]?.role === 'entry' && (PUBLIC_ADDRESS[r.type]?.(r, index) ?? PUBLIC_ENDPOINT[r.type]?.(r)) === true;
 
 // VPC の中に置いても外部アドレスを持たない種類
 const NO_ADDRESS = new Set([
@@ -76,6 +106,23 @@ const NO_ADDRESS = new Set([
   'aws_efs_file_system',
   'aws_nat_gateway',
   'aws_vpc_endpoint',
+  'aws_cloudhsm_v2_cluster',
+  'aws_dax_cluster',
+  'aws_directory_service_directory',
+  'aws_docdbelastic_cluster',
+  'aws_eks_fargate_profile',
+  'aws_elasticache_serverless_cache',
+  'aws_fsx_lustre_file_system',
+  'aws_fsx_ontap_file_system',
+  'aws_fsx_openzfs_file_system',
+  'aws_fsx_windows_file_system',
+  'aws_memorydb_cluster',
+  'aws_msk_serverless_cluster',
+  'aws_mskconnect_connector',
+  'aws_networkfirewall_firewall',
+  'aws_route53_resolver_endpoint',
+  'aws_synthetics_canary',
+  'aws_vpclattice_resource_gateway',
 ]);
 
 function endpointAccess(r) {
