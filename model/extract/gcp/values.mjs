@@ -1,5 +1,7 @@
 // 抽出（値の読み取り、GCP）: 未確定の値を、plan の after_unknown の形に合わせて読む。
-import { exprAt, UNKNOWN, valueAt } from '../plan.mjs';
+import { anyUnknown, exprAt, UNKNOWN, valueAt } from '../plan.mjs';
+
+export { anyUnknown };
 
 export const ACCOUNT_EMAIL = /^(?:serviceAccount:)?([a-z][a-z0-9-]*)@([\w-]+)\.iam\.gserviceaccount\.com$/;
 
@@ -15,9 +17,6 @@ export function matchesEmail(account, email) {
   if (!id || account.values.account_id !== id) return false;
   return typeof account.values.project === 'string' ? account.values.project === project : null;
 }
-
-/** after_unknown のどこかに true があるか（部分的に未確定な集合やブロック） */
-export const anyUnknown = (mask) => mask === true || (mask != null && typeof mask === 'object' && Object.values(mask).some(anyUnknown));
 
 /**
  * パスの値を読む。親のブロックごと未確定でも、書かれていれば UNKNOWN にする。

@@ -5,7 +5,7 @@
 //   2. plan で値が確定した JSON     … jsonencode / ヒアドキュメント / 確定したポリシードキュメント
 //                                       （Resource は ARN の文字列なので、arn.mjs で名前と突き合わせる）
 //   3. 値が確定しない JSON          … 式の参照（どのリソースか）と、ソースに書かれた Action の文字列
-import { refsOf, refsOfType, sameStack, valueAt, UNKNOWN, stripIndex } from '../plan.mjs';
+import { blocksOf, refsOf, refsOfType, sameStack, valueAt, UNKNOWN, stripIndex } from '../plan.mjs';
 import { resourcesForArn } from './arn.mjs';
 import { isNodeResource } from './catalog.mjs';
 import { attributeText, stripComments } from '../terraform/source.mjs';
@@ -86,7 +86,7 @@ const unreadExpr = (expr) => expr?.references?.length === 0 && expr.constant_val
 function fromPolicyDocument(doc, ctx) {
   const json = valueAt(doc, 'json');
   const pending = json === UNKNOWN;
-  const configStatements = (doc.expressions.statement ?? []).filter((st) => st.effect?.constant_value !== 'Deny').map((st) => ({
+  const configStatements = blocksOf(doc.expressions.statement).filter((st) => st.effect?.constant_value !== 'Deny').map((st) => ({
     actions: st.actions?.constant_value ?? [],
     resources: [
       ...refsOf(st.resources, ctx.index).filter((a) => !NOT_A_TARGET.has(ctx.index.get(a).type)),
@@ -94,10 +94,10 @@ function fromPolicyDocument(doc, ctx) {
     ],
     wildcard: (st.resources?.constant_value ?? []).includes('*'),
     patterned: (st.resources?.constant_value ?? []).some(isPattern),
-    principals: (st.principals ?? []).flatMap((p) => p.identifiers?.constant_value ?? []),
-    unread: pending && (st.not_principals?.length > 0 || (st.principals ?? []).some((p) => unreadExpr(p.identifiers))),
+    principals: blocksOf(st.principals).flatMap((p) => p.identifiers?.constant_value ?? []),
+    unread: pending && (st.not_principals?.length > 0 || blocksOf(st.principals).some((p) => unreadExpr(p.identifiers))),
     targetsUnread: pending && (st.not_resources != null || unreadExpr(st.resources)),
-    sourceArns: (st.condition ?? []).filter((c) => c.variable?.constant_value === 'aws:SourceArn').flatMap((c) => refsOf(c.values, ctx.index)),
+    sourceArns: blocksOf(st.condition).filter((c) => c.variable?.constant_value === 'aws:SourceArn').flatMap((c) => refsOf(c.values, ctx.index)),
     source: doc.address,
   }));
   // dynamic "statement" や source_policy_documents は configuration に現れないので、確定した JSON も読む
@@ -308,10 +308,13 @@ export function statementsOf(owner, attr, ctx) {
 
 /** ロールのインラインポリシー（inline_policy ブロック）は値として plan に入る。ARN を参照すると値が未確定になるので、ソースから読む */
 export function inlinePoliciesOf(role, ctx) {
+  const unread = (expr) => fromUnknownJson({ ...role, expressions: { ...role.expressions, policy: expr } }, 'policy', ctx);
+  const written = role.expressions.inline_policy;
+  // 書いていないブロックも plan では未確定になる
+  if (valueAt(role, 'inline_policy') === UNKNOWN) return written === undefined ? [] : unread(written);
   return arr(role.values.inline_policy).flatMap((p, i) => {
-    if (valueAt(role, `inline_policy.${i}.policy`) !== UNKNOWN) return fromJson(parseJson(p.policy), ctx, role.address);
-    const expressions = { ...role.expressions, policy: arr(role.expressions.inline_policy)[i]?.policy };
-    return fromUnknownJson({ ...role, expressions }, 'policy', ctx);
+    if (p != null && valueAt(role, `inline_policy.${i}.policy`) !== UNKNOWN) return fromJson(parseJson(p.policy), ctx, role.address);
+    return unread(arr(written)[i]?.policy);
   });
 }
 

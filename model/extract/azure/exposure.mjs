@@ -2,7 +2,7 @@
 // VM は「外部アドレスがある」かつ「サブネットと NIC の両方の NSG が許可している」ときに届く。NSG が付いていなければ全ポートが通る。
 // PaaS は public_network_access と既定の拒否、データベースはファイアウォールの規則で読む。
 // どれかが読めなければ unknown にする。良し悪しは決めない（evaluate/ が決める）。
-import { allRefsOf, referencing, refsOfType, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
+import { allRefsOf, blocksOf, referencing, refsOfType, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
 import { nicsOf, normalizeNsgRules, nsgLevels, subnetsOf, unreadNsgs } from './network.mjs';
 
 const PUBLIC_IP = 'azurerm_public_ip';
@@ -46,10 +46,9 @@ const hasPublicIpRef = (r, index) => allRefsOf(r.expressions, index).some((a) =>
 /** NIC の外部アドレス。IP 構成のどれかが public_ip を持つか。値が未確定で参照も無ければ読めない */
 function nicAddress(nic, index) {
   if (hasPublicIpRef(nic, index)) return true;
-  const configs = nic.values.ip_configuration ?? [];
-  if (configs.some((c) => typeof c.public_ip_address_id === 'string')) return true;
+  if (blocksOf(nic.values.ip_configuration).some((c) => typeof c.public_ip_address_id === 'string')) return true;
   const unknown = nic.unknown.ip_configuration ?? [];
-  return unknown === true || unknown.some((c) => c?.public_ip_address_id === true) ? null : false;
+  return unknown === true || unknown.some((c) => c === true || c?.public_ip_address_id === true) ? null : false;
 }
 
 /** NAT Gateway の公開 IP は別のリソースで関連付ける */

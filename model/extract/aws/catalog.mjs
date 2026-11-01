@@ -214,7 +214,7 @@ function fallbackName(resource) {
 
 export function displayName(resource) {
   const v = resource.values;
-  const key = NAME_KEYS.find((k) => typeof v[k] === 'string' && v[k] !== '(sensitive)');
+  const key = NAME_KEYS.find((k) => typeof v[k] === 'string');
   return key ? v[key] : (v.tags?.Name ?? fallbackName(resource));
 }
 

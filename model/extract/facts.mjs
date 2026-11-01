@@ -26,7 +26,7 @@
 //   declared  コードに直接書かれている（属性の参照など）
 //   resolved  決まった手順で解決した（ポリシーの識別子をリソースに突き合わせる、メインルートテーブル など）
 //   inferred  値が未確定のため、ソースの文字列などから推定した（rule に推定の規則の名前を入れる）
-import { indexPlan, allRefsOf, sensitiveStrings, stripIndex } from './plan.mjs';
+import { indexPlan, allRefsOf, sensitiveStrings, shownOf, stripIndex } from './plan.mjs';
 import { CLOUDS, NO_CLOUD, cloudOf, displayNameOf, isNodeResource } from './clouds.mjs';
 import { INTERNET_ID, commonPrefix } from '../common.mjs';
 import { configOf, maskByName, maskLiterals, maskText } from './config.mjs';
@@ -54,6 +54,12 @@ export function withKeyNameBasis(relations, index) {
   return relations.map((r) => (r.basis !== 'inferred' && viaKeyName(r) ? { ...r, basis: 'inferred', rule: EXTRACT_RULES.keyNameInAddress } : r));
 }
 
+/** 作られるかどうかが読めないリソースに由来する関係は、推定として記録する */
+function withConditionBasis(relations, index) {
+  const conditional = (r) => [r.from, r.to, ...r.evidence.map((e) => e.address)].some((a) => index.get(a)?.conditional);
+  return relations.map((r) => (r.basis !== 'inferred' && conditional(r) ? { ...r, basis: 'inferred', rule: EXTRACT_RULES.conditionUnread } : r));
+}
+
 function primitiveAttrs(values) {
   return Object.fromEntries(
     Object.entries(values).filter(
@@ -78,7 +84,7 @@ function relatedResources(address, index) {
 /** 主要な設定には環境変数の値も入るので、別のリソースで sensitive になっている文字列を伏せる */
 function maskSetting(setting, secrets) {
   const value = maskText(setting.value, secrets);
-  return { ...setting, value, ...(setting.items ? { items: setting.items.map((item) => maskText(item, secrets)) } : {}) };
+  return { ...setting, value, ...(setting.items ? { items: setting.items.filter((item) => item != null).map((item) => maskText(item, secrets)) } : {}) };
 }
 
 /** 別のリソースで sensitive になっている文字列（アカウント ID など）は、この種類の属性にも入る */
@@ -122,8 +128,9 @@ function resourceFact(r, { index, ctxs, sources, prefix, isNode, plan, exposure,
     ...(account ? { account } : {}),
   };
   if (!isNode && !(base.managed && role === 'delivery')) return base;
-  const { summary, settings, attrs = {} } = cloud.settings(r, { index, ctx: ctxs.get(cloud), sources, prefix });
-  return { ...base, ...(exposure.has(r.address) ? { exposure: exposure.get(r.address) } : {}), summary, settings: settings.map((s) => maskSetting(s, secrets)), attrs: { ...maskedAttrs(primitiveAttrs(r.values), secrets), ...attrs }, ...relatedResources(r.address, index) };
+  // 設定の一覧は画面に出す値なので、伏せた値は (sensitive) のまま読む
+  const { summary, settings, attrs = {} } = cloud.settings({ ...r, ...shownOf(r) }, { index, ctx: ctxs.get(cloud), sources, prefix });
+  return { ...base, ...(exposure.has(r.address) ? { exposure: exposure.get(r.address) } : {}), summary, settings: settings.map((s) => maskSetting(s, secrets)), attrs: { ...maskedAttrs(primitiveAttrs(shownOf(r).values), secrets), ...attrs }, ...relatedResources(r.address, index) };
 }
 
 /** 読めなかった種類のリソースの、種類ごとの件数 */
@@ -159,7 +166,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
   );
   const exposures = CLOUDS.map((cloud) => cloud.exposure({ index, ctx: ctxs.get(cloud), nodes: nodesOf(cloud), relations: written }));
   const states = new Map(exposures.flatMap((e) => [...e.states]));
-  const relations = uniqueIds([...written, ...internetRelations(exposures.flatMap((e) => e.accesses), INTERNET_ID)]);
+  const relations = uniqueIds(withConditionBasis([...written, ...internetRelations(exposures.flatMap((e) => e.accesses), INTERNET_ID)], index));
 
   // ノードと、関係の端点・置き場所として出てくるリソース（サブネット、ファイアウォール、ルートテーブルなど）を正本に残す
   const mentioned = new Set(relations.flatMap((r) => [r.from, r.to]));

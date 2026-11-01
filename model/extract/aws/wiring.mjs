@@ -2,7 +2,7 @@
 // 向きは、リクエストかメッセージの進む向き。キュー・ストリームを取りに行くもの（poll・source）はメッセージの向き（キュー → 取りに行く側）、
 // 認証情報の取得はリクエストの向き（使う側 → シークレット）。
 // 実際のコードでは、配線は本体ではなく別のリソース（統合、ターゲット、サブスクリプション…）に書かれることが多い。
-import { refsOf, refsOfType, resourcesOfType, allRefsOf, stripIndex } from '../plan.mjs';
+import { blocksOf, refsOf, refsOfType, resourcesOfType, allRefsOf, stripIndex } from '../plan.mjs';
 import { withManagedTwins } from './twins.mjs';
 import { isNodeResource } from './catalog.mjs';
 import { INTERNET_ID, edge } from '../../common.mjs';
@@ -97,8 +97,11 @@ function s3Notifications(index) {
   return resourcesOfType(index, 'aws_s3_bucket_notification').flatMap((n) => {
     // bucket は参照のほか、バケット名の文字列（変数経由）で書かれることもある
     const bucket = refsOfType(n.expressions.bucket, index, 'aws_s3_bucket')[0] ?? resourcesForValue(n.values.bucket, buckets)[0];
-    const pick = (block, attr, type) =>
-      (n.expressions[block] ?? []).map((q, i) => ({ to: refsOfType(q[attr], index, type)[0], events: n.values[block]?.[i]?.events }));
+    // ブロックに分かれない式（条件式、for の式）は、イベントが読めず、参照だけが読める
+    const pick = (block, attr, type) => [
+      ...blocksOf(n.expressions[block]).map((q, i) => ({ to: refsOfType(q[attr], index, type)[0], events: n.values[block]?.[i]?.events })),
+      ...(Array.isArray(n.expressions[block]) ? [] : refsOfType(n.expressions[block], index, type).map((to) => ({ to }))),
+    ];
     const targets = [...pick('queue', 'queue_arn', 'aws_sqs_queue'), ...pick('topic', 'topic_arn', 'aws_sns_topic'), ...pick('lambda_function', 'lambda_function_arn', 'aws_lambda_function')];
     return targets.filter((t) => bucket && t.to).map((t) => flow(bucket, t.to, (t.events ?? ['event']).join(', '), [{ text: 'S3 イベント通知', address: n.address }]));
   });

@@ -1,5 +1,6 @@
 // 入口（CloudFormation）: テンプレートの読み取り。JSON と YAML を読み、短縮形（!Ref など）を完全形にそろえる。
-import { Pair, parseDocument, Scalar, visit, YAMLMap } from 'yaml';
+import { isMap, isPair, isScalar, Pair, parseDocument, Scalar, visit, YAMLMap } from 'yaml';
+import { isSecretValue } from '../../config.mjs';
 
 // !Ref と !Condition 以外の短縮形は Fn:: を付けた完全形になる
 const fullName = (tag) => (tag === 'Ref' || tag === 'Condition' ? tag : `Fn::${tag}`);
@@ -72,6 +73,36 @@ export function writtenForms(code, secrets) {
     },
   });
   return forms;
+}
+
+// 値を書かず別の場所を指す短縮形
+const POINTERS = new Set(['!Ref', '!GetAtt', '!ImportValue']);
+const isLiteral = (node) => isScalar(node) && !POINTERS.has(node.tag);
+
+/** { Name: DB_PASSWORD, Value: ... } の形（コンテナの環境変数など）の、値の位置 */
+function namedPairValue(map) {
+  const find = (key) => map.items.find((item) => String(item.key?.value).toLowerCase() === key)?.value;
+  const [name, value] = [find('name'), find('value')];
+  return isScalar(name) && isLiteral(value) && isSecretValue(name.value, value.value) ? [value] : [];
+}
+
+/**
+ * 名前が機密の値（DB_PASSWORD: ...、{ Name: DB_PASSWORD, Value: ... }）を、コード片の中で伏せる。
+ * JSON は YAML として読めるので、書き方によらず同じ規則になる。!Ref などの参照は値ではないので残す
+ */
+export function maskNamedValues(code) {
+  const nodes = [];
+  visit(parseDocument(code, { logLevel: 'silent', uniqueKeys: false }), {
+    Pair(_, pair) {
+      if (isPair(pair) && isLiteral(pair.value) && isSecretValue(pair.key?.value, pair.value.value)) nodes.push(pair.value);
+    },
+    Map(_, map) {
+      if (isMap(map)) nodes.push(...namedPairValue(map));
+    },
+  });
+  return [...new Map(nodes.filter((node) => node.range).map((node) => [node.range[0], node.range])).values()]
+    .toSorted((a, b) => b[0] - a[0])
+    .reduce((text, [start, end]) => `${text.slice(0, start)}"********"${text.slice(end)}`, code);
 }
 
 /**

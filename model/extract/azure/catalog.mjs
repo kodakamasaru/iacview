@@ -21,6 +21,6 @@ export const isNodeResource = (resource) => resource.mode === 'managed' && resou
 const NAME_KEYS = ['name', 'display_name', 'user_principal_name'];
 
 export function displayName(resource) {
-  const key = NAME_KEYS.find((k) => typeof resource.values[k] === 'string' && resource.values[k] !== '(sensitive)');
+  const key = NAME_KEYS.find((k) => typeof resource.values[k] === 'string');
   return key ? resource.values[key] : (resource.values.tags?.Name ?? resource.name);
 }

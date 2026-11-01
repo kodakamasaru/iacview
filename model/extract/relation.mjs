@@ -6,6 +6,7 @@ export const EXTRACT_RULES = Object.freeze({
   targetInSource: 'target-in-source', // 呼び出し先（ジョブの入力、ワークフローの定義）をソースの文字列から読んだ
   keyNameInAddress: 'key-name-in-address', // 値で決まらず、参照先のインスタンスをキー名の一致で絞った
   nameWithoutOwner: 'name-without-owner', // 名前は一致したが、所属や種類までは読めない
+  conditionUnread: 'condition-unread', // 作られる条件が読めないリソースに由来する
 });
 
 export function relation({ type, from, to, basis = 'declared', rule = null, detail = {}, evidence = [], key = '' }) {

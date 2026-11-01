@@ -1,7 +1,7 @@
 // for_each のインスタンスが、別の for_each リソースのどのインスタンスを指すかの解決
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allRefsOf, indexPlan as readPlan, refsOf, sensitiveStrings } from './plan.mjs';
+import { allRefsOf, indexPlan as readPlan, refsOf, sensitiveStrings, UNKNOWN, valueAt } from './plan.mjs';
 import { explicitFlows } from './aws/wiring.mjs';
 import { awsCloud } from './aws/cloud.mjs';
 import { withKeyNameBasis } from './facts.mjs';
@@ -405,7 +405,9 @@ test('更新の plan で planned_values のマスクから外れた機密値も�
     planned_values: { root_module: { resources: [{ ...resource, values: { master_password: 'hunter22' }, sensitive_values: {} }] } },
     resource_changes: [{ ...resource, change: { actions: ['update'], after: { master_password: 'hunter22' }, after_sensitive: { master_password: true } } }],
   };
-  assert.equal(indexPlan(plan).get(resource.address).values.master_password, '(sensitive)');
+  const indexed = indexPlan(plan).get(resource.address);
+  assert.equal(indexed.shown.values.master_password, '(sensitive)');
+  assert.equal(valueAt(indexed, 'master_password'), UNKNOWN);
   assert.deepEqual(sensitiveStrings(plan), ['hunter22']);
 });
 

@@ -2,6 +2,7 @@
 //   カスタムリソース  → リソース。get で読んだもの（external）はデータソース
 //   コンポーネント、pulumi:pulumi:Stack → モジュール相当。ノードにせず、子だけを残す
 //   プロバイダ        → provider_config。リージョンとアカウントを読む
+import { SENSITIVE } from '../../plan.mjs';
 import { toPlan } from '../intermediate.mjs';
 import { expressionsOf, constantExpressions } from './expressions.mjs';
 import { translationOf, translationOfPackage } from './translate.mjs';
@@ -70,7 +71,7 @@ function providerConfigs(records) {
     const inputs = Object.fromEntries(
       Object.entries(plainValue(r.inputs ?? {}))
         .filter(([k]) => !PROVIDER_META.has(k))
-        .map(([k, v]) => [k, translation.isSecretConfig(k) ? '(sensitive)' : parseConfigValue(v)]),
+        .map(([k, v]) => [k, translation.isSecretConfig(k) ? SENSITIVE : parseConfigValue(v)]),
     );
     const logical = logicalNameOf(r.urn);
     const alias = DEFAULT_PROVIDER.test(logical) ? undefined : logical;

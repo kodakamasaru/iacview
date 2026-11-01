@@ -154,7 +154,7 @@ function decompose(tree, type, attr, hidden = false) {
 }
 
 /** Terraform の属性の木を、中間形のリソースにする */
-export function toResource({ type, name, attrs, providerKey }) {
+export function toResource({ type, name, attrs, providerKey, conditional }) {
   const { value, expression, unknown, sensitive } = decompose(defined(attrs), type);
-  return { type, name, providerKey, values: value, expressions: expression, ...(unknown ? { unknown } : {}), ...(sensitive ? { sensitive } : {}) };
+  return { type, name, providerKey, conditional, values: value, expressions: expression, ...(unknown ? { unknown } : {}), ...(sensitive ? { sensitive } : {}) };
 }

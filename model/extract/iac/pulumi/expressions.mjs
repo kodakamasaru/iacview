@@ -2,6 +2,7 @@
 // propertyDependencies はトップの属性ごとにしか分からないので、ネストしたブロックの中のどこで使っているかは
 // 値に書かれた ID や ARN で決める。値が未確定なら未確定の葉に付ける。
 // dependencies は属性が分からない（dependsOn も入る）ので使わない。
+import { SENSITIVE } from '../../plan.mjs';
 import { UNKNOWN } from './values.mjs';
 
 const MIN_MENTION_LENGTH = 6;
@@ -9,11 +10,13 @@ const PRIMARY_ATTRS = Object.freeze(['id', 'arn', 'name']);
 
 const isBlocks = (value) => Array.isArray(value) && value.length > 0 && value.every((v) => v != null && typeof v === 'object' && !Array.isArray(v));
 
-/** 値の木を式の木にする。葉は { constant_value } で、未確定の葉は { references: [] } */
+const isUnread = (value) => value === UNKNOWN || value === SENSITIVE;
+
+/** 値の木を式の木にする。葉は { constant_value } で、未確定や秘密の葉は { references: [] } */
 function expressionOf(value) {
-  if (value === UNKNOWN) return { references: [], unknownLeaf: true };
+  if (isUnread(value)) return { references: [], unknownLeaf: true };
   if (isBlocks(value)) return value.map((block) => Object.fromEntries(Object.entries(block).map(([k, v]) => [k, expressionOf(v)])));
-  if (Array.isArray(value) && value.includes(UNKNOWN)) return { references: [], unknownLeaf: true, constant_value: value.filter((v) => v !== UNKNOWN) };
+  if (Array.isArray(value) && value.some(isUnread)) return { references: [], unknownLeaf: true, constant_value: value.filter((v) => !isUnread(v)) };
   return { constant_value: value, references: [] };
 }
 
