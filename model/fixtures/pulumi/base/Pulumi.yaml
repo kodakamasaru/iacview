@@ -1,0 +1,189 @@
+name: style-base
+runtime: yaml
+description: model/fixtures/style/base/main.tf を Pulumi で書いたもの（本物の AWS には接続しない。moto に向ける）
+resources:
+  provider:
+    type: pulumi:providers:aws
+    defaultProvider: true
+    properties:
+      region: ap-northeast-1
+      accessKey: test
+      secretKey: test
+      skipCredentialsValidation: true
+      skipRequestingAccountId: true
+      skipMetadataApiCheck: true
+      skipRegionValidation: true
+      s3UsePathStyle: true
+      endpoints:
+        - ec2: http://127.0.0.1:5599
+          iam: http://127.0.0.1:5599
+          lambda: http://127.0.0.1:5599
+          rds: http://127.0.0.1:5599
+          s3: http://127.0.0.1:5599
+          sts: http://127.0.0.1:5599
+  v:
+    type: aws:ec2:Vpc
+    properties:
+      cidrBlock: 10.0.0.0/16
+      tags: { Name: style-vpc }
+  i:
+    type: aws:ec2:InternetGateway
+    properties:
+      vpcId: ${v.id}
+  a:
+    type: aws:ec2:Subnet
+    properties:
+      vpcId: ${v.id}
+      cidrBlock: 10.0.1.0/24
+      tags: { Name: style-a }
+  c:
+    type: aws:ec2:Subnet
+    properties:
+      vpcId: ${v.id}
+      cidrBlock: 10.0.2.0/24
+      tags: { Name: style-c }
+  pub:
+    type: aws:ec2:RouteTable
+    properties:
+      vpcId: ${v.id}
+      routes:
+        - cidrBlock: 0.0.0.0/0
+          gatewayId: ${i.id}
+  assoc-a:
+    type: aws:ec2:RouteTableAssociation
+    properties:
+      subnetId: ${a.id}
+      routeTableId: ${pub.id}
+  assoc-c:
+    type: aws:ec2:RouteTableAssociation
+    properties:
+      subnetId: ${c.id}
+      routeTableId: ${pub.id}
+  sg-web:
+    type: aws:ec2:SecurityGroup
+    properties:
+      name: style-web
+      vpcId: ${v.id}
+      ingress:
+        - fromPort: 22
+          toPort: 22
+          protocol: tcp
+          cidrBlocks: [0.0.0.0/0]
+  sg-db:
+    type: aws:ec2:SecurityGroup
+    properties:
+      name: style-db
+      vpcId: ${v.id}
+      ingress:
+        - fromPort: 5432
+          toPort: 5432
+          protocol: tcp
+          cidrBlocks: [0.0.0.0/0]
+  b:
+    type: aws:s3:Bucket
+    properties:
+      bucket: style-data
+  b-policy:
+    type: aws:s3:BucketPolicy
+    properties:
+      bucket: ${b.id}
+      policy:
+        fn::toJSON:
+          Version: 2012-10-17
+          Statement:
+            - Effect: Allow
+              Principal: "*"
+              Action: s3:GetObject
+              Resource: ${b.arn}/*
+  role-web:
+    type: aws:iam:Role
+    properties:
+      name: web-role
+      assumeRolePolicy:
+        fn::toJSON:
+          Version: 2012-10-17
+          Statement:
+            - Effect: Allow
+              Principal: { Service: ec2.amazonaws.com }
+              Action: sts:AssumeRole
+  profile-web:
+    type: aws:iam:InstanceProfile
+    properties:
+      name: web-profile
+      role: ${role-web.name}
+  role-fn:
+    type: aws:iam:Role
+    properties:
+      name: fn-role
+      assumeRolePolicy:
+        fn::toJSON:
+          Version: 2012-10-17
+          Statement:
+            - Effect: Allow
+              Principal: { Service: lambda.amazonaws.com }
+              Action: sts:AssumeRole
+  wide:
+    type: aws:iam:RolePolicy
+    properties:
+      role: ${role-web.id}
+      policy:
+        fn::toJSON:
+          Version: 2012-10-17
+          Statement:
+            - Effect: Allow
+              Action: s3:*
+              Resource:
+                - ${b.arn}
+                - ${b.arn}/*
+  star:
+    type: aws:iam:RolePolicy
+    properties:
+      role: ${role-fn.id}
+      policy:
+        fn::toJSON:
+          Version: 2012-10-17
+          Statement:
+            - Effect: Allow
+              Action: "*"
+              Resource: "*"
+  web:
+    type: aws:ec2:Instance
+    properties:
+      ami: ami-12345678
+      instanceType: t3.micro
+      subnetId: ${a.id}
+      vpcSecurityGroupIds:
+        - ${sg-web.id}
+      associatePublicIpAddress: true
+      iamInstanceProfile: ${profile-web.name}
+      tags: { Name: web }
+  fn:
+    type: aws:lambda:Function
+    properties:
+      name: worker
+      role: ${role-fn.arn}
+      handler: i.h
+      runtime: python3.12
+      s3Bucket: style-code
+      s3Key: code.zip
+  g:
+    type: aws:rds:SubnetGroup
+    properties:
+      name: style-group
+      subnetIds:
+        - ${a.id}
+        - ${c.id}
+  d:
+    type: aws:rds:Instance
+    properties:
+      identifier: main
+      engine: postgres
+      instanceClass: db.t3.micro
+      allocatedStorage: 20
+      username: app
+      password: dummy-password
+      dbSubnetGroupName: ${g.name}
+      vpcSecurityGroupIds:
+        - ${sg-db.id}
+      publiclyAccessible: true
+      skipFinalSnapshot: true
