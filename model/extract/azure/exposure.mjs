@@ -125,6 +125,9 @@ const NETWORK_RULE_BLOCKS = ['network_rules', 'network_acls', 'network_rule_set'
 
 const deniesByDefault = (r) => NETWORK_RULE_BLOCKS.some((block) => r.values[block]?.[0]?.default_action === 'Deny');
 
+/** 書かれたネットワークの規則が未確定か。書かれていない規則は plan で未確定でも既定のまま */
+const rulesUnread = (r) => NETWORK_RULE_BLOCKS.some((block) => isWritten(r, block) && (r.unknown?.[block] === true || valueAt(r, `${block}.0.default_action`) === UNKNOWN));
+
 /** 既定の拒否で閉じているか。別のリソースの network_rules も読む */
 function ruleBlocked(r, index) {
   return deniesByDefault(r) || referencing(index, r.address, 'azurerm_storage_account_network_rules').some((rules) => rules.values.default_action === 'Deny');
@@ -135,6 +138,7 @@ function endpointAccess(r, index) {
   if (open === undefined) return null;
   if (open === null) return closed('unknown');
   if (!open || ruleBlocked(r, index)) return closed();
+  if (rulesUnread(r)) return closed('unknown');
   return opened(r, 'endpoint', '公開ネットワークアクセス', { basis: PUBLIC_ACCESS_ATTRS.some((attr) => isWritten(r, attr)) ? 'declared' : 'resolved' });
 }
 
@@ -142,7 +146,8 @@ function endpointAccess(r, index) {
 function serviceAccess(r, index) {
   const access = endpointAccess(r, index);
   if (access) return access;
-  return ruleBlocked(r, index) ? closed() : opened(r, 'endpoint', '公開ネットワークアクセス', { basis: 'resolved' });
+  if (ruleBlocked(r, index)) return closed();
+  return rulesUnread(r) ? closed('unknown') : opened(r, 'endpoint', '公開ネットワークアクセス', { basis: 'resolved' });
 }
 
 const PUBLIC_CONTAINERS = new Set(['blob', 'container']);
@@ -221,9 +226,10 @@ function redisAccess(r, index) {
 function cosmosAccess(r, index) {
   const network = serviceAccess(r, index);
   if (network.state !== 'public') return network;
+  if (r.values.is_virtual_network_filter_enabled === true) return closed();
+  if (['ip_range_filter', 'is_virtual_network_filter_enabled'].some((attr) => isWritten(r, attr) && valueAt(r, attr) === UNKNOWN)) return closed('unknown');
   const ranges = r.values.ip_range_filter ?? [];
   const filtered = [ranges].flat().filter(Boolean);
-  if (r.values.is_virtual_network_filter_enabled === true) return closed();
   return !filtered.length || filtered.some((x) => String(x).includes('0.0.0.0/0')) ? network : closed();
 }
 

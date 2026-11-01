@@ -1,7 +1,7 @@
 // 抽出（権限）: マネージド ID と役割の割り当てを読む。
 // システム割り当ての ID はリソースとして書かれないが、Azure AD に実体があるので、本体ごとに 1 つの実体にする。
 // role_assignment の scope をリソースに解決して、権限の範囲（all / pattern / listed / unknown）の事実にする。良し悪しは evaluate/ が決める。
-import { rowOf as armRowOf } from '../iac/arm/types.mjs';
+import { rowOf as armRowOf } from './arm-types.mjs';
 import { allRefsOf, refsOf, resourcesOfType, sameStack, valueAt } from '../plan.mjs';
 import { displayName, isNodeResource, roleOf } from './catalog.mjs';
 import { SERVICE_NODES } from './services.mjs';

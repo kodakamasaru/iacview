@@ -1,4 +1,4 @@
-// 入口（ARM）: ARM の種類 → Terraform の種類の表。同じ実体は IaC が違っても同じ type にする。
+// 抽出（Azure）: ARM の種類 → Terraform の種類の表。入口と、リソース ID の解釈の両方が使う。同じ実体は IaC が違っても同じ type にする。
 //   [ARM の種類, Terraform の種類, 親を指す属性, 親までの段数（既定は 1）]
 //   Terraform の種類が関数のものは、kind や属性で分かれる
 //   親を指す属性は、Terraform で親の ID か名前を書く属性。ARM では親子の関係にしか現れない

@@ -5,7 +5,7 @@
 //   2. plan で値が確定した JSON     … jsonencode / ヒアドキュメント / 確定したポリシードキュメント
 //                                       （Resource は ARN の文字列なので、arn.mjs で名前と突き合わせる）
 //   3. 値が確定しない JSON          … 式の参照（どのリソースか）と、ソースに書かれた Action の文字列
-import { refsOf, refsOfType, valueAt, UNKNOWN, stripIndex } from '../plan.mjs';
+import { refsOf, refsOfType, sameStack, valueAt, UNKNOWN, stripIndex } from '../plan.mjs';
 import { resourcesForArn } from './arn.mjs';
 import { isNodeResource } from './catalog.mjs';
 import { attributeText } from '../terraform/source.mjs';
@@ -50,6 +50,14 @@ export function principalsOf(principal) {
   return arr(principal?.Service).concat(principal === '*' || arr(principal?.AWS).includes('*') ? ['*'] : []);
 }
 
+/** ARN が指すリソース。同じ名前が複数のスタックにあれば、ポリシーと同じスタックのものにする */
+function targetsOfArn(arn, ctx, source) {
+  const found = resourcesForArn(arn, ctx.candidates);
+  const owner = ctx.index.get(source);
+  const local = owner ? found.filter((a) => sameStack(ctx.index.get(a), owner)) : [];
+  return local.length ? local : found;
+}
+
 function fromJson(doc, ctx, source) {
   return arr(doc?.Statement)
     .filter((st) => (st.Effect ?? 'Allow') === 'Allow')
@@ -57,13 +65,13 @@ function fromJson(doc, ctx, source) {
       const resources = arr(st.Resource);
       return {
         actions: arr(st.Action),
-        resources: [...new Set(resources.flatMap((r) => resourcesForArn(r, ctx.candidates)))],
+        resources: [...new Set(resources.flatMap((r) => targetsOfArn(r, ctx, source)))],
         wildcard: resources.includes('*'),
         patterned: resources.some(isPattern),
         principals: principalsOf(st.Principal),
         unread: st.NotPrincipal != null,
         targetsUnread: st.NotResource != null,
-        sourceArns: [...new Set(sourceArnsOf(st.Condition).flatMap((a) => resourcesForArn(a, ctx.candidates)))],
+        sourceArns: [...new Set(sourceArnsOf(st.Condition).flatMap((a) => targetsOfArn(a, ctx, source)))],
         source,
       };
     });
@@ -82,7 +90,7 @@ function fromPolicyDocument(doc, ctx) {
     actions: st.actions?.constant_value ?? [],
     resources: [
       ...refsOf(st.resources, ctx.index).filter((a) => !NOT_A_TARGET.has(ctx.index.get(a).type)),
-      ...(pending ? arr(st.resources?.constant_value).flatMap((r) => resourcesForArn(r, ctx.candidates)) : []),
+      ...(pending ? arr(st.resources?.constant_value).flatMap((r) => targetsOfArn(r, ctx, doc.address)) : []),
     ],
     wildcard: (st.resources?.constant_value ?? []).includes('*'),
     patterned: (st.resources?.constant_value ?? []).some(isPattern),

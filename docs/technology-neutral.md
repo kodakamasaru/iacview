@@ -335,6 +335,12 @@ CloudFormation と Terraform の比較は `model/extract/iac/cloudformation/clou
 
 ## 未対応
 
+- 複数のスタックの名前の解決は同じスタックの中だけ。またぐのは `inputs` と ID、ARN の完全一致
+- 対象の読めない許可は `any:*`、`scope.targets: 'unknown'` で記録し、図の線にしない
+- Azure の NSG に未確定の規則が 1 つでもあれば、優先度の高い拒否の可能性があるので `unknown` にする
+- Terraform の未確定 JSON の `Resource = var.x` は、文字列の外部 ARN と区別できず、許可が残らない
+- リスト全体が未確定の SG の参照（`[sg.id, var.x]`）は、plan の外の SG を数えられない
+
 - `Public subnet` / `Private subnet` は AWS の経路の事実があるときだけ出る文言として残す
 - 1 行で書いた `locals { a = b }` はソースから読めない。複数行なら読める
 - GCP のファイアウォールで、優先する拒否に隠れた許可は、`exposure` では数えないが、線としては残る

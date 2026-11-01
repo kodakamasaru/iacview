@@ -5,7 +5,7 @@ import { attributesOf } from './attributes.mjs';
 import { isOpen, Named, Ref, Reference, SUBSCRIPTION } from './expressions.mjs';
 import { BUILT_IN_ROLES } from './roles.mjs';
 import { DEPLOYMENT_GROUP } from './template.mjs';
-import { isContainer, rowOf, UNREAD_PREFIX } from './types.mjs';
+import { isContainer, rowOf, UNREAD_PREFIX } from '../../azure/arm-types.mjs';
 
 const GROUP = 'Microsoft.Resources/resourceGroups';
 const ROLE_DEFINITION = 'Microsoft.Authorization/roleDefinitions';

@@ -15,7 +15,7 @@ import { arm } from './index.mjs';
 import { evaluateText, isOpen, Ref } from './expressions.mjs';
 import { DERIVED_TYPES } from './resources.mjs';
 import { BUILT_IN_ROLES } from './roles.mjs';
-import { ARM_ROWS, VARIANT_TYPES, WITHOUT_ARM_ROW } from './types.mjs';
+import { ARM_ROWS, VARIANT_TYPES, WITHOUT_ARM_ROW } from '../../azure/arm-types.mjs';
 
 const FIXTURES = fileURLToPath(new URL('../../../fixtures/', import.meta.url));
 const SCHEMA = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#';

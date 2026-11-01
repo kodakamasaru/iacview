@@ -104,3 +104,23 @@ test('手書き: 混ざった plan で、別のクラウドの同名のリソー
   assert.deepEqual(facts.resources.find((r) => r.id === 'google_storage_bucket.gb').related, []);
   assert.deepEqual(facts.resources.find((r) => r.id === 'google_container_cluster.k').related, []);
 });
+
+test('手書き: ARN が同じ名前を指すなら、ポリシーと同じスタックのものにする', () => {
+  const stack = (name) => {
+    const policy = JSON.stringify({ Statement: [{ Effect: 'Allow', Action: 'dynamodb:GetItem', Resource: 'arn:aws:dynamodb:*:*:table/orders' }] });
+    return {
+      name,
+      plan: toPlan({
+        generatedFrom: 'test',
+        resources: [
+          { type: 'aws_dynamodb_table', name: 'orders', values: { name: 'orders' } },
+          { type: 'aws_iam_role', name: 'app', values: { name: `${name}-app` } },
+          { type: 'aws_iam_role_policy', name: 'p', values: { policy }, expressions: { role: reference('aws_iam_role.app.id', 'aws_iam_role.app'), policy: { constant_value: policy } } },
+        ],
+      }),
+    };
+  };
+  const { plan, sources, ...scanned } = mergeStacks([stack('dev'), stack('prod')]);
+  const grants = extractFacts(plan, sources, scanned).relations.filter((r) => r.type === 'grant').map((r) => `${r.from} -> ${r.to}`);
+  assert.deepEqual(grants.toSorted(), ['module.dev.aws_iam_role.app -> module.dev.aws_dynamodb_table.orders', 'module.prod.aws_iam_role.app -> module.prod.aws_dynamodb_table.orders']);
+});

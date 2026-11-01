@@ -47,3 +47,8 @@ test('範囲が分かっている管理ポリシーだけを全リソースへ�
 test('基本の実行権限だけの全リソース許可は線にしない', () => {
   assert.deepEqual(broadGrants(lookup(facts([allow('role', 'any:*', ['logs:PutLogEvents', 'ec2:CreateNetworkInterface'])]))), []);
 });
+
+test('対象の読めない許可は、全リソースへの線にしない', () => {
+  const unread = rel('grant', 'role', 'any:*', { scope: { targets: 'unknown', actions: 'listed' }, actions: ['s3:GetObject'], services: ['s3'] });
+  assert.deepEqual(broadGrants(lookup(facts([unread]))), []);
+});

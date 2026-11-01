@@ -200,3 +200,15 @@ test('手書き: ID の完全一致は、大文字と小文字によらず確定
   assert.equal(grant.to, 'azurerm_key_vault.kv');
   assert.equal(grant.basis, 'resolved');
 });
+
+test('手書き: ネットワークの規則が未確定なら、開いているとは言わない', () => {
+  const exposureOf = (type, values, unknown, expressions) => {
+    const plan = toPlan({ resources: [{ type, name: 'x', values: { name: 'x', ...values }, unknown, expressions }], generatedFrom: 'test' });
+    return extractFacts(plan).resources.find((r) => r.type === type).exposure;
+  };
+  const written = (attr) => ({ [attr]: reference('var.x') });
+  assert.equal(exposureOf('azurerm_cosmosdb_account', {}, {}), 'public');
+  assert.equal(exposureOf('azurerm_cosmosdb_account', {}, { ip_range_filter: true }), 'public', '書かれていない属性は既定のまま');
+  assert.equal(exposureOf('azurerm_cosmosdb_account', {}, { ip_range_filter: true }, written('ip_range_filter')), 'unknown');
+  assert.equal(exposureOf('azurerm_storage_account', { network_rules: [{}] }, { network_rules: [{ default_action: true }] }, written('network_rules')), 'unknown');
+});

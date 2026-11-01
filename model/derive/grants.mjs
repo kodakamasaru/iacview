@@ -5,9 +5,9 @@ import { isBaselineAction } from './display.mjs';
 
 const isPreset = (grant) => grant.to.startsWith('preset:');
 
-/** 図に出す、対象か全リソースへの許可 */
+/** 図に出す、対象か全リソースへの許可。対象の読めない許可は、全リソースと言えないので線にしない */
 export function directGrants(f) {
-  return f.relations('grant').filter((r) => !isPreset(r) && (r.to !== 'any:*' || r.detail.actions.some((a) => !isBaselineAction(a))));
+  return f.relations('grant').filter((r) => !isPreset(r) && r.detail.scope?.targets !== 'unknown' && (r.to !== 'any:*' || r.detail.actions.some((a) => !isBaselineAction(a))));
 }
 
 /** 組み合わせた正本の関係の確度（不確かなほう）と、推定が混じっていればその規則 */
