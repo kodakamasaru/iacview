@@ -146,10 +146,11 @@ test('手書きの plan（ACL）: 誰にでも許可した grant は公開、読
   assert.equal(aclExposure({ ...bucket, values: { ...bucket.values, acl: 'authenticated-read' } }), 'public');
 });
 
-test('手書きの plan（自身の policy 属性）: 書いたものだけを読む。書かなかった policy の未確定は無し', () => {
+test('手書きの plan（自身の policy 属性）: 書いたものだけを読む。書かなかった policy は、未確定でも値があっても無し', () => {
   const policy = JSON.stringify({ Statement: [{ Effect: 'Allow', Principal: '*', Action: 'sqs:*', Resource: '*' }] });
   const stateOf = (values, unknown, expressions) => exposure(extractFacts(toPlan({ resources: [{ type: 'aws_sqs_queue', name: 'q', values, unknown, expressions }], generatedFrom: 'test' })), 'aws_sqs_queue.q');
-  assert.equal(stateOf({ name: 'q', policy }), 'public');
+  assert.equal(stateOf({ name: 'q', policy }, undefined, { policy: { constant_value: policy } }), 'public');
+  assert.equal(stateOf({ name: 'q', policy }), undefined);
   assert.equal(stateOf({ name: 'q' }, { policy: true }), undefined);
   assert.equal(stateOf({ name: 'q' }, { policy: true }, { policy: { references: [] } }), 'unknown');
 });

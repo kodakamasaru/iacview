@@ -156,8 +156,8 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
     return [{ owner, callers: [...new Set(callers)], actions: [perm.values.action ?? 'lambda:InvokeFunction'], principals: [perm.values.principal].filter(Boolean), unread, evidence: [{ text: 'Lambda の実行許可', address: perm.address }] }];
   });
   const attached = ATTACHED_POLICIES.flatMap(([type, ownerAttr, ownerType]) => resourcesOfType(index, type).map((p) => [p, refsOfType(p.expressions[ownerAttr], index, ownerType)[0]]));
-  // 書かなかった policy は plan で未確定になっても、ポリシーが無いのと同じ
-  const own = OWN_POLICIES.flatMap((type) => resourcesOfType(index, type)).filter((r) => valueAt(r, 'policy') !== UNKNOWN || r.expressions.policy !== undefined).map((r) => [r, r.address]);
+  // 書かなかった policy は、適用済みなら AWS の既定のポリシーが値に入り、未適用なら未確定になる。どちらもポリシーが無いのと同じ
+  const own = OWN_POLICIES.flatMap((type) => resourcesOfType(index, type)).filter((r) => r.expressions.policy !== undefined).map((r) => [r, r.address]);
   const policyResources = [...attached, ...own].flatMap(([p, owner]) => {
     if (!owner) return [];
     return statementsOf(p, 'policy', ctx).map((st) => {

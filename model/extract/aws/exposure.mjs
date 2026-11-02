@@ -305,9 +305,23 @@ function mappingOwnerLost(mapping, index) {
   return Boolean(expr?.references?.length || expr?.resolved?.length) && !refsOf(expr, index).some((a) => API_TYPES.includes(index.get(a).type));
 }
 
-/** 付け先の読めないルールがある種類のリソース。どれに付いたか分からないので、どれも決まらない */
+// 文字列で書いた付け先と比べる、リソースの名前の属性
+const OWN_NAMES = Object.freeze(['name', 'bucket', 'function_name']);
+
+/** 書いた名前が読めないリソース。文字列で書いた付け先は、このリソースかもしれない */
+const nameUnread = (r) => OWN_NAMES.some((attr) => r.expressions[attr] !== undefined && valueAt(r, attr) === UNKNOWN);
+
+/**
+ * 付け先の読めないルールがある種類のリソース。どれに付いたか分からないので、どれも決まらない。
+ * 付け先の文字列に合うリソースが無ければ、名前の読めないリソースだけが決まらない
+ */
 function ownerlessTargets(index) {
-  return ATTACHED_RULES.filter(([type, attr]) => resourcesOfType(index, type).some((rule) => unreadText(rule, attr, index) || mappingOwnerLost(rule, index))).flatMap(([, , owner]) => resourcesOfType(index, owner).map((r) => r.address));
+  return ATTACHED_RULES.flatMap(([type, attr, owner]) => {
+    const rules = resourcesOfType(index, type);
+    const owners = resourcesOfType(index, owner);
+    if (rules.some((rule) => unreadText(rule, attr, index) || mappingOwnerLost(rule, index))) return owners.map((r) => r.address);
+    return rules.some((rule) => typeof rule.values[attr] === 'string' && !refsOfType(rule.expressions[attr], index, owner).length) ? owners.filter(nameUnread).map((r) => r.address) : [];
+  });
 }
 
 /**

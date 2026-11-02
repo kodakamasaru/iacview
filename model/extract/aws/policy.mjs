@@ -5,6 +5,9 @@
 //                                       （Resource は ARN の文字列なので、arn.mjs で名前と突き合わせる）
 //   2. data "aws_iam_policy_document" … plan の値の statement（dynamic も展開済み）と、configuration の参照
 //   3. 値が確定しない JSON          … 式の参照（どのリソースか）と、ソースに文ごとに書かれた Action と Principal
+//
+// 値が確定していれば、その値だけを正とする。未確定なら、読めた文のほかに読めない項（var、local、関数の結果など）が
+// 式に残っていれば、読めない文を足す。読めた文だけを全部として扱わない。
 import { allRefsOf, anyUnknown, blocksOf, refsOf, refsOfType, sameStack, valueAt, UNKNOWN, stripIndex } from '../plan.mjs';
 import { resourcesForArn } from './arn.mjs';
 import { isNodeResource } from './catalog.mjs';
@@ -19,6 +22,8 @@ import { attributeText, stripComments } from '../terraform/source.mjs';
  */
 
 const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
+
+const POLICY_DOCUMENT = 'aws_iam_policy_document';
 
 export function policyContext(index, sources = {}) {
   return { index, sources, candidates: [...index.values()].filter(isNodeResource) };
@@ -106,10 +111,22 @@ function documentStatements(doc, pending) {
   return [...statements, ...blocks.slice(next).map(fromConfig)];
 }
 
-/** aws_iam_policy_document の文 1 つ。読めない属性は、式に plan の中の参照があれば指す先が分かっている */
+/** 式の木に書かれた参照 */
+const referencesOf = (expr) => (expr == null || typeof expr !== 'object' ? [] : Object.entries(expr).flatMap(([key, value]) => (key === 'references' ? value : key === 'constant_value' || key === 'resolved' ? [] : referencesOf(value))));
+
+/** 値がリソースの属性（またはモジュールの出力）と分かる参照か */
+const isResourceRef = (ref) => ref.startsWith('module.') || RESOURCE_ATTRIBUTE.test(stripIndex(ref));
+
+/** 丸ごと未確定になった位置の式に、リソースの属性でない項があるか。要素ごとの未確定（[true]）は、その要素が未確定の属性 */
+function unreadTermAt(mask, expr) {
+  if (mask === true) return referencesOf(expr).some((ref) => !isResourceRef(ref));
+  return mask != null && typeof mask === 'object' && Object.keys(mask).some((key) => unreadTermAt(mask[key], expr?.[key]));
+}
+
+/** aws_iam_policy_document の文 1 つ。読めない属性は、式がリソースの属性だけでできていれば指す先が分かっている */
 function fromDocumentStatement({ value, mask, cfg }, ctx, doc) {
   const unknownAt = (key) => mask === true || anyUnknown(mask?.[key]);
-  const unreadAt = (key) => unknownAt(key) && !allRefsOf(cfg?.[key], ctx.index).length;
+  const unreadAt = (key) => unknownAt(key) && (!allRefsOf(cfg?.[key], ctx.index).length || unreadTermAt(mask?.[key], cfg?.[key]));
   const list = (key) => arr(value?.[key]).filter((item) => item != null);
   const resources = list('resources');
   const effectUnread = unknownAt('effect');
@@ -138,9 +155,7 @@ const NESTED_DOCUMENTS = ['source_policy_documents', 'override_policy_documents'
 
 function fromNestedDocuments(doc, attr, ctx) {
   const written = arr(doc.values[attr]).flatMap((text) => fromJson(parseJson(text), ctx, doc.address));
-  if (!anyUnknown(doc.unknown?.[attr])) return written;
-  const nested = refsOfType(doc.expressions[attr], ctx.index, 'aws_iam_policy_document');
-  return [...written, ...(nested.length ? nested.flatMap((d) => fromPolicyDocument(ctx.index.get(d), ctx)) : [fromDocumentStatement({ mask: true }, ctx, doc)])];
+  return anyUnknown(doc.unknown?.[attr]) ? [...written, ...fromExpression(doc, attr, ctx, codeOfAttribute(doc, attr, ctx))] : written;
 }
 
 function fromPolicyDocument(doc, ctx) {
@@ -199,8 +214,8 @@ function principalRead(value, known) {
   return words.every(known);
 }
 
-/** Principal の値に、必ず入る *。条件式の片方の * は、入るかどうかが決まらない */
-const includesAnyone = (value) => value.includes('"*"') && !value.replace(TEXT_STRING, '').includes('?');
+/** 値に、必ず入る *。条件式の片方の * は、入るかどうかが決まらない */
+const includesStar = (value) => value.includes('"*"') && !value.replace(TEXT_STRING, '').includes('?');
 
 /**
  * コードから読める、誰に許可したかの手がかり。code は文 1 つ。
@@ -212,7 +227,7 @@ function principalHints(code, known) {
   const allowed = !EFFECT_KEY.test(code) || ALLOW_EFFECT.test(code);
   const services = values.flatMap((value) => [...value.matchAll(/([a-z0-9-]+\.amazonaws\.com)/g)].map((m) => m[1]));
   return {
-    principals: allowed ? [...new Set(services), ...(values.some(includesAnyone) ? ['*'] : [])] : [],
+    principals: allowed ? [...new Set(services), ...(values.some(includesStar) ? ['*'] : [])] : [],
     unread: !allowed || !values.length || NOT_PRINCIPAL.test(code) || !values.every((value) => principalRead(value, known)),
   };
 }
@@ -225,7 +240,6 @@ const ACTION_TEXT = '"(?:\\*|[a-z0-9-]+:[A-Za-z0-9*]+)"';
 const ACTION_VALUE = new RegExp(`^(?:${ACTION_TEXT}|\\[\\s*(?:${ACTION_TEXT}\\s*,?\\s*)*\\])`);
 const DENY_EFFECT = /\bEffect"?\s*[=:]\s*"Deny"/;
 const TEXT_REF = /\b(module\.[\w-]+\.[\w-]+|(?:data\.)?[a-z][a-z0-9_]*\.[\w-]+(?:\[(?:"[^"]*"|\d+)\])?)/g;
-const WILDCARD_RESOURCE = /"Resource"\s*:\s*"\*"|Resource\s*=\s*"\*"|resources\s*=\s*\[\s*"\*"\s*\]/;
 
 const RESOURCE_KEY = /\b(?:Resource|resources)"?\s*[=:]/;
 const AFTER_RESOURCE_KEY = /\b(?:Condition|Principal|principals)"?\s*[=:]/;
@@ -299,6 +313,12 @@ function statementSegments(text) {
     .filter(({ block }) => !DENY_EFFECT.test(block));
 }
 
+/** 文の Resource の値。Resource は Action より前にも書ける */
+function resourceValue(block) {
+  const key = block.match(RESOURCE_KEY);
+  return key ? expressionAt(block, key.index + key[0].length) : '';
+}
+
 /** 文の先頭の Action の値に書かれた操作。読めない値なら空 */
 function actionsOfSegment(seg) {
   const value = NOT_ACTION.test(seg) ? null : seg.replace(/^[^=:]*[=:]\s*/, '').match(ACTION_VALUE);
@@ -340,17 +360,59 @@ function parentPrefix(modulePath) {
   return parts.length > 2 ? `${parts.slice(0, -2).join('.')}.` : '';
 }
 
+// 文を並べるだけの語。ほかの語（変数、local、file などの関数、文書でないリソースの属性）は読めない項
+const POLICY_SYNTAX = /^(?:jsonencode|concat|compact|flatten|Version|Id|Statement|true|false|null|\d+)$/;
+const HEREDOC_MARK = /<<[-~]?\s*(\w+)/;
+const ATTRIBUTE_KEY = /^\s*[\w-]+\s*=(?!=)/gm;
+const FOR_HEAD = /\bfor\s+\w+(?:\s*,\s*\w+)?\s+in\b/g;
+const TEMPLATE_TERM = /[$%]\{[^}]*\}/g;
+// ARN のパーティション、リージョン、アカウント。補間でも、何を指すかはリソースの部分で決まる
+const ARN_HEAD = /"arn:(?:[^:"]*:){4}/g;
+const WORD_BREAK = /[\s{}()[\],=:?!<>&|+*/%$]+|\.\.\./;
+
+/** 文の範囲を空白にする。文の中は文ごとに読む */
+function blankStatements(text) {
+  return [...text.matchAll(ACTION_KEY)]
+    .map((m) => enclosingBlock(text, m.index))
+    .reduce((rest, [from, to]) => `${rest.slice(0, from)}${' '.repeat(to - from + 1)}${rest.slice(to + 1)}`, text);
+}
+
+/** 式の語。文字列は補間の中だけが式で、ヒアドキュメントの印と属性の名前は語ではない */
+function wordsOf(text) {
+  const mark = text.match(HEREDOC_MARK)?.[1];
+  const code = blankStatements(text).replace(ARN_HEAD, '"').replace(HEREDOC_MARK, ' ').replace(ATTRIBUTE_KEY, ' ').replace(FOR_HEAD, ' ');
+  const terms = [...code.matchAll(TEMPLATE_TERM)].map((m) => m[0]);
+  return [code.replace(TEMPLATE_TERM, ''), ...terms].join(' ').replace(TEXT_STRING, '').replace(REF_INDEX, '').split(WORD_BREAK).filter((word) => word && word !== mark);
+}
+
+/**
+ * 式の語がすべて読めるか。var はモジュールを呼び出す側の引数を読む。渡していない引数は項にならない
+ * @param {string} text
+ * @param {string} prefix text があるモジュールのアドレス + "."
+ * @param {(word: string, prefix: string) => boolean} known 値が分かる語か
+ */
+function termsRead(text, prefix, ctx, known) {
+  const argumentRead = (word) => {
+    const name = word.match(/^var\.([\w-]+)/)?.[1];
+    const call = ctx.sources[prefix.slice(0, -1)]?.code;
+    return Boolean(name && call !== undefined) && termsRead(attributeText(stripComments(call), name), parentPrefix(prefix.slice(0, -1)), ctx, known);
+  };
+  return wordsOf(text).every((word) => POLICY_SYNTAX.test(word) || known(word, prefix) || argumentRead(word));
+}
+
+/** リソースの属性は何を指すか分かる。モジュールの出力は、plan の中のリソースまでたどれたものだけ */
+const isKnownWord = (word, prefix, referenced) => (word.startsWith('module.') ? matchTextRefs(word, prefix, referenced).length > 0 : RESOURCE_ATTRIBUTE.test(word));
+
 /**
  * 値が確定しない JSON のポリシーを、ソースのコードから文ごとに読む。
  * モジュールの変数（var.statements など）から作るポリシーは、モジュールを呼び出す側に書かれた引数も読む。
- * 文に分けられなければ、参照しているノードにソースに書かれたすべての Action を当てる
+ * @param {string} code 式のコード
  */
-function fromUnknownJson(owner, attr, ctx) {
-  const code = stripComments((ctx.sources[owner.address] ?? ctx.sources[stripIndex(owner.address)])?.code ?? '');
+function fromWrittenStatements(owner, attr, ctx, code) {
   const referenced = allRefsOf(owner.expressions[attr], ctx.index);
   const resolved = referenced.filter((a) => isNodeResource(ctx.index.get(a)));
   const prefix = owner.modulePath ? `${owner.modulePath}.` : '';
-  const vars = [...new Set((owner.expressions[attr]?.references ?? []).filter((r) => r.startsWith('var.')).map((r) => r.split('.')[1]))];
+  const vars = [...new Set(referencesOf(owner.expressions[attr]).filter((r) => r.startsWith('var.')).map((r) => r.split('.')[1]))];
   const callCode = stripComments(owner.modulePath ? ctx.sources[owner.modulePath]?.code ?? '' : '');
   const texts = [
     { text: code, prefix },
@@ -361,32 +423,29 @@ function fromUnknownJson(owner, attr, ctx) {
   // 呼び出し側の文の一覧を読めたら、モジュールの中の Action = s.actions はその要素を指す式なので、読めない文にしない
   const fromCaller = statements.slice(1).flat();
   const segmented = [...statements[0].filter((st) => !fromCaller.length || st.actions.length || NOT_ACTION.test(st.seg)), ...fromCaller];
-  /** リソースの属性は何を指すか分かる。モジュールの出力は、plan の中のリソースまでたどれたものだけ */
-  const knownIn = (p) => (word) => (word.startsWith('module.') ? matchTextRefs(word, p, referenced).length > 0 : RESOURCE_ATTRIBUTE.test(word));
+  const knownIn = (p) => (word) => isKnownWord(word, p, referenced);
   // 呼び出し側の文に Principal が無ければ、モジュールの中に書かれている
   const hintsOf = (block, p) => (p === prefix || block.search(PRINCIPAL_KEY) >= 0 ? principalHints(block, knownIn(p)) : principalHints(code, knownIn(prefix)));
-  if (segmented.length || code.search(ACTION_KEY) >= 0) {
-    /** コード片に書かれた参照を、var も呼び出し側までたどって、ポリシーの式が指しているリソースに当てる */
-    const refsIn = (text, p) => [...new Set([...matchTextRefs(text, p, resolved), ...(p === prefix ? matchTextRefs(callArgsOf(text, callCode), parentPrefix(owner.modulePath), resolved) : [])])];
-    return segmented.map(({ actions, seg, block, p, denies }) => {
-      const resources = refsIn(seg, p);
-      const wildcard = WILDCARD_RESOURCE.test(seg);
-      return {
-        actions,
-        resources,
-        certain: denies ? [] : matchTextRefs(arnRefsInResource(seg, (block) => forEachOfBlock(`${p}${block}`, ctx.sources)), p, resolved),
-        wildcard,
-        patterned: patternInResource(seg),
-        ...hintsOf(block, p),
-        // 図に無い相手（ログや ARN の文字列）を書いた文は、対象が読めないのとは違う。操作も読めなければ、残すために対象も読めないとする
-        targetsUnread: NOT_RESOURCE.test(seg) || (!resources.length && !wildcard && (!actions.length || RESOURCE_IN_VARIABLE.test(seg))),
-        sourceArns: denies ? [] : refsIn([...seg.matchAll(SOURCE_ARN_VALUE)].map((m) => m[1]).join('\n'), p),
-        source: owner.address,
-        estimated: true,
-      };
-    });
-  }
-  return fromWholeCode(owner, resolved, code, principalHints(code, knownIn(prefix)));
+  /** コード片に書かれた参照を、var も呼び出し側までたどって、ポリシーの式が指しているリソースに当てる */
+  const refsIn = (text, p) => [...new Set([...matchTextRefs(text, p, resolved), ...(p === prefix ? matchTextRefs(callArgsOf(text, callCode), parentPrefix(owner.modulePath), resolved) : [])])];
+  return segmented.map(({ actions, seg, block, p, denies }) => {
+    const target = resourceValue(block);
+    const resources = refsIn(`${seg}\n${target}`, p);
+    const wildcard = includesStar(target);
+    return {
+      actions,
+      resources,
+      certain: denies ? [] : matchTextRefs(arnRefsInResource(seg, (name) => forEachOfBlock(`${p}${name}`, ctx.sources)), p, resolved),
+      wildcard,
+      patterned: patternInResource(seg),
+      ...hintsOf(block, p),
+      // 図に無い相手（ログや ARN の文字列）を書いた文は、対象が読めないのとは違う。操作も読めなければ、残すために対象も読めないとする
+      targetsUnread: NOT_RESOURCE.test(seg) || (!wildcard && !termsRead(target, p, ctx, (word, q) => knownIn(q)(word))) || (!resources.length && !wildcard && (!actions.length || RESOURCE_IN_VARIABLE.test(seg))),
+      sourceArns: denies ? [] : refsIn([...seg.matchAll(SOURCE_ARN_VALUE)].map((m) => m[1]).join('\n'), p),
+      source: owner.address,
+      estimated: true,
+    };
+  });
 }
 
 /** 文に分けられないときの推定: 参照しているノードと、ソースに書かれた Action / Service をまとめて使う */
@@ -396,28 +455,56 @@ function fromWholeCode(owner, resources, code, hints) {
   return [{ actions, resources, wildcard, ...hints, targetsUnread: !resources.length, sourceArns: [], source: owner.address, estimated: true }];
 }
 
+const ownerCode = (owner, ctx) => stripComments((ctx.sources[owner.address] ?? ctx.sources[stripIndex(owner.address)])?.code ?? '');
+
+const codeOfAttribute = (owner, attr, ctx) => attributeText(ownerCode(owner, ctx), attr);
+
+/**
+ * 値が確定しない式を読む。文書、書かれた文のほかに読めない項が残っていれば、読めない文を足す。
+ * ソースが無ければ、参照がリソースの属性だけのときは項が残っていないとみなす
+ * @param {string} code 式のコード。無ければ空文字
+ * @returns {Statement[]}
+ */
+function fromExpression(owner, attr, ctx, code) {
+  const expr = owner.expressions[attr];
+  const referenced = allRefsOf(expr, ctx.index);
+  const documents = refsOfType(expr, ctx.index, POLICY_DOCUMENT);
+  const prefix = owner.modulePath ? `${owner.modulePath}.` : '';
+  const documentRef = (word, p) => word.startsWith(`data.${POLICY_DOCUMENT}.`) || (word.startsWith('module.') && matchTextRefs(word, p, documents).length > 0);
+  const read = code ? termsRead(code, prefix, ctx, documentRef) : referencesOf(expr).every(isResourceRef);
+  const statements = [...documents.flatMap((d) => fromPolicyDocument(ctx.index.get(d), ctx)), ...fromWrittenStatements(owner, attr, ctx, code)];
+  // 文に分けられないコードか、ソースが無くて文書のほかの参照を読めないとき
+  const inWhole = code.search(ACTION_KEY) < 0 && (!documents.length || (!code && referenced.length > documents.length));
+  const whole = inWhole ? fromWholeCode(owner, referenced.filter((a) => isNodeResource(ctx.index.get(a))), code, principalHints(code, (word) => isKnownWord(word, prefix, referenced))) : [];
+  return [...statements, ...whole, ...(read || whole.some((st) => st.targetsUnread) ? [] : [fromDocumentStatement({ mask: true }, ctx, owner)])];
+}
+
 /**
  * owner の attr（policy や assume_role_policy）に書かれたポリシーを読む
  * @returns {Statement[]}
  */
 export function statementsOf(owner, attr, ctx) {
-  const docs = refsOfType(owner.expressions[attr], ctx.index, 'aws_iam_policy_document');
-  if (docs.length) return docs.flatMap((d) => fromPolicyDocument(ctx.index.get(d), ctx));
   const value = valueAt(owner, attr);
-  if (value === UNKNOWN) return fromUnknownJson(owner, attr, ctx);
+  if (value === UNKNOWN) return fromExpression(owner, attr, ctx, codeOfAttribute(owner, attr, ctx));
+  // 同じ値の文書だけが、この値を作った文書。式の別の枝の文書は読まない。値の無い入口は文書で決める
+  const documents = refsOfType(owner.expressions[attr], ctx.index, POLICY_DOCUMENT).map((d) => ctx.index.get(d)).filter((d) => value === undefined || valueAt(d, 'json') === value);
+  if (documents.length) return documents.flatMap((d) => fromPolicyDocument(d, ctx));
   const json = parseJson(value);
   return json ? fromJson(json, ctx, owner.address) : [];
 }
 
+const INLINE_POLICY = /\binline_policy\s*\{/;
+
 /** ロールのインラインポリシー（inline_policy ブロック）は値として plan に入る。ARN を参照すると値が未確定になるので、ソースから読む */
 export function inlinePoliciesOf(role, ctx) {
-  const unread = (expr) => fromUnknownJson({ ...role, expressions: { ...role.expressions, policy: expr } }, 'policy', ctx);
+  const unread = (expr, code) => fromExpression({ ...role, expressions: { ...role.expressions, policy: expr } }, 'policy', ctx, code);
   const written = role.expressions.inline_policy;
+  const codes = ownerCode(role, ctx).split(INLINE_POLICY).slice(1).map((block) => attributeText(block, 'policy'));
   // 書いていないブロックも plan では未確定になる
-  if (valueAt(role, 'inline_policy') === UNKNOWN) return written === undefined ? [] : unread(written);
+  if (valueAt(role, 'inline_policy') === UNKNOWN) return written === undefined ? [] : unread(written, codes.join('\n'));
   return arr(role.values.inline_policy).flatMap((p, i) => {
     if (p != null && valueAt(role, `inline_policy.${i}.policy`) !== UNKNOWN) return fromJson(parseJson(p.policy), ctx, role.address);
-    return unread(arr(written)[i]?.policy);
+    return unread(arr(written)[i]?.policy, codes[i] ?? '');
   });
 }
 
