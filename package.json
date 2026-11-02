@@ -1,6 +1,7 @@
 {
   "name": "infralens",
   "version": "0.1.0",
+  "private": true,
   "type": "module",
   "description": "IaC（terraform plan の JSON など）から、視点を切り替えられる構成図の HTML を作る CLI",
   "bin": {
