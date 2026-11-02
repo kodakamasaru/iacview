@@ -1,9 +1,9 @@
 // 抽出（公開の状態）: インターネットから届くかを、Azure の規則で解決して事実にする。
-// VM は「外部アドレスがある」かつ「サブネットと NIC の両方の NSG が許可している」ときに届く。NSG が付いていなければ全ポートが通る。
+// VM は「外部アドレスのある NIC の、サブネットと NIC の両方の NSG が許可している」ときに届く。NIC ごとに読み、どれかが届けば届く。NSG が付いていなければ全ポートが通る。
 // PaaS は public_network_access と既定の拒否、データベースはファイアウォールの規則で読む。
 // どれかが読めなければ unknown にする。良し悪しは決めない（evaluate/ が決める）。
 import { allRefsOf, blocksOf, referencing, refsOfType, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
-import { nicsOf, normalizeNsgRules, nsgLevels, subnetsOf, unreadNsgs } from './network.mjs';
+import { blockNsgLevels, nicNsgLevels, nicsOf, normalizeNsgRules, subnetsOf, unreadNsgs } from './network.mjs';
 import { pointsAt } from './resource-id.mjs';
 
 const PUBLIC_IP = 'azurerm_public_ip';
@@ -55,10 +55,15 @@ function nicAddress(nic, index) {
 /** NAT Gateway の公開 IP は別のリソースで関連付ける */
 const natPublicIp = (r, index) => referencing(index, r.address, 'azurerm_nat_gateway_public_ip_association').length > 0;
 
-/** スケールセットの NIC はブロックで書かれ、外部アドレスも中のブロック */
-function scaleSetAddress(r) {
-  const nics = r.values.network_interface ?? [];
-  return nics.flatMap((n) => n.ip_configuration ?? []).some((c) => (c.public_ip_address ?? []).length > 0);
+/** スケールセットの NIC はブロックで書かれ、外部アドレスも中のブロック。読めないブロックや構成があれば null */
+function blockAddress(r, i) {
+  const path = `network_interface.${i}.ip_configuration`;
+  const configs = r.values.network_interface[i] == null ? UNKNOWN : valueAt(r, path);
+  if (configs === UNKNOWN) return null;
+  return anyOf((configs ?? []).map((config, j) => {
+    const ip = config == null ? UNKNOWN : valueAt(r, `${path}.${j}.public_ip_address`);
+    return ip === UNKNOWN ? null : (ip ?? []).length > 0;
+  }));
 }
 
 // ---------- NSG ----------
@@ -74,35 +79,49 @@ const overlaps = (a, b) => a.from <= b.to && b.from <= a.to && (a.protocol === '
  * NSG で開いているポート。NSG の無い段は全部通し、読めた段が閉じていれば、読めない段があっても届かない。
  * @returns {{ open: boolean|null, ports: object[], rules: object[] }} 開いたポートがあって読めない段もあれば open は null
  */
-function firewallOf(r, index, nsg) {
-  const levels = Object.values(nsgLevels(r, index, nsg.unread));
+function firewallOf(nicLevels, nsg) {
+  const levels = Object.values(nicLevels);
   const opens = levels.filter((level) => level.state === 'read').map((level) => nsg.openIn(level.nsgs));
   if (opens.some((rules) => !rules.length)) return { open: false, ports: [], rules: [] };
   const [nearest = [ALL_PORTS], ...rest] = opens.map((rules) => rules.flatMap((rule) => rule.ports));
   const ports = nearest.filter((port) => rest.every((others) => others.some((other) => overlaps(port, other))));
   const open = ports.length > 0 && levels.some((level) => level.state === 'unread') ? null : ports.length > 0;
-  return { open, ports: [...new Map(ports.map((p) => [JSON.stringify(p), p])).values()], rules: opens.flat() };
+  return { open, ports, rules: opens.flat() };
 }
 
-function networkAccess(r, index, nsg, address) {
-  if (address === false) return closed();
-  const firewall = firewallOf(r, index, nsg);
-  const reachable = allOf([address, firewall.open]);
-  if (reachable === null) return closed('unknown');
-  if (!reachable) return closed();
-  const evidence = firewall.rules.length ? firewall.rules.map((rule) => ({ text: 'NSG の許可', address: rule.address })) : [{ text: 'NSG なし', address: r.address }];
-  return { state: 'public', accesses: [{ target: r.address, via: 'network', ports: firewall.ports, basis: 'resolved', evidence }] };
+const unique = (items) => [...new Map(items.map((item) => [JSON.stringify(item), item])).values()];
+
+/**
+ * NIC ごとの通り道のうち、外から届くもの。外部アドレスの無い NIC の NSG は効かない
+ * @param {Array<{ address: boolean|null, levels: object }>} paths
+ */
+function networkAccess(r, paths, nsg) {
+  const judged = paths.filter((path) => path.address !== false).map(({ address, levels }) => {
+    const firewall = firewallOf(levels, nsg);
+    return { ...firewall, reachable: allOf([address, firewall.open]) };
+  });
+  const reached = judged.filter((path) => path.reachable === true);
+  if (!reached.length) return closed(judged.some((path) => path.reachable === null) ? 'unknown' : 'private');
+  const evidence = reached.flatMap(({ rules }) => (rules.length ? rules.map((rule) => ({ text: 'NSG の許可', address: rule.address })) : [{ text: 'NSG なし', address: r.address }]));
+  return { state: 'public', accesses: [{ target: r.address, via: 'network', ports: unique(reached.flatMap((path) => path.ports)), basis: 'resolved', evidence: unique(evidence) }] };
 }
+
+// 列に書かれているのに指す先の読めない NIC。外部アドレスも NSG も読めない
+const UNREAD_PATH = Object.freeze({ address: null, levels: { nic: { state: 'unread', nsgs: [] }, subnet: { state: 'unread', nsgs: [] } } });
 
 function vmAccess(r, index, nsg) {
   const nics = nicsOf(r, index).map((a) => index.get(a));
   // 別のスタックの NIC は読めない
   if (!nics.length) return closed('unknown');
-  return networkAccess(r, index, nsg, anyOf(nics.map((nic) => nicAddress(nic, index))));
+  const paths = nics.map((nic) => ({ address: nicAddress(nic, index), levels: nicNsgLevels(nic, index, nsg.unread) }));
+  const listed = Array.isArray(r.values.network_interface_ids) ? r.values.network_interface_ids.length : 0;
+  return networkAccess(r, listed > nics.length ? [...paths, UNREAD_PATH] : paths, nsg);
 }
 
 function scaleSetAccess(r, index, nsg) {
-  return networkAccess(r, index, nsg, valueAt(r, 'network_interface') === UNKNOWN ? null : scaleSetAddress(r));
+  if (valueAt(r, 'network_interface') === UNKNOWN) return closed('unknown');
+  const blocks = r.values.network_interface ?? [];
+  return networkAccess(r, blocks.map((_, i) => ({ address: blockAddress(r, i), levels: blockNsgLevels(r, i, index, nsg.unread) })), nsg);
 }
 
 // ---------- PaaS ----------

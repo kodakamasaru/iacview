@@ -4,7 +4,7 @@ import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { referenceFlows, tableFlows } from '../links.mjs';
 import { CONNECTIONS } from './services.mjs';
 import { displayName, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, readsType, roleOf } from './catalog.mjs';
-import { asgsOf, normalizeNsgRules, nsgLevels, subnetsOf, SUBNET, vnetOfSubnet, vnetsOf } from './network.mjs';
+import { asgsOf, normalizeNsgRules, nsgsOf, subnetsOf, SUBNET, vnetOfSubnet, vnetsOf } from './network.mjs';
 import { identityBindings, roleGrants, withAzureFacts } from './identity.mjs';
 import { exposureOf } from './exposure.mjs';
 import { wiringFlows } from './wiring.mjs';
@@ -20,10 +20,7 @@ function placementRelations(index, nodes) {
   const subnetsInVnet = resourcesOfType(index, SUBNET).flatMap((s) => vnetOfSubnet(s, index).map((vnet) => placed('in-network', s, vnet)));
   const inVnet = nodes.flatMap((r) => vnetsOf(r, index).filter((vnet) => vnet !== r.address).map((vnet) => placed('in-network', r, vnet)));
   const inSubnet = nodes.flatMap((r) => subnetsOf(r, index).map((s) => placed('in-subnet', r, s)));
-  const inFirewall = nodes.flatMap((r) => {
-    const { nic, subnet } = nsgLevels(r, index);
-    return [...new Set([...nic.nsgs, ...subnet.nsgs, ...asgsOf(r, index)])].map((nsg) => placed('in-firewall', r, nsg));
-  });
+  const inFirewall = nodes.flatMap((r) => [...new Set([...nsgsOf(r, index), ...asgsOf(r, index)])].map((nsg) => placed('in-firewall', r, nsg)));
   return [...subnetsInVnet, ...inVnet, ...inSubnet, ...inFirewall];
 }
 

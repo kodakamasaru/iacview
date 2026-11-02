@@ -126,14 +126,18 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `grant` | ロールに付けたポリシー、管理ポリシー | `azurerm_role_assignment`。`scope` をリソースに解決する。サブスクリプションと管理グループは `preset:`、リソースグループは中のリソースに広げて `pattern`、読めない範囲は `unknown`。文字列の ID は名前、リソースグループ、種類まで比べ、種類が 1 つに決まらなければ `basis: 'inferred'` | そのまま使える |
 | `grant.detail.scope` | `AdministratorAccess` だけ `all` | `Owner` と `Contributor` は `all`、ほかの組み込みロールは `unknown`。独自ロールは `permissions` の操作から決める | そのまま使える |
 | `in-firewall`、`firewall-allow` | SG | NSG と ASG。NIC とサブネットの両方の関連付けを読む。`Internet`・`*`・`0.0.0.0/0` は同じ CIDR にそろえ、優先度の高い拒否に覆われた許可は出さない | 使える。拒否は事実にせず、抽出器で解決する |
-| `exposure`、`internet-access` | 経路 + SG + アドレス | 公開 IP + NIC とサブネットの NSG。PaaS は `public_network_access`、既定の拒否、データベースのファイアウォール規則。NSG が無ければ全ポートが通る。NSG とファイアウォールの規則の値が未確定、入口の公開 IP が plan の外なら `unknown` | そのまま使える |
+| `exposure`、`internet-access` | 経路 + SG + アドレス | 公開 IP のある NIC ごとに、その NIC とサブネットの NSG で読み、どれかが届けば公開。スケールセットも NIC のブロックごと。PaaS は `public_network_access`、既定の拒否、データベースのファイアウォール規則。NSG が無ければ全ポートが通る。NSG とファイアウォールの規則の値が未確定、入口の公開 IP が plan の外なら `unknown` | そのまま使える |
 | `route-table`、`route` | サブネットごとの表 | 既定の経路は plan に現れない | 使わない。無ければ `Subnet` と表示する |
 | `role: internet-gateway` | IGW | リソースが無い | 使わない。線は `Internet` から直接引く |
 
 **種類の扱い:** `model/fixtures/coverage/azure.txt` の 263 種類は、ノード・部品に加えて、どの版のプロバイダにも無い 12 種類を `EXCLUDED` に理由付きで置く（確かめた版は azurerm 2.99 / 3.117 / 4.70 / 5.12）。リソースグループは部品で、枠にしない。権限の範囲を解決するときだけ読む。
 
+**azapi:** `azapi_resource`（Azure の検証済みモジュールの書き方）は、`extract/azure/azapi.mjs` が同じ実体の azurerm の種類に読み替える。`type` の ARM の種類は `arm-types.mjs` の表、`body` は ARM の入口と同じ `attributesOf`、`parent_id` は親か `scope` の属性になる。式は `body` の全体で 1 つなので、読めない値はどれも `body` の全体の参照を持つ。確認は `model/fixtures/review/fix6-azure/azapi/` の実 plan（azapi 2.13）。表に無い種類（テレメトリの `Microsoft.Resources/deployments` など）は未対応の件数に残る。
+
 **未対応:**
 
+- `azapi_resource` の本体の中に書いた関連付けは、ARM の入口と違って分解しない。NIC の `loadBalancerBackendAddressPools`、サブネットの `natGateway` と `routeTable` の線が出ない。NSG は属性として読む
+- `azapi_update_resource` と `azapi_resource` のデータソースは読まない
 - `azurerm_virtual_network` の中に書いたインラインの `subnet` は枠にならない。NIC からは VNet までしか読めず、VM の `exposure` は `unknown` になる
 - ロードバランサーの NAT 規則と、Azure Firewall の DNAT は `internet-access` にしない
 - Key Vault のアクセスポリシーは `grant` にしない

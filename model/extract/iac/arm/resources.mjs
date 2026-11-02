@@ -158,7 +158,7 @@ export const DERIVED_TYPES = Object.freeze([
 // ---------- 属性 ----------
 
 // 本体の scope を書く属性。ARM ではリソースの外側の scope、Terraform では属性
-const TARGET_ATTRS = Object.freeze({ azurerm_role_assignment: 'scope', azurerm_policy_assignment: 'scope', azurerm_role_definition: 'scope', azurerm_monitor_diagnostic_setting: 'target_resource_id', azurerm_eventgrid_event_subscription: 'scope' });
+export const TARGET_ATTRS = Object.freeze({ azurerm_role_assignment: 'scope', azurerm_policy_assignment: 'scope', azurerm_role_definition: 'scope', azurerm_monitor_diagnostic_setting: 'target_resource_id', azurerm_eventgrid_event_subscription: 'scope' });
 
 function targetOf(instance) {
   const { target, level } = instance;
@@ -168,7 +168,7 @@ function targetOf(instance) {
 }
 
 /** 組み込みロールは名前に、テンプレートのロールは参照に、読めなければ未確定のまま */
-function roleAttrs({ properties }, customRoles) {
+export function roleAttrs({ properties }, customRoles) {
   const id = at(properties, 'roleDefinitionId');
   const common = { principal_id: at(properties, 'principalId'), condition: at(properties, 'condition') };
   const text = id instanceof Ref ? id.names.at(-1) : isOpen(id) ? null : String(id);
@@ -320,7 +320,7 @@ function addressBook(drafts, inlineIds) {
 const ancestorOf = ({ type, names, scope }, up) => (up === 0 ? new Ref(type, names, scope) : new Ref(type.split('/').slice(0, -up).join('/'), names.slice(0, -up), scope));
 
 /** 属性の木を plan の values / expressions / after_unknown に分ける */
-function splitter(addressesOf, addressOf, self) {
+export function splitter(addressesOf, addressOf, self) {
   // 条件の読めないリソースが関わる参照は、書かれた事実ではなく推定にする
   const references = (open) => {
     const targets = addressesOf(open).filter((d) => d !== self);

@@ -201,7 +201,7 @@ const PATHS = Object.freeze({
   ...table(['azurerm_mssql_firewall_rule', 'azurerm_postgresql_flexible_server_firewall_rule', 'azurerm_postgresql_firewall_rule', 'azurerm_cosmosdb_postgresql_firewall_rule', 'azurerm_mysql_flexible_server_firewall_rule', 'azurerm_mysql_firewall_rule', 'azurerm_mariadb_firewall_rule', 'azurerm_redis_firewall_rule', 'azurerm_mongo_cluster_firewall_rule', 'azurerm_synapse_firewall_rule'], FIREWALL_RULE_PATHS),
   ...table(['azurerm_network_interface', 'azurerm_firewall', 'azurerm_virtual_network_gateway'], IP_CONFIG_PATHS),
   azurerm_application_gateway: FRONTEND_PATHS,
-  azurerm_network_security_group: { 'properties.securityRules': 'security_rule' },
+  azurerm_network_security_group: { 'properties.securityRules': (v) => ({ security_rule: isOpen(v) ? v : toAttrs({ securityRules: v }).security_rule }) },
   azurerm_network_security_rule: { 'properties.access': 'access' },
   azurerm_public_ip: { 'sku.name': 'sku' },
   azurerm_lb: { 'sku.name': 'sku', ...FRONTEND_PATHS },
@@ -316,8 +316,12 @@ const titleCase = (value) => (typeof value === 'string' && value ? `${value[0].t
 /** ARM は大文字小文字を区別しない。Terraform の値にそろえる */
 const securityRule = (attrs) => ({ ...attrs, access: titleCase(attrs.access), direction: titleCase(attrs.direction) });
 
+/** 本体の中に書かれた規則。ARM の入口は別の規則に分解するので、ここに来るのは azapi の本体 */
+const inlineRules = (attrs) => (Array.isArray(attrs.security_rule) ? { ...attrs, security_rule: attrs.security_rule.map((rule) => (isOpen(rule) ? rule : securityRule(rule))) } : attrs);
+
 const FINISHES = Object.freeze({
   azurerm_network_security_rule: securityRule,
+  azurerm_network_security_group: inlineRules,
   azurerm_storage_account: (attrs) => renamed(renamed(renamed(storageSku(attrs), 'allow_blob_public_access', 'allow_nested_items_to_be_public'), 'network_acls', 'network_rules'), 'kind', 'account_kind'),
   azurerm_storage_container: containerAccess,
   azurerm_service_plan: servicePlan,
