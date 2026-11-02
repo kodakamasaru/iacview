@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractFacts } from './extract/facts.mjs';
 import { evaluate } from './evaluate/evaluate.mjs';
-import { scanStack } from './extract/source.mjs';
+import { scanStack } from './extract/terraform/source.mjs';
 
 const DIR = fileURLToPath(new URL('./fixtures/style/', import.meta.url));
 

@@ -1,4 +1,4 @@
-// 技術に依存しないことの確認。mode./fixtures/gcp/facts.json は、実際の GCP の terraform plan を正本の語彙に変換したもの。
+// 技術に依存しないことの確認。mode./fixtures/gcp/plan.json は、ダミーのトークンで取った実際の GCP の terraform plan。
 // 評価器と表示器の共通部分は、クラウドが変わっても修正なしで動く
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,8 @@ import { extractFacts } from './extract/facts.mjs';
 import { evaluate } from './evaluate/evaluate.mjs';
 import { deriveModel } from './derive/model.mjs';
 
-const facts = JSON.parse(readFileSync(new URL('./fixtures/gcp/facts.json', import.meta.url), 'utf8'));
+const plan = JSON.parse(readFileSync(new URL('./fixtures/gcp/plan.json', import.meta.url), 'utf8'));
+const facts = extractFacts(plan);
 
 test('GCP の正本でも、同じ考え方の問題を指摘する', () => {
   assert.deepEqual(
@@ -23,11 +24,11 @@ test('GCP の正本でも、同じ考え方の問題を指摘する', () => {
   );
 });
 
-test('GCP の正本でも図ができる。種類の表が無いものは、種類の名前で出す', () => {
+test('GCP の正本でも図ができる', () => {
   const model = deriveModel(facts, evaluate(facts));
   const node = (id) => model.nodes.find((n) => n.id === id);
-  assert.equal(node('google_compute_instance.public').kind, 'google_compute_instance');
-  assert.equal(node('google_compute_instance.public').icon, null);
+  assert.equal(node('google_compute_instance.public').kind, 'Compute Engine');
+  assert.equal(node('google_compute_instance.public').icon, 'gcp-compute-engine');
   assert.equal(model.views.unified.parents['tier:google_compute_network.main:app'], 'google_compute_network.main');
   assert.ok(model.views.network.edges.some((e) => e.source === 'internet' && e.target === 'google_compute_instance.public' && e.label === 'tcp/22'));
 });
@@ -43,29 +44,29 @@ test('「サービス:操作」の形でない権限の名前は、そのまま�
 });
 
 test('読めないプロバイダのリソースは件数を残し、空の図に理由を出す', () => {
-  const resource = { address: 'google_compute_network.main', type: 'google_compute_network', name: 'main', mode: 'managed' };
+  const resource = { address: 'acme_network.main', type: 'acme_network', name: 'main', mode: 'managed' };
   const extracted = extractFacts({
     configuration: { root_module: { resources: [{ ...resource, expressions: {} }] } },
     planned_values: { root_module: { resources: [{ ...resource, values: {} }] } },
   });
-  assert.deepEqual(extracted.meta.unsupported, { google_compute_network: 1 });
+  assert.deepEqual(extracted.meta.unsupported, { acme_network: 1 });
   const { unified } = deriveModel(extracted).views;
-  assert.equal(unified.empty, '未対応のリソース（google_compute_network 1 件）');
+  assert.equal(unified.empty, '未対応のリソース（acme_network 1 件）');
   assert.deepEqual(unified.nodes, []);
 });
 
 test('AWS でも抽出器が読まない種類は、未対応として種類ごとに数える', () => {
   const resources = [
-    { address: 'aws_mq_broker.a', type: 'aws_mq_broker', name: 'a', mode: 'managed' },
-    { address: 'aws_mq_broker.b', type: 'aws_mq_broker', name: 'b', mode: 'managed' },
+    { address: 'aws_made_up.a', type: 'aws_made_up', name: 'a', mode: 'managed' },
+    { address: 'aws_made_up.b', type: 'aws_made_up', name: 'b', mode: 'managed' },
     { address: 'aws_s3_bucket_versioning.v', type: 'aws_s3_bucket_versioning', name: 'v', mode: 'managed' },
-    { address: 'data.aws_mq_broker.d', type: 'aws_mq_broker', name: 'd', mode: 'data' },
+    { address: 'data.aws_made_up.d', type: 'aws_made_up', name: 'd', mode: 'data' },
   ];
   const extracted = extractFacts({
     configuration: { root_module: { resources: resources.map((r) => ({ ...r, expressions: {} })) } },
     planned_values: { root_module: { resources: resources.map((r) => ({ ...r, values: {} })) } },
   });
-  assert.deepEqual(extracted.meta.unsupported, { aws_mq_broker: 2 });
+  assert.deepEqual(extracted.meta.unsupported, { aws_made_up: 2 });
 });
 
 test('AWS のリソースだけなら、未対応は無い', () => {

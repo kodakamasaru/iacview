@@ -1,22 +1,42 @@
-// 表示器: ノードの見せ方（段・アイコン・配管）を決める。クラウド固有の表は aws/ などに分ける。
-import { AWS_DISPLAY, principalIcon, shortType } from './aws/display.mjs';
+// 表示器: ノードの見せ方（段・アイコン・配管）を決める。クラウド固有の表は <クラウド名>/ に分ける。
+import { awsDisplay } from './aws/display.mjs';
+import { azureDisplay } from './azure/display.mjs';
+import { gcpDisplay } from './gcp/display.mjs';
 
-export { AWS_INDEX_FACETS as INDEX_FACETS } from './aws/display.mjs';
+// クラウドごとの表。クラウドを足すときは、ここに 1 行足す
+const CLOUD_DISPLAYS = Object.freeze([awsDisplay, gcpDisplay, azureDisplay]);
 
 // リソースではないノード（枠、インターネット、権限の行き先など）
 const GENERIC_DISPLAY = Object.freeze({
-  account: { icon: 'account' },
-  region: { icon: 'region' },
-  'public-subnet': { icon: 'public-subnet' },
-  'private-subnet': { icon: 'private-subnet' },
-  subnet: { icon: 'private-subnet' },
   internet: { icon: 'internet', stage: 'entry' },
-  'managed-policy': { icon: 'iam-permissions' },
-  wildcard: { icon: 'iam-permissions' },
-  'all-scope': { icon: 'iam-permissions' },
 });
 
-const DISPLAY = Object.freeze({ ...GENERIC_DISPLAY, ...AWS_DISPLAY });
+const DISPLAY = Object.freeze(Object.assign({}, GENERIC_DISPLAY, ...CLOUD_DISPLAYS.map((c) => c.rows)));
+
+const displayOf = (type) => CLOUD_DISPLAYS.find((c) => c.owns(type)) ?? CLOUD_DISPLAYS[0];
+
+/** 種類の一覧の中で最も多いクラウド。枠は中のリソースの種類を渡す。種類が無ければ fallback */
+export function mainDisplay(types, fallback = CLOUD_DISPLAYS[0]) {
+  const counts = Map.groupBy(types, displayOf);
+  return [...counts.entries()].toSorted((a, b) => b[1].length - a[1].length)[0]?.[0] ?? fallback;
+}
+
+/** 種類の属するクラウドの名前 */
+export const cloudOf = (type) => displayOf(type).name;
+
+/** 権限の主体の呼び方とアイコン。名前の形で読めるクラウドの表から引く */
+const principalOf = (name) => CLOUD_DISPLAYS.toReversed().map((c) => c.principal(name)).find(Boolean);
+
+export const principalKind = (name) => principalOf(name).kind;
+
+/** 操作の読み方を持つクラウド。操作の名前の形で選ぶ */
+const actionsOf = (action) => CLOUD_DISPLAYS.find((c) => c.actions?.owns(action))?.actions;
+
+/** 全リソースへの許可でも図に出さない、基本の実行権限か */
+export const isBaselineAction = (action) => actionsOf(action)?.isBaseline(action) ?? false;
+
+/** 操作の線の読み方。読めなければ null */
+export const actionKind = (action) => actionsOf(action)?.kindOf(action) ?? null;
 
 const STAGE_OF_CATEGORY = Object.freeze({ network: 'entry', messaging: 'trigger', compute: 'compute', database: 'storage', storage: 'storage', security: 'support' });
 
@@ -29,13 +49,14 @@ export const INDEX_SECTIONS = Object.freeze([
   { key: 'network', label: 'ネットワーク' },
   { key: 'security', label: 'セキュリティ' },
   { key: 'delivery', label: 'デプロイ' },
+  { key: 'operations', label: '運用' },
   { key: 'other', label: 'その他' },
 ]);
 
 // 同じ種類は同じ機能に入れるので、種類の表 → 役割 → カテゴリの順に決める
-const SECTION_OF_CATEGORY = Object.freeze({ messaging: 'messaging', compute: 'compute', database: 'data', storage: 'data', network: 'network', security: 'security' });
+const SECTION_OF_CATEGORY = Object.freeze({ messaging: 'messaging', compute: 'compute', database: 'data', storage: 'data', network: 'network', security: 'security', operations: 'operations' });
 
-/** 種類の行。無ければ種類の頭（aws_lb.gateway → aws_lb）の行 */
+/** 種類の行。無ければ種類の頭（x.gateway → x）の行 */
 const rowOf = (type) => DISPLAY[type] ?? DISPLAY[type?.split('.')[0]] ?? {};
 
 /** 段。種類の表 → カテゴリ → 支援 の順に決める */
@@ -44,7 +65,7 @@ export function stageOf(type, category) {
 }
 
 /** 図に無いリソースの種類の呼び方 */
-export const typeLabel = (type) => rowOf(type).kind ?? shortType(type);
+export const typeLabel = (type) => rowOf(type).kind ?? displayOf(type).shortType(type);
 
 /** 表に無い種類でも図は出す */
 export function resourceDisplay(resource) {
@@ -53,9 +74,12 @@ export function resourceDisplay(resource) {
   return { type, kind, category };
 }
 
-/** @param {{ type?: string, category?: string, name?: string }} node */
-export function withDisplay(node) {
-  const icon = node.type === 'principal' ? principalIcon(node.name) : DISPLAY[node.type]?.icon ?? null;
+/**
+ * @param {{ type?: string, category?: string, name?: string }} node
+ * @param {{ frameIcons: Record<string, string> }} main このノードの枠などのアイコンを決めるクラウド
+ */
+export function withDisplay(node, main = CLOUD_DISPLAYS[0]) {
+  const icon = node.type === 'principal' ? principalOf(node.name).icon : DISPLAY[node.type]?.icon ?? main.frameIcons[node.type] ?? null;
   const row = rowOf(node.type);
   const section = row.section ?? (node.role === 'entry' ? 'entry' : SECTION_OF_CATEGORY[node.category] ?? 'other');
   return { ...node, stage: stageOf(node.type, node.category), icon, plumbing: row.plumbing === true, section, ...(row.family ? { family: row.family } : {}) };

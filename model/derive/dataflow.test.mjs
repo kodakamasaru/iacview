@@ -35,7 +35,7 @@ test('相手のリソースベースポリシーが別の相手だけを許可�
 test('範囲の分からない AWS 管理ポリシーは、可能性とは言わずポリシー名だけを出す', () => {
   const f = lookup(facts([rel('references', 'fn', 'queue'), rel('grant', 'role', 'preset:SomethingCustomByAws', { scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], known: false })]));
   const [row] = unresolvedReferences(f, nodeIds, buildDataView(f, nodeIds, []).edges).get('fn');
-  assert.equal(row.reason, 'managed');
+  assert.equal(row.reason, 'preset');
   assert.equal(row.detail, 'SomethingCustomByAws');
   assert.ok(!row.text.includes('可能性'));
 });
@@ -56,7 +56,7 @@ test('メッセージの受け取りは、メッセージの進む向き（キ�
 
 test('SG で許可された相手への依存は、双方向にせず使う側 → 相手にする', () => {
   const f = lookup(facts([rel('references', 'fn', 'queue')]));
-  const sg = { kind: 'sg', source: 'fn', target: 'queue', label: 'TCP 5432', basis: 'resolved', via: ['sg:x'], evidence: [] };
+  const sg = { kind: 'firewall', source: 'fn', target: 'queue', label: 'TCP 5432', basis: 'resolved', via: ['sg:x'], evidence: [] };
   const [edge] = buildDataView(f, nodeIds, [sg]).edges;
   assert.deepEqual([edge.source, edge.target, edge.bidirectional], ['fn', 'queue', false]);
 });

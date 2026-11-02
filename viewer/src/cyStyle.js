@@ -32,14 +32,14 @@ export function readTokens() {
     font: raw('--font-ui').replaceAll("'", ''),
     views: { network: color('--view-network'), permission: color('--view-permission'), data: color('--view-data'), flow: color('--view-flow'), deploy: color('--view-deploy'), unified: color('--view-unified') },
     diff: { added: color('--diff-added'), removed: color('--diff-removed'), changed: color('--diff-changed'), unchanged: color('--diff-unchanged') },
-    aws: {
-      account: color('--aws-account'),
-      region: color('--aws-region'),
-      vpc: color('--aws-vpc'),
-      publicLine: color('--aws-public'),
-      publicFill: color('--aws-public-fill'),
-      privateLine: color('--aws-private'),
-      privateFill: color('--aws-private-fill'),
+    frame: {
+      account: color('--frame-account'),
+      region: color('--frame-region'),
+      network: color('--frame-network'),
+      publicLine: color('--frame-public'),
+      publicFill: color('--frame-public-fill'),
+      privateLine: color('--frame-private'),
+      privateFill: color('--frame-private-fill'),
       warning: color('--warning'),
     },
   };
@@ -72,7 +72,7 @@ function nodeStyles(t) {
     },
     { selector: 'node[!icon]', style: { 'background-image': 'none' } },
     {
-      // AWS のグループ表記: 角は丸めない、左上にアイコン（アイコンと名前は overlay で描く）
+      // 枠の表記: 角は丸めない、左上にアイコン（アイコンと名前は overlay で描く）
       selector: 'node.group',
       style: {
         shape: 'rectangle',
@@ -87,11 +87,11 @@ function nodeStyles(t) {
         'min-height': GROUP_MIN_HEIGHT - GROUP_PADDING * 2,
       },
     },
-    { selector: 'node.group.account', style: { 'border-color': t.aws.account } },
-    { selector: 'node.group.region', style: { 'border-style': 'dashed', 'border-color': t.aws.region } },
-    { selector: 'node.group.role-network', style: { 'border-color': t.aws.vpc } },
-    { selector: 'node.group.public-subnet', style: { 'border-width': 0, 'background-color': t.aws.publicFill, 'background-opacity': 1 } },
-    { selector: 'node.group.private-subnet', style: { 'border-width': 0, 'background-color': t.aws.privateFill, 'background-opacity': 1 } },
+    { selector: 'node.group.account', style: { 'border-color': t.frame.account } },
+    { selector: 'node.group.region', style: { 'border-style': 'dashed', 'border-color': t.frame.region } },
+    { selector: 'node.group.role-network', style: { 'border-color': t.frame.network } },
+    { selector: 'node.group.public-subnet', style: { 'border-width': 0, 'background-color': t.frame.publicFill, 'background-opacity': 1 } },
+    { selector: 'node.group.private-subnet', style: { 'border-width': 0, 'background-color': t.frame.privateFill, 'background-opacity': 1 } },
     { selector: 'node.collapsed', style: { 'border-width': 1.5, 'border-style': 'dashed', 'border-color': t.inkSoft } },
   ];
 }
@@ -132,7 +132,7 @@ function edgeStyles(t, viewName) {
     { selector: 'edge.bidirectional', style: { 'source-arrow-shape': 'triangle' } },
     // ほかのノードの上を通る・重なる線は、edgeRouting.js が決めた量だけ曲げる
     { selector: 'edge.curved', style: { 'curve-style': 'unbundled-bezier', 'control-point-distances': 'data(curve)', 'control-point-weights': 0.5 } },
-    // IAM はロールからリソースへの線が交差しやすいので、ラベルを線に沿わせて重なりを減らす
+    // 権限はロールからリソースへの線が交差しやすいので、ラベルを線に沿わせて重なりを減らす
     ...(viewName === 'permission' ? [{ selector: 'edge', style: { 'text-rotation': 'autorotate', 'text-margin-y': -8, 'text-background-opacity': 0 } }] : []),
     // 処理フローの全体では線のラベルを出さない（選んだ範囲だけ）
     ...(viewName === 'flow' || viewName === 'deploy' ? [{ selector: 'edge', style: { 'text-opacity': 0 } }, { selector: 'edge.neighbor, edge.selected', style: { 'text-opacity': 1 } }] : []),

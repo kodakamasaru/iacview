@@ -1,0 +1,71 @@
+# 手書き: 付け先が読めないルールだけを持つテンプレート
+AWSTemplateFormatVersion: '2010-09-09'
+Parameters:
+  Unread: {Type: String}
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties: {CidrBlock: 10.0.0.0/16}
+  Igw:
+    Type: AWS::EC2::InternetGateway
+  Attach:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: {VpcId: !Ref Vpc, InternetGatewayId: !Ref Igw}
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Properties: {VpcId: !Ref Vpc, CidrBlock: 10.0.0.0/24, MapPublicIpOnLaunch: true}
+  Table:
+    Type: AWS::EC2::RouteTable
+    Properties: {VpcId: !Ref Vpc}
+  Assoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref Subnet, RouteTableId: !Ref Table}
+  Default:
+    Type: AWS::EC2::Route
+    Properties: {RouteTableId: !Ref Unread, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref Igw}
+  Sg:
+    Type: AWS::EC2::SecurityGroup
+    Properties: {GroupDescription: x, VpcId: !Ref Vpc}
+  Open:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties: {GroupId: !Ref Unread, IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: 0.0.0.0/0}
+  Vm:
+    Type: AWS::EC2::Instance
+    Properties: {ImageId: ami-1, SubnetId: !Ref Subnet, SecurityGroupIds: [!Ref Sg]}
+  Bucket:
+    Type: AWS::S3::Bucket
+  BucketOpen:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Unread
+      PolicyDocument: {Statement: [{Effect: Allow, Principal: '*', Action: s3:GetObject, Resource: '*'}]}
+  Queue:
+    Type: AWS::SQS::Queue
+  QueueOpen:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref Unread]
+      PolicyDocument: {Statement: [{Effect: Allow, Principal: '*', Action: sqs:SendMessage, Resource: '*'}]}
+  Topic:
+    Type: AWS::SNS::Topic
+  TopicOpen:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref Unread]
+      PolicyDocument: {Statement: [{Effect: Allow, Principal: '*', Action: sns:Publish, Resource: '*'}]}
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: {Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}]}
+  Fn:
+    Type: AWS::Lambda::Function
+    Properties: {Runtime: nodejs20.x, Handler: i.h, Role: !GetAtt Role.Arn, Code: {ZipFile: x}}
+  Url:
+    Type: AWS::Lambda::Url
+    Properties: {TargetFunctionArn: !Ref Unread, AuthType: NONE}
+  Grants:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: p
+      Roles: [!Ref Unread]
+      PolicyDocument: {Statement: [{Effect: Allow, Action: '*', Resource: '*'}]}

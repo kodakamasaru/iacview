@@ -1,7 +1,7 @@
 // 評価のルール。正本の事実を読んで「危ない」ものを指摘する。
 // ルールは { id, severity, check(f) } の形で、check は { target, message, evidence } の配列を返す。
 // 図の形（枠や線）には触れないので、プロジェクトごとのルールに差し替えられる。
-// IaC もクラウドも知らない。種類名や SG・ロールなどの固有の概念は読まず、抽出器が解決した事実だけを読む。
+// IaC もクラウドも知らない。種類名やファイアウォール・ロールなどの固有の概念は読まず、抽出器が解決した事実だけを読む。
 import { actionLabel } from '../common.mjs';
 
 function portText({ protocol, from, to }) {
@@ -74,7 +74,7 @@ export const broadPermission = Object.freeze({ id: 'broad-permission', severity:
 /** パターンで指定した権限（bucket/* など）。ほとんどの構成に付くので、既定では動かさない */
 export const patternPermission = Object.freeze({ id: 'pattern-permission', severity: 'off', check: (f) => permissionFindings(f, 'pattern', 'パターン指定の権限') });
 
-/** 範囲の読めない権限（中身の分からない管理ポリシーなど）。既定では動かさない */
+/** 範囲の読めない権限（中身の分からない定義済みの権限など）。既定では動かさない */
 export const unknownPermission = Object.freeze({ id: 'unknown-permission', severity: 'off', check: (f) => permissionFindings(f, 'unknown', '範囲不明の権限') });
 
 export const DEFAULT_RULES = Object.freeze([internetReachable, entryBypass, broadPermission, patternPermission, unknownPermission]);

@@ -1,0 +1,4 @@
+Resources:
+  N:
+    Type: AWS::CloudFormation::Stack
+    Properties: {TemplateURL: ./ring-b.yaml}

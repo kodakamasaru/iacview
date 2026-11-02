@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { extractFacts, FACTS_SCHEMA } from './extract/facts.mjs';
 import { deriveModel } from './derive/model.mjs';
-import { scanStack } from './extract/source.mjs';
+import { scanStack } from './extract/terraform/source.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const BASES = new Set(['declared', 'resolved', 'inferred']);

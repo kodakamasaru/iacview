@@ -1,0 +1,18 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Resources:
+  Td:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: t
+      ContainerDefinitions:
+        - Name: app
+          Image: nginx
+          Environment:
+            - Name: DB_PASSWORD
+              Value: LEAK-cfn-lit
+            - Value: LEAK-cfn-rev
+              Name: API_SECRET
+            - Name: AUTH_TOKEN
+              Value: !Sub "LEAK-cfn-sub-${AWS::Region}"
+            - Name: MYSQL_PASSWORD
+              Value: !Join ['', ['LEAK-cfn-join', 'x']]

@@ -1,7 +1,7 @@
 // 右側の詳細パネル。「図をクリックしたら詳細が開く」部分で、図には載せきれない情報をここに出す。
 import { h } from './dom.js';
 import { LAYERS, VIEWS, VIEW_NAMES } from './views.js';
-import { assumeNeighbors, connectionRows, connectionView, edgeSummary, edgesBetween, ownersOf, viewsContaining } from './graph.js';
+import { runsAsNeighbors, connectionRows, connectionView, edgeSummary, edgesBetween, ownersOf, viewsContaining } from './graph.js';
 import { iconOf } from './icons.js';
 
 function section(title, ...children) {
@@ -47,6 +47,11 @@ function edgeKindText(e, view) {
   return LAYERS[e.layer]?.label ?? VIEWS[view].kinds?.[e.kind] ?? e.kind;
 }
 
+/** 線の種類の札。ラベルと同じ呼び方は重ねない */
+function edgeKindTags(edges, view, label) {
+  return [...new Set(edges.map((e) => edgeKindText(e, view)))].filter((text) => text !== label).map((text) => h('span', { class: 'conn-kind' }, text));
+}
+
 /** リスト 1 行: 相手の種類と名前、線の中身。押すと相手の詳細を開く */
 function linkRow({ icon, service, name, lines = [], onClick }) {
   return h('li', {}, h('button', { type: 'button', class: 'conn-row', onClick }, [
@@ -76,7 +81,7 @@ function edgeLines(row, view) {
   return row.labels.map(({ label, edges }) =>
     h('span', { class: 'conn-line' }, [
       h('span', { class: 'what' }, label),
-      [...new Set(edges.map((e) => edgeKindText(e, view)))].map((text) => h('span', { class: 'conn-kind' }, text)),
+      edgeKindTags(edges, view, label),
       edges.every((e) => e.inferred) ? h('span', { class: 'conn-kind inferred' }, '推定') : null,
     ]),
   );
@@ -89,8 +94,8 @@ function connectionList(model, state, actions, node) {
   const group = (title, rows) => (rows.length ? [h('h4', { class: 'conn-head' }, `${title}（${rows.length} 件）`), h('ul', { class: 'conn' }, rows)] : []);
   const toRow = (row) => nodeRow(model, row.other, actions, edgeLines(row, view));
   const linked = new Set([...incoming, ...outgoing].map((row) => row.other));
-  const assumed = assumeNeighbors(model, node.id).filter((id) => !linked.has(id));
-  const groups = [...group('入力', incoming.map(toRow)), ...group('出力', outgoing.map(toRow)), ...group('関連', [...assumed.map((id) => nodeRow(model, id, actions)), ...(node.related ?? []).map((a) => resourceRow(model, a, actions))])];
+  const runners = runsAsNeighbors(model, node.id).filter((id) => !linked.has(id));
+  const groups = [...group('入力', incoming.map(toRow)), ...group('出力', outgoing.map(toRow)), ...group('関連', [...runners.map((id) => nodeRow(model, id, actions)), ...(node.related ?? []).map((a) => resourceRow(model, a, actions))])];
   return groups.length ? section('つながり', groups) : null;
 }
 
@@ -182,7 +187,7 @@ function nodeDetail(model, state, actions, id) {
   ]);
 }
 
-/** 図にノードが無いリソース（SG、タスク定義など）の詳細 */
+/** 図にノードが無いリソース（ファイアウォール、タスク定義など）の詳細 */
 function resourceDetail(model, state, actions, address) {
   const r = model.configs[address];
   if (!r) return emptyState();
@@ -260,7 +265,7 @@ function problemList(model, actions) {
   return h('div', {}, section(problemTitle(rows), h('ul', { class: 'conn' }, rows.map((x) => findingRow(x, () => actions.selectNode(x.target), nameOf(model, x.target))))));
 }
 
-/** Terraform で参照しているが、個別の許可が見つからない相手（図には線を引かず、理由付きでここに出す） */
+/** IaC で参照しているが、個別の許可が見つからない相手（図には線を引かず、理由付きでここに出す） */
 function unresolvedList(model, actions, node) {
   const rows = node.unresolvedReferences ?? [];
   if (rows.length === 0) return null;
@@ -296,7 +301,7 @@ function edgeDetail(model, state, actions, ids) {
         line.reversed ? '← ' : null,
         line.other ? h('span', { class: 'edge-other' }, nameOf(model, line.other)) : null,
         line.label,
-        [...new Set(line.edges.map((e) => edgeKindText(e, state.view)))].map((text) => h('span', { class: 'conn-kind' }, text)),
+        edgeKindTags(line.edges, state.view, line.label),
         line.edges.every((e) => e.inferred) ? h('span', { class: 'conn-kind inferred' }, '推定') : null,
       ]),
     ),
@@ -320,7 +325,7 @@ function actionsOf(edges) {
 
 // 推定の規則ごとの説明（推定するのは、plan で値が未確定でソースの文字列から読んだものだけ）
 const INFERENCE_NOTE = Object.freeze({
-  'target-in-source': 'ソースの名前・ARN から推定',
+  'target-in-source': 'ソースの名前・識別子から推定',
   'policy-in-source': 'ソースの文字列から推定',
   'key-name-in-address': 'キー名の一致で推定',
 });

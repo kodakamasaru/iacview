@@ -1,0 +1,24 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  Q: {Type: AWS::SQS::Queue}
+  T: {Type: AWS::SNS::Topic}
+  Fn:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      Handler: a.b
+      CodeUri: s3://b/k
+      Events:
+        S:
+          Type: SQS
+          Properties: {Queue: !GetAtt Q.Arn, BatchSize: 5, Enabled: false}
+        N:
+          Type: SNS
+          Properties: {Topic: !Ref T, SqsSubscription: true}
+        Sch:
+          Type: ScheduleV2
+          Properties: {ScheduleExpression: rate(1 hour)}
+        Sch2:
+          Type: Schedule
+          Properties: {Schedule: rate(1 hour), Enabled: false}

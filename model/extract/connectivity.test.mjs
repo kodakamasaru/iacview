@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { indexPlan } from './plan.mjs';
-import { explicitFlows } from './wiring.mjs';
+import { explicitFlows } from './aws/wiring.mjs';
 import { CATALOG } from './aws/catalog.mjs';
-import { ROLE_ATTRIBUTES, roleBindings } from './iam.mjs';
+import { ROLE_ATTRIBUTES, roleBindings } from './aws/iam.mjs';
 
 const ref = (address) => ({ references: [`${address}.id`, address] });
 const resource = (address, expressions = {}, values = {}) => {
@@ -111,4 +111,15 @@ test('Redshift Serverless のロールは namespace に付くので、workgroup 
   ];
   const index = indexPlan({ configuration: { root_module: { resources: plan.map((r) => r.cfg) } }, planned_values: { root_module: { resources: plan.map((r) => r.val) } } });
   assert.ok(roleBindings(index).some((b) => b.compute === 'aws_redshiftserverless_workgroup.w' && b.role === 'aws_iam_role.r'));
+});
+
+test('既定のエンドポイントを切った API には、インターネットからの線を引かない', () => {
+  const api = { address: 'aws_apigatewayv2_api.a', type: 'aws_apigatewayv2_api', name: 'a', mode: 'managed' };
+  const plan = (disable) => ({
+    configuration: { root_module: { resources: [{ ...api, expressions: {} }] } },
+    planned_values: { root_module: { resources: [{ ...api, values: { protocol_type: 'HTTP', disable_execute_api_endpoint: disable } }] } },
+  });
+  const inbound = (disable) => explicitFlows(indexPlan(plan(disable))).filter((e) => e.source === 'internet').length;
+  assert.equal(inbound(false), 1);
+  assert.equal(inbound(true), 0);
 });

@@ -1,0 +1,22 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  Fn:
+    Type: AWS::Serverless::Function
+    Properties: {Runtime: python3.12, Handler: a.b, CodeUri: s3://b/k}
+  Dest: {Type: AWS::SNS::Topic}
+  Fn2:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      Handler: a.b
+      CodeUri: s3://b/k
+      EventInvokeConfig:
+        DestinationConfig:
+          OnSuccess: {Type: SNS, Destination: !Ref Dest}
+  Sm:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      DefinitionUri: ./sm.asl.json
+      DefinitionSubstitutions: {FnArn: !GetAtt Fn.Arn}
+      Policies: [{LambdaInvokePolicy: {FunctionName: !Ref Fn}}]

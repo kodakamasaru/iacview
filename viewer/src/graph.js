@@ -88,7 +88,7 @@ export function projectView(model, viewName, collapsed = new Set(), { focus = nu
         ...(role === 'group' ? {} : findingCounts(inside, model.findings)),
         role,
       },
-      classes: [`cat-${n.category}`, role, n.role ? `role-${n.role}` : '', status ? `diff-${status}` : '']
+      classes: [`cat-${n.category}`, role, n.category === 'group' ? n.type : '', n.role ? `role-${n.role}` : '', status ? `diff-${status}` : '']
         .filter(Boolean)
         .join(' '),
     };
@@ -157,7 +157,7 @@ export function connectionsOf(model, viewName, id) {
 }
 
 /**
- * つながりを相手ごとに 1 行にまとめる（同じ相手への線は、ネットワーク・依存・IAM のレイヤーごとに別の線になっている）。
+ * つながりを相手ごとに 1 行にまとめる（同じ相手への線は、ネットワーク・依存・権限のレイヤーごとに別の線になっている）。
  * 行の中は、同じラベルの線を 1 つにまとめる
  */
 export function connectionRows(model, viewName, id) {
@@ -203,9 +203,9 @@ export function edgeSummary(edges) {
   };
 }
 
-/** ロールと、それを使うノード（権限の視点の assume の線）。構成図には線もノードも無いので関連に出す */
-export function assumeNeighbors(model, id) {
-  const edges = (model.views.permission?.edges ?? []).filter((e) => e.kind === 'assume');
+/** ロールと、それを使うノード（権限の視点の主体の線）。構成図には線もノードも無いので関連に出す */
+export function runsAsNeighbors(model, id) {
+  const edges = (model.views.permission?.edges ?? []).filter((e) => e.kind === 'runs-as');
   return [...new Set(edges.flatMap((e) => (e.source === id ? [e.target] : e.target === id ? [e.source] : [])))];
 }
 
@@ -215,7 +215,7 @@ export function assumeNeighbors(model, id) {
  */
 export function ownersOf(model, address) {
   const nodes = new Set(model.nodes.map((n) => n.id));
-  const usersOf = (id) => [...model.nodes.filter((n) => n.uses?.includes(id)).map((n) => n.id), ...assumeNeighbors(model, id)];
+  const usersOf = (id) => [...model.nodes.filter((n) => n.uses?.includes(id)).map((n) => n.id), ...runsAsNeighbors(model, id)];
   const refs = (id) => model.configs?.[id]?.refs ?? [];
   const referrers = (id) => Object.keys(model.configs ?? {}).filter((other) => refs(other).includes(id));
   const seen = new Set([address]);

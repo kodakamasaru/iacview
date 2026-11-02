@@ -1,10 +1,11 @@
 // for_each のインスタンスが、別の for_each リソースのどのインスタンスを指すかの解決
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allRefsOf, indexPlan, refsOf, sensitiveStrings } from './plan.mjs';
-import { explicitFlows } from './wiring.mjs';
+import { allRefsOf, indexPlan as readPlan, refsOf, sensitiveStrings, UNKNOWN, valueAt } from './plan.mjs';
+import { explicitFlows } from './aws/wiring.mjs';
+import { awsCloud } from './aws/cloud.mjs';
 import { withKeyNameBasis } from './facts.mjs';
-import { parseDynamicGuards, parseIndexTemplates, parseIndirectIndexes, parseInlineForEach, parseLocalLookups, parseLocalMapLiterals, parseLocalMaps, parseModuleMapLiterals } from './source.mjs';
+import { parseDynamicGuards, parseIndexTemplates, parseIndirectIndexes, parseInlineForEach, parseLocalLookups, parseLocalMapLiterals, parseLocalMaps, parseModuleMapLiterals } from './terraform/source.mjs';
 
 const refs = (...r) => ({ references: r });
 const cfg = (address, type, expressions = {}, extra = {}) => ({ address, type, name: address.split('.').at(-1), mode: 'managed', expressions, ...extra });
@@ -39,6 +40,8 @@ function targetsOf(plan, sourceKey, options) {
   const index = indexPlan(plan, options);
   return refsOf(index.get(MAPPING(sourceKey)).expressions.function_name, index);
 }
+
+const indexPlan = (plan, options = {}) => readPlan(plan, { ...options, identifierAttrs: awsCloud.identifierAttrs });
 
 test('x[each.value] は toset ならキーそのもののインスタンスを指す', () => {
   const plan = planOf({ sourceKeys: ['a', 'b'], targetKeys: ['a', 'b', 'c'], expression: refs('aws_lambda_function.fn', 'each.value') });
@@ -402,7 +405,9 @@ test('更新の plan で planned_values のマスクから外れた機密値も�
     planned_values: { root_module: { resources: [{ ...resource, values: { master_password: 'hunter22' }, sensitive_values: {} }] } },
     resource_changes: [{ ...resource, change: { actions: ['update'], after: { master_password: 'hunter22' }, after_sensitive: { master_password: true } } }],
   };
-  assert.equal(indexPlan(plan).get(resource.address).values.master_password, '(sensitive)');
+  const indexed = indexPlan(plan).get(resource.address);
+  assert.equal(indexed.shown.values.master_password, '(sensitive)');
+  assert.equal(valueAt(indexed, 'master_password'), UNKNOWN);
   assert.deepEqual(sensitiveStrings(plan), ['hunter22']);
 });
 

@@ -1,0 +1,3 @@
+Resources:
+  A: {Type: AWS::S3::Bucket, Properties: {BucketName: !Ref B}}
+  B: {Type: AWS::S3::Bucket, Properties: {BucketName: !Ref A}}

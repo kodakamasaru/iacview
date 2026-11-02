@@ -1,0 +1,47 @@
+name: gcp-mini
+runtime: yaml
+config:
+  gcp:project: dummy-project
+  gcp:region: asia-northeast1
+resources:
+  net:
+    type: gcp:compute:Network
+    properties:
+      autoCreateSubnetworks: false
+  sub:
+    type: gcp:compute:Subnetwork
+    properties:
+      network: ${net.id}
+      ipCidrRange: 10.0.0.0/24
+  vm:
+    type: gcp:compute:Instance
+    properties:
+      machineType: e2-micro
+      zone: asia-northeast1-a
+      labels: { camelKey: v }
+      bootDisk:
+        initializeParams:
+          image: debian-cloud/debian-12
+      networkInterfaces:
+        - subnetwork: ${sub.id}
+          accessConfigs:
+            - {}
+  fw:
+    type: gcp:compute:Firewall
+    properties:
+      network: ${net.id}
+      sourceRanges: [0.0.0.0/0]
+      allows:
+        - protocol: tcp
+          ports: ["22"]
+  bucket:
+    type: gcp:storage:Bucket
+    properties:
+      location: ASIA
+      uniformBucketLevelAccess: true
+  public:
+    type: gcp:storage:BucketIAMMember
+    properties:
+      bucket: ${bucket.name}
+      role: roles/storage.objectViewer
+      member: allUsers

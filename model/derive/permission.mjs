@@ -1,6 +1,6 @@
-// 導出（権限視点）: 「誰が（どのロールで）何に対して何をできるか」を、正本の IAM の関係から描く
+// 導出（権限視点）: 「誰が（どのロールで）何に対して何をできるか」を、正本の権限の関係から描く
 import { edge, mergeEdges, actionLabel } from '../common.mjs';
-import { broadGrants, scopeNodeId } from './aws/grants.mjs';
+import { broadGrants, scopeNodeId } from './grants.mjs';
 
 const fromRelation = (r) => ({ source: r.from, target: r.to, basis: r.basis, rule: r.rule, via: [r.id], evidence: r.evidence });
 
@@ -9,18 +9,18 @@ const fromRelation = (r) => ({ source: r.from, target: r.to, basis: r.basis, rul
  * @param {Set<string>} nodeIds 図に出すリソースのアドレス
  */
 export function buildPermissionView(f, nodeIds) {
-  const bindings = f.relations('runs-as').map((r) => edge({ ...fromRelation(r), kind: 'assume', labels: [r.detail.as] }));
-  // 許可とマネージドポリシーは、ロールに付いている順に並べる（正本でも同じ順に並んでいる）
+  const bindings = f.relations('runs-as').map((r) => edge({ ...fromRelation(r), kind: 'runs-as', labels: [r.detail.as] }));
+  // 許可と定義済みの権限は、ロールに付いている順に並べる（正本でも同じ順に並んでいる）
   const permissions = f
     .relations('grant')
     .filter((r) => nodeIds.has(r.to) || r.to.startsWith('preset:'))
     .map((r) => {
-      const managed = r.to.startsWith('preset:');
+      const preset = r.to.startsWith('preset:');
       const { actions } = r.detail;
       return edge({
         ...fromRelation(r),
-        kind: managed ? 'managed' : 'allow',
-        labels: [managed ? '管理ポリシー' : actions.length ? actionLabel(actions) : '（actions 不明）'],
+        kind: preset ? 'preset' : 'allow',
+        labels: [preset ? '定義済みの権限' : actions.length ? actionLabel(actions) : '（actions 不明）'],
         actions,
       });
     });

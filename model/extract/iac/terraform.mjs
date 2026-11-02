@@ -1,0 +1,16 @@
+// 入口（Terraform）: terraform show -json の出力。OpenTofu と Terragrunt の各ユニットの plan も同じ形。
+import { scanStack } from '../terraform/source.mjs';
+
+const OPENTOFU_REGISTRY = 'registry.opentofu.org/';
+
+/**
+ * OpenTofu の plan は terraform_version に OpenTofu の版が入り、形も同じなので、区別できるのはプロバイダの取得元だけ。
+ * プロバイダが無い plan や、取得元に registry.terraform.io を明示した plan は Terraform と区別できない
+ */
+const isOpenTofu = (doc) => Object.values(doc.configuration?.provider_config ?? {}).some((p) => p.full_name?.startsWith(OPENTOFU_REGISTRY));
+
+export const terraform = Object.freeze({
+  id: 'terraform',
+  detect: ({ doc }) => Boolean(doc?.format_version && (doc.configuration || doc.planned_values)),
+  read: ({ doc, dir }) => ({ plan: { ...doc, generated_from: isOpenTofu(doc) ? 'tofu show -json' : 'terraform show -json' }, ...(dir ? scanStack(dir) : { sources: {} }) }),
+});

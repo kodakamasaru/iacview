@@ -1,0 +1,347 @@
+{
+  "//": {
+    "metadata": {
+      "backend": "local",
+      "stackName": "base",
+      "version": "0.21.0"
+    },
+    "outputs": {
+    }
+  },
+  "provider": {
+    "aws": [
+      {
+        "access_key": "test",
+        "region": "ap-northeast-1",
+        "secret_key": "test",
+        "skip_credentials_validation": true,
+        "skip_metadata_api_check": "true",
+        "skip_region_validation": true,
+        "skip_requesting_account_id": true
+      }
+    ]
+  },
+  "resource": {
+    "aws_db_instance": {
+      "d": {
+        "//": {
+          "metadata": {
+            "path": "base/d",
+            "uniqueId": "d"
+          }
+        },
+        "allocated_storage": 20,
+        "db_subnet_group_name": "${aws_db_subnet_group.g.name}",
+        "engine": "postgres",
+        "identifier": "main",
+        "instance_class": "db.t3.micro",
+        "password": "dummy-password",
+        "publicly_accessible": true,
+        "skip_final_snapshot": true,
+        "username": "app",
+        "vpc_security_group_ids": [
+          "${aws_security_group.sg_db.id}"
+        ]
+      }
+    },
+    "aws_db_subnet_group": {
+      "g": {
+        "//": {
+          "metadata": {
+            "path": "base/g",
+            "uniqueId": "g"
+          }
+        },
+        "name": "style-group",
+        "subnet_ids": [
+          "${aws_subnet.a.id}",
+          "${aws_subnet.c.id}"
+        ]
+      }
+    },
+    "aws_iam_instance_profile": {
+      "prof": {
+        "//": {
+          "metadata": {
+            "path": "base/prof",
+            "uniqueId": "prof"
+          }
+        },
+        "name": "web-profile",
+        "role": "${aws_iam_role.role_web.name}"
+      }
+    },
+    "aws_iam_role": {
+      "role_fn": {
+        "//": {
+          "metadata": {
+            "path": "base/role_fn",
+            "uniqueId": "role_fn"
+          }
+        },
+        "assume_role_policy": "${jsonencode({\"Version\" = \"2012-10-17\", \"Statement\" = [{\"Effect\" = \"Allow\", \"Principal\" = {\"Service\" = \"lambda.amazonaws.com\"}, \"Action\" = \"sts:AssumeRole\"}]})}",
+        "name": "fn-role"
+      },
+      "role_web": {
+        "//": {
+          "metadata": {
+            "path": "base/role_web",
+            "uniqueId": "role_web"
+          }
+        },
+        "assume_role_policy": "${jsonencode({\"Version\" = \"2012-10-17\", \"Statement\" = [{\"Effect\" = \"Allow\", \"Principal\" = {\"Service\" = \"ec2.amazonaws.com\"}, \"Action\" = \"sts:AssumeRole\"}]})}",
+        "name": "web-role"
+      }
+    },
+    "aws_iam_role_policy": {
+      "star": {
+        "//": {
+          "metadata": {
+            "path": "base/star",
+            "uniqueId": "star"
+          }
+        },
+        "policy": "${jsonencode({\"Version\" = \"2012-10-17\", \"Statement\" = [{\"Effect\" = \"Allow\", \"Action\" = \"*\", \"Resource\" = \"*\"}]})}",
+        "role": "${aws_iam_role.role_fn.id}"
+      },
+      "wide": {
+        "//": {
+          "metadata": {
+            "path": "base/wide",
+            "uniqueId": "wide"
+          }
+        },
+        "policy": "${jsonencode({\"Version\" = \"2012-10-17\", \"Statement\" = [{\"Effect\" = \"Allow\", \"Action\" = \"s3:*\", \"Resource\" = [aws_s3_bucket.b.arn, \"${aws_s3_bucket.b.arn}/*\"]}]})}",
+        "role": "${aws_iam_role.role_web.id}"
+      }
+    },
+    "aws_instance": {
+      "web": {
+        "//": {
+          "metadata": {
+            "path": "base/web",
+            "uniqueId": "web"
+          }
+        },
+        "ami": "ami-12345678",
+        "associate_public_ip_address": true,
+        "iam_instance_profile": "${aws_iam_instance_profile.prof.name}",
+        "instance_type": "t3.micro",
+        "subnet_id": "${aws_subnet.a.id}",
+        "tags": {
+          "Name": "web"
+        },
+        "vpc_security_group_ids": [
+          "${aws_security_group.sg_web.id}"
+        ]
+      }
+    },
+    "aws_internet_gateway": {
+      "i": {
+        "//": {
+          "metadata": {
+            "path": "base/i",
+            "uniqueId": "i"
+          }
+        },
+        "vpc_id": "${aws_vpc.v.id}"
+      }
+    },
+    "aws_lambda_function": {
+      "fn": {
+        "//": {
+          "metadata": {
+            "path": "base/fn",
+            "uniqueId": "fn"
+          }
+        },
+        "function_name": "worker",
+        "handler": "i.h",
+        "role": "${aws_iam_role.role_fn.arn}",
+        "runtime": "python3.12",
+        "s3_bucket": "x",
+        "s3_key": "y"
+      }
+    },
+    "aws_route_table": {
+      "pub": {
+        "//": {
+          "metadata": {
+            "path": "base/pub",
+            "uniqueId": "pub"
+          }
+        },
+        "route": [
+          {
+            "carrier_gateway_id": null,
+            "cidr_block": "0.0.0.0/0",
+            "core_network_arn": null,
+            "destination_prefix_list_id": null,
+            "egress_only_gateway_id": null,
+            "gateway_id": "${aws_internet_gateway.i.id}",
+            "ipv6_cidr_block": null,
+            "local_gateway_id": null,
+            "nat_gateway_id": null,
+            "network_interface_id": null,
+            "transit_gateway_id": null,
+            "vpc_endpoint_id": null,
+            "vpc_peering_connection_id": null
+          }
+        ],
+        "vpc_id": "${aws_vpc.v.id}"
+      }
+    },
+    "aws_route_table_association": {
+      "assoc_a": {
+        "//": {
+          "metadata": {
+            "path": "base/assoc_a",
+            "uniqueId": "assoc_a"
+          }
+        },
+        "route_table_id": "${aws_route_table.pub.id}",
+        "subnet_id": "${aws_subnet.a.id}"
+      },
+      "assoc_c": {
+        "//": {
+          "metadata": {
+            "path": "base/assoc_c",
+            "uniqueId": "assoc_c"
+          }
+        },
+        "route_table_id": "${aws_route_table.pub.id}",
+        "subnet_id": "${aws_subnet.c.id}"
+      }
+    },
+    "aws_s3_bucket": {
+      "b": {
+        "//": {
+          "metadata": {
+            "path": "base/b",
+            "uniqueId": "b"
+          }
+        },
+        "bucket": "style-data"
+      }
+    },
+    "aws_s3_bucket_policy": {
+      "bp": {
+        "//": {
+          "metadata": {
+            "path": "base/bp",
+            "uniqueId": "bp"
+          }
+        },
+        "bucket": "${aws_s3_bucket.b.id}",
+        "policy": "${jsonencode({\"Version\" = \"2012-10-17\", \"Statement\" = [{\"Effect\" = \"Allow\", \"Principal\" = \"*\", \"Action\" = \"s3:GetObject\", \"Resource\" = \"${aws_s3_bucket.b.arn}/*\"}]})}"
+      }
+    },
+    "aws_security_group": {
+      "sg_db": {
+        "//": {
+          "metadata": {
+            "path": "base/sg_db",
+            "uniqueId": "sg_db"
+          }
+        },
+        "ingress": [
+          {
+            "cidr_blocks": [
+              "0.0.0.0/0"
+            ],
+            "description": null,
+            "from_port": 5432,
+            "ipv6_cidr_blocks": null,
+            "prefix_list_ids": null,
+            "protocol": "tcp",
+            "security_groups": null,
+            "self": null,
+            "to_port": 5432
+          }
+        ],
+        "name": "style-db",
+        "vpc_id": "${aws_vpc.v.id}"
+      },
+      "sg_web": {
+        "//": {
+          "metadata": {
+            "path": "base/sg_web",
+            "uniqueId": "sg_web"
+          }
+        },
+        "ingress": [
+          {
+            "cidr_blocks": [
+              "0.0.0.0/0"
+            ],
+            "description": null,
+            "from_port": 22,
+            "ipv6_cidr_blocks": null,
+            "prefix_list_ids": null,
+            "protocol": "tcp",
+            "security_groups": null,
+            "self": null,
+            "to_port": 22
+          }
+        ],
+        "name": "style-web",
+        "vpc_id": "${aws_vpc.v.id}"
+      }
+    },
+    "aws_subnet": {
+      "a": {
+        "//": {
+          "metadata": {
+            "path": "base/a",
+            "uniqueId": "a"
+          }
+        },
+        "cidr_block": "10.0.1.0/24",
+        "tags": {
+          "Name": "style-a"
+        },
+        "vpc_id": "${aws_vpc.v.id}"
+      },
+      "c": {
+        "//": {
+          "metadata": {
+            "path": "base/c",
+            "uniqueId": "c"
+          }
+        },
+        "cidr_block": "10.0.2.0/24",
+        "tags": {
+          "Name": "style-c"
+        },
+        "vpc_id": "${aws_vpc.v.id}"
+      }
+    },
+    "aws_vpc": {
+      "v": {
+        "//": {
+          "metadata": {
+            "path": "base/v",
+            "uniqueId": "v"
+          }
+        },
+        "cidr_block": "10.0.0.0/16",
+        "tags": {
+          "Name": "style-vpc"
+        }
+      }
+    }
+  },
+  "terraform": {
+    "backend": {
+      "local": {
+        "path": "/private/tmp/mc/tf-family/cdktf/terraform.base.tfstate"
+      }
+    },
+    "required_providers": {
+      "aws": {
+        "source": "aws",
+        "version": "5.99.1"
+      }
+    }
+  }
+}

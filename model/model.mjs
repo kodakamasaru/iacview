@@ -10,7 +10,7 @@ import { evaluate } from './evaluate/evaluate.mjs';
 import { deriveModel } from './derive/model.mjs';
 
 /**
- * @param {object} plan terraform show -json の出力
+ * @param {object} plan 中間形（extract/iac/intermediate.mjs の形）
  * @param {Record<string, object>} [sources] scanStack() のコード片（キーはブロックのアドレス）
  * @param {{ locals?: object, dynamics?: object }} [options] scanStack() の locals と dynamic ブロック（参照を辿るのに使う）
  */

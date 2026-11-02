@@ -12,7 +12,7 @@ const TOKENS = Object.freeze({
   font: 'sans-serif',
   views: { network: color, permission: color, data: color, unified: color },
   diff: { added: 'rgb(0, 128, 0)', removed: 'rgb(200, 0, 0)', changed: 'rgb(200, 140, 0)', unchanged: 'rgb(180, 180, 180)' },
-  aws: { region: color, vpc: color, publicLine: color, publicFill: color, privateLine: color, privateFill: color, warning: color },
+  frame: { region: color, network: color, publicLine: color, publicFill: color, privateLine: color, privateFill: color, warning: color },
 });
 
 const edgeRules = (view, options) => cyStyle(TOKENS, view, options).filter((r) => r.selector.split(',').some((s) => s.trim().startsWith('edge')));
@@ -38,7 +38,7 @@ test('矢じりの形と太さは線の種類で変えない', () => {
   const rules = edgeRules('permission');
   assert.deepEqual([...new Set(rules.map((r) => r.style['target-arrow-shape']).filter(Boolean))], ['triangle']);
   assert.deepEqual([...new Set(rules.map((r) => r.style['source-arrow-shape']).filter(Boolean))], ['triangle']);
-  assert.ok(!rules.some((r) => /allow-broad|assume|resource-policy|route/.test(r.selector)));
+  assert.ok(!rules.some((r) => /allow-broad|runs-as|resource-policy|route/.test(r.selector)));
 });
 
 test('差分モードでは色を差分の状態に使い、後ろに置いてレイヤーの色より優先する。選んでいないものは薄くしたまま', () => {

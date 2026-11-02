@@ -1,0 +1,554 @@
+{
+ "Resources": {
+  "V293ADB39": {
+   "Type": "AWS::EC2::VPC",
+   "Properties": {
+    "CidrBlock": "10.0.0.0/16",
+    "EnableDnsHostnames": true,
+    "EnableDnsSupport": true,
+    "InstanceTenancy": "default",
+    "Tags": [
+     {
+      "Key": "Name",
+      "Value": "Network/V"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Network/V/Resource"
+   }
+  },
+  "VpubSubnet1Subnet7E2C3AB4": {
+   "Type": "AWS::EC2::Subnet",
+   "Properties": {
+    "AvailabilityZone": {
+     "Fn::Select": [
+      0,
+      {
+       "Fn::GetAZs": ""
+      }
+     ]
+    },
+    "CidrBlock": "10.0.0.0/24",
+    "MapPublicIpOnLaunch": true,
+    "Tags": [
+     {
+      "Key": "aws-cdk:subnet-name",
+      "Value": "pub"
+     },
+     {
+      "Key": "aws-cdk:subnet-type",
+      "Value": "Public"
+     },
+     {
+      "Key": "Name",
+      "Value": "Network/V/pubSubnet1"
+     }
+    ],
+    "VpcId": {
+     "Ref": "V293ADB39"
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "Network/V/pubSubnet1/Subnet"
+   }
+  },
+  "VpubSubnet1RouteTableABA9B81D": {
+   "Type": "AWS::EC2::RouteTable",
+   "Properties": {
+    "Tags": [
+     {
+      "Key": "Name",
+      "Value": "Network/V/pubSubnet1"
+     }
+    ],
+    "VpcId": {
+     "Ref": "V293ADB39"
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "Network/V/pubSubnet1/RouteTable"
+   }
+  },
+  "VpubSubnet1RouteTableAssociation959B3520": {
+   "Type": "AWS::EC2::SubnetRouteTableAssociation",
+   "Properties": {
+    "RouteTableId": {
+     "Ref": "VpubSubnet1RouteTableABA9B81D"
+    },
+    "SubnetId": {
+     "Ref": "VpubSubnet1Subnet7E2C3AB4"
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "Network/V/pubSubnet1/RouteTableAssociation"
+   }
+  },
+  "VpubSubnet1DefaultRouteC993F43F": {
+   "Type": "AWS::EC2::Route",
+   "Properties": {
+    "DestinationCidrBlock": "0.0.0.0/0",
+    "GatewayId": {
+     "Ref": "VIGW2048CBAF"
+    },
+    "RouteTableId": {
+     "Ref": "VpubSubnet1RouteTableABA9B81D"
+    }
+   },
+   "DependsOn": [
+    "VVPCGW83774EB7"
+   ],
+   "Metadata": {
+    "aws:cdk:path": "Network/V/pubSubnet1/DefaultRoute"
+   }
+  },
+  "VpubSubnet2SubnetA1746ABD": {
+   "Type": "AWS::EC2::Subnet",
+   "Properties": {
+    "AvailabilityZone": {
+     "Fn::Select": [
+      1,
+      {
+       "Fn::GetAZs": ""
+      }
+     ]
+    },
+    "CidrBlock": "10.0.1.0/24",
+    "MapPublicIpOnLaunch": true,
+    "Tags": [
+     {
+      "Key": "aws-cdk:subnet-name",
+      "Value": "pub"
+     },
+     {
+      "Key": "aws-cdk:subnet-type",
+      "Value": "Public"
+     },
+     {
+      "Key": "Name",
+      "Value": "Network/V/pubSubnet2"
+     }
+    ],
+    "VpcId": {
+     "Ref": "V293ADB39"
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "Network/V/pubSubnet2/Subnet"
+   }
+  },
+  "VpubSubnet2RouteTable64231EC3": {
+   "Type": "AWS::EC2::RouteTable",
+   "Properties": {
+    "Tags": [
+     {
+      "Key": "Name",
+      "Value": "Network/V/pubSubnet2"
+     }
+    ],
+    "VpcId": {
+     "Ref": "V293ADB39"
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "Network/V/pubSubnet2/RouteTable"
+   }
+  },
+  "VpubSubnet2RouteTableAssociationEFCA74E1": {
+   "Type": "AWS::EC2::SubnetRouteTableAssociation",
+   "Properties": {
+    "RouteTableId": {
+     "Ref": "VpubSubnet2RouteTable64231EC3"
+    },
+    "SubnetId": {
+     "Ref": "VpubSubnet2SubnetA1746ABD"
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "Network/V/pubSubnet2/RouteTableAssociation"
+   }
+  },
+  "VpubSubnet2DefaultRoute02ED4DE5": {
+   "Type": "AWS::EC2::Route",
+   "Properties": {
+    "DestinationCidrBlock": "0.0.0.0/0",
+    "GatewayId": {
+     "Ref": "VIGW2048CBAF"
+    },
+    "RouteTableId": {
+     "Ref": "VpubSubnet2RouteTable64231EC3"
+    }
+   },
+   "DependsOn": [
+    "VVPCGW83774EB7"
+   ],
+   "Metadata": {
+    "aws:cdk:path": "Network/V/pubSubnet2/DefaultRoute"
+   }
+  },
+  "VIGW2048CBAF": {
+   "Type": "AWS::EC2::InternetGateway",
+   "Properties": {
+    "Tags": [
+     {
+      "Key": "Name",
+      "Value": "Network/V"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "Network/V/IGW"
+   }
+  },
+  "VVPCGW83774EB7": {
+   "Type": "AWS::EC2::VPCGatewayAttachment",
+   "Properties": {
+    "InternetGatewayId": {
+     "Ref": "VIGW2048CBAF"
+    },
+    "VpcId": {
+     "Ref": "V293ADB39"
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "Network/V/VPCGW"
+   }
+  },
+  "CDKMetadata": {
+   "Type": "AWS::CDK::Metadata",
+   "Properties": {
+    "Analytics": "v2:deflate64:H4sIAAAAAAAA/0WNQQuCQBCFf4v3dbKFiI7iIbqJhtdYx4nWdDbc2STE/x6S5Ol97+PB06CPB0giM/oYm2fc2RqmUgw+lRn9jVDDVL1QZXeu8kzloe4slqFmksVtVLggdDV1R5vfXOq9Q2vEOv6PF7iw0MAkZyM0ms96s7ZUxOCjJ5ZZFeRdGJBmxa4haP3urTXsT5BErbc2HgKL7QmKX34BGvxBldcAAAA="
+   },
+   "Metadata": {
+    "aws:cdk:path": "Network/CDKMetadata/Default"
+   },
+   "Condition": "CDKMetadataAvailable"
+  }
+ },
+ "Conditions": {
+  "CDKMetadataAvailable": {
+   "Fn::Or": [
+    {
+     "Fn::Or": [
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "af-south-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "ap-east-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "ap-northeast-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "ap-northeast-2"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "ap-northeast-3"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "ap-south-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "ap-south-2"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "ap-southeast-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "ap-southeast-2"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "ap-southeast-3"
+       ]
+      }
+     ]
+    },
+    {
+     "Fn::Or": [
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "ap-southeast-4"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "ca-central-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "ca-west-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "cn-north-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "cn-northwest-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "eu-central-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "eu-central-2"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "eu-north-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "eu-south-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "eu-south-2"
+       ]
+      }
+     ]
+    },
+    {
+     "Fn::Or": [
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "eu-west-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "eu-west-2"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "eu-west-3"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "il-central-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "me-central-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "me-south-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "sa-east-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "us-east-1"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "us-east-2"
+       ]
+      },
+      {
+       "Fn::Equals": [
+        {
+         "Ref": "AWS::Region"
+        },
+        "us-west-1"
+       ]
+      }
+     ]
+    },
+    {
+     "Fn::Equals": [
+      {
+       "Ref": "AWS::Region"
+      },
+      "us-west-2"
+     ]
+    }
+   ]
+  }
+ },
+ "Outputs": {
+  "ExportsOutputRefV293ADB39932F0B51": {
+   "Value": {
+    "Ref": "V293ADB39"
+   },
+   "Export": {
+    "Name": "Network:ExportsOutputRefV293ADB39932F0B51"
+   }
+  },
+  "ExportsOutputRefVpubSubnet1Subnet7E2C3AB481E35E42": {
+   "Value": {
+    "Ref": "VpubSubnet1Subnet7E2C3AB4"
+   },
+   "Export": {
+    "Name": "Network:ExportsOutputRefVpubSubnet1Subnet7E2C3AB481E35E42"
+   }
+  },
+  "ExportsOutputRefVpubSubnet2SubnetA1746ABD78A37D97": {
+   "Value": {
+    "Ref": "VpubSubnet2SubnetA1746ABD"
+   },
+   "Export": {
+    "Name": "Network:ExportsOutputRefVpubSubnet2SubnetA1746ABD78A37D97"
+   }
+  }
+ },
+ "Parameters": {
+  "BootstrapVersion": {
+   "Type": "AWS::SSM::Parameter::Value<String>",
+   "Default": "/cdk-bootstrap/hnb659fds/version",
+   "Description": "Version of the CDK Bootstrap resources in this environment, automatically retrieved from SSM Parameter Store. [cdk:skip]"
+  }
+ },
+ "Rules": {
+  "CheckBootstrapVersion": {
+   "Assertions": [
+    {
+     "Assert": {
+      "Fn::Not": [
+       {
+        "Fn::Contains": [
+         [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5"
+         ],
+         {
+          "Ref": "BootstrapVersion"
+         }
+        ]
+       }
+      ]
+     },
+     "AssertDescription": "CDK bootstrap stack version 6 required. Please run 'cdk bootstrap' with a recent version of the CDK CLI."
+    }
+   ]
+  }
+ }
+}

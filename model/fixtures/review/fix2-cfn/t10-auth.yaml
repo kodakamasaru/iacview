@@ -1,0 +1,28 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Parameters:
+  PoolArn: {Type: String, Default: "arn:aws:cognito-idp:us-east-1:123456789012:userpool/x"}
+Globals:
+  Api:
+    Auth:
+      DefaultAuthorizer: Pool
+      Authorizers:
+        Pool: {UserPoolArn: !Ref PoolArn}
+      ResourcePolicy:
+        CustomStatements:
+          - Effect: Allow
+            Principal: "*"
+            Action: execute-api:Invoke
+            Resource: execute-api:/*/*/*
+        IpRangeWhitelist: ["10.0.0.0/8"]
+Resources:
+  Fn:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      Handler: a.b
+      CodeUri: s3://b/k
+      Events:
+        A:
+          Type: Api
+          Properties: {Path: /a, Method: get}

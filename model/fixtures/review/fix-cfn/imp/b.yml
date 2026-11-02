@@ -1,0 +1,2 @@
+Resources:
+  I: {Type: AWS::EC2::Instance, Properties: {ImageId: ami-1, SubnetId: !ImportValue totally-unrelated-export-from-other-account}}

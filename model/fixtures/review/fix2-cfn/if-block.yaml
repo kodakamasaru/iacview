@@ -1,0 +1,56 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Parameters:
+  Env: {Type: String}
+Conditions:
+  Open: !Equals [!Ref Env, prod]
+Resources:
+  V: {Type: AWS::EC2::VPC, Properties: {CidrBlock: 10.0.0.0/16}}
+  S: {Type: AWS::EC2::Subnet, Properties: {VpcId: !Ref V, CidrBlock: 10.0.0.0/24, MapPublicIpOnLaunch: true}}
+  I: {Type: AWS::EC2::InternetGateway}
+  A: {Type: AWS::EC2::VPCGatewayAttachment, Properties: {VpcId: !Ref V, InternetGatewayId: !Ref I}}
+  RT: {Type: AWS::EC2::RouteTable, Properties: {VpcId: !Ref V}}
+  Rt: {Type: AWS::EC2::Route, Properties: {RouteTableId: !Ref RT, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref I}}
+  As: {Type: AWS::EC2::SubnetRouteTableAssociation, Properties: {SubnetId: !Ref S, RouteTableId: !Ref RT}}
+  SG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: x
+      VpcId: !Ref V
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: !If [Open, 0.0.0.0/0, 10.0.0.0/8]}
+  SG2:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: x
+      VpcId: !Ref V
+  Ing:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties: {GroupId: !Ref SG2, IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: !If [Open, 0.0.0.0/0, 10.0.0.0/8]}
+  E1: {Type: AWS::EC2::Instance, Properties: {ImageId: ami-1, SubnetId: !Ref S, SecurityGroupIds: [!Ref SG]}}
+  E2: {Type: AWS::EC2::Instance, Properties: {ImageId: ami-1, SubnetId: !Ref S, SecurityGroupIds: [!Ref SG2]}}
+  E3:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: ami-1
+      NetworkInterfaces:
+        - !If
+          - Open
+          - {DeviceIndex: "0", SubnetId: !Ref S, GroupSet: [!Ref SG2], AssociatePublicIpAddress: true}
+          - !Ref AWS::NoValue
+  L1:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties: {Subnets: [!Ref S], SecurityGroups: [!Ref SG2], Scheme: !If [Open, internet-facing, internal]}
+  Ecs:
+    Type: AWS::ECS::Service
+    Properties:
+      TaskDefinition: x
+      NetworkConfiguration: !If
+        - Open
+        - {AwsvpcConfiguration: {Subnets: [!Ref S], SecurityGroups: [!Ref SG2], AssignPublicIp: ENABLED}}
+        - !Ref AWS::NoValue
+  Rds:
+    Type: AWS::RDS::DBInstance
+    Properties: {DBInstanceClass: db.t3.micro, Engine: mysql, PubliclyAccessible: !If [Open, true, false], VPCSecurityGroups: [!Ref SG2], DBSubnetGroupName: !Ref Sg}
+  Sg:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties: {DBSubnetGroupDescription: d, SubnetIds: [!Ref S]}

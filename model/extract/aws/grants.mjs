@@ -57,7 +57,8 @@ function scopeOfActions(actions) {
   return actions.some((a) => a.includes('*')) ? 'pattern' : 'listed';
 }
 
-function scopeOfTargets(target, patterned) {
+function scopeOfTargets(target, patterned, targetsUnread) {
+  if (targetsUnread) return 'unknown';
   if (target === 'any:*') return 'all';
   return patterned ? 'pattern' : 'listed';
 }
@@ -77,8 +78,12 @@ function managedDetail(name) {
   };
 }
 
+/** 中身が読めないポリシー。名前が AWS 管理ポリシーと同じでも、範囲は言えない */
+const opaqueDetail = () => ({ scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], known: false });
+
 /** 権限 1 件を、クラウドによらない grant の detail にする */
-export function grantDetail({ target, actions, patterned, managed }) {
+export function grantDetail({ target, actions, patterned, managed, customer, targetsUnread }) {
+  if (customer) return opaqueDetail();
   if (managed) return managedDetail(managed);
-  return { scope: { targets: scopeOfTargets(target, patterned), actions: scopeOfActions(actions) }, actions, services: [...new Set(actions.map(serviceOf))] };
+  return { scope: { targets: scopeOfTargets(target, patterned, targetsUnread), actions: scopeOfActions(actions) }, actions, services: [...new Set(actions.map(serviceOf))] };
 }
