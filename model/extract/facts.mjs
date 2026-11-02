@@ -21,7 +21,7 @@
 // クラウドの解釈は clouds.mjs から選ぶ。ここはどのクラウドでも同じ組み立てだけを持つ。
 // resource.exposure（解決できる種類だけ）: public / private / unknown（読めない値があり、決まらない）
 // grant.detail.scope: { targets, actions }（all / pattern / listed / unknown）。絞り込まず、すべての権限を記録する
-// grant.to: リソースの ID、any:*（すべての対象）、preset:<名前>（定義済みの権限のまとまり）
+// grant.to: リソースの ID、any:*（すべての対象）、preset:<名前>（定義済みの権限のまとまり）、external:<値>（書かれた対象のうち、入力のどのリソースにも合わないもの。図の線にしない）
 // relation.basis:
 //   declared  コードに直接書かれている（属性の参照など）
 //   resolved  決まった手順で解決した（ポリシーの識別子をリソースに突き合わせる、メインルートテーブル など）
@@ -173,7 +173,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const nodeResources = [...index.values()].filter(isNodeResource);
   const nodeIds = new Set(nodeResources.map((r) => r.address));
   const prefix = commonPrefix(nodeResources.map(displayNameOf));
-  const ctxs = new Map(CLOUDS.map((cloud) => [cloud, cloud.context(index, rawSources)]));
+  const ctxs = new Map(CLOUDS.map((cloud) => [cloud, cloud.context(index, rawSources, secrets)]));
   const nodesOf = (cloud) => nodeResources.filter((r) => cloud.owns(r.type));
 
   const written = withKeyNameBasis(

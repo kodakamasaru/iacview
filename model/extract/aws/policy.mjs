@@ -15,8 +15,9 @@ import { attributeText, stripComments } from '../terraform/source.mjs';
 
 /**
  * @typedef {{ actions: string[], resources: string[], wildcard: boolean, principals: string[],
- *   sourceArns: string[], source: string, estimated?: boolean, certain?: string[], unread?: boolean, targetsUnread?: boolean }} Statement
+ *   external?: string[], sourceArns: string[], source: string, estimated?: boolean, certain?: string[], unread?: boolean, targetsUnread?: boolean }} Statement
  *   resources / sourceArns はノードのアドレス。source は「どこから読んだか」（根拠の表示用）
+ *   external は Resource に書かれた値のうち、入力のどのノードにも合わないもの（別のアカウントの ARN など）
  *   certain は estimated の文のうち、Resource にリソースの ARN そのものが書かれていて対象が確かなもの
  *   unread は誰に許可したかが読めない、targetsUnread は対象が読めない（NotResource や未確定の式）。操作が読めなければ actions が空
  */
@@ -25,8 +26,9 @@ const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
 
 const POLICY_DOCUMENT = 'aws_iam_policy_document';
 
-export function policyContext(index, sources = {}) {
-  return { index, sources, candidates: [...index.values()].filter(isNodeResource) };
+/** @param {string[]} [secrets] sensitive の文字列。書かれた値をそのまま正本に残すときに伏せる */
+export function policyContext(index, sources = {}, secrets = []) {
+  return { index, sources, secrets, candidates: [...index.values()].filter(isNodeResource) };
 }
 
 function parseJson(text) {
@@ -63,19 +65,28 @@ function targetsOfArn(arn, ctx, source) {
   return local.length ? local : found;
 }
 
+// 入口が値の読めない部分に置いた印だけでできた文字列（?、?/*）。何も書かれていないのと同じで、対象が読めない
+const PLACEHOLDER = /^(?!\*$)[?*/]+$/;
+const isWritten = (resource) => typeof resource === 'string' && !PLACEHOLDER.test(resource);
+
+/** Resource の値のうち、どのノードにも合わないもの。* はすべての対象で、外の対象ではない */
+const externalOf = (resources, ctx, source) => [...new Set(resources.filter((r) => r !== '*' && !targetsOfArn(r, ctx, source).length))];
+
 function fromJson(doc, ctx, source) {
   return arr(doc?.Statement)
     .filter((st) => (st.Effect ?? 'Allow') === 'Allow')
     .map((st) => {
-      const resources = arr(st.Resource);
+      const written = arr(st.Resource);
+      const resources = written.filter(isWritten);
       return {
         actions: arr(st.Action),
         resources: [...new Set(resources.flatMap((r) => targetsOfArn(r, ctx, source)))],
+        external: externalOf(resources, ctx, source),
         wildcard: resources.includes('*'),
         patterned: resources.some(isPattern),
         principals: principalsOf(st.Principal),
         unread: st.NotPrincipal != null,
-        targetsUnread: st.NotResource != null,
+        targetsUnread: st.NotResource != null || resources.length < written.length,
         sourceArns: [...new Set(sourceArnsOf(st.Condition).flatMap((a) => targetsOfArn(a, ctx, source)))],
         source,
       };
@@ -132,14 +143,18 @@ function fromDocumentStatement({ value, mask, cfg }, ctx, doc) {
   const effectUnread = unknownAt('effect');
   const isSourceArn = (variable) => typeof variable === 'string' && variable.toLowerCase() === 'aws:sourcearn';
   const targets = refsOf(cfg?.resources, ctx.index).filter((a) => !NOT_A_TARGET.has(ctx.index.get(a).type));
+  // 入口が参照と一緒に渡した定数は、名前の突き合わせのための形で、書かれた値ではない
+  const withReferences = cfg?.resources?.references?.length && cfg.resources.constant_value !== undefined;
+  const written = resources.filter(isWritten);
   return {
     actions: unknownAt('actions') || unknownAt('not_actions') || list('not_actions').length ? [] : list('actions'),
     resources: [...new Set([...targets, ...resources.flatMap((r) => targetsOfArn(r, ctx, doc.address))])],
+    external: withReferences ? [] : externalOf(written, ctx, doc.address),
     wildcard: resources.includes('*'),
     patterned: resources.some(isPattern),
     principals: effectUnread ? [] : blocksOf(value?.principals).flatMap((p) => arr(p.identifiers).filter((id) => id != null)),
     unread: effectUnread || unreadAt('principals') || unreadAt('not_principals') || list('not_principals').length > 0,
-    targetsUnread: unreadAt('resources') || unreadAt('not_resources') || list('not_resources').length > 0,
+    targetsUnread: unreadAt('resources') || unreadAt('not_resources') || list('not_resources').length > 0 || (!withReferences && written.length < resources.length),
     sourceArns: [
       ...blocksOf(cfg?.condition).filter((c) => isSourceArn(c.variable?.constant_value)).flatMap((c) => refsOf(c.values, ctx.index)),
       ...blocksOf(value?.condition).filter((c) => isSourceArn(c.variable)).flatMap((c) => arr(c.values).filter(Boolean).flatMap((a) => targetsOfArn(a, ctx, doc.address))),
@@ -166,7 +181,7 @@ function fromPolicyDocument(doc, ctx) {
     .map((statement) => fromDocumentStatement(statement, ctx, doc));
   if (pending) return [...statements, ...NESTED_DOCUMENTS.flatMap((attr) => fromNestedDocuments(doc, attr, ctx))];
   // 確定した JSON が正。式は、ARN の文字列では突き合わせられない対象を拾うためだけに読む
-  return [...statements.map((st) => ({ ...st, unread: false, targetsUnread: false })), ...fromJson(parseJson(json), ctx, doc.address)];
+  return [...statements.map((st) => ({ ...st, unread: false, targetsUnread: false, external: [] })), ...fromJson(parseJson(json), ctx, doc.address)];
 }
 
 // 文の Principal の書き出し。値は続きの式を読む
@@ -319,22 +334,38 @@ function resourceValue(block) {
   return key ? expressionAt(block, key.index + key[0].length) : '';
 }
 
+/**
+ * 文の Resource に文字列で書かれた対象。ARN そのものはノードと突き合わせる。
+ * 補間を含む文字列は値が決まらないので突き合わせず、リソースの参照を含まなければ、書かれたままを外の対象にする
+ * @returns {{ named: string[], external: string[] }}
+ */
+function writtenTargets(target, prefix, resolved, ctx, source) {
+  const texts = [...target.matchAll(TEXT_STRING)].filter((m) => !WHOLE_INTERPOLATION.test(m[0])).map((m) => m[0].slice(1, -1)).filter((text) => text !== '*');
+  const named = texts.filter((text) => !text.includes('${')).map((text) => [text, targetsOfArn(text, ctx, source)]);
+  const matched = new Set(named.filter(([, found]) => found.length).map(([text]) => text));
+  return { named: named.flatMap(([, found]) => found), external: [...new Set(texts.filter((text) => !matched.has(text) && !matchTextRefs(text, prefix, resolved).length))] };
+}
+
 /** 文の先頭の Action の値に書かれた操作。読めない値なら空 */
 function actionsOfSegment(seg) {
   const value = NOT_ACTION.test(seg) ? null : seg.replace(/^[^=:]*[=:]\s*/, '').match(ACTION_VALUE);
   return value ? [...new Set([...value[0].matchAll(/"([^"]+)"/g)].map((m) => m[1]))] : [];
 }
 
-/** コードに書かれた参照（scope からの相対）を、ポリシーの式が実際に指しているリソースに当てる */
+/**
+ * コードに書かれた参照（scope からの相対）を、ポリシーの式が実際に指しているリソースに当てる。
+ * prefix はモジュールのキーを持たないので、ブロックのアドレスで比べる。resolved はすでに同じモジュールのインスタンスに絞られている
+ */
 function matchTextRefs(segment, prefix, resolved) {
   const refs = [...segment.matchAll(TEXT_REF)].map((m) => m[1]);
   return [...new Set(refs.flatMap((t) => {
-    const full = `${prefix}${t}`;
     if (t.startsWith('module.')) {
       const call = `${prefix}${t.split('.').slice(0, 2).join('.')}.`;
-      return resolved.filter((a) => a.startsWith(call));
+      return resolved.filter((a) => stripIndex(a).startsWith(call));
     }
-    return resolved.filter((a) => a === full || (!/\]$/.test(full) && a.startsWith(`${full}[`)));
+    const block = `${prefix}${stripIndex(t)}`;
+    const index = t.slice(stripIndex(t).length);
+    return resolved.filter((a) => stripIndex(a) === block && a.endsWith(index));
   }))];
 }
 
@@ -430,17 +461,20 @@ function fromWrittenStatements(owner, attr, ctx, code) {
   const refsIn = (text, p) => [...new Set([...matchTextRefs(text, p, resolved), ...(p === prefix ? matchTextRefs(callArgsOf(text, callCode), parentPrefix(owner.modulePath), resolved) : [])])];
   return segmented.map(({ actions, seg, block, p, denies }) => {
     const target = resourceValue(block);
-    const resources = refsIn(`${seg}\n${target}`, p);
+    // 図に無い相手（ログや ARN の文字列）を書いた文は、対象が読めないのとは違う。何も読めず操作も読めなければ、残すために対象も読めないとする
+    const { named, external } = writtenTargets(target, p, resolved, ctx, owner.address);
+    const resources = [...new Set([...refsIn(`${seg}\n${target}`, p), ...named])];
     const wildcard = includesStar(target);
+    const targetsUnread = NOT_RESOURCE.test(seg) || (!wildcard && !termsRead(target, p, ctx, (word, q) => knownIn(q)(word))) || (!resources.length && !external.length && !wildcard && (!actions.length || RESOURCE_IN_VARIABLE.test(seg)));
     return {
       actions,
       resources,
+      external: targetsUnread ? [] : external,
       certain: denies ? [] : matchTextRefs(arnRefsInResource(seg, (name) => forEachOfBlock(`${p}${name}`, ctx.sources)), p, resolved),
       wildcard,
       patterned: patternInResource(seg),
       ...hintsOf(block, p),
-      // 図に無い相手（ログや ARN の文字列）を書いた文は、対象が読めないのとは違う。操作も読めなければ、残すために対象も読めないとする
-      targetsUnread: NOT_RESOURCE.test(seg) || (!wildcard && !termsRead(target, p, ctx, (word, q) => knownIn(q)(word))) || (!resources.length && !wildcard && (!actions.length || RESOURCE_IN_VARIABLE.test(seg))),
+      targetsUnread,
       sourceArns: denies ? [] : refsIn([...seg.matchAll(SOURCE_ARN_VALUE)].map((m) => m[1]).join('\n'), p),
       source: owner.address,
       estimated: true,

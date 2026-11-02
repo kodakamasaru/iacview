@@ -52,6 +52,12 @@ function instanceAddress(r, index) {
   return subnets.length ? anyOf(subnets.map((s) => flag(s, 'map_public_ip_on_launch'))) : null;
 }
 
+/** クラスターの外部アドレスはインスタンスの設定で決まる。インスタンスが見つからなければ読めない */
+function clusterAddress(r, index) {
+  const instances = referencing(index, r.address, 'aws_rds_cluster_instance');
+  return instances.length ? anyOf(instances.map((i) => flag(i, 'publicly_accessible'))) : null;
+}
+
 /** internal は書かなければインターネット向き。plan では未確定になる */
 function loadBalancerAddress(r) {
   return whenRead(readWritten(r, 'internal'), (internal) => internal !== true);
@@ -73,7 +79,7 @@ const PUBLIC_ADDRESS = Object.freeze({
   aws_redshiftserverless_workgroup: (r) => flag(r, 'publicly_accessible'),
   aws_dms_replication_instance: (r) => flag(r, 'publicly_accessible'),
   aws_timestreaminfluxdb_db_instance: (r) => flag(r, 'publicly_accessible'),
-  aws_rds_cluster: (r, index) => anyOf(referencing(index, r.address, 'aws_rds_cluster_instance').map((i) => flag(i, 'publicly_accessible'))),
+  aws_rds_cluster: clusterAddress,
 });
 
 /** 公開先の CIDR の一覧が全開放か。指定が無ければ全開放 */

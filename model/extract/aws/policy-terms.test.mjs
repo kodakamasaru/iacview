@@ -52,13 +52,13 @@ test('実 plan（ソース付き）: モジュールの文書に混ざった、�
   assert.equal(exposure(facts, 'module.mixed_var.aws_s3_bucket.this'), 'unknown');
   assert.equal(exposure(facts, 'module.deny_only.aws_s3_bucket.this'), undefined);
   assert.equal(exposure(facts, 'aws_s3_bucket.written'), undefined);
-  assert.deepEqual(grants(facts, 'aws_iam_role.nested'), ['aws_s3_bucket.data listed/all']);
+  assert.deepEqual(grants(facts, 'aws_iam_role.nested'), ['aws_s3_bucket.data listed/all', 'external:arn:aws:s3:::fix5-unused/* pattern/listed']);
 });
 
 test('実 plan（ソースなし）: 文書に混ざった読めない項は、unknown に残す', () => {
   const facts = factsOf(doc());
   for (const id of ['module.mixed.aws_s3_bucket.this', 'module.mixed_var.aws_s3_bucket.this']) assert.equal(exposure(facts, id), 'unknown', id);
-  assert.deepEqual(grants(facts, 'aws_iam_role.nested'), ['aws_s3_bucket.data listed/unknown']);
+  assert.deepEqual(grants(facts, 'aws_iam_role.nested'), ['aws_s3_bucket.data listed/unknown', 'external:arn:aws:s3:::fix5-unused/* pattern/listed']);
 });
 
 test('実 plan: ソースを渡しても、渡さないより弱まらない', () => {
@@ -153,7 +153,7 @@ test('手書き: Resource の読めない項は対象 unknown に残し、ARN �
   assert.deepEqual(grantsOfResource('Action = "s3:GetObject"\n    Resource = "arn:aws:s3:::${var.x}/*"'), ['any:* unknown/listed']);
   assert.deepEqual(grantsOfResource('Action = "s3:GetObject"\n    Resource = [aws_s3_bucket.b.arn, var.x]'), ['any:* unknown/listed', 'aws_s3_bucket.b listed/listed']);
   assert.deepEqual(grantsOfResource('Action = "s3:GetObject"\n    Resource = aws_s3_bucket.b.arn'), ['aws_s3_bucket.b listed/listed']);
-  assert.deepEqual(grantsOfResource('Action = "logs:PutLogEvents"\n    Resource = "arn:aws:logs:${var.x}:${local.x}:log-group:app"'), []);
+  assert.deepEqual(grantsOfResource('Action = "logs:PutLogEvents"\n    Resource = "arn:aws:logs:${var.x}:${local.x}:log-group:app"'), ['external:arn:aws:logs:${var.x}:${local.x}:log-group:app listed/listed']);
 });
 
 test('手書き: Resource は Action より前にも、リストにも書ける', () => {

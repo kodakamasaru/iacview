@@ -34,6 +34,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `internet-access` | 届く経路とポート | SG の許可と経路の根拠 |
 | `runs-as` | 処理が使う権限の主体 | 実行ロールなど |
 | `grant.detail.scope` | 対象と操作の範囲（`all` / `pattern` / `listed` / `unknown`）。絞り込まず、すべての権限を記録する | `*` と `s3:*` は `all`、`bucket/*` と `s3:Get*` は `pattern`。サービスの意味は解釈しない。管理ポリシーは `AdministratorAccess` だけ `all`、ほかは `unknown` |
+| `grant.to` | リソースの ID、`any:*`（すべての対象）、`preset:<名前>`（定義済みの権限のまとまり）、`external:<値>`（書かれた対象のうち、入力のどのリソースにも合わないもの）。`external:` の値は書かれたままで、解釈は抽出器の中に閉じる。図の線にしない | ポリシーの `Resource` の ARN が plan の中のノードに合わないと `external:<ARN>`。範囲は同じ規則で `pattern` / `listed` |
 
 `role` は実体の分類に限る。「公開してよいか」は持たせない。
 

@@ -7,6 +7,7 @@ import { withManagedTwins } from './twins.mjs';
 import { isNodeResource } from './catalog.mjs';
 import { statementsOf, inlinePoliciesOf, managedPolicyOf, policyContext } from './policy.mjs';
 import { resourcesForArn } from './arn.mjs';
+import { maskText } from '../config.mjs';
 
 // ロールを使う側の属性。キーは属性名、値は詳細パネルでの呼び方
 export const ROLE_ATTRIBUTES = Object.freeze({
@@ -104,6 +105,7 @@ function policiesOfIdentity(identity, kind, index, ctx) {
 }
 
 const IDENTITY_KINDS = ['role', 'user', 'group'];
+const EXTERNAL = 'external:';
 
 /**
  * ロール、ユーザー、グループに付いている権限を「主体 → 対象」の単位に並べる
@@ -118,11 +120,18 @@ export function rolePermissions(index, ctx = policyContext(index)) {
         const evidence = [p.evidence, ...(st.source !== p.evidence.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])];
         // 対象が読めない文も、許可があったことは残す（対象は any:*、範囲は unknown）
         const targetsUnread = st.targetsUnread === true && !st.wildcard;
-        const targets = [...st.resources, ...(st.wildcard || targetsUnread ? ['any:*'] : [])];
+        const external = (st.external ?? []).map((value) => `${EXTERNAL}${maskText(value, ctx.secrets)}`);
+        const targets = [...st.resources, ...external, ...(st.wildcard || targetsUnread ? ['any:*'] : [])];
         return targets.map((target) => ({ role: role.address, target, actions: st.actions, patterned: st.patterned, targetsUnread: targetsUnread && target === 'any:*', evidence, estimated: st.estimated && !st.certain?.includes(target) }));
       });
     }),
   );
+}
+
+/** 主体の権限の対象のうち、入力のどのノードにも合わない値。図の線にならないので、詳細パネルに出す */
+export function externalTargets(role, index, ctx) {
+  ctx.externalTargets ??= Map.groupBy(rolePermissions(index, ctx).filter((p) => p.target.startsWith(EXTERNAL)), (p) => p.role);
+  return [...new Set((ctx.externalTargets.get(role.address) ?? []).map((p) => p.target.slice(EXTERNAL.length)))];
 }
 
 // 別のリソースとして付けるリソースポリシー。付け先の属性と、付け先の種類

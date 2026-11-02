@@ -351,6 +351,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
     const keyNamedTargets = new Set();
     const each = {
       prefix,
+      moduleInstances: moduleInstancesOf(address),
       key,
       values: eachValuesFor(cfg, scope, key, locals, localMapLiterals, moduleMapLiterals),
       templates: indexTemplates[blockKey] ?? {},
@@ -421,6 +422,20 @@ function withDynamics(expressions, dynamicRefs = {}, guards = {}, key = null) {
 /** resolvedBlocks（ブロック単位）を、インスタンスのアドレスの resolved に変換する */
 // 参照に書かれたインスタンスの指定（x.this["raw"]、x.app[0]）
 const INDEXED_REF = /^((?:data\.)?[a-z][a-z0-9_]*\.[\w-]+)\[("[^"]*"|\d+)\]/;
+
+// アドレスの先頭のモジュールの並び（module.m["a"].module.n[0].）
+const MODULE_INSTANCES = /^(?:module\.[\w-]+(?:\[(?:"(?:[^"\\]|\\.)*"|\d+)\])?\.)*/;
+const MODULE_INSTANCE = /module\.([\w-]+)((?:\[(?:"(?:[^"\\]|\\.)*"|\d+)\])?)\./g;
+
+/** インスタンスのアドレスのうち、キーを含むモジュールの部分。ルートは空 */
+const moduleInstancesOf = (address) => address.match(MODULE_INSTANCES)[0];
+
+/** 2 つのアドレスが、同じモジュールの呼び出しで別のインスタンスに分かれていないか */
+function sameModuleInstance(a, b) {
+  const [ours, theirs] = [a, b].map((address) => [...moduleInstancesOf(address).matchAll(MODULE_INSTANCE)]);
+  const diverged = ours.findIndex((m, i) => theirs[i]?.[1] !== m[1] || theirs[i][2] !== m[2]);
+  return diverged < 0 || theirs[diverged]?.[1] !== ours[diverged][1];
+}
 
 /** key が、target を区切り（- _ . / :）で囲まれた部分として含むか（domain00-api は domain00 を含むが domain0 は含まない） */
 function hasToken(key, target) {
@@ -497,22 +512,23 @@ function outputKeyInstances(instances, refs, each) {
 }
 
 /**
- * ブロックの参照をインスタンスに絞る。
+ * ブロックの参照をインスタンスに絞る。同じモジュールのインスタンスの中の相手だけが候補（module.m["a"] の中は module.m["a"] を指す）。
  *   x["k"] / x[0]              : そのインスタンスだけ
  *   module.m.out["k"]          : outputKeyInstances
  *   each を使う添字            : eachInstances
  * それ以外はブロックのすべてのインスタンス
  */
 function narrowInstances(addresses, refs, each) {
-  const literal = refs.map((r) => r.match(INDEXED_REF)).filter(Boolean).map((m) => ({ block: `${each.prefix}${m[1]}`, address: `${each.prefix}${m[1]}[${m[2]}]` }));
-  const kept = new Map([...new Set(addresses.map(stripIndex))].map((block) => {
-    const instances = addresses.filter((a) => stripIndex(a) === block);
+  const reachable = addresses.filter((a) => sameModuleInstance(a, each.moduleInstances));
+  const literal = refs.map((r) => r.match(INDEXED_REF)).filter(Boolean).map((m) => ({ block: `${each.prefix}${m[1]}`, address: `${each.moduleInstances}${m[1]}[${m[2]}]` }));
+  const kept = new Map([...new Set(reachable.map(stripIndex))].map((block) => {
+    const instances = reachable.filter((a) => stripIndex(a) === block);
     const pinned = literal.filter((l) => l.block === block).map((l) => l.address);
     if (pinned.length) return [block, new Set(instances.filter((a) => pinned.includes(a)))];
     const byEach = each.key != null ? eachInstances(block, instances, refs, each) : null;
     return [block, new Set(byEach ?? outputKeyInstances(instances, refs, each) ?? instances)];
   }));
-  return addresses.filter((a) => kept.get(stripIndex(a)).has(a));
+  return reachable.filter((a) => kept.get(stripIndex(a)).has(a));
 }
 
 function withInstances(expr, toInstances, each) {
