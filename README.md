@@ -22,6 +22,11 @@ infralens <input|-> [dir] [-o path] [--force] [--stack <name>=<file>[:<dir>]] [-
 
 plan で sensitive の値は伏せます。sensitive でない設定値（ARN、アカウント ID、ホスト名、環境変数の値、`tf-dir` のコード片）は HTML に残るので、渡す相手に合わせて確かめてください。
 
+sensitive の値は、次の場所には残ることがあります。
+
+- リソースのブロック名（`for_each` の添字は伏せます）。Pulumi の論理名も同じです
+- sensitive な map のキーと、数値の値が別の属性に書かれたとき。3 文字未満の値が別の属性に書かれたとき
+
 ## 開発
 
 ```sh

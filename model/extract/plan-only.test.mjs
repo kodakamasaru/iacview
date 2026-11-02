@@ -1,5 +1,5 @@
 // ソースが無いとき（plan の JSON だけ）の参照の解決。locals の中身、dynamic の式、添字のテンプレートは plan に入らない。
-//   値が読めるとき       : 属性の値に書かれた識別子で決める。長い形（ARN など）は事実、短い識別子は推定
+//   値が読めるとき       : 属性の値に書かれた識別子で決める。長い形（ARN など）の全体の一致は事実、ほかは推定
 //   値が未確定のとき     : 候補が 1 つだけ、または名前にキーを含むものを推定にする
 //   それでも決まらないとき : 線を作らず、読めなかった参照の数を残す
 import { test } from 'node:test';
@@ -134,6 +134,7 @@ const lambdaWith = (expressions, values, unknown) =>
   );
 const relatedOf = (facts) => facts.resources.find((r) => r.id === 'aws_lambda_function.api').related ?? [];
 const referencesOf = (facts) => relationsOf(facts, 'references').map((r) => r.to);
+const relatedOfId = (facts, id) => facts.resources.find((r) => r.id === id)?.related ?? [];
 
 test('ホスト名の一部が識別子と同じでも、値の一致にしない', () => {
   const facts = extractFacts(lambdaWith({ environment: [{ variables: refs('local.env') }] }, { environment: [{ variables: { DB: 'shop-orders.db-proxy-abc.ap-northeast-1.rds.amazonaws.com' } }] }));
@@ -188,4 +189,46 @@ test('種類を試す読み取りでは、候補が 1 つでも local の参照�
     { 'aws_apigatewayv2_integration.i': { integration_uri: true } },
   );
   assert.deepEqual(relationsOf(extractFacts(plan), 'flow').filter((r) => r.from === 'aws_apigatewayv2_api.a'), []);
+});
+
+test('説明文の中の ARN は、単語として一致しても事実にしない', () => {
+  const facts = extractFacts(lambdaWith({ description: refs('local.d') }, { description: 'old: arn:aws:s3:::shop-assets' }));
+  assert.ok(facts.relations.filter((r) => r.to === 'aws_s3_bucket.assets').every((r) => r.basis === 'inferred'));
+});
+
+test('階層のある識別子で、親に結ばない', () => {
+  const plan = planOf(
+    [cfg('aws_lambda_function.f', 'aws_lambda_function', { environment: [{ variables: refs('local.env') }] }), cfg('aws_ssm_parameter.parent', 'aws_ssm_parameter'), cfg('aws_ssm_parameter.child', 'aws_ssm_parameter')],
+    [val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', environment: [{ variables: { P: '/app/db/password' } }] }), val('aws_ssm_parameter.parent', 'aws_ssm_parameter', { id: '/app/db' }), val('aws_ssm_parameter.child', 'aws_ssm_parameter', { id: '/app/db/password' })],
+  );
+  const found = referencesOf(extractFacts(plan)).concat(relatedOfId(extractFacts(plan), 'aws_lambda_function.f'));
+  assert.ok(!found.includes('aws_ssm_parameter.parent'));
+});
+
+test('式で別のリソースを参照している属性は、そのリソースの識別子にしない', () => {
+  const arn = 'arn:aws:lambda:ap-northeast-1:111111111111:function:target';
+  const plan = planOf(
+    [cfg('aws_lambda_function.caller', 'aws_lambda_function', { environment: [{ variables: refs('local.env') }] }), cfg('aws_lambda_function.target', 'aws_lambda_function'), cfg('aws_lambda_permission.p', 'aws_lambda_permission', { function_name: refs('aws_lambda_function.target.arn') })],
+    [val('aws_lambda_function.caller', 'aws_lambda_function', { function_name: 'caller', environment: [{ variables: { T: arn } }] }), val('aws_lambda_function.target', 'aws_lambda_function', { function_name: 'target', arn }), val('aws_lambda_permission.p', 'aws_lambda_permission', { function_name: arn })],
+  );
+  const facts = extractFacts(plan);
+  assert.ok(!referencesOf(facts).includes('aws_lambda_permission.p'));
+  assert.ok(!relatedOfId(facts, 'aws_lambda_function.caller').includes('aws_lambda_permission.p'));
+});
+
+test('短い識別子で from が決まった線も推定にする', () => {
+  const plan = planOf(
+    [cfg('aws_sqs_queue.q', 'aws_sqs_queue'), cfg('aws_lambda_function.f', 'aws_lambda_function'), cfg('aws_lambda_event_source_mapping.m', 'aws_lambda_event_source_mapping', { event_source_arn: refs('local.x'), function_name: refs('aws_lambda_function.f.arn') })],
+    [val('aws_sqs_queue.q', 'aws_sqs_queue', { id: 'qshort' }), val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f' }), val('aws_lambda_event_source_mapping.m', 'aws_lambda_event_source_mapping', { event_source_arn: 'qshort' })],
+  );
+  assert.ok(relationsOf(extractFacts(plan), 'flow').every((r) => r.basis === 'inferred'));
+});
+
+test('参照の一部だけ local で未確定なら、読めなかった参照に数える', () => {
+  const plan = planOf(
+    [cfg('aws_security_group.s', 'aws_security_group'), cfg('aws_instance.vm', 'aws_instance', { vpc_security_group_ids: refs('aws_security_group.s.id', 'local.extra') })],
+    [val('aws_security_group.s', 'aws_security_group', { name: 's' }), val('aws_instance.vm', 'aws_instance', {})],
+    { 'aws_instance.vm': { vpc_security_group_ids: true } },
+  );
+  assert.equal(extractFacts(plan).meta.unreadReferences, 1);
 });

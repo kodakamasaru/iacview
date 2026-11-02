@@ -3,6 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from './extract/facts.mjs';
+import { maskFacts } from './extract/mask.mjs';
+import { maskText } from './extract/config.mjs';
 import { mergeStacks } from './extract/iac/load.mjs';
 import { evaluate } from './evaluate/evaluate.mjs';
 import { deriveModel } from './derive/model.mjs';
@@ -247,6 +249,55 @@ test('cidr と principal の端点は、語彙を残して値だけ伏せる', (
   });
   const relations = extractFacts(plan).relations.filter((r) => r.type === 'firewall-allow');
   relations.forEach((r) => assert.match(r.from, /^cidr:\*{8}$/));
+});
+
+test('経路の根拠のアドレスと、定義済みの権限の名前に入った値も伏せる', () => {
+  const facts = extractFacts(planOf({ planned: [SSM(SECRET), val(`aws_route.r["${SECRET}"]`, 'aws_route', { destination_cidr_block: '0.0.0.0/0' })] }));
+  assert.ok(!JSON.stringify(facts).includes(SECRET));
+  const relation = { type: 'route', from: 'a', to: 'b', basis: 'declared', detail: { via: `aws_route.r["${SECRET}"]` }, evidence: [] };
+  const preset = { ...relation, type: 'grant', to: `preset:projects/${SECRET}/roles/custom`, detail: {} };
+  const masked = maskFacts({ schema: 's', meta: { accounts: {} }, resources: [], relations: [relation, preset], sources: {}, sourceAliases: {}, configs: {} }, [SECRET], [`aws_route.r["${SECRET}"]`]);
+  assert.ok(!JSON.stringify(masked).includes(SECRET));
+  assert.equal(masked.relations[1].to, 'preset:projects/********/roles/custom');
+});
+
+test('語彙は残す: 公開の経路の via、全アドレスの CIDR、操作の名前', () => {
+  const relation = (extra) => ({ type: 't', from: 'a', to: 'b', basis: 'resolved', evidence: [], ...extra });
+  const facts = { schema: 's', meta: { accounts: {} }, resources: [], sources: {}, sourceAliases: {}, configs: {}, relations: [relation({ detail: { via: 'network' } }), relation({ from: 'cidr:0.0.0.0/0', detail: { cidr: '0.0.0.0/0' } }), relation({ detail: { actions: ['s3:GetObject', '*', 'note Get'] } })] };
+  const masked = maskFacts(facts, ['network', '0.0.0.0/0', 'Get', 's3:'], []);
+  assert.equal(masked.relations[0].detail.via, 'network');
+  assert.equal(masked.relations[1].from, 'cidr:0.0.0.0/0');
+  assert.equal(masked.relations[1].detail.cidr, '0.0.0.0/0');
+  assert.deepEqual(masked.relations[2].detail.actions, ['s3:GetObject', '*', 'note ********']);
+});
+
+test('] を含む添字のキーも伏せる', () => {
+  const key = 'hunter2]topsecret';
+  const { facts } = htmlOf(planOf({ planned: [SSM(key), val(`aws_sqs_queue.q["${key}"]`, 'aws_sqs_queue', { name: 'q' })] }));
+  assert.ok(!JSON.stringify(facts).includes('topsecret'));
+});
+
+test('伏せて同じ形になった添字のルールは、別のルールのまま', () => {
+  const masked = maskFacts(
+    { schema: 's', meta: { accounts: {} }, resources: [], sources: {}, sourceAliases: {}, configs: {}, relations: ['canary-one', 'canary-two'].map((k) => ({ id: `r:${k}`, type: 'firewall-allow', from: 'cidr:10.0.0.0/8', to: `s["${k}"]`, basis: 'declared', evidence: [], detail: { rule: `s["${k}"]#0` } })) },
+    ['canary-one', 'canary-two'],
+    ['s["canary-one"]', 's["canary-two"]'],
+  );
+  const [a, b] = masked.relations;
+  assert.notEqual(a.detail.rule, b.detail.rule);
+  assert.equal(a.detail.rule.replace(/#0$/, ''), a.to);
+  assert.equal(b.detail.rule.replace(/#0$/, ''), b.to);
+});
+
+test('jsonencode の \\u0026 の形で書かれた値も伏せる', () => {
+  const secret = 'pa&ss<word-canary';
+  const { html } = htmlOf(planOf({ planned: [SSM(secret), val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', description: 'x pa\\u0026ss\\u003cword-canary' })] }));
+  assert.ok(!html.includes('word-canary'));
+});
+
+test('巨大な秘密の一覧でも落ちない', () => {
+  const secrets = Array.from({ length: 300000 }, (_, i) => `canary-line-${i}-${'x'.repeat(40)}`);
+  assert.equal(maskText(`a ${secrets[299999]} b`, secrets), 'a ******** b');
 });
 
 test('スタックをまとめても、スタックの sensitive な変数と output を伏せる', () => {

@@ -60,9 +60,12 @@ function walkResources(mod) {
   return mod ? [...(mod.resources ?? []), ...(mod.child_modules ?? []).flatMap(walkResources)] : [];
 }
 
-/** 値がほかの場所に現れるときの形。JSON の文字列の中ではエスケープされ、複数行の値はソースで字下げされる */
+const JSONENCODE_ESCAPES = Object.freeze({ '&': '\\u0026', '<': '\\u003c', '>': '\\u003e' });
+
+/** 値がほかの場所に現れるときの形。JSON の文字列の中ではエスケープされ（jsonencode は & < > も）、複数行の値はソースで字下げされる */
 function writtenForms(secret) {
-  return [secret, JSON.stringify(secret).slice(1, -1), ...secret.split('\n').map((line) => line.trim())];
+  const json = JSON.stringify(secret).slice(1, -1);
+  return [secret, json, json.replace(/[&<>]/g, (c) => JSONENCODE_ESCAPES[c]), ...secret.split('\n').map((line) => line.trim())];
 }
 
 const isSensitiveVar = (plan, name) => plan.configuration?.root_module?.variables?.[name]?.sensitive === true;
@@ -377,7 +380,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
     const values = instances.get(address)?.values ?? {};
     return [...IDENTIFIER_ATTRS, ...identifierAttrs].map((attr) => values[attr]).filter((v) => typeof v === 'string' && v.length >= MIN_IDENTIFIER_LENGTH && v !== SENSITIVE);
   };
-  const identified = identifierIndex(instances, identifierAttrs);
+  const identified = identifierIndex(instances, identifierAttrs, blocks);
   const annotatedFor = (address, blockKey, key) => {
     // 自分の値で絞るので、結果はインスタンスごとに違う
     const cacheKey = address;
@@ -608,9 +611,11 @@ const MAX_SPAN_CUTS = 24;
  * スタックごとの、識別子 → インスタンス。名前は別のリソースと重なるので使わない。
  * 同じ識別子を持つインスタンスのうち、長い形の識別子（: や / を含む）も持つものが本体（id が本体の名前と同じ部品を除く）
  */
-function identifierIndex(instances, identifierAttrs) {
+function identifierIndex(instances, identifierAttrs, blocks) {
   const attrs = [...IDENTIFIER_ATTRS.filter((attr) => !NAME_ATTRS.includes(attr)), ...identifierAttrs];
-  const idsOf = (r) => attrs.map((attr) => r.values?.[attr]).filter((v) => typeof v === 'string' && v.length >= MIN_IDENTIFIER_LENGTH && v !== SENSITIVE);
+  // 式で別のリソースを参照している属性は、相手の識別子の写し（別のリソースの ID をそのまま書いた属性）
+  const copied = (r, attr) => (blocks.get(stripIndex(r.address))?.cfg.expressions?.[attr]?.references?.length ?? 0) > 0;
+  const idsOf = (r) => attrs.filter((attr) => !copied(r, attr)).map((attr) => r.values?.[attr]).filter((v) => typeof v === 'string' && v.length >= MIN_IDENTIFIER_LENGTH && v !== SENSITIVE);
   const owners = new Map();
   instances.forEach((r, address) => idsOf(r).forEach((id) => {
     const key = `${r.stack ?? ''}|${id}`;
@@ -633,18 +638,23 @@ function spansOf(text) {
 }
 
 /**
- * 値に書かれた識別子のインスタンス。文字列の全体が一致するか、長い形の識別子が途中に現れるときだけ認める。
- * 短い識別子を途中で探すと、ホスト名やパスの一部に当たる。
- * 長い形は一意なので事実として扱う。短い識別子は名前と同じことがあるので、valueTargets に入れて推定にする
+ * 値に書かれた識別子のインスタンス。短い識別子は全体の一致だけを見る（途中で探すとホスト名やパスの一部に当たる）。
+ * 事実として扱うのは、文字列の全体が長い形の識別子と一致するとき（末尾の /* は対象の範囲なので除く）だけ。
+ * 短い識別子は名前と同じことがあり、途中の長い形は説明文の中かもしれないので、valueTargets に入れて推定にする。
+ * 途中の一致は最も長いものだけを使う（/app/db/password の親の /app/db を指さない）
  */
 function instancesIdentifiedIn(value, { address, identified: { owners, stackOf }, valueTargets }) {
   const stack = stackOf(address);
   const lookup = (id) => owners.get(`${stack}|${id}`) ?? [];
-  const words = stringsIn(value).flatMap((text) => text.split(/[\s"',;=()]+/));
-  const long = words.flatMap((word) => [word, ...spansOf(word)]).filter(isLongForm).flatMap(lookup);
-  const short = words.filter((word) => !isLongForm(word)).flatMap(lookup).filter((a) => a !== address && !long.includes(a));
-  short.forEach((a) => valueTargets.add(a));
-  return [...new Set([...long, ...short])].filter((a) => a !== address);
+  const scope = (text) => text.replace(/[/:]\*$/, '');
+  const whole = new Set(stringsIn(value).map(scope));
+  const words = stringsIn(value).flatMap((text) => text.split(/[\s"',;=()]+/)).map(scope);
+  const known = [...new Set(words.flatMap((word) => [word, ...spansOf(word)]).filter(isLongForm))].filter((id) => lookup(id).length);
+  const longest = known.filter((id) => !known.some((other) => other !== id && other.includes(id)));
+  const exact = longest.filter((id) => whole.has(id)).flatMap(lookup);
+  const guessed = [...longest.filter((id) => !whole.has(id)), ...words.filter((word) => !isLongForm(word))].flatMap(lookup).filter((a) => a !== address && !exact.includes(a));
+  guessed.forEach((a) => valueTargets.add(a));
+  return [...new Set([...exact, ...guessed])].filter((a) => a !== address);
 }
 
 /**
@@ -656,10 +666,10 @@ function withUnreadLocal(expr, each) {
   if (each.known) {
     return { ...expr, resolved: [...new Set([...expr.resolved, ...instancesIdentifiedIn(each.ownValue, each)])] };
   }
-  if (expr.resolved.length) return expr;
+  // 一部の参照が読めていても、local の分は読めていない
   const unreadLocal = { modulePath: each.modulePath, stack: each.stack, soleTargets: each.soleTargets, unreadExpressions: each.unreadExpressions };
   each.unreadExpressions.add(unreadLocal);
-  return { ...expr, unreadLocal };
+  return expr.resolved.length ? expr : { ...expr, unreadLocal };
 }
 
 /**

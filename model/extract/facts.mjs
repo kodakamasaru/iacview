@@ -42,18 +42,19 @@ const HIDDEN_ATTRS = new Set(['tags', 'tags_all', 'filename', 'force_destroy']);
 
 /** 同じ id が2つ以上できたら（同じルールに同じ CIDR が2回書かれている など）、後ろに番号を付けて区別する */
 function uniqueIds(relations) {
-  const seen = new Map();
+  const taken = new Set();
   return relations.map((r) => {
-    const n = (seen.get(r.id) ?? 0) + 1;
-    seen.set(r.id, n);
-    return n === 1 ? r : { ...r, id: `${r.id}~${n}` };
+    let id = r.id;
+    for (let n = 2; taken.has(id); n += 1) id = `${r.id}~${n}`;
+    taken.add(id);
+    return id === r.id ? r : { ...r, id };
   });
 }
 
 /** キー名の一致で絞った参照から作った関係は、書かれた事実ではなく推定として記録する */
 export function withKeyNameBasis(relations, index) {
   const sourcesOf = (r) => [r.from, ...r.evidence.map((e) => e.address)].map((a) => index.get(a)).filter(Boolean);
-  const guessed = (r, field) => sourcesOf(r).some((source) => source[field]?.has(r.to));
+  const guessed = (r, field) => sourcesOf(r).some((source) => source[field]?.has(r.to) || source[field]?.has(r.from));
   const ruleOf = (r) => {
     if (guessed(r, 'keyNamed')) return EXTRACT_RULES.keyNameInAddress;
     if (guessed(r, 'soleTargets')) return EXTRACT_RULES.soleCandidate;
