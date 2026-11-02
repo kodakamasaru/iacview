@@ -283,7 +283,10 @@ function expandFunction(id, p, out) {
   if (p.FunctionUrlConfig) {
     const authType = at(p.FunctionUrlConfig, 'AuthType');
     out.add(`${id}Url`, { Type: 'AWS::Lambda::Url', Properties: defined({ TargetFunctionArn: ref(id), AuthType: authType, Cors: at(p.FunctionUrlConfig, 'Cors') }) });
-    if (authType === 'NONE') out.add(`${id}UrlPublicPermissions`, { Type: 'AWS::Lambda::Permission', Properties: { Action: 'lambda:InvokeFunctionUrl', FunctionName: ref(id), Principal: '*', FunctionUrlAuthType: 'NONE' } });
+    if (authType === 'NONE') {
+      out.add(`${id}UrlPublicPermissions`, { Type: 'AWS::Lambda::Permission', Properties: { Action: 'lambda:InvokeFunctionUrl', FunctionName: ref(id), Principal: '*', FunctionUrlAuthType: 'NONE' } });
+      out.add(`${id}URLInvokeAllowPublicAccess`, { Type: 'AWS::Lambda::Permission', Properties: { Action: 'lambda:InvokeFunction', FunctionName: ref(id), Principal: '*', InvokedViaFunctionUrl: true } });
+    }
   }
   if (p.Role === undefined) out.add(`${id}Role`, implicitRole(id, 'lambda.amazonaws.com', role, p));
   const { CodeUri, InlineCode, Events, Policies, Tracing, DeadLetterQueue, FunctionUrlConfig, AutoPublishAlias, DeploymentPreference, ProvisionedConcurrencyConfig, EventInvokeConfig, RolePath, PermissionsBoundary, AssumeRolePolicyDocument, Role, ...rest } = p;

@@ -8,7 +8,7 @@ import { settingsOf } from './settings.mjs';
 import { policyContext } from './policy.mjs';
 import { iamServiceOf } from './arn.mjs';
 import { explicitFlows, imageUses, taskDefinitionUses } from './wiring.mjs';
-import { subnetsOf, securityGroupsOf, subnetTables, normalizeSgRules, routesOf } from './network.mjs';
+import { subnetsOf, securityGroupsOf, subnetTables, normalizeSgRules, routesOf, hasSgOutside, hasUnplacedEgress } from './network.mjs';
 import { externalTargets, roleBindings, rolePermissions, resourcePolicies, trustedBy } from './iam.mjs';
 import { knownTargets } from './references.mjs';
 import { grantDetail, operationsOf } from './grants.mjs';
@@ -58,7 +58,7 @@ function routeRelations(index) {
 function sgRelations(index) {
   return normalizeSgRules(index).flatMap((rule) => {
     const others = rule.sourceSgs.filter((sg) => sg !== rule.target);
-    const sourceSgs = others.length ? others : rule.sourceSgs;
+    const sourceSgs = others.length ? [...others, ...(rule.self ? [rule.target] : [])] : rule.sourceSgs;
     const common = { type: 'firewall-allow', to: rule.target, evidence: [{ address: rule.address }], key: rule.key };
     return [
       ...sourceSgs.map((sg) => relation({ ...common, from: sg, detail: { rule: rule.key, ports: rule.ports } })),
@@ -81,23 +81,34 @@ function egressRelations(rules) {
   });
 }
 
+/** 送信ルールが相手に届く道を開けているか。CIDR は相手のアドレスと比べないので、ポートが合えば届くとみなす */
+const opensTo = (rule, targetSgs, ports) => rule.unread || (portsOverlap(rule.ports, ports) && (rule.cidrs.length > 0 || rule.sourceSgs.some((sg) => targetSgs.includes(sg))));
+
 /**
- * 受信は許可されているのに、送信ルールで届かない組。
- * 言い切れるのは、SG に送信ルールがあり、行き先がすべて SG で読めているときだけ。
- * CIDR は相手のアドレスと比べないので、CIDR を持つ SG は届かないと言わない
+ * 受信は許可されているのに、送信ルールで届かない組。SG は付いているものの和で効くので、送信元と宛先のすべての SG を見る。
+ * 言い切れるのは、送信元のすべての SG のルールを読めているときだけ。
+ * plan の SG はルールが無ければ閉じている。既定の全許可は、作るときに取り除かれる
  */
-function blockedPaths(rules, relations) {
+function blockedPaths(index, rules, relations, nodes) {
+  if (hasUnplacedEgress(index)) return [];
   const bySg = Map.groupBy(rules, (rule) => rule.target);
-  const closed = (sg) => bySg.has(sg) && bySg.get(sg).every((rule) => !rule.unread && rule.cidrs.length === 0);
-  const members = (sg) => relations.filter((r) => r.type === 'in-firewall' && r.to === sg).map((r) => r.from);
+  const readable = (sg) => index.get(sg)?.mode === 'managed';
+  const placed = relations.filter((r) => r.type === 'in-firewall');
+  const members = Map.groupBy(placed, (r) => r.to);
+  const sgsOfNode = Map.groupBy(placed, (r) => r.from);
+  const sgsOf = (node) => (sgsOfNode.get(node) ?? []).map((r) => r.to);
+  const outside = new Set(nodes.filter((r) => hasSgOutside(r, index)).map((r) => r.address));
+  const blocked = (source, target, ports) => {
+    const sgs = sgsOf(source);
+    return !outside.has(source) && !outside.has(target) && sgs.every(readable) && !sgs.flatMap((sg) => bySg.get(sg) ?? []).some((rule) => opensTo(rule, sgsOf(target), ports));
+  };
   return relations
-    .filter((r) => r.type === 'firewall-allow' && closed(r.from))
-    .filter((allow) => !bySg.get(allow.from).some((rule) => rule.sourceSgs.includes(allow.to) && portsOverlap(rule.ports, allow.detail.ports)))
+    .filter((r) => r.type === 'firewall-allow' && r.detail.cidr === undefined)
     .flatMap((allow) =>
-      members(allow.from).flatMap((source) =>
-        members(allow.to)
-          .filter((target) => target !== source)
-          .map((target) => relation({ type: 'egress-blocked', from: source, to: target, detail: { ports: allow.detail.ports }, evidence: [...allow.evidence, ...bySg.get(allow.from).map((rule) => ({ address: rule.address }))], key: allow.id })),
+      (members.get(allow.from) ?? []).flatMap(({ from: source }) =>
+        (members.get(allow.to) ?? [])
+          .filter(({ from: target }) => target !== source && blocked(source, target, allow.detail.ports))
+          .map(({ from: target }) => relation({ type: 'egress-blocked', from: source, to: target, detail: { ports: allow.detail.ports }, evidence: [...allow.evidence, ...sgsOf(source).flatMap((sg) => (bySg.get(sg) ?? []).map((rule) => ({ address: rule.address })))], key: allow.id })),
       ),
     );
 }
@@ -106,7 +117,7 @@ function blockedPaths(rules, relations) {
 function firewallRelations(index, nodes) {
   const egress = normalizeSgRules(index, 'egress');
   const placed = [...placementRelations(index, nodes), ...sgRelations(index)];
-  return [...placed, ...egressRelations(egress), ...blockedPaths(egress, placed)];
+  return [...placed, ...egressRelations(egress), ...blockedPaths(index, egress, placed, nodes)];
 }
 
 // ---------- IAM ----------
@@ -128,7 +139,7 @@ function permissionRelations(index, ctx) {
     }),
   );
   const resourcePolicyRelations = resourcePolicies(index, ctx).flatMap((rp) => {
-    const callers = rp.callers.length ? rp.callers : rp.principals.filter((pr) => pr !== '*').map((pr) => `principal:${pr}`);
+    const callers = rp.callers.length ? rp.callers : rp.principals.map((pr) => `principal:${pr}`);
     return callers.map((caller) =>
       relation({
         type: 'resource-policy',

@@ -46,8 +46,7 @@ test('操作の種類は動詞から決め、読めない動詞は unknown に�
   assert.equal(operationsBasis, 'inferred');
 });
 
-test('サービスを動かすための管理ポリシーは、用途を持つ', () => {
-  assert.deepEqual(grantDetail({ managed: 'AWSLambdaVPCAccessExecutionRole' }).purposes, ['ログ出力', 'VPC 接続']);
+test('サービスを動かすための管理ポリシーは、用途の分かる権限になる', () => {
   assert.equal(grantDetail({ managed: 'AmazonEKSClusterPolicy' }).access, 'service');
-  assert.equal(grantDetail({ managed: 'UnknownPolicy' }).purposes, undefined);
+  assert.equal(grantDetail({ managed: 'UnknownPolicy' }).access, undefined);
 });

@@ -8,7 +8,7 @@ const isPreset = (grant) => grant.to.startsWith('preset:');
 /** 図に出さない基本の実行権限の用途 */
 export function baselinePurposes(f, role) {
   const grants = f.out('grant', role).filter((r) => r.to === 'any:*' && r.detail.actions.some((a) => baselinePurpose(a)));
-  return { purposes: [...new Set(grants.flatMap((r) => r.detail.actions.flatMap((a) => baselinePurpose(a) ?? [])))], evidence: grants.flatMap((r) => r.evidence) };
+  return { purposes: [...new Set(grants.flatMap((r) => r.detail.actions.flatMap((a) => baselinePurpose(a) ?? [])))], via: grants.map((r) => r.id) };
 }
 
 /** 図に出す、対象か全リソースへの許可。対象の読めない許可は、全リソースと言えないので線にしない */

@@ -111,3 +111,45 @@ test('リソース名だけの相手は、図のノードを足す', () => {
   assert.equal(nodes[0].kind, 'EKS');
   assert.deepEqual(view.edges.map((e) => e.source), [nodes[0].id]);
 });
+
+test('図に無い相手への許可は、操作対象の項目になる', () => {
+  const rows = [{ ...row('e', 'r', null, ['すべて'], 'fn', { targetKind: null }), outside: true, targetLabel: 'arn:other' }];
+  const m = { ...model, views: { permission: { ...model.views.permission, table: { rows, scopes: {} } } } };
+  assert.deepEqual(axisGroups(m, 'target', '').flatMap((g) => g.items.map((i) => i.key)), ['arn:other']);
+  assert.deepEqual(rowsOf(m, 'target', 'arn:other').map((r) => r.id), ['e']);
+});
+
+test('全リソースの許可しかないリソースも、操作対象の項目になる', () => {
+  const rows = [row('w', 'r', 'all:*', ['すべて'])];
+  const m = { ...model, views: { permission: { ...model.views.permission, table: { rows, scopes: { u: ['all:*'], 'preset:Odd': ['all:*'] }, resources: ['u'] } } } };
+  const keys = axisGroups(m, 'target', '').flatMap((g) => g.items.map((i) => i.key));
+  assert.ok(keys.includes('u'));
+  assert.ok(!keys.includes('preset:Odd'), '定義済みの権限はリソースではない');
+  assert.deepEqual(rowsOf(m, 'target', 'u').map((r) => r.id), ['w']);
+});
+
+test('範囲の読めない許可は、どのリソースの行にも出す', () => {
+  const rows = [row('o', 'r', 'preset:Odd', ['不明'], 'fn', { opaque: true })];
+  const m = { ...model, views: { permission: { ...model.views.permission, table: { rows, scopes: {}, resources: ['u'] } } } };
+  assert.ok(axisGroups(m, 'target', '').flatMap((g) => g.items).some((i) => i.key === 'u'));
+  assert.deepEqual(rowsOf(m, 'target', 'u').map((r) => r.id), ['o']);
+});
+
+test('確定と推定が混ざる行は、推定にする。操作の種類の推定も推定', () => {
+  const lines = tableLines([row('a', 'r', 't', ['読み取り'], 'fn', { basis: 'resolved' }), row('b', 'r', 'u', ['読み取り'], 'fn', { basis: 'inferred' })], 'role', 'r');
+  assert.equal(lines[0].inferred, true);
+  assert.equal(tableLines([row('a', 'r', 't', ['読み取り'], 'fn', { basis: 'resolved', operationsInferred: true })], 'role', 'r')[0].inferred, true);
+});
+
+test('写しの ID は、:: を含むアドレスも元に戻せる', () => {
+  const m = { nodes: [{ id: 'urn::fn', name: 'fn', kind: 'Function' }, { id: 'r', name: 'r', kind: 'Role' }], views: { permission: { edges: [{ id: 'g', kind: 'allow', source: 'r', target: 'urn::fn' }], table: { rows: [], scopes: {} } } } };
+  const rows = [{ id: 'g', role: 'r', sources: [{ id: 'urn::fn', kind: 'Function' }], target: 'urn::fn', operations: [] }];
+  const copy = permissionGraph(m, rows, 'role', 'r').nodes[0];
+  assert.equal(realNodeId(copy.id), 'urn::fn');
+});
+
+test('範囲の読めない許可は、図の外の相手や定義済みの権限の項目には出さない', () => {
+  const rows = [row('o', 'r', 'preset:Odd', ['不明'], 'fn', { opaque: true }), { ...row('e', 'r', null, ['すべて'], 'fn', { targetKind: null }), outside: true, targetLabel: 'arn:other' }];
+  const m = { ...model, views: { permission: { ...model.views.permission, table: { rows, scopes: {}, resources: ['u'] } } } };
+  assert.deepEqual(rowsOf(m, 'target', 'arn:other').map((r) => r.id), ['e']);
+});

@@ -3945,7 +3945,30 @@
       "kind": "iam_policy_document"
     }
   },
-  "findings": [],
+  "findings": [
+    {
+      "rule": "egress-blocked",
+      "severity": "warning",
+      "target": "aws_lb.public",
+      "message": "アウトバウンド未許可（photo-share-api、tcp/8080）",
+      "evidence": [
+        {
+          "address": "aws_vpc_security_group_ingress_rule.api_from_alb"
+        }
+      ]
+    },
+    {
+      "rule": "egress-blocked",
+      "severity": "warning",
+      "target": "aws_ecs_service.api",
+      "message": "アウトバウンド未許可（photo-share-db、tcp/5432）",
+      "evidence": [
+        {
+          "address": "aws_vpc_security_group_ingress_rule.db_from_api"
+        }
+      ]
+    }
+  ],
   "views": {
     "index": {
       "nodes": [
@@ -4421,12 +4444,18 @@
         {
           "key": "finding",
           "label": "問題",
-          "order": [],
+          "order": [
+            "警告"
+          ],
           "values": {
-            "aws_lb.public": [],
+            "aws_lb.public": [
+              "警告"
+            ],
             "aws_sqs_queue.uploaded": [],
             "aws_sqs_queue.uploaded_dlq": [],
-            "aws_ecs_service.api": [],
+            "aws_ecs_service.api": [
+              "警告"
+            ],
             "aws_ecs_task_definition.api": [],
             "aws_lambda_function.thumbnail": [],
             "aws_dynamodb_table.photos": [],
@@ -4965,6 +4994,7 @@
                 "document": "data.aws_iam_policy_document.api_exec"
               }
             ],
+            "operationsInferred": true,
             "serviceOperation": false,
             "actions": [
               "secretsmanager:GetSecretValue"
@@ -4992,6 +5022,7 @@
                 "document": "data.aws_iam_policy_document.api_task"
               }
             ],
+            "operationsInferred": true,
             "serviceOperation": false,
             "actions": [
               "s3:PutObject"
@@ -5019,6 +5050,7 @@
                 "document": "data.aws_iam_policy_document.api_task"
               }
             ],
+            "operationsInferred": true,
             "serviceOperation": false,
             "actions": [
               "dynamodb:GetItem",
@@ -5047,6 +5079,7 @@
                 "document": "data.aws_iam_policy_document.api_task"
               }
             ],
+            "operationsInferred": true,
             "serviceOperation": false,
             "actions": [
               "s3:GetObject"
@@ -5075,6 +5108,7 @@
                 "document": "data.aws_iam_policy_document.thumbnail"
               }
             ],
+            "operationsInferred": true,
             "serviceOperation": false,
             "actions": [
               "sqs:DeleteMessage",
@@ -5104,6 +5138,7 @@
                 "document": "data.aws_iam_policy_document.thumbnail"
               }
             ],
+            "operationsInferred": true,
             "serviceOperation": false,
             "actions": [
               "s3:GetObject"
@@ -5131,6 +5166,7 @@
                 "document": "data.aws_iam_policy_document.thumbnail"
               }
             ],
+            "operationsInferred": true,
             "serviceOperation": false,
             "actions": [
               "s3:PutObject"
@@ -5158,6 +5194,7 @@
                 "document": "data.aws_iam_policy_document.thumbnail"
               }
             ],
+            "operationsInferred": true,
             "serviceOperation": false,
             "actions": [
               "dynamodb:PutItem",
@@ -5186,6 +5223,7 @@
                 "document": "data.aws_iam_policy_document.uploaded_queue"
               }
             ],
+            "operationsInferred": true,
             "serviceOperation": false,
             "actions": [
               "sqs:SendMessage"
@@ -5193,7 +5231,26 @@
             "basis": "resolved"
           }
         ],
-        "scopes": {}
+        "scopes": {},
+        "resources": [
+          "aws_db_instance.main",
+          "aws_dynamodb_table.photos",
+          "aws_ecs_service.api",
+          "aws_ecs_task_definition.api",
+          "aws_iam_role.api_exec",
+          "aws_iam_role.api_task",
+          "aws_iam_role.thumbnail",
+          "aws_internet_gateway.main",
+          "aws_lambda_function.thumbnail",
+          "aws_lb.public",
+          "aws_nat_gateway.main",
+          "aws_s3_bucket.thumbnails",
+          "aws_s3_bucket.uploads",
+          "aws_secretsmanager_secret.db",
+          "aws_sqs_queue.uploaded",
+          "aws_sqs_queue.uploaded_dlq",
+          "aws_vpc.main"
+        ]
       }
     },
     "data": {

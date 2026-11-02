@@ -160,18 +160,20 @@ const OPERATION_OF_ROLE = Object.freeze([
   ['permission', /^(?:User Access Administrator|Role Based Access Control Administrator)$/],
   ['all', /^Owner$|Data Owner$|Administrator$/],
   ['read', /(?:Reader|Receiver|Viewer)$/],
-  ['write', /(?:Contributor|Sender|Writer)$/],
+  ['read+write', /Contributor$/],
+  ['write', /(?:Sender|Writer)$/],
   ['invoke', /(?:User|Operator)$/],
 ]);
 const OPERATION_OF_ACTION = Object.freeze([
+  ['permission', /^Microsoft\.Authorization\/(?:roleAssignments|roleDefinitions)\/(?:write|delete)$/],
   ['all', /(?:^|\/)\*$/],
   ['read', /\/read$/],
   ['write', /\/(?:write|delete)$/],
   ['invoke', /\/action$/],
 ]);
 
-const operationOfName = (name) => OPERATION_OF_ROLE.find(([, pattern]) => pattern.test(name))?.[0] ?? 'unknown';
-const operationOf = (action) => OPERATION_OF_ACTION.find(([, pattern]) => pattern.test(action))?.[0] ?? operationOfName(action);
+export const operationOfName = (name) => OPERATION_OF_ROLE.find(([, pattern]) => pattern.test(name))?.[0] ?? 'unknown';
+export const operationOf = (action) => OPERATION_OF_ACTION.find(([, pattern]) => pattern.test(action))?.[0] ?? operationOfName(action);
 
 /** 付いているロール。組み込みのものは名前だけで、中身は plan に無い */
 const policyOf = (role) => (role.address ? { name: role.name, address: role.address } : { name: role.name, builtin: true });

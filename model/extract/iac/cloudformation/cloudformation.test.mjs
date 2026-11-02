@@ -70,7 +70,8 @@ for (const name of ['base.yaml', 'sam.yaml', 'sam.expanded.json', 'cdk.out']) {
 }
 
 test('基準の構成: 事実は Terraform と同じ。公開ポリシーは文書の参照で読めるので resolved になる', () => {
-  const norm = (facts) => relationsOf(facts).filter((r) => !/^route|^in-network aws_internet_gateway/.test(r));
+  // 送信を書かない SG は、Terraform では閉じ、CloudFormation では既定の全許可が残る
+  const norm = (facts) => relationsOf(facts).filter((r) => !/^route|^in-network aws_internet_gateway|^firewall-egress|^egress-blocked/.test(r));
   assert.deepEqual(norm(factsOf(fixture('base.yaml'))), norm(terraformFacts(`${FIXTURES}style/base`)));
   const access = factsOf(fixture('base.yaml')).relations.find((r) => r.type === 'internet-access' && r.detail?.via === 'policy');
   assert.equal(access.basis, 'resolved');
@@ -372,4 +373,40 @@ test('CLI: テンプレートから model.json を作る', () => {
   assert.equal(model.meta.generatedFrom, 'cloudformation');
   assert.ok(model.nodes.some((n) => n.name === 'style-data'));
   assert.equal(model.findings.length, 5);
+});
+
+test('SecurityGroupEgress を書かない SG には既定の全許可が残るので、別のルールを足しても届く', () => {
+  const template = (egress) => `
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties: { CidrBlock: 10.0.0.0/16 }
+  A:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: a
+      VpcId: !Ref Vpc${egress}
+  B:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: b
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 10.0.0.0/8 }
+  In:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties: { GroupId: !Ref B, IpProtocol: tcp, FromPort: 443, ToPort: 443, SourceSecurityGroupId: !Ref A }
+  Out:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties: { GroupId: !Ref A, IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 10.0.0.0/8 }
+  X:
+    Type: AWS::EC2::Instance
+    Properties: { ImageId: ami-1, SecurityGroupIds: [!Ref A] }
+  Y:
+    Type: AWS::EC2::Instance
+    Properties: { ImageId: ami-1, SecurityGroupIds: [!Ref B] }
+`;
+  const blocked = (text) => withTemplate(text, (path) => factsOf(path).relations.filter((r) => r.type === 'egress-blocked').length);
+  assert.equal(blocked(template('')), 0);
+  assert.equal(blocked(template('\n      SecurityGroupEgress:\n        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 10.0.0.0/8 }')), 1);
 });

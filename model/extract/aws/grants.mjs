@@ -37,27 +37,27 @@ const MANAGED_SCOPE = Object.freeze({
   AmazonEventBridgeFullAccess: { service: 'events', access: 'all' },
 });
 
-// サービス自身を動かすための AWS 管理ポリシーの用途。中身は plan に無いが、用途は名前で決まっている
-const MANAGED_PURPOSE = Object.freeze({
-  AWSBackupServiceRolePolicyForBackup: ['バックアップ取得'],
-  AWSBackupServiceRolePolicyForRestores: ['バックアップ復元'],
-  AWSBackupServiceRolePolicyForS3Backup: ['S3 のバックアップ取得'],
-  AWSBackupServiceRolePolicyForS3Restore: ['S3 のバックアップ復元'],
-  AWSCodeDeployRoleForECS: ['ECS へのデプロイ'],
-  AWSGlueServiceRole: ['Glue の実行'],
-  AWSLambdaBasicExecutionRole: ['ログ出力'],
-  AWSLambdaENIManagementAccess: ['VPC 接続'],
-  AWSLambdaVPCAccessExecutionRole: ['ログ出力', 'VPC 接続'],
-  AWSXRayDaemonWriteAccess: ['トレース送信'],
-  AmazonEBSCSIDriverPolicy: ['EBS ボリュームの管理'],
-  AmazonECSInfrastructureRolePolicyForLoadBalancers: ['ロードバランサーの管理'],
-  AmazonECSTaskExecutionRolePolicy: ['イメージ取得', 'ログ出力'],
-  AmazonEKSClusterPolicy: ['EKS クラスターの管理'],
-  AmazonEKSWorkerNodePolicy: ['EKS ノードの接続'],
-  AmazonEKS_CNI_Policy: ['Pod のネットワーク設定'],
-  AmazonSSMManagedInstanceCore: ['サーバーの遠隔管理'],
-  CloudWatchAgentServerPolicy: ['メトリクスとログの送信'],
-});
+// サービス自身を動かすための AWS 管理ポリシー。中身は plan に無いが、用途は名前で決まっている（呼び方は表示器の表）
+const SERVICE_MANAGED = new Set([
+  'AWSBackupServiceRolePolicyForBackup',
+  'AWSBackupServiceRolePolicyForRestores',
+  'AWSBackupServiceRolePolicyForS3Backup',
+  'AWSBackupServiceRolePolicyForS3Restore',
+  'AWSCodeDeployRoleForECS',
+  'AWSGlueServiceRole',
+  'AWSLambdaBasicExecutionRole',
+  'AWSLambdaENIManagementAccess',
+  'AWSLambdaVPCAccessExecutionRole',
+  'AWSXRayDaemonWriteAccess',
+  'AmazonEBSCSIDriverPolicy',
+  'AmazonECSInfrastructureRolePolicyForLoadBalancers',
+  'AmazonECSTaskExecutionRolePolicy',
+  'AmazonEKSClusterPolicy',
+  'AmazonEKSWorkerNodePolicy',
+  'AmazonEKS_CNI_Policy',
+  'AmazonSSMManagedInstanceCore',
+  'CloudWatchAgentServerPolicy',
+]);
 
 // 基本の実行権限だけの AWS 管理ポリシー（ログ出力・ENI の作成・ECR からの取得など）。データには触れないことが分かっている
 const BASE_MANAGED = new Set([
@@ -95,8 +95,7 @@ function managedDetail(name) {
     scope: { targets: level, actions: level },
     actions: [],
     services: table ? [table.service] : [],
-    access: table?.access ?? (MANAGED_PURPOSE[name] ? 'service' : undefined),
-    purposes: MANAGED_PURPOSE[name],
+    access: table?.access ?? (SERVICE_MANAGED.has(name) ? 'service' : undefined),
     builtin: true,
     known: Object.hasOwn(MANAGED_SCOPE, name) || BASE_MANAGED.has(name),
   };

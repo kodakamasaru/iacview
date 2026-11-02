@@ -161,16 +161,18 @@ const OPERATION_OF_ROLE = Object.freeze([
   ['permission', /\biam\.|securityAdmin$|IamAdmin$/i],
   ['all', /^roles\/owner$|^OWNER$|admin$/i],
   ['read', /(?:viewer|reader|subscriber)$/i],
-  ['write', /(?:editor|writer|creator|publisher)$/i],
+  ['read+write', /editor$/i],
+  ['write', /(?:writer|creator|publisher)$/i],
   ['invoke', /(?:invoker|user|runner)$/i],
 ]);
 const OPERATION_OF_VERB = Object.freeze([
+  ['permission', /setIamPolicy$/],
   ['read', /(?:get|list)$/],
-  ['write', /(?:create|update|delete|setIamPolicy)$/],
+  ['write', /(?:create|update|delete)$/],
 ]);
 
-const roleOperation = (role) => OPERATION_OF_ROLE.find(([, pattern]) => pattern.test(role ?? ''))?.[0] ?? 'unknown';
-const permissionOperation = (permission) => OPERATION_OF_VERB.find(([, pattern]) => pattern.test(permission))?.[0] ?? 'unknown';
+export const roleOperation = (role) => OPERATION_OF_ROLE.find(([, pattern]) => pattern.test(role ?? ''))?.[0] ?? 'unknown';
+export const permissionOperation = (permission) => OPERATION_OF_VERB.find(([, pattern]) => pattern.test(permission))?.[0] ?? 'unknown';
 
 /** 許可の操作の種類。カスタムロールは権限の動詞、定義済みのロールは名前から決める */
 function operationsOfGrant(actions, custom) {

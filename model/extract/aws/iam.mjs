@@ -177,8 +177,8 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
         callers: st.sourceArns.length ? st.sourceArns : assumed,
         estimated: assumed.length > 0,
         actions: st.actions,
-        // ECR は別のアカウントへの公開に使うので、サービス以外の相手も読む
-        principals: p.type === 'aws_ecr_repository_policy' ? [...st.principals, ...(st.trustees ?? [])] : st.principals,
+        // 別のアカウントへの許可も、サービスと同じ相手として読む
+        principals: [...st.principals, ...(st.trustees ?? [])],
         unread: st.unread === true,
         fromSource: st.estimated === true,
         evidence: [{ text: 'リソースベースポリシー', address: p.address }, ...(st.source !== p.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])],

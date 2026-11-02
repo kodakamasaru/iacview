@@ -115,17 +115,46 @@ const SERVICE_OF_PRINCIPAL = Object.freeze({ 'ecs-tasks': 'ecs', 'pods.eks': 'ek
 // 外部 ID の発行元の呼び方
 const ISSUER = Object.freeze({ 'token.actions.githubusercontent.com': { name: 'GitHub Actions', kind: 'GitHub' } });
 
-/** 信頼の相手の呼び方。表の種類の欄と同じく、サービスや製品の名前で呼ぶ */
+// サービス自身を動かすための AWS 管理ポリシーの用途
+const MANAGED_PURPOSE = Object.freeze({
+  AWSBackupServiceRolePolicyForBackup: ['バックアップ取得'],
+  AWSBackupServiceRolePolicyForRestores: ['バックアップ復元'],
+  AWSBackupServiceRolePolicyForS3Backup: ['S3 のバックアップ取得'],
+  AWSBackupServiceRolePolicyForS3Restore: ['S3 のバックアップ復元'],
+  AWSCodeDeployRoleForECS: ['ECS へのデプロイ'],
+  AWSGlueServiceRole: ['Glue の実行'],
+  AWSLambdaBasicExecutionRole: ['ログ出力'],
+  AWSLambdaENIManagementAccess: ['VPC 接続'],
+  AWSLambdaVPCAccessExecutionRole: ['ログ出力', 'VPC 接続'],
+  AWSXRayDaemonWriteAccess: ['トレース送信'],
+  AmazonEBSCSIDriverPolicy: ['EBS ボリュームの管理'],
+  AmazonECSInfrastructureRolePolicyForLoadBalancers: ['ロードバランサーの管理'],
+  AmazonECSTaskExecutionRolePolicy: ['イメージ取得', 'ログ出力'],
+  AmazonEKSClusterPolicy: ['EKS クラスターの管理'],
+  AmazonEKSWorkerNodePolicy: ['EKS ノードの接続'],
+  AmazonEKS_CNI_Policy: ['Pod のネットワーク設定'],
+  AmazonSSMManagedInstanceCore: ['サーバーの遠隔管理'],
+  CloudWatchAgentServerPolicy: ['メトリクスとログの送信'],
+});
+
+// どの相手にも許可する主体（Principal の *）の呼び方
+const EVERYONE = 'すべての相手';
+
+/** 信頼の相手の呼び方。表の種類の欄と同じく、サービスや製品の名前で呼ぶ。service は相手が指すサービス */
 function trusted(name) {
+  if (name === '*') return { name: EVERYONE, kind: EVERYONE };
   const service = name.match(/^(.+)\.amazonaws\.com(?:\.cn)?$/)?.[1];
   if (service) {
-    const kind = SERVICE_NAME[SERVICE_OF_PRINCIPAL[service] ?? service] ?? service;
-    return { name: `すべての ${kind}`, kind };
+    const id = SERVICE_OF_PRINCIPAL[service] ?? service;
+    const kind = SERVICE_NAME[id] ?? service;
+    return { name: `すべての ${kind}`, kind, service: id };
   }
+  const identity = name.match(/^arn:[^:]+:iam::(\d{12}):(role|user)\/(?:.*\/)?([^/]+)$/);
+  if (identity) return { name: `${identity[3]}（${identity[1]}）`, kind: identity[2] === 'role' ? 'ロール' : 'ユーザー' };
   const account = name.match(/^arn:[^:]+:iam::(\d{12}):root$/)?.[1] ?? name.match(/^\d{12}$/)?.[0];
   if (account) return { name: account, kind: 'AWS アカウント' };
   const issuer = name.replace(/^arn:[^:]+:iam::\d{12}:(?:oidc|saml)-provider\//, '');
-  return ISSUER[issuer] ?? { name: issuer, kind: '外部 ID' };
+  return ISSUER[issuer] ?? { name: issuer, kind: issuer === name && !KIND_OF_PRINCIPAL.at(-1)[0].test(name) ? '主体' : '外部 ID' };
 }
 
 /** 形の読めない主体もここで受ける（クラウドの表の最後） */
@@ -155,4 +184,5 @@ export const awsDisplay = Object.freeze({
   principal,
   serviceName: (service) => SERVICE_NAME[service] ?? service,
   policyUrl: (name) => `https://docs.aws.amazon.com/aws-managed-policy/latest/reference/${name}.html`,
+  managedPurposes: (name) => MANAGED_PURPOSE[name] ?? [],
 });

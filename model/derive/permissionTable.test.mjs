@@ -7,7 +7,7 @@ import { lookup } from '../facts/lookup.mjs';
 const edge = (kind, source, target, extra = {}) => ({ id: `${kind}:${source}->${target}`, kind, source, target, label: '', actions: [], via: [], evidence: [], basis: 'resolved', ...extra });
 const kinds = { fn: 'Function', api: 'API', role: 'Role', db: 'Table', 'all:db': '全リソース', 'preset:Full': '管理ポリシー' };
 const relations = { read: { detail: { operations: { 'db:Get': 'read', 'db:Put': 'write' } } }, full: { detail: { access: 'all' } } };
-const options = { kindOf: (id) => kinds[id] ?? id, relationOf: (id) => relations[id], trustedBy: () => [], serviceOf: () => 'db', baselineOf: () => ({ purposes: [], evidence: [] }) };
+const options = { kindOf: (id) => kinds[id] ?? id, relationOf: (id) => relations[id], trustedBy: () => [], serviceOf: () => 'db', baselineOf: () => ({ purposes: [], via: [] }) };
 
 test('許可の線は、ロールを使うアクセス元と操作の種類を付けた行になる', () => {
   const view = { edges: [edge('runs-as', 'fn', 'role'), edge('allow', 'role', 'db', { actions: ['db:Get', 'db:Put'], via: ['read'] })] };
@@ -54,7 +54,7 @@ test('許可の見つからないロールは「なし」の行に出す', () =>
 
 test('線にしない基本の実行権限は、用途の行に出す', () => {
   const view = { edges: [edge('runs-as', 'fn', 'role'), edge('allow', 'role', 'db', { actions: ['db:Get'], via: ['read'] })] };
-  const { rows } = permissionTable(view, { ...options, baselineOf: () => ({ purposes: ['ログ出力'], evidence: [] }) });
+  const { rows } = permissionTable(view, { ...options, baselineOf: () => ({ purposes: ['ログ出力'], via: [] }) });
   assert.deepEqual(rows.map((r) => [r.target, r.targetLabel, r.operations]), [['db', undefined, ['読み取り']], [null, 'すべてのリソース', ['ログ出力']]]);
 });
 
@@ -67,18 +67,19 @@ test('権限の視点の線を、そのまま行にする（定義済みの権�
   const relation = (type, from, to, detail) => ({ id: `${type}:${from}->${to}`, type, from, to, basis: 'resolved', detail, evidence: [] });
   const relations = [
     relation('runs-as', 'fn', 'role', { as: '実行ロール' }),
-    relation('grant', 'role', 'preset:Logs', { scope: {}, actions: [], services: [], access: 'service', purposes: ['ログ出力'] }),
+    relation('grant', 'role', 'preset:Logs', { scope: {}, actions: [], services: [], access: 'service' }),
     relation('grant', 'role', 'db', { scope: {}, actions: ['db:Get'], services: ['db'], operations: { 'db:Get': 'read' } }),
   ];
   const f = lookup({ resources: [], relations });
   const byId = new Map(relations.map((r) => [r.id, r]));
-  const { rows } = permissionTable(buildPermissionView(f, new Set(['db'])), { ...options, relationOf: (id) => byId.get(id) });
+  const { rows } = permissionTable(buildPermissionView(f, new Set(['db'])), { ...options, relationOf: (id) => byId.get(id), purposesOf: () => ['ログ出力'] });
   assert.deepEqual(rows.map((r) => [r.target, r.operations]), [['preset:Logs', ['ログ出力']], ['db', ['読み取り']]]);
 });
 
 test('書かれたポリシーは名前と場所、中身の入れ物を持つ', () => {
   const evidence = [{ text: 'インライン', address: 'policy.a' }, { text: '中身', address: 'doc.a' }];
-  const { rows } = permissionTable({ edges: [edge('allow', 'role', 'db', { via: ['read'], evidence })] }, { ...options, policyName: () => 'orders' });
+  const relationOf = () => ({ detail: {}, evidence });
+  const { rows } = permissionTable({ edges: [edge('allow', 'role', 'db', { via: ['read'] })] }, { ...options, relationOf, policyName: () => 'orders' });
   assert.deepEqual(rows[0].policies, [{ name: 'orders', address: 'policy.a', document: 'doc.a' }]);
 });
 
@@ -87,4 +88,76 @@ test('定義済みのポリシーは名前と公式の定義を持ち、ロー�
   const view = { edges: [edge('preset', 'role', 'preset:Reader', { via: ['managed'] }), edge('allow', 'role', 'db', { via: ['role'] })] };
   const { rows } = permissionTable(view, { ...options, relationOf: (id) => details[id], policyUrl: (name) => `https://example.test/${name}` });
   assert.deepEqual(rows.map((r) => r.policies), [[{ name: 'Reader', builtin: true, url: 'https://example.test/Reader' }], [{ name: 'roles/viewer', builtin: true, url: 'https://example.test/roles/viewer' }]]);
+});
+
+test('同じ対象に 2 つのポリシーがあれば、どちらも列に出し、それぞれの中身を指す', () => {
+  const byId = { p1: { detail: {}, evidence: [{ address: 'policy.1' }, { address: 'doc.1' }] }, p2: { detail: {}, evidence: [{ address: 'policy.2' }, { address: 'doc.2' }] } };
+  const { rows } = permissionTable({ edges: [edge('allow', 'role', 'db', { via: ['p1', 'p2'] })] }, { ...options, relationOf: (id) => byId[id], policyName: (a) => a });
+  assert.deepEqual(rows[0].policies.map((p) => [p.address, p.document]), [['policy.1', 'doc.1'], ['policy.2', 'doc.2']]);
+});
+
+const grant = (id, to, detail) => ({ id, from: 'role', to, basis: 'resolved', detail: { actions: [], ...detail }, evidence: [] });
+
+function hiddenRows(relation, extra = {}) {
+  const view = { edges: [edge('runs-as', 'fn', 'role')] };
+  return permissionTable(view, { ...options, relationOf: () => relation, grants: [relation], ...extra }).rows;
+}
+
+test('線にならない許可があるロールを「なし」にしない', () => {
+  const notAction = hiddenRows(grant('g', 'any:*', { scope: { targets: 'all', actions: 'unknown' } }));
+  assert.deepEqual(notAction.map((r) => [r.target, r.targetLabel, r.operations]), [[null, 'すべてのリソース', ['不明']]]);
+  const external = hiddenRows(grant('g', 'external:arn:other', { scope: { targets: 'pattern', actions: 'all' }, actions: ['s3:*'], operations: { 's3:*': 'all' } }));
+  assert.deepEqual(external.map((r) => [r.targetLabel, r.outside, r.operations]), [['arn:other', true, ['すべて']]]);
+  const unread = hiddenRows(grant('g', 'any:*', { scope: { targets: 'unknown', actions: 'listed' }, actions: ['s3:DeleteObject'], operations: { 's3:DeleteObject': 'write' } }));
+  assert.deepEqual(unread.map((r) => [r.targetLabel, r.opaque, r.operations]), [['不明', true, ['書き込み']]]);
+});
+
+test('基本の実行権限だけの許可は、用途の行に任せる', () => {
+  const rows = hiddenRows(grant('g', 'any:*', { scope: { targets: 'all', actions: 'listed' }, actions: ['logs:PutLogEvents'] }), { baselineOf: () => ({ purposes: ['ログ出力'], via: ['g'] }) });
+  assert.deepEqual(rows.map((r) => r.operations), [['ログ出力']]);
+});
+
+test('sts:AssumeRole や ec2:* は、基本の実行権限として隠さない', () => {
+  for (const action of ['sts:AssumeRole', 'ec2:*', 'ec2:TerminateInstances', 'logs:DeleteLogGroup']) {
+    const rows = hiddenRows(grant('g', 'any:*', { scope: { targets: 'all', actions: 'listed' }, actions: [action] }));
+    assert.equal(rows.length, 1, action);
+    assert.notDeepEqual(rows[0].operations, ['なし'], action);
+  }
+});
+
+test('使うものがあっても、信頼する別の相手を操作者に出す。同じサービスの相手は重ねない', () => {
+  const view = { edges: [edge('runs-as', 'fn', 'role'), edge('allow', 'role', 'db', { via: ['read'] })] };
+  const { rows } = permissionTable(view, { ...options, serviceOf: () => 'lambda', trustedBy: () => ['lambda.amazonaws.com', 'arn:aws:iam::999988887777:root'] });
+  assert.deepEqual(rows[0].sources.map((s) => s.id ?? s.name), ['fn', '999988887777']);
+});
+
+test('信頼の相手を読み違えない', () => {
+  const sources = (name) => permissionTable({ edges: [edge('allow', 'role', 'db')] }, { ...options, trustedBy: () => [name] }).rows[0].sources[0];
+  assert.deepEqual([sources('*').name, sources('*').kind], ['すべての相手', 'すべての相手']);
+  assert.deepEqual([sources('arn:aws:iam::123456789012:role/deployer').name, sources('arn:aws:iam::123456789012:role/deployer').kind], ['deployer（123456789012）', 'ロール']);
+  assert.equal(sources('apigateway.amazonaws.com').service, undefined);
+});
+
+test('使う相手を持たない主体（ユーザーなど）は、自分が操作者になる', () => {
+  const { rows } = permissionTable({ edges: [edge('allow', 'user', 'db')] }, { ...options, assumable: () => false });
+  assert.deepEqual(rows[0].sources, [{ id: 'user', kind: 'user' }]);
+});
+
+test('「読み書き」の許可は 2 つの種類に分ける', () => {
+  const { rows } = permissionTable({ edges: [edge('allow', 'role', 'db', { via: ['editor'] })] }, { ...options, relationOf: () => ({ detail: { operation: 'read+write' } }) });
+  assert.deepEqual(rows[0].operations, ['書き込み', '読み取り']);
+});
+
+test('全リソースの許可は、個別の線の無いリソースも行き先にする。範囲の読めない許可はどのリソースにも届くかもしれない', () => {
+  const view = { edges: [edge('allow-broad', 'role', 'all:*', { actions: ['*'], via: ['read'] })] };
+  assert.deepEqual(permissionTable(view, { ...options, resourceIds: ['bucket'] }).scopes.bucket, ['all:*']);
+  const relation = { detail: { scope: { targets: 'unknown' } } };
+  const table = permissionTable({ edges: [edge('preset', 'role', 'preset:Odd', { via: ['odd'] })] }, { ...options, relationOf: () => relation, resourceIds: ['bucket'] });
+  assert.deepEqual([table.rows[0].opaque, table.resources], [true, ['bucket']]);
+});
+
+test('サービス全体への線になった許可は、範囲不明にしない', () => {
+  const relation = { detail: { scope: { targets: 'unknown' }, services: ['ecr'] } };
+  const table = permissionTable({ edges: [edge('allow-broad', 'role', 'all:ecr', { via: ['managed'] })] }, { ...options, relationOf: () => relation, resourceIds: ['repo'] });
+  assert.equal(table.rows[0].opaque, undefined);
 });

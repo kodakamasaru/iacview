@@ -1,6 +1,9 @@
 // 権限の引き方（DOM に依存しない純粋関数）。操作者 / ロール / 操作対象 のどれかの軸で 1 つ選び、その行を返す。判定はしない。
 export const UNRESOLVED = '不明';
 
+// 図に無い相手の塊の呼び方
+const OUTSIDE = '図の外';
+
 const sourceKey = (s) => s.id ?? s.name;
 const nameMaker = (model) => {
   const names = new Map(model.nodes.map((n) => [n.id, n.name]));
@@ -16,19 +19,32 @@ function itemsOfRow(row, axis, { nameOf, kindOf }) {
   if (axis === 'source') return row.sources.map((s) => ({ key: sourceKey(s), name: s.id ? nameOf(s.id) : s.name, group: s.kind, id: s.id, icon: s.icon }));
   // ロールは 1 種類なので、塊に分けない
   if (axis === 'role') return row.role ? [{ key: row.role, name: nameOf(row.role), group: null, id: row.role }] : [];
+  if (row.outside) return [{ key: row.targetLabel, name: row.targetLabel, group: OUTSIDE, id: null }];
   // 用途の分かるポリシーは、操作対象のリソースではない
   return row.target && !row.serviceOperation ? [{ key: row.target, name: nameOf(row.target), group: row.targetKind ?? kindOf(row.target), id: row.target }] : [];
 }
 
+/** サービス全体や全リソースの許可、範囲の読めない許可が届くリソース。個別の線が無くても項目にする */
+function reachedItems(table, { nameOf, kindOf }) {
+  const item = (id) => ({ key: id, name: nameOf(id), group: kindOf(id), id });
+  const resources = new Set(table.resources ?? []);
+  const inScope = Map.groupBy(Object.entries(table.scopes ?? {}).filter(([id]) => resources.has(id)).flatMap(([id, scopes]) => scopes.map((scope) => [scope, id])), ([scope]) => scope);
+  return (row) => [...(inScope.get(row.target) ?? []).map(([, id]) => item(id)), ...(row.opaque ? (table.resources ?? []).map(item) : [])];
+}
+
 /** 軸の項目を、種類ごとの塊にする。塊は項目の多い順、項目は名前の順。文字はその項目の行の全部を見る */
 export function axisGroups(model, axis, query) {
-  const { rows } = model.views.permission.table;
+  const { table } = model.views.permission;
+  const { rows } = table;
   const context = { nameOf: nameMaker(model), kindOf: kindMaker(model) };
+  const reached = reachedItems(table, context);
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const textOf = (r) => [...r.sources.flatMap((s) => [context.nameOf(s.id), s.name, s.kind]), context.nameOf(r.role), context.nameOf(r.target), r.targetKind, ...r.operations, ...r.actions].filter(Boolean).join(' ');
+  const textOf = (r) => [...r.sources.flatMap((s) => [context.nameOf(s.id), s.name, s.kind]), context.nameOf(r.role), context.nameOf(r.target), r.targetKind, r.targetLabel, ...r.operations, ...r.actions].filter(Boolean).join(' ');
   const items = new Map();
   for (const row of rows) {
-    for (const item of itemsOfRow(row, axis, context)) {
+    const own = itemsOfRow(row, axis, context);
+    const ownKeys = new Set(own.map((item) => item.key));
+    for (const item of [...own, ...(axis === 'target' ? reached(row).filter((x) => !ownKeys.has(x.key)) : [])]) {
       const entry = items.get(item.key) ?? { ...item, count: 0, text: '' };
       items.set(item.key, { ...entry, count: entry.count + 1, text: `${entry.text} ${textOf(row)}`.toLowerCase() });
     }
@@ -41,10 +57,10 @@ export function axisGroups(model, axis, query) {
 
 /** 選んだ項目の行 */
 export function rowsOf(model, axis, key) {
-  const { rows, scopes = {} } = model.views.permission.table;
+  const { rows, scopes = {}, resources = [] } = model.views.permission.table;
   const context = { nameOf: (id) => id, kindOf: () => '' };
   const reach = new Set([key, ...(scopes[key] ?? [])]);
-  if (axis === 'target') return rows.filter((r) => reach.has(r.target));
+  if (axis === 'target') return rows.filter((r) => reach.has(r.target) || (r.opaque && resources.includes(key)) || (r.outside && r.targetLabel === key));
   return rows.filter((r) => itemsOfRow(r, axis, context).some((item) => item.key === key));
 }
 
@@ -63,7 +79,8 @@ export function tableLines(rows, axis, key, diffOf = () => undefined) {
     operations: group[0].operations,
     targetLabel: group[0].targetLabel,
     actions: [...new Set(group.flatMap((r) => r.actions))],
-    inferred: group.every((r) => r.basis === 'inferred'),
+    // 確定と推定が混ざる行は、不確かなほうに合わせる
+    inferred: group.some((r) => r.basis === 'inferred' || r.operationsInferred),
     policies: [...new Map(group.flatMap((r) => r.policies ?? []).map((p) => [p.address ?? p.name, p])).values()],
     diff: mergedDiff(group.map((r) => diffOf(r.id))),
   }));
@@ -77,7 +94,7 @@ export function sharedColumns(lines, axis) {
 }
 
 // 同じノードを複数の枠に置くときの、ID の区切り
-const COPY = '::';
+const COPY = '␟';
 
 /** 図のノードの、元のリソースの ID */
 export const realNodeId = (id) => id.split(COPY)[0];

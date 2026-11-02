@@ -2,7 +2,7 @@
 // モデルは「ノードの一覧」と「視点ごとの見え方（どのノードを出すか・親子関係・エッジ）」に分かれている。
 // 同じノードがどの視点にも同じ ID で出てくるので、視点を切り替えても選択中のノードを追いかけられる。
 import { INTERNET_ID, edge, mergeEdges } from '../common.mjs';
-import { INDEX_SECTIONS, cloudOf, mainDisplay, principalKind, resourceDisplay, withDisplay, typeLabel } from './display.mjs';
+import { INDEX_SECTIONS, cloudOf, mainDisplay, managedPurposesOf, policyUrlOf, principalKind, resourceDisplay, withDisplay, typeLabel } from './display.mjs';
 import { lookup } from '../facts/lookup.mjs';
 import { buildNetworkView, portLabel } from './network.mjs';
 import { buildPermissionView } from './permission.mjs';
@@ -277,10 +277,15 @@ export function deriveModel(facts, findings = []) {
     kindOf: (id) => nodeById.get(id)?.kind ?? id,
     relationOf: (id) => relationById.get(id),
     trustedBy: (id) => f.resource(id)?.attrs?.trustedBy ?? [],
+    assumable: (id) => f.resource(id)?.attrs?.trustedBy !== undefined,
     serviceOf: (id) => f.resource(id)?.service,
     baselineOf: (role) => baselinePurposes(f, role),
+    grants: f.relations('grant'),
+    resourceIds: displayed.filter((n) => f.resource(n.id)).map((n) => n.id),
+    nameOf,
     policyName: (address) => facts.configs?.[address]?.name ?? nameOf(address),
-    policyUrl: (name) => main.policyUrl?.(name),
+    policyUrl: policyUrlOf,
+    purposesOf: managedPurposesOf,
   });
   return {
     meta: { prefix, region, generatedFrom: facts.meta.generatedFrom, toolVersion: facts.meta.toolVersion, unsupported: facts.meta.unsupported, unreadModules: facts.meta.unreadModules ?? [] },
