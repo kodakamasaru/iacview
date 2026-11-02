@@ -162,6 +162,9 @@ const EGRESS_ATTRS = ['access', 'direction', 'priority', 'protocol', 'source_add
 
 const hasUnknown = (mask) => mask === true || (Array.isArray(mask) && mask.some(hasUnknown));
 
+/** ASG の ID を書いたのに plan の ASG に解決できない */
+const asgLost = (written, resolved) => (written?.length ?? 0) > 0 && resolved.length === 0;
+
 /** 属性の名前は、NSG の中のブロックと独立した規則で同じ。unknown はこの規則の after_unknown */
 function ruleOf(v, { nsg, address, key, asgs, unknown, attached = true, conditional = false }) {
   return {
@@ -174,7 +177,7 @@ function ruleOf(v, { nsg, address, key, asgs, unknown, attached = true, conditio
     priority: v.priority,
     cidrs: listed(v.source_address_prefix, v.source_address_prefixes).map(sourceCidr),
     destinations: listed(v.destination_address_prefix, v.destination_address_prefixes).map(destinationCidr),
-    egressUnread: unknown === true || conditional || EGRESS_ATTRS.some((attr) => hasUnknown(unknown?.[attr])),
+    egressUnread: unknown === true || conditional || EGRESS_ATTRS.some((attr) => hasUnknown(unknown?.[attr])) || asgLost(v.source_application_security_group_ids, asgs.source) || asgLost(v.destination_application_security_group_ids, asgs.target),
     ports: listed(v.destination_port_range, v.destination_port_ranges).map((text) => ({ protocol: protocolOf(v.protocol), ...portRange(text) })),
     sourceAsgs: asgs.source,
     targetAsgs: asgs.target,
@@ -248,7 +251,7 @@ export function normalizeNsgEgress(index) {
     .map((r) => ({
       ...r,
       wide: r.destinations.some((d) => WIDE_DESTINATIONS.has(d)),
-      sourceCidrs: r.sourceAsgs.length > 0 || r.cidrs.some((c) => WIDE_SOURCES.has(c)) ? undefined : r.cidrs,
+      sourceCidrs: r.sourceAsgs.length > 0 || r.cidrs.length === 0 || r.cidrs.some((c) => WIDE_SOURCES.has(c)) ? undefined : r.cidrs,
       outside: r.destinations.length > 0 && r.destinations.every((d) => d === INTERNET),
       unread: r.egressUnread || !r.attached,
     }));

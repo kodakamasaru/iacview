@@ -154,11 +154,13 @@ test('範囲の読めない許可は、図の外の相手や定義済みの権�
   assert.deepEqual(rowsOf(m, 'target', 'arn:other').map((r) => r.id), ['e']);
 });
 
-test('除く対象は、そのリソースの行にも項目にも出さない', () => {
-  const rows = [row('w', 'r', 'all:db', ['すべて'], 'fn', { except: ['items'], excludes: ['t'] })];
-  const m = { ...model, views: { permission: { ...model.views.permission, table: { rows, scopes: { t: ['all:db'], u: ['all:db'] }, resources: ['t', 'u'] } } } };
-  const keys = axisGroups(m, 'target', '').flatMap((g) => g.items.map((i) => i.key));
-  assert.ok(keys.includes('u') && !keys.includes('t'));
-  assert.deepEqual(rowsOf(m, 'target', 't'), []);
+test('除く対象の項目でも行は隠さない。バケットと中身のように一部だけのことがある', () => {
+  const rows = [row('w', 'r', 'all:db', ['すべて'], 'fn', { except: ['items'] })];
+  const m = { ...model, views: { permission: { ...model.views.permission, table: { rows, scopes: { t: ['all:db'] }, resources: ['t'] } } } };
+  assert.deepEqual(rowsOf(m, 'target', 't').map((r) => r.id), ['w']);
   assert.deepEqual(tableLines(rows, 'role', 'r')[0].except, ['items']);
+});
+
+test('条件付きの行は、呼び方を保つ', () => {
+  assert.equal(tableLines([row('w', 'r', 't', ['読み取り'], 'fn', { qualifier: '条件付き' })], 'role', 'r')[0].qualifier, '条件付き');
 });

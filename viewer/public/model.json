@@ -5223,6 +5223,7 @@
                 "document": "data.aws_iam_policy_document.uploaded_queue"
               }
             ],
+            "qualifier": "条件付き",
             "operationsInferred": true,
             "serviceOperation": false,
             "actions": [

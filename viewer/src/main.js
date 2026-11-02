@@ -422,7 +422,7 @@ function sourceRef(source) {
 const PERMISSION_VALUES = Object.freeze({
   source: (line) => (line.sources.length ? line.sources.map(sourceRef) : h('span', { class: 'perm-none' }, UNRESOLVED)),
   role: (line) => (line.role ? permissionRef('role', line.role, { kind: false }) : null),
-  target: (line) => [...(line.targets.length ? line.targets.map((id) => permissionRef('target', id)) : [h('span', { class: 'perm-none' }, line.targetLabel)]), ...(line.except.length ? [h('span', { class: 'perm-except' }, `${line.except.join(', ')} 以外`)] : [])],
+  target: (line) => [...(line.targets.length ? line.targets.map((id) => permissionRef('target', id)) : [h('span', { class: 'perm-none' }, line.targetLabel)]), ...(line.except.length ? [h('span', { class: 'perm-except' }, `${line.except.join(', ')} 以外`)] : []), ...(line.qualifier ? [h('span', { class: 'perm-except' }, line.qualifier)] : [])],
   operation: (line) => [...line.operations.map((label) => h('span', { class: 'perm-operation' }, label)), ...line.denies.map((label) => h('span', { class: 'perm-deny' }, label))],
   policy: (line) => line.policies.map((policy) => h('button', { type: 'button', class: 'perm-policy', 'aria-expanded': String(state.permissionPolicy === policyKey(policy)), onClick: () => actions.togglePermissionPolicy(policyKey(policy)) }, policy.name)),
 });

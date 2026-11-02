@@ -44,7 +44,7 @@ export function axisGroups(model, axis, query) {
   for (const row of rows) {
     const own = itemsOfRow(row, axis, context);
     const ownKeys = new Set(own.map((item) => item.key));
-    for (const item of [...own, ...(axis === 'target' ? reached(row).filter((x) => !ownKeys.has(x.key) && !row.excludes?.includes(x.key)) : [])]) {
+    for (const item of [...own, ...(axis === 'target' ? reached(row).filter((x) => !ownKeys.has(x.key)) : [])]) {
       const entry = items.get(item.key) ?? { ...item, count: 0, text: '' };
       items.set(item.key, { ...entry, count: entry.count + 1, text: `${entry.text} ${textOf(row)}`.toLowerCase() });
     }
@@ -60,7 +60,7 @@ export function rowsOf(model, axis, key) {
   const { rows, scopes = {}, resources = [] } = model.views.permission.table;
   const context = { nameOf: (id) => id, kindOf: () => '' };
   const reach = new Set([key, ...(scopes[key] ?? [])]);
-  if (axis === 'target') return rows.filter((r) => !r.excludes?.includes(key) && (reach.has(r.target) || (r.opaque && resources.includes(key)) || (r.outside && r.targetLabel === key)));
+  if (axis === 'target') return rows.filter((r) => reach.has(r.target) || (r.opaque && resources.includes(key)) || (r.outside && r.targetLabel === key));
   return rows.filter((r) => itemsOfRow(r, axis, context).some((item) => item.key === key));
 }
 
@@ -72,7 +72,7 @@ function mergedDiff(statuses) {
 
 /** 表の行: 同じロールで同じ許可内容の相手をまとめる。用途の分かるポリシーは操作対象を持たず、許可内容だけの行になる */
 export function tableLines(rows, axis, key, diffOf = () => undefined) {
-  const lines = [...Map.groupBy(rows, (r) => `${r.role}|${r.operations.join()}|${r.targetKind}|${r.targetLabel}|${r.except}|${r.denies}`).values()].map((group) => ({
+  const lines = [...Map.groupBy(rows, (r) => `${r.role}|${r.operations.join()}|${r.targetKind}|${r.targetLabel}|${r.except}|${r.denies}|${r.qualifier}`).values()].map((group) => ({
     role: group[0].role,
     sources: axis === 'source' ? group[0].sources.filter((s) => sourceKey(s) === key) : [...new Map(group.flatMap((r) => r.sources).map((s) => [sourceKey(s), s])).values()],
     targets: [...new Set(group.flatMap((r) => (r.serviceOperation ? [] : (r.target ?? []))))],
@@ -80,6 +80,7 @@ export function tableLines(rows, axis, key, diffOf = () => undefined) {
     targetLabel: group[0].targetLabel,
     except: group[0].except ?? [],
     denies: group[0].denies ?? [],
+    qualifier: group[0].qualifier,
     actions: [...new Set(group.flatMap((r) => r.actions))],
     // 確定と推定が混ざる行は、不確かなほうに合わせる
     inferred: group.some((r) => r.basis === 'inferred' || r.operationsInferred),

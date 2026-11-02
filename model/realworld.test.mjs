@@ -1311,3 +1311,38 @@ test('未対応のリソース: IaC の道具は数えず、Datadog は読む', 
   const frameOf = (id) => mixed.views.unified.parents[id];
   assert.notEqual(frameOf('datadog_monitor.m'), frameOf('aws_s3_bucket.b'), 'クラウドの枠に入れない');
 });
+
+test('ポートの読めない送信ルールでは、届かないと言わない', () => {
+  const rule = pair('aws_security_group_rule.e', 'aws_security_group_rule', { security_group_id: sgRef('a'), from_port: refs('aws_db_instance.d.port'), to_port: refs('aws_db_instance.d.port') }, { type: 'egress', protocol: 'tcp', cidr_blocks: ['0.0.0.0/0'] });
+  assert.deepEqual(blocked(planOf(...sgs('a', 'b'), instance('x', 'a'), instance('y', 'b'), ingressFromA, rule)), []);
+  const ingress = pair(`${INGRESS}.b`, INGRESS, { security_group_id: sgRef('b'), referenced_security_group_id: sgRef('a') }, { ip_protocol: 'tcp', referenced_security_group_id: 'sg-a' });
+  const wide = pair(`${EGRESS}.a`, EGRESS, { security_group_id: sgRef('a'), referenced_security_group_id: sgRef('b') }, { ip_protocol: 'tcp', from_port: 0, to_port: 65535, referenced_security_group_id: 'sg-b' });
+  assert.deepEqual(blocked(planOf(...sgs('a', 'b'), instance('x', 'a'), instance('y', 'b'), ingress, wide)), []);
+});
+
+test('AWS が SG を足す種類は、付いている SG を読み切れないので届かないと言わない', () => {
+  const cluster = pair('aws_eks_cluster.c', 'aws_eks_cluster', { vpc_config: [{ security_group_ids: refs(`${SG}.a.id`, `${SG}.a`) }] }, { vpc_config: [{ security_group_ids: ['sg-a'] }] });
+  assert.deepEqual(blocked(planOf(...sgs('a', 'b'), cluster, instance('y', 'b'), ingressFromA)), []);
+});
+
+test('Deny を重ねた文書からも読み、文字列にしかない Deny はあることを残す', () => {
+  const inner = { ...pair('data.aws_iam_policy_document.tls', 'aws_iam_policy_document', { statement: [{ effect: { constant_value: 'Deny' }, actions: { constant_value: ['s3:*'] }, resources: { constant_value: ['*'] }, principals: [{ type: { constant_value: '*' }, identifiers: { constant_value: ['*'] } }] }] }) };
+  inner[0].mode = 'data'; inner[1].mode = 'data'; inner[1].values = { statement: [{ effect: 'Deny', actions: ['s3:*'], resources: ['*'], principals: [{ type: '*', identifiers: ['*'] }] }] }; 
+  const combined = pair('data.aws_iam_policy_document.combined', 'aws_iam_policy_document', { source_policy_documents: refs('data.aws_iam_policy_document.tls.json', 'data.aws_iam_policy_document.tls') });
+  combined[0].mode = 'data'; combined[1].mode = 'data';
+  const plan = planOf(pair('aws_s3_bucket.b', 'aws_s3_bucket'), inner, combined, pair('aws_s3_bucket_policy.p', 'aws_s3_bucket_policy', { bucket: refs('aws_s3_bucket.b.id', 'aws_s3_bucket.b'), policy: refs('data.aws_iam_policy_document.combined.json', 'data.aws_iam_policy_document.combined') }));
+  plan.resource_changes = [{ address: 'data.aws_iam_policy_document.combined', type: 'aws_iam_policy_document', name: 'combined', mode: 'data', change: { actions: ['read'], after: {}, after_unknown: { json: true } } }, { address: 'data.aws_iam_policy_document.tls', type: 'aws_iam_policy_document', name: 'tls', mode: 'data', change: { actions: ['read'], after: {}, after_unknown: { json: true } } }, { address: 'aws_s3_bucket_policy.p', type: 'aws_s3_bucket_policy', name: 'p', mode: 'managed', change: { actions: ['create'], after: {}, after_unknown: { policy: true } } }];
+  assert.deepEqual(extractFacts(plan).relations.filter((r) => r.type === 'deny').map((r) => [r.from, r.to]), [['principal:*', 'aws_s3_bucket.b']]);
+});
+
+test('Datadog を足しても、クラウドの枠は変わらない', () => {
+  const bucket = pair('aws_s3_bucket.b', 'aws_s3_bucket');
+  const monitor = pair('datadog_monitor.m', 'datadog_monitor', {}, { name: 'cpu' });
+  const framesOf = (model) => model.views.unified.nodes.filter((id) => /^(?:region|account):/.test(id) && !id.includes('グローバル') && !id.includes('Datadog'));
+  const before = framesOf(deriveModel(extractFacts(planOf(bucket))));
+  assert.deepEqual(framesOf(deriveModel(extractFacts(planOf(bucket, monitor)))), before);
+  const many = ['a', 'b', 'c'].map((n) => pair(`datadog_monitor.${n}`, 'datadog_monitor', {}, { name: n }));
+  const model = deriveModel(extractFacts(planOf(bucket, ...many)));
+  assert.ok(!model.views.unified.nodes.some((id) => /null/.test(id)), 'Datadog が多くても枠の名前は null にならない');
+  assert.ok(deriveModel(extractFacts(planOf(...many))).views.unified.nodes.every((id) => !/null/.test(id)));
+});

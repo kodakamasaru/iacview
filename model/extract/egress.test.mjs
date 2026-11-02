@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { denyBlockedPaths } from './egress.mjs';
+import { denyBlockedPaths, samePorts } from './egress.mjs';
 
 const tcp = { protocol: 'tcp', from: 443, to: 443 };
 const all = { protocol: 'all' };
@@ -70,4 +70,11 @@ test('許可の CIDR が相手のサブネットと重ならなければ、拒�
   assert.deepEqual(paths([egress({ sourceCidrs: ['10.0.1.0/24'] })]), [['a', 'b']]);
   assert.deepEqual(paths([egress({ sourceCidrs: ['10.0.9.0/24'] })]), []);
   assert.deepEqual(paths([egress({ sourceCidrs: ['AzureLoadBalancer'] })]), [], '読めない値では言い切らない');
+});
+
+test('読めないポートは重なるとみなす', () => {
+  assert.ok(samePorts({ protocol: 'tcp' }, { protocol: 'tcp', from: 443, to: 443 }));
+  assert.ok(samePorts({ protocol: undefined }, { protocol: 'tcp', from: 443, to: 443 }));
+  assert.ok(!samePorts({ protocol: 'tcp', from: 80, to: 80 }, { protocol: 'tcp', from: 443, to: 443 }));
+  assert.ok(!samePorts({ protocol: 'udp', from: 443, to: 443 }, { protocol: 'tcp', from: 443, to: 443 }));
 });

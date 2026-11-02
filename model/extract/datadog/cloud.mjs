@@ -21,6 +21,7 @@ function settingsOf(r) {
 }
 
 export const datadogCloud = Object.freeze({
+  detached: true,
   owns: (type) => OWNS.test(type),
   reads: (type) => OWNS.test(type),
   isNode: (r) => r.mode === 'managed' && OWNS.test(r.type),
@@ -35,7 +36,7 @@ export const datadogCloud = Object.freeze({
   // クラウドのアカウントとリージョンの外にある。主リージョンの枠に入らないよう、自分の枠を持つ
   region: () => REGION,
   account: () => ACCOUNT,
-  primaryRegion: () => null,
+  primaryRegion: () => REGION,
   accountAliases: () => ({}),
   prepare: (index) => index,
   context: () => null,

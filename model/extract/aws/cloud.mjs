@@ -1,5 +1,6 @@
 // 抽出（AWS）: 中間形を AWS の実体として解釈し、正本の関係を作る。
 import { cidrRelation, subnetRanges } from '../cidr.mjs';
+import { samePorts } from '../egress.mjs';
 import { allRefsOf, refsOfType, resourcesOfType } from '../plan.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { referenceFlows, tableFlows } from '../links.mjs';
@@ -9,8 +10,9 @@ import { settingsOf } from './settings.mjs';
 import { policyContext } from './policy.mjs';
 import { iamServiceOf } from './arn.mjs';
 import { explicitFlows, imageUses, taskDefinitionUses } from './wiring.mjs';
-import { subnetsOf, securityGroupsOf, subnetTables, normalizeSgRules, routesOf, hasSgOutside, hasUnplacedEgress } from './network.mjs';
-import { externalTargets, resourceDenies, roleBindings, roleDenies, rolePermissions, resourcePolicies, trustedBy } from './iam.mjs';
+import { subnetsOf, securityGroupsOf, subnetTables, normalizeSgRules, routesOf, hasSgOutside, hasSubnetOutside, hasUnplacedEgress } from './network.mjs';
+import { externalTargets, groupsOfIdentity, resourceDenies, roleBindings, roleDenies, rolePermissions, resourcePolicies, trustedBy } from './iam.mjs';
+import { withDenies } from './deny.mjs';
 import { knownTargets } from './references.mjs';
 import { grantDetail, operationsOf } from './grants.mjs';
 import { exposureOf } from './exposure.mjs';
@@ -68,8 +70,6 @@ function sgRelations(index) {
   });
 }
 
-const portsOverlap = (a, b) => [a.protocol, b.protocol].some((p) => p === '-1' || p === 'all') || (a.protocol === b.protocol && a.from <= b.to && b.from <= a.to);
-
 /** SG の送信ルール。読めないルールは行き先の分からない関係として残す */
 function egressRelations(rules) {
   return rules.flatMap((rule) => {
@@ -82,13 +82,17 @@ function egressRelations(rules) {
   });
 }
 
+// 書いていない SG が AWS によって足される種類（EKS のクラスタ SG）
+const IMPLICIT_SG = new Set(['aws_eks_cluster']);
+
 /** 送信ルールが相手に届く道を開けているか。CIDR は相手のサブネットと重ならないと分かるときだけ外す */
-const opensTo = (rule, targetSgs, targetRanges, ports) => rule.unread || (portsOverlap(rule.ports, ports) && (rule.cidrs.some((cidr) => cidrRelation(cidr, targetRanges) !== 'apart') || rule.sourceSgs.some((sg) => targetSgs.includes(sg))));
+const opensTo = (rule, targetSgs, targetRanges, ports) => rule.unread || (samePorts(rule.ports, ports) && (rule.cidrs.some((cidr) => cidrRelation(cidr, targetRanges) !== 'apart') || rule.sourceSgs.some((sg) => targetSgs.includes(sg))));
 
 /**
  * 受信は許可されているのに、送信ルールで届かない組。SG は付いているものの和で効くので、送信元と宛先のすべての SG を見る。
  * 言い切れるのは、送信元のすべての SG のルールを読めているときだけ。
- * plan の SG はルールが無ければ閉じている。既定の全許可は、作るときに取り除かれる
+ * plan の SG はルールが無ければ閉じている。既定の全許可は、作るときに取り除かれる。
+ * AWS が自動で SG を足す種類は、付いている SG を読み切れない
  */
 function blockedPaths(index, rules, relations, nodes) {
   if (hasUnplacedEgress(index)) return [];
@@ -98,8 +102,10 @@ function blockedPaths(index, rules, relations, nodes) {
   const members = Map.groupBy(placed, (r) => r.to);
   const sgsOfNode = Map.groupBy(placed, (r) => r.from);
   const sgsOf = (node) => (sgsOfNode.get(node) ?? []).map((r) => r.to);
-  const outside = new Set(nodes.filter((r) => hasSgOutside(r, index)).map((r) => r.address));
-  const rangesOf = subnetRanges(relations, (subnet) => [index.get(subnet)?.values.cidr_block ?? []].flat());
+  const outside = new Set(nodes.filter((r) => hasSgOutside(r, index) || IMPLICIT_SG.has(r.type)).map((r) => r.address));
+  const subnetOutside = new Set(nodes.filter((r) => hasSubnetOutside(r, index)).map((r) => r.address));
+  const placedRanges = subnetRanges(relations, (subnet) => [index.get(subnet)?.values.cidr_block ?? []].flat());
+  const rangesOf = (node) => (subnetOutside.has(node) ? [] : placedRanges(node));
   const blocked = (source, target, ports) => {
     const sgs = sgsOf(source);
     return !outside.has(source) && !outside.has(target) && sgs.every(readable) && !sgs.flatMap((sg) => bySg.get(sg) ?? []).some((rule) => opensTo(rule, sgsOf(target), rangesOf(target), ports));
@@ -149,17 +155,15 @@ function permissionRelations(index, ctx) {
         to: rp.owner,
         basis: rp.estimated ? 'inferred' : 'resolved',
         rule: rp.estimated ? EXTRACT_RULES.policyInSource : null,
-        detail: { actions: rp.actions, principals: rp.principals, ...operationsOf(rp.actions) },
+        detail: { actions: rp.actions, principals: rp.principals, ...operationsOf(rp.actions), ...(rp.conditional ? { conditional: true } : {}) },
         evidence: rp.evidence,
         key: rp.evidence[0]?.address,
       }),
     );
   });
-  const denies = [
-    ...roleDenies(index, ctx).map((d) => relation({ type: 'deny', from: d.role, to: d.target, detail: d.detail, evidence: d.evidence, key: d.evidence[0]?.address })),
-    ...resourceDenies(index, ctx).map((d) => relation({ type: 'deny', from: 'principal:*', to: d.owner, detail: d.detail, evidence: d.evidence, key: d.evidence[0]?.address })),
-  ];
-  return [...assume, ...permissions, ...resourcePolicyRelations, ...denies];
+  const ownDenies = roleDenies(index, ctx).map((d) => relation({ type: 'deny', from: d.role, to: d.target, detail: d.detail, evidence: d.evidence, key: d.evidence[0]?.address }));
+  const onResources = resourceDenies(index, ctx).map((d) => relation({ type: 'deny', from: 'principal:*', to: d.owner, detail: d.detail, evidence: d.evidence, key: d.evidence[0]?.address }));
+  return [...assume, ...withDenies(permissions, ownDenies, onResources, groupsOfIdentity(index)), ...resourcePolicyRelations, ...ownDenies, ...onResources];
 }
 
 // ---------- データの流れ ----------

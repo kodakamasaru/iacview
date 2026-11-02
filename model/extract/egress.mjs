@@ -7,7 +7,10 @@ import { cidrRelation } from './cidr.mjs';
 import { relation } from './relation.mjs';
 
 const isAll = (ports) => ports.protocol === '-1' || ports.protocol === 'all';
-const samePorts = (a, b) => isAll(a) || isAll(b) || (a.protocol === b.protocol && a.from <= b.to && b.from <= a.to);
+const unknownRange = (ports) => ports.from == null || ports.to == null;
+
+/** 2 つのポートの範囲が重なるかもしれないか。読めない値は重なるとみなす */
+export const samePorts = (a, b) => isAll(a) || isAll(b) || ((a.protocol === b.protocol || a.protocol == null || b.protocol == null) && (unknownRange(a) || unknownRange(b) || (a.from <= b.to && b.from <= a.to)));
 const covers = (outer, inner) => isAll(outer) || (outer.protocol === inner.protocol && outer.from <= inner.from && inner.to <= outer.to);
 
 /** 送信元の CIDR の絞り込みと、実体の範囲の重なり。絞っていなければ covers */

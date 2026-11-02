@@ -51,9 +51,9 @@ function sourceArnsOf(condition = {}) {
 }
 
 /** NotAction と NotResource。除く対象は、値と、それが指す plan のリソースを持つ */
-function exclusionsOf(notActions, notResources, ctx, source) {
+function exclusionsOf(notActions, notResources, ctx, source, references = []) {
   const written = notResources.filter(isWritten);
-  return { notActions, notResources: written.map((value) => ({ value, targets: targetsOfArn(value, ctx, source) })) };
+  return { notActions, notResources: [...written.map((value) => ({ value, targets: targetsOfArn(value, ctx, source) })), ...references.map((address) => ({ value: address, targets: [address] }))] };
 }
 
 /** * を含むが * そのものではない（bucket/*、table/* など） */
@@ -177,7 +177,7 @@ function fromDocumentStatement({ value, mask, cfg }, ctx, doc) {
     trustees: documentTrustees(value),
     unread: effectUnread || unreadAt('principals') || unreadAt('not_principals') || list('not_principals').length > 0,
     targetsUnread: unreadAt('resources') || unreadAt('not_resources') || list('not_resources').length > 0 || (!withReferences && written.length < resources.length),
-    ...exclusionsOf(unknownAt('not_actions') ? [] : list('not_actions'), unreadAt('not_resources') ? [] : list('not_resources'), ctx, doc.address),
+    ...exclusionsOf(unknownAt('not_actions') ? [] : list('not_actions'), unknownAt('not_resources') ? [] : list('not_resources'), ctx, doc.address, refsOf(cfg?.not_resources, ctx.index)),
     conditional: blocksOf(value?.condition).length > 0 || blocksOf(cfg?.condition).length > 0 || list('not_principals').length > 0,
     sourceArns: [
       ...blocksOf(cfg?.condition).filter((c) => isSourceArn(c.variable?.constant_value)).flatMap((c) => refsOf(c.values, ctx.index)),
@@ -541,23 +541,34 @@ function fromExpression(owner, attr, ctx, code) {
 function denyOfDocument(doc, ctx) {
   const json = valueAt(doc, 'json');
   if (json !== UNKNOWN && json !== undefined) return fromJson(parseJson(json), ctx, doc.address, 'Deny');
-  return documentStatements(doc, json === UNKNOWN).filter(({ value }) => value?.effect === 'Deny').map((statement) => fromDocumentStatement(statement, ctx, doc));
+  const own = documentStatements(doc, json === UNKNOWN).filter(({ value }) => value?.effect === 'Deny').map((statement) => fromDocumentStatement(statement, ctx, doc));
+  const nested = NESTED_DOCUMENTS.flatMap((attr) => [
+    ...arr(doc.values[attr]).flatMap((text) => fromJson(parseJson(text), ctx, doc.address, 'Deny')),
+    ...refsOfType(doc.expressions[attr], ctx.index, POLICY_DOCUMENT).filter((d) => d !== doc.address).flatMap((d) => denyOfDocument(ctx.index.get(d), ctx)),
+  ]);
+  return [...own, ...nested];
 }
+
+/** ソースの文字列にしかない Deny。文に分けて読まず、あることだけを残す */
+const unreadDeny = (source) => ({ actions: [], resources: [], wildcard: true, principals: ['*'], notActions: [], notResources: [], conditional: false, denyUnread: true, source });
 
 /**
  * owner の attr に書かれた Deny の文。許可とは分けて読む。
- * ソースの文字列からしか読めないポリシーの Deny は読まない（その許可は estimated になる）
+ * ソースの文字列からしか読めないポリシーの Deny は、中身は読まず、あることだけを残す
  */
 export function denyStatementsOf(owner, attr, ctx) {
   const value = valueAt(owner, attr);
   const documents = refsOfType(owner.expressions[attr], ctx.index, POLICY_DOCUMENT).map((d) => ctx.index.get(d)).filter((d) => value === UNKNOWN || value === undefined || valueAt(d, 'json') === value);
   if (documents.length) return documents.flatMap((d) => denyOfDocument(d, ctx));
-  return value === UNKNOWN ? [] : fromJson(parseJson(value), ctx, owner.address, 'Deny');
+  if (value === UNKNOWN) return DENY_EFFECT.test(codeOfAttribute(owner, attr, ctx)) ? [unreadDeny(owner.address)] : [];
+  return fromJson(parseJson(value), ctx, owner.address, 'Deny');
 }
 
 /** ロールの inline_policy ブロックの Deny の文 */
 export function inlineDenyStatementsOf(role, ctx) {
-  return blocksOf(role.values.inline_policy).flatMap((block) => (typeof block?.policy === 'string' ? fromJson(parseJson(block.policy), ctx, role.address, 'Deny') : []));
+  const read = blocksOf(role.values.inline_policy).flatMap((block) => (typeof block?.policy === 'string' ? fromJson(parseJson(block.policy), ctx, role.address, 'Deny') : []));
+  const code = ownerCode(role, ctx).split(INLINE_POLICY).slice(1).join('\n');
+  return read.length === 0 && DENY_EFFECT.test(code) ? [unreadDeny(role.address)] : read;
 }
 
 /**

@@ -18,9 +18,13 @@ const displayOf = (type) => CLOUD_DISPLAYS.find((c) => c.owns(type)) ?? CLOUD_DI
 
 /** 種類の一覧の中で最も多いクラウド。枠は中のリソースの種類を渡す。種類が無ければ fallback */
 export function mainDisplay(types, fallback = CLOUD_DISPLAYS[0]) {
-  const counts = Map.groupBy(types, displayOf);
+  const placed = types.filter((type) => !isDetached(type));
+  const counts = Map.groupBy(placed.length ? placed : types, displayOf);
   return [...counts.entries()].toSorted((a, b) => b[1].length - a[1].length)[0]?.[0] ?? fallback;
 }
+
+/** クラウドのアカウントとリージョンの外にある SaaS の種類か */
+export const isDetached = (type) => displayOf(type).detached === true;
 
 /** 種類の属するクラウドの名前 */
 export const cloudOf = (type) => displayOf(type).name;

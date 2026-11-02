@@ -2,7 +2,7 @@
 // モデルは「ノードの一覧」と「視点ごとの見え方（どのノードを出すか・親子関係・エッジ）」に分かれている。
 // 同じノードがどの視点にも同じ ID で出てくるので、視点を切り替えても選択中のノードを追いかけられる。
 import { INTERNET_ID, edge, mergeEdges } from '../common.mjs';
-import { INDEX_SECTIONS, cloudOf, mainDisplay, managedPurposesOf, policyUrlOf, principalKind, resourceDisplay, withDisplay, typeLabel } from './display.mjs';
+import { INDEX_SECTIONS, cloudOf, isDetached, mainDisplay, managedPurposesOf, policyUrlOf, principalKind, resourceDisplay, withDisplay, typeLabel } from './display.mjs';
 import { lookup } from '../facts/lookup.mjs';
 import { buildNetworkView, portLabel } from './network.mjs';
 import { buildPermissionView } from './permission.mjs';
@@ -168,10 +168,14 @@ export function deriveModel(facts, findings = []) {
   // サービスが使うタスク定義は、デプロイの視点と索引にだけ出す
   const shownResources = facts.resources.filter((r) => r.node || (r.managed && r.role === 'delivery'));
   // アカウントの読めないリソースは、クラウドが違えば同じアカウントに入らないので別の枠にする
-  const multiCloud = new Set(nodeResources.map((r) => cloudOf(r.type))).size > 1;
+  // SaaS はクラウドの外にあるので、クラウドのアカウントの数や枠を変えない
+  const placedResources = nodeResources.filter((r) => !isDetached(r.type));
+  const framedResources = placedResources.length ? placedResources : nodeResources;
+  const multiCloud = new Set(framedResources.map((r) => cloudOf(r.type))).size > 1;
   const accountOf = (r) => r.account ?? (multiCloud ? `${DEFAULT_ACCOUNT}:${cloudOf(r.type)}` : DEFAULT_ACCOUNT);
-  const accounts = [...new Set(nodeResources.map(accountOf))];
-  const multiAccount = accounts.length > 1;
+  const cloudAccounts = [...new Set(framedResources.map(accountOf))];
+  const multiAccount = cloudAccounts.length > 1;
+  const accounts = multiAccount ? [...new Set(nodeResources.map(accountOf))] : cloudAccounts;
   // アカウントが複数なら、同じリージョンでもアカウントごとに別の枠にする
   const regionKey = (account, name) => (multiAccount ? `${REGION_PREFIX}${account}:${name}` : `${REGION_PREFIX}${name}`);
   // 主リージョンは最も多いクラウドのものなので、枠もそのクラウドのアカウントに置く
@@ -281,7 +285,6 @@ export function deriveModel(facts, findings = []) {
     serviceOf: (id) => f.resource(id)?.service,
     baselineOf: (role) => baselinePurposes(f, role),
     grants: f.relations('grant'),
-    denies: f.relations('deny'),
     resourceIds: displayed.filter((n) => f.resource(n.id)).map((n) => n.id),
     nameOf,
     policyName: (address) => facts.configs?.[address]?.name ?? nameOf(address),

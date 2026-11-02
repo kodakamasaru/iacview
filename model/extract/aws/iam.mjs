@@ -136,9 +136,21 @@ const exceptedTargets = (st, ctx) => (st.notResources ?? []).map(({ value, targe
 /** 文を、主体か公開の相手から対象への Deny の関係の材料にする */
 function denyOf(st, ctx) {
   const excludedTargets = exceptedTargets(st, ctx);
-  const targets = [...st.resources, ...(st.wildcard || excludedTargets.length || st.targetsUnread ? ['any:*'] : [])];
-  const detail = { actions: st.actions, excludedActions: st.notActions ?? [], excludedTargets, conditional: st.conditional === true };
-  return targets.map((target) => ({ target, detail }));
+  const external = (st.external ?? []).map((value) => `${EXTERNAL}${maskText(value, ctx.secrets)}`);
+  const targets = [...st.resources, ...external, ...(st.wildcard || excludedTargets.length || st.targetsUnread ? ['any:*'] : [])];
+  return targets.map((target) => ({ target, detail: denyDetail(st, excludedTargets) }));
+}
+
+const denyDetail = (st, excludedTargets) => ({ actions: st.actions, excludedActions: st.notActions ?? [], excludedTargets, conditional: st.conditional === true, ...(st.denyUnread ? { unread: true } : {}) });
+
+/** 主体の入っているグループ。グループのポリシーはメンバーにも効く */
+export function groupsOfIdentity(index) {
+  const pairs = [
+    ...resourcesOfType(index, 'aws_iam_group_membership').flatMap((m) => refsOfType(m.expressions.group, index, 'aws_iam_group').flatMap((group) => refsOfType(m.expressions.users, index, 'aws_iam_user').map((user) => [user, group]))),
+    ...resourcesOfType(index, 'aws_iam_user_group_membership').flatMap((m) => refsOfType(m.expressions.user, index, 'aws_iam_user').flatMap((user) => refsOfType(m.expressions.groups, index, 'aws_iam_group').map((group) => [user, group]))),
+  ];
+  const groups = Map.groupBy(pairs, ([user]) => user);
+  return (identity) => (groups.get(identity) ?? []).map(([, group]) => group);
 }
 
 /** 主体のポリシーの Deny。許可を打ち消すかは条件によるので、許可は消さずに事実として残す */
@@ -149,13 +161,12 @@ export function roleDenies(index, ctx = policyContext(index)) {
   );
 }
 
-/** リソースポリシーの Deny。誰に効くかが読める「すべての相手」の文だけを、そのリソースの制限として残す */
+/** リソースポリシーの Deny。特定の相手への文は、どの主体か突き合わせず partial で残す */
 export function resourceDenies(index, ctx = policyContext(index)) {
   const attached = ATTACHED_POLICIES.flatMap(([type, ownerAttr, ownerType]) => resourcesOfType(index, type).map((p) => [p, refsOfType(p.expressions[ownerAttr], index, ownerType)[0]]));
   const own = OWN_POLICIES.flatMap((type) => resourcesOfType(index, type)).filter((r) => r.expressions.policy !== undefined).map((r) => [r, r.address]);
   return [...attached, ...own].flatMap(([p, owner]) => (owner ? denyStatementsOf(p, 'policy', ctx) : [])
-    .filter((st) => st.principals.includes('*') || st.conditional)
-    .map((st) => ({ owner, detail: { actions: st.actions, excludedActions: st.notActions ?? [], excludedTargets: exceptedTargets(st, ctx), conditional: st.conditional === true }, evidence: [{ text: 'リソースベースポリシー', address: p.address }] })));
+    .map((st) => ({ owner, detail: { ...denyDetail(st, exceptedTargets(st, ctx)), ...(st.principals.includes('*') ? {} : { partial: true }) }, evidence: [{ text: 'リソースベースポリシー', address: p.address }] })));
 }
 
 /** 主体の権限の対象のうち、入力のどのノードにも合わない値。図の線にならないので、詳細パネルに出す */
@@ -210,6 +221,7 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
         // 別のアカウントへの許可も、サービスと同じ相手として読む
         principals: [...st.principals, ...(st.trustees ?? [])],
         unread: st.unread === true,
+        conditional: st.conditional === true,
         fromSource: st.estimated === true,
         evidence: [{ text: 'リソースベースポリシー', address: p.address }, ...(st.source !== p.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])],
       };

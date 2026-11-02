@@ -8,6 +8,7 @@ function rangeOf(text) {
   if (!match) return null;
   const [a, b, c, d] = match.slice(1, 5).map(Number);
   const bits = match[5] === undefined ? 32 : Number(match[5]);
+  if ([a, b, c, d].some((octet) => octet > 255) || bits > 32) return null;
   const size = 2 ** (32 - bits);
   const first = Math.floor((a * 2 ** 24 + b * 2 ** 16 + c * 2 ** 8 + d) / size) * size;
   return { first, last: first + size - 1 };
@@ -26,8 +27,11 @@ export function cidrRelation(cidr, ranges) {
   return inner.every((r) => r.last < outer.first || outer.last < r.first) ? 'apart' : 'partial';
 }
 
-/** 実体ごとの、置かれたサブネットの範囲。cidrsOf はサブネットの範囲を返す */
+/** 実体ごとの、置かれたサブネットの範囲。cidrsOf はサブネットの範囲を返す。読めないサブネットは null の範囲にして、全体を unknown にする */
 export function subnetRanges(relations, cidrsOf) {
   const placed = Map.groupBy(relations.filter((r) => r.type === 'in-subnet'), (r) => r.from);
-  return (node) => (placed.get(node) ?? []).flatMap((r) => cidrsOf(r.to));
+  return (node) => (placed.get(node) ?? []).flatMap((r) => {
+    const cidrs = cidrsOf(r.to);
+    return cidrs.length ? cidrs : [null];
+  });
 }

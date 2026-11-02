@@ -66,7 +66,7 @@ export const gcpCloud = Object.freeze({
     const artifacts = artifactRelations(nodes, index);
     const firewall = [...firewallRelations(ctx.rules, ctx.members), ...egressRelations(egressRules(index), ctx.members)];
     const placement = placementRelations(nodes, index);
-    const rangesOf = subnetRanges(placement, (subnet) => [index.get(subnet)?.values.ip_cidr_range ?? []].flat());
+    const rangesOf = subnetRanges(placement, (subnet) => [index.get(subnet)?.values.ip_cidr_range ?? [], ...(index.get(subnet)?.values.secondary_ip_range ?? []).map((r) => r?.ip_cidr_range)].flat());
     return [
       ...placement,
       ...firewall,

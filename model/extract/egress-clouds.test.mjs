@@ -190,3 +190,18 @@ test('Azure の送信元を CIDR で絞った拒否は、送信元のサブネ�
 test('GCP のカスタムルートを読む', () => {
   assert.deepEqual(extractFacts(fixture('gcp')).meta.unsupported, {});
 });
+
+test('Azure の ASG が解決できない許可があれば、言い切らない', () => {
+  const plan = azureEgress(azurePair(), 'out', {});
+  assert.deepEqual(pathsOf(azureEgress(plan, 'lost', { access: 'Allow', priority: 100, source_address_prefix: undefined, source_application_security_group_ids: ['/subscriptions/x/asg'] })), []);
+  assert.deepEqual(pathsOf(azureEgress(azureEgress(azurePair(), 'out', {}), 'lost', { access: 'Allow', priority: 100, destination_address_prefix: undefined, destination_application_security_group_ids: ['/subscriptions/x/asg'] })), []);
+});
+
+test('GCP の別プロジェクトの URL は、同じ名前のネットワークに当てない', () => {
+  const name = resources(fixture('gcp'), 'google_compute_network')[0].values.name;
+  const url = `https://www.googleapis.com/compute/v1/projects/other/global/networks/${name}`;
+  const plan = fixture('gcp');
+  resources(plan, 'google_compute_network')[0].values.project = 'demo';
+  const facts = extractFacts(gcpFirewall(plan, 'other', { deny: [{ protocol: 'all', ports: [] }], network: url, destination_ranges: ['0.0.0.0/0'] }, { network: { constant_value: url } }));
+  assert.ok(!facts.relations.some((r) => r.type === 'firewall-egress' && r.detail.access === 'deny'));
+});

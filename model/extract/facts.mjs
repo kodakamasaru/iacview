@@ -149,7 +149,8 @@ function unsupportedResources(index) {
 
 /** ノードが最も多いクラウド。無ければ先頭のクラウド */
 function mainCloud(nodeResources) {
-  const counts = Map.groupBy(nodeResources, (r) => cloudOf(r.type));
+  const placed = nodeResources.filter((r) => !cloudOf(r.type).detached);
+  const counts = Map.groupBy(placed.length ? placed : nodeResources, (r) => cloudOf(r.type));
   return [...counts.entries()].toSorted((a, b) => b[1].length - a[1].length)[0]?.[0] ?? CLOUDS[0];
 }
 

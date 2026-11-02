@@ -11,6 +11,7 @@ const DATADOG_DISPLAY = Object.freeze({
 
 export const datadogDisplay = Object.freeze({
   name: 'datadog',
+  detached: true,
   owns: (type) => type.startsWith('datadog_'),
   rows: DATADOG_DISPLAY,
   facets: Object.freeze({ accountKind: 'Account', labels: { place: '配置', region: 'リージョン', account: 'アカウント', firewall: 'ファイアウォール', role: 'ロール' }, outside: '配置なし' }),
