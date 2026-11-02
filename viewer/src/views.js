@@ -30,13 +30,28 @@ export const VIEWS = Object.freeze({
   },
   permission: {
     key: '5',
-    layout: { direction: 'RIGHT', layerGap: 190, nodeGap: 24 },
+    // 線に許可内容を書くので、段の間を広くとる
+    layout: { ...TOP_DOWN, layerGap: 130 },
     ja: '権限',
-    kinds: { 'runs-as': '権限の主体', allow: '許可', preset: '定義済みの権限', 'resource-policy': 'リソースベースポリシー', 'allow-broad': '全リソース許可' },
+    kinds: { 'runs-as': '権限の利用', allow: '許可', preset: '定義済みの権限', 'resource-policy': 'リソース側の許可', 'allow-broad': '全リソース許可' },
   },
 });
 
 export const VIEW_NAMES = Object.keys(VIEWS);
+
+// 権限の視点の見せ方。全体は 1 つの塊で図では読めないので、既定は表。図は選んだ項目の周りを描く
+export const PERMISSION_MODES = Object.freeze([
+  { key: 'table', label: '表' },
+  { key: 'graph', label: '図' },
+]);
+
+// 権限の見方の軸と、表の列
+export const PERMISSION_AXES = Object.freeze([
+  { key: 'source', label: '操作者' },
+  { key: 'target', label: '操作対象' },
+  { key: 'role', label: 'ロール' },
+]);
+export const PERMISSION_COLUMNS = Object.freeze([...PERMISSION_AXES, { key: 'operation', label: '許可内容' }, { key: 'policy', label: 'ポリシー' }]);
 
 // 統合ビューの線のレイヤー。色は各視点の色（--view-*）を使う
 export const LAYERS = Object.freeze({

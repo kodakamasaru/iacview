@@ -115,6 +115,9 @@ export function blockNsgLevels(resource, i, index, unreadRules) {
   return levelsOf([ofType(NSG), blockNsgs(resource, i, index)], ofType(SUBNET), index, unreadRules);
 }
 
+/** サブネットの範囲 */
+export const subnetCidrs = (subnet) => listed(subnet?.values.address_prefix, subnet?.values.address_prefixes);
+
 /** リソースが通る NSG のすべて */
 export function nsgsOf(resource, index) {
   const nicFound = nicsOf(resource, index).flatMap((a) => nicNsgs(index.get(a), index));
@@ -136,6 +139,11 @@ const ALL_PORTS = Object.freeze({ from: 0, to: 65535 });
 /** Internet・*・0.0.0.0/0 は同じ意味なので、1 つの CIDR にそろえる */
 const sourceCidr = (source) => (EVERYWHERE_SOURCE.has(source) ? '0.0.0.0/0' : source);
 
+// 宛先の Internet は VNet の外だけを指す。すべての宛先とは別のもの
+const INTERNET = 'Internet';
+const EVERYWHERE_DESTINATION = new Set(['*', 'Any', 'any', '0.0.0.0/0', '::/0']);
+const destinationCidr = (destination) => (EVERYWHERE_DESTINATION.has(destination) ? '0.0.0.0/0' : destination.toLowerCase() === INTERNET.toLowerCase() ? INTERNET : destination);
+
 function portRange(text) {
   if (text === '*') return ALL_PORTS;
   const [from, to = from] = String(text).split('-').map(Number);
@@ -149,7 +157,13 @@ const listed = (one, many) => [one, ...(many ?? [])].filter((x) => typeof x === 
 // 受信の許可を決める属性。どれかが未確定なら、規則を読めない
 const RULE_ATTRS = ['access', 'direction', 'priority', 'protocol', 'source_address_prefix', 'source_address_prefixes', 'destination_port_range', 'destination_port_ranges'];
 
+// 送信の許可を決める属性
+const EGRESS_ATTRS = ['access', 'direction', 'priority', 'protocol', 'source_address_prefix', 'source_address_prefixes', 'destination_address_prefix', 'destination_address_prefixes', 'destination_port_range', 'destination_port_ranges'];
+
 const hasUnknown = (mask) => mask === true || (Array.isArray(mask) && mask.some(hasUnknown));
+
+/** ASG の ID を書いたのに plan の ASG に解決できない */
+const asgLost = (written, resolved) => (written?.length ?? 0) > 0 && resolved.length === 0;
 
 /** 属性の名前は、NSG の中のブロックと独立した規則で同じ。unknown はこの規則の after_unknown */
 function ruleOf(v, { nsg, address, key, asgs, unknown, attached = true, conditional = false }) {
@@ -162,6 +176,8 @@ function ruleOf(v, { nsg, address, key, asgs, unknown, attached = true, conditio
     direction: v.direction,
     priority: v.priority,
     cidrs: listed(v.source_address_prefix, v.source_address_prefixes).map(sourceCidr),
+    destinations: listed(v.destination_address_prefix, v.destination_address_prefixes).map(destinationCidr),
+    egressUnread: unknown === true || conditional || EGRESS_ATTRS.some((attr) => hasUnknown(unknown?.[attr])) || asgLost(v.source_application_security_group_ids, asgs.source) || asgLost(v.destination_application_security_group_ids, asgs.target),
     ports: listed(v.destination_port_range, v.destination_port_ranges).map((text) => ({ protocol: protocolOf(v.protocol), ...portRange(text) })),
     sourceAsgs: asgs.source,
     targetAsgs: asgs.target,
@@ -220,11 +236,34 @@ export function normalizeNsgRules(index) {
     .flatMap((r) => effectivePorts(r, rules).map((ports, i) => ({ ...r, ports, key: `${r.key}:${i}` })));
 }
 
+// 同じ VNet の中の通信も止める宛先と、VNet の中のどの実体にも当たる送信元
+const WIDE_DESTINATIONS = new Set(['0.0.0.0/0', '::/0', 'VirtualNetwork']);
+const WIDE_SOURCES = new Set(['0.0.0.0/0', '::/0', 'VirtualNetwork']);
+
+/**
+ * NSG の送信の規則。Azure は既定で送信を通すので、拒否だけが届かない理由になる。
+ * 向きの読めない規則と、付け先の読めない規則も、読めない規則として残す。
+ * wide は宛先が VNet の中のすべて。sourceCidrs は送信元を CIDR で絞った範囲
+ */
+export function normalizeNsgEgress(index) {
+  return allRules(index)
+    .filter((r) => r.direction === 'Outbound' || (r.egressUnread && r.direction !== 'Inbound'))
+    .map((r) => ({
+      ...r,
+      wide: r.destinations.some((d) => WIDE_DESTINATIONS.has(d)),
+      sourceCidrs: r.sourceAsgs.length > 0 || r.cidrs.length === 0 || r.cidrs.some((c) => WIDE_SOURCES.has(c)) ? undefined : r.cidrs,
+      outside: r.destinations.length > 0 && r.destinations.every((d) => d === INTERNET),
+      unread: r.egressUnread || !r.attached,
+    }));
+}
+
 /**
  * 規則を読めなかった NSG。値が未確定か、作られるか読めない規則か、plan の外の NSG で規則が値に無いもの。中に書いた規則でも、別のリソースの規則でも同じ。
  * security_rule はプロバイダが computed にしているので、書かれていないと plan では未確定になる。そのときの規則は別のリソースの分だけ
  */
 export function unreadNsgs(index) {
-  const whole = allNsgs(index).filter((nsg) => (nsg.unknown.security_rule === true && 'security_rule' in nsg.expressions) || nsg.conditional || (nsg.mode === 'data' && !Array.isArray(nsg.values.security_rule))).map((nsg) => nsg.address);
-  return new Set([...whole, ...allRules(index).filter((rule) => rule.unread || !rule.attached).map((rule) => rule.nsg)]);
+  return new Set([...wholeUnreadNsgs(index), ...allRules(index).filter((rule) => rule.unread || !rule.attached).map((rule) => rule.nsg)]);
 }
+
+/** 規則の全体が読めない NSG */
+export const wholeUnreadNsgs = (index) => allNsgs(index).filter((nsg) => (nsg.unknown.security_rule === true && 'security_rule' in nsg.expressions) || nsg.conditional || (nsg.mode === 'data' && !Array.isArray(nsg.values.security_rule))).map((nsg) => nsg.address);

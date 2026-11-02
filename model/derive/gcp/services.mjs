@@ -6,6 +6,7 @@ const delivery = (kind, icon, family = 'CI/CD') => ({ section: 'delivery', famil
 export const SERVICE_DISPLAY = Object.freeze({
   // ネットワーク
   google_compute_network: { kind: 'VPC', category: 'network', icon: 'gcp-vpc' },
+  google_compute_route: { family: 'VPC', kind: 'カスタムルート', category: 'network', stage: 'entry', icon: 'gcp-vpc', plumbing: true },
   google_compute_router: { family: 'Cloud Router', kind: 'Cloud Router', category: 'network', stage: 'entry', icon: 'gcp-cloud-router', plumbing: true },
   google_compute_router_nat: { kind: 'Cloud NAT', category: 'network', stage: 'entry', icon: 'gcp-cloud-nat', plumbing: true },
   google_compute_vpn_gateway: { family: 'Cloud VPN', kind: 'VPN ゲートウェイ', category: 'network', icon: 'gcp-cloud-vpn', plumbing: true },

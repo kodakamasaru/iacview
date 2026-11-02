@@ -1,10 +1,12 @@
 // 抽出（Azure）: 中間形を Azure の実体として解釈し、正本の関係を作る。形は clouds.mjs の説明どおり。
+import { subnetRanges } from '../cidr.mjs';
+import { denyBlockedPaths } from '../egress.mjs';
 import { resourcesOfType } from '../plan.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { referenceFlows, tableFlows } from '../links.mjs';
 import { CONNECTIONS } from './services.mjs';
 import { displayName, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, readsType, roleOf } from './catalog.mjs';
-import { asgsOf, normalizeNsgRules, nsgsOf, subnetsOf, SUBNET, vnetOfSubnet, vnetsOf } from './network.mjs';
+import { asgsOf, normalizeNsgEgress, normalizeNsgRules, nsgsOf, subnetCidrs, subnetsOf, SUBNET, vnetOfSubnet, vnetsOf, wholeUnreadNsgs } from './network.mjs';
 import { identityBindings, roleGrants, withAzureFacts } from './identity.mjs';
 import { exposureOf } from './exposure.mjs';
 import { wiringFlows } from './wiring.mjs';
@@ -37,18 +39,40 @@ function firewallRelations(index) {
   );
 }
 
+/** 受信、送信と、それらから決まる届かない組。置き場所は届かない組を決めるのに使うが、関係は別に出す */
+function firewallWithEgress(index, nodes) {
+  const firewall = [...firewallRelations(index), ...egressRelations(index)];
+  const placement = placementRelations(index, nodes);
+  return [...firewall, ...denyBlockedPaths([...firewall, ...placement], subnetRanges(placement, (subnet) => subnetCidrs(index.get(subnet))))];
+}
+
+/** 宛先は CIDR か ASG。送信元を ASG で絞った規則は、その実体だけに効く */
+function egressRelations(index) {
+  const unread = (nsg, address, key) => relation({ type: 'firewall-egress', from: nsg, to: 'any:*', detail: { rule: key, ports: { protocol: 'all' }, unread: true }, evidence: [{ address }], key });
+  const rules = normalizeNsgEgress(index).flatMap((rule) => {
+    const common = { type: 'firewall-egress', from: rule.nsg, evidence: [{ address: rule.address }] };
+    const detail = { rule: rule.key, access: rule.access === 'Deny' ? 'deny' : 'allow', priority: rule.priority, ...(rule.sourceAsgs.length ? { sources: rule.sourceAsgs } : {}), ...(rule.sourceCidrs ? { sourceCidrs: rule.sourceCidrs } : {}) };
+    const read = rule.ports.flatMap((ports, n) => [
+      ...rule.destinations.map((cidr) => relation({ ...common, to: `cidr:${cidr}`, detail: { ...detail, ports, cidr, wide: rule.wide, ...(rule.outside ? { outside: true } : {}) }, key: `${rule.key}:${n}` })),
+      ...rule.targetAsgs.map((asg) => relation({ ...common, to: asg, detail: { ...detail, ports, wide: false }, key: `${rule.key}:${n}` })),
+    ]);
+    return rule.unread ? [...read, unread(rule.nsg, rule.address, rule.key)] : read;
+  });
+  return [...rules, ...wholeUnreadNsgs(index).map((nsg) => unread(nsg, nsg, `${nsg}#unread`))];
+}
+
 // ---------- 権限 ----------
 
 function permissionRelations(index, nodes) {
   const bindings = identityBindings(nodes, index).map((b) => relation({ type: 'runs-as', from: b.compute, to: b.identity, detail: { as: b.as }, evidence: [{ text: b.as, address: b.compute }] }));
-  const grants = roleGrants(index).map(({ principal, target, address, scope, actions, services, access, known, inferred, conditional }) =>
+  const grants = roleGrants(index).map(({ principal, target, address, scope, actions, services, access, operation, operations, policy, known, inferred, conditional }) =>
     relation({
       type: 'grant',
       from: principal,
       to: target,
       basis: inferred ? 'inferred' : 'resolved',
       ...(inferred ? { rule: EXTRACT_RULES.nameWithoutOwner } : {}),
-      detail: { scope, actions, services, ...(access ? { access } : {}), ...(known !== undefined ? { known } : {}), ...(conditional ? { conditional } : {}) },
+      detail: { scope, actions, services, ...(access ? { access } : {}), ...(operation ? { operation } : {}), ...(operations ? { operations } : {}), ...(policy ? { policy } : {}), operationsBasis: 'inferred', ...(known !== undefined ? { known } : {}), ...(conditional ? { conditional } : {}) },
       evidence: [{ text: '役割の割り当て', address }],
       key: address,
     }),
@@ -128,7 +152,7 @@ export const azureCloud = Object.freeze({
   accountAliases,
   prepare: withAzureFacts,
   context: () => null,
-  relations: ({ index, nodes }) => [...placementRelations(index, nodes), ...firewallRelations(index), ...permissionRelations(index, nodes), ...flowRelations(index, nodes)],
+  relations: ({ index, nodes }) => [...placementRelations(index, nodes), ...firewallWithEgress(index, nodes), ...permissionRelations(index, nodes), ...flowRelations(index, nodes)],
   exposure: ({ index, nodes }) => exposureOf(nodes, index),
   settings: (r) => settingsOf(r),
 });

@@ -15,7 +15,8 @@ import { attributeText, stripComments } from '../terraform/source.mjs';
 
 /**
  * @typedef {{ actions: string[], resources: string[], wildcard: boolean, principals: string[],
- *   external?: string[], sourceArns: string[], source: string, estimated?: boolean, certain?: string[], unread?: boolean, targetsUnread?: boolean }} Statement
+ *   external?: string[], sourceArns: string[], source: string, estimated?: boolean, certain?: string[], unread?: boolean, targetsUnread?: boolean,
+ *   notActions?: string[], notResources?: Array<{ value: string, targets: string[] }>, conditional?: boolean }} Statement
  *   resources / sourceArns はノードのアドレス。source は「どこから読んだか」（根拠の表示用）
  *   external は Resource に書かれた値のうち、入力のどのノードにも合わないもの（別のアカウントの ARN など）
  *   certain は estimated の文のうち、Resource にリソースの ARN そのものが書かれていて対象が確かなもの
@@ -49,12 +50,29 @@ function sourceArnsOf(condition = {}) {
   );
 }
 
+/** NotAction と NotResource。除く対象は、値と、それが指す plan のリソースを持つ */
+function exclusionsOf(notActions, notResources, ctx, source, references = []) {
+  const written = notResources.filter(isWritten);
+  return { notActions, notResources: [...written.map((value) => ({ value, targets: targetsOfArn(value, ctx, source) })), ...references.map((address) => ({ value: address, targets: [address] }))] };
+}
+
 /** * を含むが * そのものではない（bucket/*、table/* など） */
 const isPattern = (resource) => typeof resource === 'string' && resource !== '*' && resource.includes('*');
 
 /** 文の Principal が指す、サービスと誰でも（*） */
 export function principalsOf(principal) {
   return arr(principal?.Service).concat(principal === '*' || arr(principal?.AWS).includes('*') ? ['*'] : []);
+}
+
+/** 文の Principal が指す、サービス以外の相手（アカウント、ユーザー、ID プロバイダ）。信頼の相手として読む */
+function trusteesOf(principal) {
+  return [...arr(principal?.AWS), ...arr(principal?.Federated)].filter((p) => p !== '*');
+}
+
+/** ポリシードキュメントの ID プロバイダ。ARN が未確定なら、条件のキーの発行元で呼ぶ */
+function documentTrustees(value) {
+  const issuers = blocksOf(value?.condition).flatMap((c) => String(c.variable ?? '').match(/^[a-z0-9.-]+\.[a-z]+(?=:)/) ?? []);
+  return blocksOf(value?.principals).flatMap((p) => (p.type === 'Federated' && !arr(p.identifiers).some((id) => id != null) ? issuers : []));
 }
 
 /** ARN が指すリソース。同じ名前が複数のスタックにあれば、ポリシーと同じスタックのものにする */
@@ -72,9 +90,9 @@ const isWritten = (resource) => typeof resource === 'string' && !PLACEHOLDER.tes
 /** Resource の値のうち、どのノードにも合わないもの。* はすべての対象で、外の対象ではない */
 const externalOf = (resources, ctx, source) => [...new Set(resources.filter((r) => r !== '*' && !targetsOfArn(r, ctx, source).length))];
 
-function fromJson(doc, ctx, source) {
+function fromJson(doc, ctx, source, effect = 'Allow') {
   return arr(doc?.Statement)
-    .filter((st) => (st.Effect ?? 'Allow') === 'Allow')
+    .filter((st) => (st.Effect ?? 'Allow') === effect)
     .map((st) => {
       const written = arr(st.Resource);
       const resources = written.filter(isWritten);
@@ -85,8 +103,11 @@ function fromJson(doc, ctx, source) {
         wildcard: resources.includes('*'),
         patterned: resources.some(isPattern),
         principals: principalsOf(st.Principal),
+        trustees: trusteesOf(st.Principal),
         unread: st.NotPrincipal != null,
         targetsUnread: st.NotResource != null || resources.length < written.length,
+        ...exclusionsOf(arr(st.NotAction), arr(st.NotResource), ctx, source),
+        conditional: st.Condition != null || st.NotPrincipal != null,
         sourceArns: [...new Set(sourceArnsOf(st.Condition).flatMap((a) => targetsOfArn(a, ctx, source)))],
         source,
       };
@@ -153,8 +174,11 @@ function fromDocumentStatement({ value, mask, cfg }, ctx, doc) {
     wildcard: resources.includes('*'),
     patterned: resources.some(isPattern),
     principals: effectUnread ? [] : blocksOf(value?.principals).flatMap((p) => arr(p.identifiers).filter((id) => id != null)),
+    trustees: documentTrustees(value),
     unread: effectUnread || unreadAt('principals') || unreadAt('not_principals') || list('not_principals').length > 0,
     targetsUnread: unreadAt('resources') || unreadAt('not_resources') || list('not_resources').length > 0 || (!withReferences && written.length < resources.length),
+    ...exclusionsOf(unknownAt('not_actions') ? [] : list('not_actions'), unknownAt('not_resources') ? [] : list('not_resources'), ctx, doc.address, refsOf(cfg?.not_resources, ctx.index)),
+    conditional: blocksOf(value?.condition).length > 0 || blocksOf(cfg?.condition).length > 0 || list('not_principals').length > 0,
     sourceArns: [
       ...blocksOf(cfg?.condition).filter((c) => isSourceArn(c.variable?.constant_value)).flatMap((c) => refsOf(c.values, ctx.index)),
       ...blocksOf(value?.condition).filter((c) => isSourceArn(c.variable)).flatMap((c) => arr(c.values).filter(Boolean).flatMap((a) => targetsOfArn(a, ctx, doc.address))),
@@ -511,6 +535,40 @@ function fromExpression(owner, attr, ctx, code) {
   const inWhole = code.search(ACTION_KEY) < 0 && (!documents.length || (!code && referenced.length > documents.length));
   const whole = inWhole ? fromWholeCode(owner, referenced.filter((a) => isNodeResource(ctx.index.get(a))), code, principalHints(code, (word) => isKnownWord(word, prefix, referenced))) : [];
   return [...statements, ...whole, ...(read || whole.some((st) => st.targetsUnread) ? [] : [fromDocumentStatement({ mask: true }, ctx, owner)])];
+}
+
+/** 文書の Deny の文。値が未確定の文書は、式の文を読む */
+function denyOfDocument(doc, ctx) {
+  const json = valueAt(doc, 'json');
+  if (json !== UNKNOWN && json !== undefined) return fromJson(parseJson(json), ctx, doc.address, 'Deny');
+  const own = documentStatements(doc, json === UNKNOWN).filter(({ value }) => value?.effect === 'Deny').map((statement) => fromDocumentStatement(statement, ctx, doc));
+  const nested = NESTED_DOCUMENTS.flatMap((attr) => [
+    ...arr(doc.values[attr]).flatMap((text) => fromJson(parseJson(text), ctx, doc.address, 'Deny')),
+    ...refsOfType(doc.expressions[attr], ctx.index, POLICY_DOCUMENT).filter((d) => d !== doc.address).flatMap((d) => denyOfDocument(ctx.index.get(d), ctx)),
+  ]);
+  return [...own, ...nested];
+}
+
+/** ソースの文字列にしかない Deny。文に分けて読まず、あることだけを残す */
+const unreadDeny = (source) => ({ actions: [], resources: [], wildcard: true, principals: ['*'], notActions: [], notResources: [], conditional: false, denyUnread: true, source });
+
+/**
+ * owner の attr に書かれた Deny の文。許可とは分けて読む。
+ * ソースの文字列からしか読めないポリシーの Deny は、中身は読まず、あることだけを残す
+ */
+export function denyStatementsOf(owner, attr, ctx) {
+  const value = valueAt(owner, attr);
+  const documents = refsOfType(owner.expressions[attr], ctx.index, POLICY_DOCUMENT).map((d) => ctx.index.get(d)).filter((d) => value === UNKNOWN || value === undefined || valueAt(d, 'json') === value);
+  if (documents.length) return documents.flatMap((d) => denyOfDocument(d, ctx));
+  if (value === UNKNOWN) return DENY_EFFECT.test(codeOfAttribute(owner, attr, ctx)) ? [unreadDeny(owner.address)] : [];
+  return fromJson(parseJson(value), ctx, owner.address, 'Deny');
+}
+
+/** ロールの inline_policy ブロックの Deny の文 */
+export function inlineDenyStatementsOf(role, ctx) {
+  const read = blocksOf(role.values.inline_policy).flatMap((block) => (typeof block?.policy === 'string' ? fromJson(parseJson(block.policy), ctx, role.address, 'Deny') : []));
+  const code = ownerCode(role, ctx).split(INLINE_POLICY).slice(1).join('\n');
+  return read.length === 0 && DENY_EFFECT.test(code) ? [unreadDeny(role.address)] : read;
 }
 
 /**

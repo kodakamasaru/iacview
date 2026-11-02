@@ -34,6 +34,7 @@ function principal(name) {
 }
 
 export const gcpDisplay = Object.freeze({
+  policyUrl: () => 'https://cloud.google.com/iam/docs/roles-permissions',
   name: 'gcp',
   owns: (type) => type.startsWith('google_'),
   rows: SERVICE_DISPLAY,

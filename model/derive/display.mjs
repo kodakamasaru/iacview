@@ -1,10 +1,11 @@
 // 表示器: ノードの見せ方（段・アイコン・配管）を決める。クラウド固有の表は <クラウド名>/ に分ける。
 import { awsDisplay } from './aws/display.mjs';
 import { azureDisplay } from './azure/display.mjs';
+import { datadogDisplay } from './datadog/display.mjs';
 import { gcpDisplay } from './gcp/display.mjs';
 
 // クラウドごとの表。クラウドを足すときは、ここに 1 行足す
-const CLOUD_DISPLAYS = Object.freeze([awsDisplay, gcpDisplay, azureDisplay]);
+const CLOUD_DISPLAYS = Object.freeze([awsDisplay, gcpDisplay, azureDisplay, datadogDisplay]);
 
 // リソースではないノード（枠、インターネット、権限の行き先など）
 const GENERIC_DISPLAY = Object.freeze({
@@ -17,15 +18,34 @@ const displayOf = (type) => CLOUD_DISPLAYS.find((c) => c.owns(type)) ?? CLOUD_DI
 
 /** 種類の一覧の中で最も多いクラウド。枠は中のリソースの種類を渡す。種類が無ければ fallback */
 export function mainDisplay(types, fallback = CLOUD_DISPLAYS[0]) {
-  const counts = Map.groupBy(types, displayOf);
+  const placed = types.filter((type) => !isDetached(type));
+  const counts = Map.groupBy(placed.length ? placed : types, displayOf);
   return [...counts.entries()].toSorted((a, b) => b[1].length - a[1].length)[0]?.[0] ?? fallback;
 }
+
+/** クラウドのアカウントとリージョンの外にある SaaS の種類か */
+export const isDetached = (type) => displayOf(type).detached === true;
 
 /** 種類の属するクラウドの名前 */
 export const cloudOf = (type) => displayOf(type).name;
 
+/** アドレスの中の、クラウドの持つ種類名 */
+const typeInAddress = (address) => address?.split('.').find((part) => CLOUD_DISPLAYS.some((c) => c.owns(part)));
+
+/** 定義済みのポリシーの公式の定義。根拠のアドレスのクラウドの表から引く */
+export function policyUrlOf(name, address) {
+  const type = typeInAddress(address);
+  return type ? displayOf(type).policyUrl?.(name) : undefined;
+}
+
+/** 定義済みのポリシーの用途。根拠のアドレスのクラウドの表から引く */
+export function managedPurposesOf(name, address) {
+  const type = typeInAddress(address);
+  return (type ? displayOf(type).managedPurposes?.(name) : undefined) ?? [];
+}
+
 /** 権限の主体の呼び方とアイコン。名前の形で読めるクラウドの表から引く */
-const principalOf = (name) => CLOUD_DISPLAYS.toReversed().map((c) => c.principal(name)).find(Boolean);
+export const principalOf = (name) => CLOUD_DISPLAYS.toReversed().map((c) => c.principal(name)).find(Boolean);
 
 export const principalKind = (name) => principalOf(name).kind;
 
@@ -34,6 +54,9 @@ const actionsOf = (action) => CLOUD_DISPLAYS.find((c) => c.actions?.owns(action)
 
 /** 全リソースへの許可でも図に出さない、基本の実行権限か */
 export const isBaselineAction = (action) => actionsOf(action)?.isBaseline(action) ?? false;
+
+/** 基本の実行権限の用途。読めなければ null */
+export const baselinePurpose = (action) => actionsOf(action)?.baselinePurpose?.(action) ?? null;
 
 /** 操作の線の読み方。読めなければ null */
 export const actionKind = (action) => actionsOf(action)?.kindOf(action) ?? null;

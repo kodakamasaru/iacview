@@ -255,6 +255,30 @@ function sqsQueue(r, ctx) {
   };
 }
 
+/** API の認証。ルートやメソッドごとの方式を数える。値が未確定なら方式を言わない */
+function apiAuth(r, ctx, { routeType, apiAttr, authAttr, authorizerType }) {
+  const owned = (type) => resourcesOfType(ctx.index, type).filter((x) => refsOf(x.expressions[apiAttr], ctx.index).includes(r.address));
+  const counts = Map.groupBy(owned(routeType).map((x) => valueAt(x, authAttr)), (auth) => (auth === UNKNOWN ? PENDING : auth === 'NONE' || auth == null ? 'なし' : auth));
+  const summary = [...counts.entries()].map(([auth, list]) => `${auth} ${list.length}`).join(' / ');
+  return rows([
+    ['ルートの認証', summary],
+    ['オーソライザー', owned(authorizerType).map((a) => a.values.name).filter(Boolean)],
+  ]);
+}
+
+function httpApi(r, ctx) {
+  return { summary: '', settings: apiAuth(r, ctx, { routeType: 'aws_apigatewayv2_route', apiAttr: 'api_id', authAttr: 'authorization_type', authorizerType: 'aws_apigatewayv2_authorizer' }) };
+}
+
+function restApi(r, ctx) {
+  return { summary: '', settings: apiAuth(r, ctx, { routeType: 'aws_api_gateway_method', apiAttr: 'rest_api_id', authAttr: 'authorization', authorizerType: 'aws_api_gateway_authorizer' }) };
+}
+
+function cloudFront(r, ctx) {
+  const controls = refsOfType(r.expressions.origin, ctx.index, 'aws_cloudfront_origin_access_control').map((a) => nameOf(ctx.index, a));
+  return { summary: '', settings: rows([['オリジンのアクセス制御', controls]]) };
+}
+
 function secret(r, ctx) {
   const rotation = referencing(ctx.index, r.address, 'aws_secretsmanager_secret_rotation')[0];
   return {
@@ -280,7 +304,7 @@ function iamRole(r, ctx) {
   return {
     summary: `trust: ${(ctx.trustedBy ?? []).map((t) => t.replace('.amazonaws.com', '')).join(', ')}`,
     settings: rows([
-      ['信頼するサービス', ctx.trustedBy ?? []],
+      ['信頼する相手', ctx.trustedBy ?? []],
       ['インラインポリシー', policies.length ? `${policies.length} 件` : null],
       ['マネージドポリシー', attachments.map((a) => attachedPolicyName(a, ctx.index)).filter(Boolean)],
       ['外部の対象', ctx.external ?? []],
@@ -299,6 +323,9 @@ const EXTRACTORS = Object.freeze({
   aws_dynamodb_table: dynamoTable,
   aws_s3_bucket: s3Bucket,
   aws_sqs_queue: sqsQueue,
+  aws_apigatewayv2_api: httpApi,
+  aws_api_gateway_rest_api: restApi,
+  aws_cloudfront_distribution: cloudFront,
   aws_secretsmanager_secret: secret,
   aws_iam_role: iamRole,
 });

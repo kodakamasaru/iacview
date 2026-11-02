@@ -14,6 +14,7 @@
 //
 // relation.type:
 //   in-network / in-subnet / in-firewall   置き場所           route-table / route   経路
+//   firewall-egress / egress-blocked  送信ルール、受信は許可で送信で届かない組
 //   firewall-allow                    ファイアウォールの受信ルール     runs-as / grant / resource-policy   権限
 //   flow                          IaC に書かれた配線  references            コンピュートが参照している
 //   internet-access               インターネットから届く（detail.via: network / policy / acl / endpoint）
@@ -150,7 +151,8 @@ function unsupportedResources(index) {
 
 /** ノードが最も多いクラウド。無ければ先頭のクラウド */
 function mainCloud(nodeResources) {
-  const counts = Map.groupBy(nodeResources, (r) => cloudOf(r.type));
+  const placed = nodeResources.filter((r) => !cloudOf(r.type).detached);
+  const counts = Map.groupBy(placed.length ? placed : nodeResources, (r) => cloudOf(r.type));
   return [...counts.entries()].toSorted((a, b) => b[1].length - a[1].length)[0]?.[0] ?? CLOUDS[0];
 }
 

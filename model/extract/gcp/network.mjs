@@ -2,6 +2,7 @@
 // ファイアウォールはリソースを直接指さず、タグかサービスアカウントで当たる先を決める。
 // どちらも書かれていなければ、ネットワークのすべてのインスタンスが対象になる。
 import { allRefsOf, anyUnknown, blocksOf, exprAt, refsOf, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
+import { protocolName } from '../protocol.mjs';
 import { relation } from '../relation.mjs';
 import { rowOf } from './catalog.mjs';
 import { accountEmailsOf, serviceAccountsOf, shapesOf } from './iam.mjs';
@@ -42,7 +43,7 @@ export const portRange = (text) => {
 /** allow / deny のブロックを、ポートの範囲ごとにする。protocol の読めないブロックはポートにならない（ルールの unread で見る） */
 function portsOf(blocks) {
   return blocksOf(blocks).filter(({ protocol }) => typeof protocol === 'string').flatMap(({ protocol, ports }) => {
-    const name = protocol.toLowerCase();
+    const name = protocolName(protocol);
     if (name === 'all') return [{ protocol: 'all' }];
     if (ports?.length) return ports.map((p) => ({ protocol: name, ...portRange(p) }));
     return [name === 'tcp' || name === 'udp' ? { protocol: name, from: 0, to: 65535 } : { protocol: name, from: -1, to: -1 }];
@@ -58,9 +59,17 @@ function accountsByEmail(values, index, from) {
   return resourcesOfType(index, 'google_service_account').filter((s) => sameStack(s, from) && emails.some((email) => matchesEmail(s, email) !== false)).map((s) => s.address);
 }
 
+/** 名前か URL で書いたネットワーク */
+function networkNamed(value, index) {
+  if (typeof value !== 'string') return undefined;
+  const name = value.split('/').at(-1);
+  const project = value.match(/\/projects\/([^/]+)\//)?.[1];
+  return resourcesOfType(index, NETWORK).find((n) => n.values.name === name && (!project || !n.values.project || n.values.project === project))?.address;
+}
+
 function ruleOf(r, index) {
   const account = (attr) => [...new Set([...accountsIn(r, attr, index), ...accountsByEmail(r.values[attr], index, r)])];
-  const network = managedRefs(r.expressions.network, index, NETWORK)[0];
+  const network = managedRefs(r.expressions.network, index, NETWORK)[0] ?? networkNamed(r.values.network, index);
   // 参照で書いたサービスアカウントは、値が未確定でも読める
   const unread = (attr) => anyUnknown(r.unknown?.[attr]) && !accountsIn(r, attr, index).length;
   const targetsUnread = ['target_tags', 'target_service_accounts'].some(unread);
@@ -90,6 +99,33 @@ export function firewallRules(index) {
     .map((r) => ruleOf(r, index));
 }
 
+/** 送信のルール。宛先を書かなければ、すべての宛先 */
+export function egressRules(index) {
+  return resourcesOfType(index, 'google_compute_firewall')
+    .filter((r) => r.values.direction === 'EGRESS' && r.values.disabled !== true)
+    .map((r) => {
+      const ranges = (r.values.destination_ranges ?? []).filter((v) => typeof v === 'string');
+      const unknownRanges = anyUnknown(r.unknown?.destination_ranges);
+      return { ...ruleOf(r, index), destinationRanges: ranges.length || unknownRanges ? ranges : ['0.0.0.0/0'], rangesUnread: unknownRanges };
+    });
+}
+
+/** インスタンスごとの送信の関係。GCP は既定で送信を通すので、拒否だけが届かない理由になる */
+export function egressRelations(rules, members) {
+  return rules.flatMap((rule) =>
+    members.filter((m) => ruleApplies(rule, m) || mayApply(rule, m)).flatMap((m) => {
+      const common = { type: 'firewall-egress', from: m.address, evidence: [{ address: rule.address }] };
+      if (!ruleApplies(rule, m)) return [relation({ ...common, to: 'any:*', detail: { rule: rule.address, ports: { protocol: 'all' }, unread: true }, key: rule.address })];
+      const wide = rule.destinationRanges.includes('0.0.0.0/0');
+      const rows = [...rule.allow.map((ports) => ({ ports, access: 'allow' })), ...rule.deny.map((ports) => ({ ports, access: 'deny' }))];
+      const read = rows.flatMap(({ ports, access }, n) =>
+        rule.destinationRanges.map((cidr) => relation({ ...common, to: `cidr:${cidr}`, detail: { rule: rule.address, ports, access, cidr, wide, priority: rule.priority }, key: `${rule.address}#${n}` })),
+      );
+      return rule.unread || rule.rangesUnread ? [...read, relation({ ...common, to: 'any:*', detail: { rule: rule.address, ports: { protocol: 'all' }, unread: true }, key: rule.address })] : read;
+    }),
+  );
+}
+
 const isFirewalled = (r) => 'tags' in (rowOf(r) ?? {});
 
 /** ファイアウォールが見るインスタンス。ネットワーク、タグ、サービスアカウント。tagsUnread はタグの値が未確定 */
@@ -117,6 +153,12 @@ export function ruleApplies(rule, member) {
   if (rule.targetsUnread || !rule.network || !member.networks.includes(rule.network)) return false;
   if (!rule.targetTags.length && !rule.hasTargetAccounts) return true;
   return overlaps(rule.targetTags, member.tags) || overlaps(rule.targetAccounts, member.accounts) || overlaps(rule.targetEmails, member.emails);
+}
+
+/** 対象の値が読めず、当たるかもしれないルールか。当たると言えないが、無いとも言えない */
+function mayApply(rule, member) {
+  const sameNetwork = !rule.network || member.networks.includes(rule.network);
+  return sameNetwork && (rule.targetsUnread || !rule.network || (member.tagsUnread && rule.targetTags.length > 0));
 }
 
 /** 送信元のタグの仮のグループ。ネットワークごとに別のもの */

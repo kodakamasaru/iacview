@@ -2,10 +2,12 @@
 // モデルは「ノードの一覧」と「視点ごとの見え方（どのノードを出すか・親子関係・エッジ）」に分かれている。
 // 同じノードがどの視点にも同じ ID で出てくるので、視点を切り替えても選択中のノードを追いかけられる。
 import { INTERNET_ID, edge, mergeEdges } from '../common.mjs';
-import { INDEX_SECTIONS, cloudOf, mainDisplay, principalKind, resourceDisplay, withDisplay, typeLabel } from './display.mjs';
+import { INDEX_SECTIONS, cloudOf, isDetached, mainDisplay, managedPurposesOf, policyUrlOf, principalKind, resourceDisplay, withDisplay, typeLabel } from './display.mjs';
 import { lookup } from '../facts/lookup.mjs';
-import { buildNetworkView } from './network.mjs';
+import { buildNetworkView, portLabel } from './network.mjs';
 import { buildPermissionView } from './permission.mjs';
+import { permissionTable } from './permissionTable.mjs';
+import { baselinePurposes } from './grants.mjs';
 import { buildDataView } from './dataflow.mjs';
 import { buildUnifiedView } from './unified.mjs';
 import { unresolvedReferences } from './unresolved.mjs';
@@ -62,6 +64,19 @@ const EMPTY_REASON = Object.freeze({
 function withEmptyReason(name, view, groupIds) {
   const hasContent = view.edges.length > 0 || view.nodes.some((id) => !groupIds.has(id));
   return hasContent ? view : { ...view, nodes: [], parents: {}, edges: [], empty: EMPTY_REASON[name] };
+}
+
+const EVERYWHERE = new Set(['0.0.0.0/0', '::/0']);
+
+/** ファイアウォールの送信の許可を、リソースの設定欄に足す。読めないルールは隠さない */
+function withEgress(node, f, nameOf) {
+  const firewalls = f.resource(node.id) ? f.out('in-firewall', node.id).map((m) => m.to) : [];
+  const rules = [node.id, ...firewalls].flatMap((id) => f.out('firewall-egress', id));
+  if (rules.length === 0) return node;
+  const place = ({ to, detail }) => (EVERYWHERE.has(detail.cidr) ? 'すべての宛先' : (detail.cidr ?? f.resource(to)?.displayName ?? nameOf(to)));
+  const port = ({ protocol }, label) => (protocol === '-1' || protocol === 'all' ? '全ポート' : label);
+  const text = (r) => (r.detail.unread ? '不明' : `${r.detail.access === 'deny' ? '拒否 ' : ''}${place(r)} ${port(r.detail.ports, portLabel(r.detail.ports))}`);
+  return { ...node, settings: [...node.settings, { label: 'アウトバウンド', value: [...new Set(rules.map(text))].join(' / ') }] };
 }
 
 /** NW 視点で線にしなかった「枠の中からの許可」を、リソースの設定欄に足す */
@@ -125,7 +140,7 @@ function sortedForIndex(nodes) {
 }
 
 /** リソースではないがエッジの端点として出てくるノード（インターネット、サービスプリンシパルなど） */
-function syntheticNode(id) {
+function syntheticNode(id, main) {
   const base = { summary: '', settings: [], attrs: {}, related: [], category: 'external' };
   if (id === INTERNET_ID) return { ...base, id, type: 'internet', kind: 'Internet', name: 'Internet' };
   if (id === 'any:*') return { ...base, id, type: 'wildcard', kind: 'Wildcard', name: '全リソース', category: 'security' };
@@ -133,7 +148,8 @@ function syntheticNode(id) {
   if (id.startsWith('cidr:')) return { ...base, id, type: 'cidr', kind: 'CIDR', name: id.slice('cidr:'.length) };
   if (id.startsWith('all:')) {
     const service = id.slice('all:'.length);
-    return { ...base, id, type: 'all-scope', kind: '全リソース', name: service === '*' ? '全サービス' : `${service} 全体`, category: 'security' };
+    const label = main.serviceName?.(service) ?? service;
+    return { ...base, id, type: 'all-scope', kind: service === '*' ? 'すべてのサービス' : label, name: service === '*' ? 'すべてのサービス' : `すべての ${label}`, category: 'security' };
   }
   if (id.startsWith('preset:')) return { ...base, id, type: 'preset', kind: '定義済みの権限', name: id.slice('preset:'.length), category: 'security' };
   return null;
@@ -152,10 +168,14 @@ export function deriveModel(facts, findings = []) {
   // サービスが使うタスク定義は、デプロイの視点と索引にだけ出す
   const shownResources = facts.resources.filter((r) => r.node || (r.managed && r.role === 'delivery'));
   // アカウントの読めないリソースは、クラウドが違えば同じアカウントに入らないので別の枠にする
-  const multiCloud = new Set(nodeResources.map((r) => cloudOf(r.type))).size > 1;
+  // SaaS はクラウドの外にあるので、クラウドのアカウントの数や枠を変えない
+  const placedResources = nodeResources.filter((r) => !isDetached(r.type));
+  const framedResources = placedResources.length ? placedResources : nodeResources;
+  const multiCloud = new Set(framedResources.map((r) => cloudOf(r.type))).size > 1;
   const accountOf = (r) => r.account ?? (multiCloud ? `${DEFAULT_ACCOUNT}:${cloudOf(r.type)}` : DEFAULT_ACCOUNT);
-  const accounts = [...new Set(nodeResources.map(accountOf))];
-  const multiAccount = accounts.length > 1;
+  const cloudAccounts = [...new Set(framedResources.map(accountOf))];
+  const multiAccount = cloudAccounts.length > 1;
+  const accounts = multiAccount ? [...new Set(nodeResources.map(accountOf))] : cloudAccounts;
   // アカウントが複数なら、同じリージョンでもアカウントごとに別の枠にする
   const regionKey = (account, name) => (multiAccount ? `${REGION_PREFIX}${account}:${name}` : `${REGION_PREFIX}${name}`);
   // 主リージョンは最も多いクラウドのものなので、枠もそのクラウドのアカウントに置く
@@ -210,7 +230,7 @@ export function deriveModel(facts, findings = []) {
   const referenced = new Set(Object.values(views).flatMap((v) => v.nodes));
   const synthetic = [...referenced]
     .filter((id) => !nodeIds.has(id) && !id.startsWith('tier:') && !id.startsWith(REGION_PREFIX))
-    .map(syntheticNode)
+    .map((id) => syntheticNode(id, main))
     .filter(Boolean);
 
   const nodes = (() => {
@@ -225,7 +245,7 @@ export function deriveModel(facts, findings = []) {
     const unresolved = unresolvedReferences(f, nodeIds, [...data.edges, ...deploy.edges, ...images]);
     // 参照しているが個別の許可が見つからない相手（理由付き）。線にはせず、詳細パネルに出す
     const withUnresolved = (n) => (unresolved.has(n.id) ? { ...n, unresolvedReferences: unresolved.get(n.id) } : n);
-    return all.map((n) => withUnresolved(withNotes(n, notes, nameOf)));
+    return all.map((n) => withUnresolved(withEgress(withNotes(n, notes, nameOf), f, nameOf)));
   })();
 
   // まとめ方（ファイアウォール・ロール）に使う、ノードごとのファイアウォールとロールの名前
@@ -256,6 +276,21 @@ export function deriveModel(facts, findings = []) {
     roles: facets.roles,
     findings,
   });
+  const relationById = new Map(['grant', 'resource-policy'].flatMap((type) => f.relations(type)).map((r) => [r.id, r]));
+  const table = permissionTable(views.permission, {
+    kindOf: (id) => nodeById.get(id)?.kind ?? id,
+    relationOf: (id) => relationById.get(id),
+    trustedBy: (id) => f.resource(id)?.attrs?.trustedBy ?? [],
+    assumable: (id) => f.resource(id)?.attrs?.trustedBy !== undefined,
+    serviceOf: (id) => f.resource(id)?.service,
+    baselineOf: (role) => baselinePurposes(f, role),
+    grants: f.relations('grant'),
+    resourceIds: displayed.filter((n) => f.resource(n.id)).map((n) => n.id),
+    nameOf,
+    policyName: (address) => facts.configs?.[address]?.name ?? nameOf(address),
+    policyUrl: policyUrlOf,
+    purposesOf: managedPurposesOf,
+  });
   return {
     meta: { prefix, region, generatedFrom: facts.meta.generatedFrom, toolVersion: facts.meta.toolVersion, unsupported: facts.meta.unsupported, unreadModules: facts.meta.unreadModules ?? [] },
     nodes: displayed,
@@ -263,6 +298,6 @@ export function deriveModel(facts, findings = []) {
     sourceAliases: facts.sourceAliases,
     configs: Object.fromEntries(Object.entries(facts.configs ?? {}).map(([address, c]) => [address, { ...c, kind: typeLabel(c.type) }])),
     findings,
-    views: Object.fromEntries(Object.entries({ ...views, unified, index: { ...views.index, nodes: indexNodes.map((n) => n.id), facets: facetsOf } }).map(([name, v]) => [name, withAccounts(v)])),
+    views: Object.fromEntries(Object.entries({ ...views, unified, permission: { ...views.permission, table }, index: { ...views.index, nodes: indexNodes.map((n) => n.id), facets: facetsOf } }).map(([name, v]) => [name, withAccounts(v)])),
   };
 }
