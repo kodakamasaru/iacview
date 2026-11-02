@@ -77,7 +77,7 @@ export function sensitiveInputs(plan) {
   const variables = Object.keys(plan.variables ?? {}).filter((name) => isSensitiveVar(plan, name)).flatMap((name) => stringsIn(plan.variables[name].value));
   const outputs = [plan.prior_state?.values, plan.planned_values].flatMap((state) => Object.values(state?.outputs ?? {})).filter((o) => o.sensitive).flatMap((o) => stringsIn(o.value));
   const changes = Object.values(plan.output_changes ?? {}).flatMap((c) => [...sensitiveLeaves(c.before, c.before_sensitive), ...sensitiveLeaves(c.after, c.after_sensitive)]);
-  return [...variables, ...outputs, ...changes, ...(plan.sensitive_strings ?? [])];
+  return [...variables, ...outputs, ...changes, ...stringsIn(plan.sensitive_strings ?? [])];
 }
 
 /**

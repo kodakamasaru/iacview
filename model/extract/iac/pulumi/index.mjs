@@ -1,5 +1,6 @@
 // 入口（Pulumi）: pulumi stack export（適用済みの状態）と pulumi preview --json（これからの計画）。
 import { recordsToPlan } from './stack.mjs';
+import { secretPlaintexts } from './values.mjs';
 
 // preview で、できあがりの状態に残らない手順
 const REMOVED_OPS = new Set(['delete', 'delete-replaced', 'discard', 'discard-replaced', 'remove-pending-replace', 'read-discard']);
@@ -36,11 +37,12 @@ export const pulumi = Object.freeze({
   id: 'pulumi',
   detect: ({ doc }) => Boolean(doc?.deployment || doc?.checkpoint?.latest || (Array.isArray(doc?.steps) && doc.changeSummary)),
   read({ doc }) {
+    const sensitive_strings = secretPlaintexts(doc);
     if (Array.isArray(doc.steps)) {
       const { records, unreadModules } = resourcesOfPreview(doc);
-      return { plan: recordsToPlan(records, { generatedFrom: 'pulumi preview --json' }), sources: {}, unreadModules };
+      return { plan: { ...recordsToPlan(records, { generatedFrom: 'pulumi preview --json' }), sensitive_strings }, sources: {}, unreadModules };
     }
     const { records, version } = resourcesOfExport(doc);
-    return { plan: recordsToPlan(records, { generatedFrom: 'pulumi stack export', version }), sources: {} };
+    return { plan: { ...recordsToPlan(records, { generatedFrom: 'pulumi stack export', version }), sensitive_strings }, sources: {} };
   },
 });
