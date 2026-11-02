@@ -1,6 +1,7 @@
 // 入口（CloudFormation）: SAM の種類を、展開後の CloudFormation の種類にする。論理 ID は SAM の変換と同じ決まりにそろえる
 // （関数 Fn の暗黙のロールは FnRole、イベント E のルールは FnE、許可は FnEPermission）。
 // sam-policy-templates.json は aws-sam-translator（Apache-2.0）の policy_templates.json の Definition だけを抜いたもの。
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expandConnectors, hasConnectors } from './sam-connectors.mjs';
@@ -12,6 +13,8 @@ const SAM_APPLICATION = `${PREFIX}Application`;
 const CONNECTOR = 'Connector';
 const IMPLICIT_REST_API = 'ServerlessRestApi';
 const IMPLICIT_HTTP_API = 'ServerlessHttpApi';
+// エッジ最適化のドメインの別名の先（CloudFront のホストゾーン）
+const CLOUDFRONT_ZONE = 'Z2FDTNDATAQYW2';
 
 const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
 const isObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -91,14 +94,16 @@ function namedPolicy(document, PolicyName) {
   return { 'Fn::If': [condition, ...branches.map((branch) => namedPolicy(branch, PolicyName))] };
 }
 
-function implicitRole(id, service, { managed, documents }) {
+function implicitRole(id, service, { managed, documents }, p = {}) {
   return {
     Type: 'AWS::IAM::Role',
-    Properties: {
-      AssumeRolePolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: ['sts:AssumeRole'], Principal: { Service: [service] } }] },
+    Properties: defined({
+      AssumeRolePolicyDocument: p.AssumeRolePolicyDocument ?? { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: ['sts:AssumeRole'], Principal: { Service: [service] } }] },
       ManagedPolicyArns: [...new Map(managed.map((arn) => [JSON.stringify(arn), arn])).values()],
       Policies: documents.map((document, i) => namedPolicy(document, `${id}Policy${i}`)),
-    },
+      PermissionsBoundary: p.PermissionsBoundary,
+      Path: p.RolePath,
+    }),
   };
 }
 
@@ -131,10 +136,18 @@ function authorizationOf(p, auth) {
   return at(auth, 'Authorizers', name, 'UserPoolArn') ? 'COGNITO_USER_POOLS' : 'CUSTOM';
 }
 
+/** HTTP API のルートの認証。イベントの指定、API の既定の順。名前のオーソライザーは定義から種類を読む */
+function routeAuthorizationOf(p, auth) {
+  const name = at(p, 'Auth', 'Authorizer') ?? at(auth, 'DefaultAuthorizer') ?? 'NONE';
+  if (isIntrinsic(name) || ['NONE', 'AWS_IAM'].includes(name)) return name;
+  return at(auth, 'Authorizers', name, 'JwtConfiguration') ? 'JWT' : 'CUSTOM';
+}
+
 function apiEvent(id, name, p, out) {
   const api = p.RestApiId ?? out.useImplicitApi(IMPLICIT_REST_API);
   const apiId = isObject(api) ? api : ref(api);
-  out.add(`${id}${name}Method`, { Type: 'AWS::ApiGateway::Method', Properties: { RestApiId: apiId, HttpMethod: String(p.Method).toUpperCase(), Path: p.Path, AuthorizationType: authorizationOf(p, out.apiAuth(api)), Integration: { Type: 'AWS_PROXY', IntegrationHttpMethod: 'POST', Uri: invocationUri(id) } } });
+  if (at(p, 'Auth', 'ResourcePolicy') !== undefined) out.unread.push(`SAM ${id}.${name}.Auth.ResourcePolicy`);
+  out.add(`${id}${name}Method`, { Type: 'AWS::ApiGateway::Method', Properties: { RestApiId: apiId, HttpMethod: String(p.Method).toUpperCase(), Path: p.Path, AuthorizationType: authorizationOf(p, out.apiAuth(api, 'Api')), Integration: { Type: 'AWS_PROXY', IntegrationHttpMethod: 'POST', Uri: invocationUri(id) } } });
   out.add(`${id}${name}Permission`, permission(ref(id), 'apigateway.amazonaws.com', { SourceArn: { 'Fn::Sub': ['arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*', { Api: apiId }] } }));
 }
 
@@ -144,7 +157,7 @@ function httpApiEvent(id, name, p, out) {
   const integration = `${id}${name}Integration`;
   const routeKey = p.Method && p.Path ? `${p.Method === 'any' || p.Method === 'ANY' ? 'ANY' : String(p.Method).toUpperCase()} ${p.Path}` : '$default';
   out.add(integration, { Type: 'AWS::ApiGatewayV2::Integration', Properties: { ApiId: apiId, IntegrationType: 'AWS_PROXY', IntegrationUri: invocationUri(id), PayloadFormatVersion: p.PayloadFormatVersion ?? '2.0' } });
-  out.add(`${id}${name}Route`, { Type: 'AWS::ApiGatewayV2::Route', Properties: { ApiId: apiId, RouteKey: routeKey, Target: { 'Fn::Join': ['/', ['integrations', ref(integration)]] } } });
+  out.add(`${id}${name}Route`, { Type: 'AWS::ApiGatewayV2::Route', Properties: { ApiId: apiId, RouteKey: routeKey, AuthorizationType: routeAuthorizationOf(p, out.apiAuth(api, 'HttpApi')), Target: { 'Fn::Join': ['/', ['integrations', ref(integration)]] } } });
   out.add(`${id}${name}Permission`, permission(ref(id), 'apigateway.amazonaws.com', { SourceArn: { 'Fn::Sub': ['arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*', { Api: apiId }] } }));
 }
 
@@ -272,7 +285,7 @@ function expandFunction(id, p, out) {
     out.add(`${id}Url`, { Type: 'AWS::Lambda::Url', Properties: defined({ TargetFunctionArn: ref(id), AuthType: authType, Cors: at(p.FunctionUrlConfig, 'Cors') }) });
     if (authType === 'NONE') out.add(`${id}UrlPublicPermissions`, { Type: 'AWS::Lambda::Permission', Properties: { Action: 'lambda:InvokeFunctionUrl', FunctionName: ref(id), Principal: '*', FunctionUrlAuthType: 'NONE' } });
   }
-  if (p.Role === undefined) out.add(`${id}Role`, implicitRole(id, 'lambda.amazonaws.com', role));
+  if (p.Role === undefined) out.add(`${id}Role`, implicitRole(id, 'lambda.amazonaws.com', role, p));
   const { CodeUri, InlineCode, Events, Policies, Tracing, DeadLetterQueue, FunctionUrlConfig, AutoPublishAlias, DeploymentPreference, ProvisionedConcurrencyConfig, EventInvokeConfig, RolePath, PermissionsBoundary, AssumeRolePolicyDocument, Role, ...rest } = p;
   out.add(id, {
     Type: 'AWS::Lambda::Function',
@@ -294,7 +307,7 @@ function definitionFrom(id, uri, out) {
 
 function expandStateMachine(id, p, out) {
   const role = readPolicies(p.Policies, out.unread);
-  if (p.Role === undefined) out.add(`${id}Role`, implicitRole(id, 'states.amazonaws.com', role));
+  if (p.Role === undefined) out.add(`${id}Role`, implicitRole(id, 'states.amazonaws.com', role, p));
   Object.entries(p.Events ?? {}).forEach(([name, event]) => {
     const properties = event.Properties ?? {};
     if (!['Schedule', 'CloudWatchEvent', 'EventBridgeRule'].includes(event.Type)) {
@@ -329,13 +342,94 @@ function expandTable(id, p, out) {
   });
 }
 
+/** 論理 ID の末尾（SAM の LogicalIdGenerator と同じ） */
+const hashOf = (data) => createHash('sha1').update(typeof data === 'string' ? data : JSON.stringify(data)).digest('hex').slice(0, 10);
+
+/** Domain.BasePath の、論理 ID に使う形と値。書かなければ 1 つの対応づけになる */
+function basePathsOf(domain) {
+  const paths = at(domain, 'BasePath');
+  if (!paths || isIntrinsic(paths)) return [{ suffix: '' }];
+  return arr(paths).map((path) => ({ suffix: String(path).replace(/[^\p{L}\p{N}]/gu, ''), path: String(path).replace(/[^\p{L}\p{N}]/gu, '') }));
+}
+
+/** Domain.Route53 の別名のレコード。同じゾーンのレコードは 1 つのグループに入る */
+function addDomainRecords(domain, AliasTarget, out) {
+  const route53 = at(domain, 'Route53');
+  if (!route53) return;
+  const [HostedZoneId, HostedZoneName] = [at(route53, 'HostedZoneId'), at(route53, 'HostedZoneName')];
+  const logicalId = `RecordSetGroup${hashOf(HostedZoneId ?? HostedZoneName)}`;
+  const records = ['A', ...(at(route53, 'IpV6') === true ? ['AAAA'] : [])].map((Type) => ({ Name: at(domain, 'DomainName'), Type, AliasTarget }));
+  out.add(logicalId, { Type: 'AWS::Route53::RecordSetGroup', Properties: defined({ HostedZoneId, HostedZoneName, RecordSets: [...(out.existing(logicalId)?.Properties.RecordSets ?? []), ...records] }) });
+}
+
+/** Domain は読める形のオブジェクトだけ SAM が受け付ける。組み込み関数なら未読に残す */
+function domainOf(id, p, out) {
+  if (isIntrinsic(p.Domain)) out.unread.push(`SAM ${id}.Domain`);
+  return p.Domain;
+}
+
+/** REST API のカスタムドメイン。PRIVATE のドメインは別の種類になる */
+function expandRestDomain(id, domain, out) {
+  const endpoint = at(domain, 'EndpointConfiguration') ?? 'REGIONAL';
+  const isPrivate = endpoint === 'PRIVATE';
+  const DomainName = at(domain, 'DomainName');
+  const certificate = at(domain, 'CertificateArn');
+  const logicalId = `${isPrivate ? 'ApiGatewayDomainNameV2' : 'ApiGatewayDomainName'}${hashOf(DomainName)}`;
+  out.add(logicalId, {
+    Type: isPrivate ? 'AWS::ApiGateway::DomainNameV2' : 'AWS::ApiGateway::DomainName',
+    Properties: defined({ DomainName, EndpointConfiguration: { Types: [endpoint] }, [endpoint === 'REGIONAL' ? 'RegionalCertificateArn' : 'CertificateArn']: certificate, MutualTlsAuthentication: at(domain, 'MutualTlsAuthentication'), SecurityPolicy: at(domain, 'SecurityPolicy'), Policy: at(domain, 'Policy') }),
+  });
+  basePathsOf(domain).forEach(({ suffix, path }) => {
+    const target = isPrivate ? { DomainNameArn: ref(logicalId) } : { DomainName: ref(logicalId) };
+    out.add(`${id}${suffix}BasePathMapping`, { Type: `AWS::ApiGateway::BasePathMapping${isPrivate ? 'V2' : ''}`, Properties: defined({ ...target, RestApiId: ref(id), BasePath: path }) });
+  });
+  if (isPrivate) return;
+  const regional = endpoint === 'REGIONAL';
+  addDomainRecords(domain, { HostedZoneId: regional ? { 'Fn::GetAtt': [logicalId, 'RegionalHostedZoneId'] } : CLOUDFRONT_ZONE, DNSName: { 'Fn::GetAtt': [logicalId, regional ? 'RegionalDomainName' : 'DistributionDomainName'] } }, out);
+}
+
+function expandHttpDomain(id, domain, out) {
+  const DomainName = at(domain, 'DomainName');
+  const logicalId = `ApiGatewayDomainNameV2${hashOf(DomainName)}`;
+  const configuration = defined({ CertificateArn: at(domain, 'CertificateArn'), EndpointType: at(domain, 'EndpointConfiguration') ?? 'REGIONAL', SecurityPolicy: at(domain, 'SecurityPolicy') });
+  out.add(logicalId, { Type: 'AWS::ApiGatewayV2::DomainName', Properties: defined({ DomainName, DomainNameConfigurations: [configuration], MutualTlsAuthentication: at(domain, 'MutualTlsAuthentication') }) });
+  basePathsOf(domain).forEach(({ suffix, path }) => {
+    out.add(`${id}${suffix}ApiMapping`, { Type: 'AWS::ApiGatewayV2::ApiMapping', Properties: defined({ ApiId: ref(id), DomainName: ref(logicalId), ApiMappingKey: path, Stage: '$default' }) });
+  });
+  addDomainRecords(domain, { HostedZoneId: { 'Fn::GetAtt': [logicalId, 'RegionalHostedZoneId'] }, DNSName: { 'Fn::GetAtt': [logicalId, 'RegionalDomainName'] } }, out);
+}
+
+/** API の定義。DefinitionUri はローカルのファイルだけ読める。読めなければ未読に残す */
+function apiBody(id, p, out) {
+  if (p.DefinitionBody !== undefined || p.DefinitionUri === undefined) return p.DefinitionBody;
+  const { Definition, DefinitionS3Location } = definitionFrom(id, p.DefinitionUri, out);
+  if (DefinitionS3Location) out.unread.push(`SAM ${id}.DefinitionUri`);
+  return Definition;
+}
+
+/** リソースポリシーは公開の範囲を変えるが、読み方を持たない。書かれていれば未読に残す */
+function noteResourcePolicies(id, p, out) {
+  if (p.Policy !== undefined) out.unread.push(`SAM ${id}.Policy`);
+  if (at(p, 'Auth', 'ResourcePolicy') !== undefined) out.unread.push(`SAM ${id}.Auth.ResourcePolicy`);
+}
+
+/** Type と VPCEndpointIds を、CloudFormation の形にする */
+function restEndpoint(configuration) {
+  const types = isObject(configuration) ? at(configuration, 'Type') : configuration;
+  return types ? defined({ Types: arr(types), VpcEndpointIds: at(configuration, 'VPCEndpointIds') }) : undefined;
+}
+
 function expandApi(id, p, out) {
-  const types = isObject(p.EndpointConfiguration) ? at(p.EndpointConfiguration, 'Type') : p.EndpointConfiguration;
-  out.add(id, { Type: 'AWS::ApiGateway::RestApi', Properties: defined({ Name: p.Name, Body: p.DefinitionBody, EndpointConfiguration: types ? { Types: arr(types) } : undefined, DisableExecuteApiEndpoint: p.DisableExecuteApiEndpoint, Tags: p.Tags }) });
+  noteResourcePolicies(id, p, out);
+  const domain = domainOf(id, p, out);
+  if (domain) expandRestDomain(id, domain, out);
+  out.add(id, { Type: 'AWS::ApiGateway::RestApi', Properties: defined({ Name: p.Name, Body: apiBody(id, p, out), EndpointConfiguration: restEndpoint(p.EndpointConfiguration), DisableExecuteApiEndpoint: p.DisableExecuteApiEndpoint, Tags: p.Tags }) });
 }
 
 function expandHttpApi(id, p, out) {
-  out.add(id, { Type: 'AWS::ApiGatewayV2::Api', Properties: defined({ Name: p.Name, ProtocolType: 'HTTP', Body: p.DefinitionBody, DisableExecuteApiEndpoint: p.DisableExecuteApiEndpoint, Tags: p.Tags }) });
+  const domain = domainOf(id, p, out);
+  if (domain) expandHttpDomain(id, domain, out);
+  out.add(id, { Type: 'AWS::ApiGatewayV2::Api', Properties: defined({ Name: p.Name, ProtocolType: 'HTTP', Body: apiBody(id, p, out), DisableExecuteApiEndpoint: p.DisableExecuteApiEndpoint, Tags: p.Tags }) });
 }
 
 function expandLayer(id, p, out) {
@@ -378,6 +472,7 @@ export function expandSam(template, dir) {
   const resources = Object.fromEntries(entries.filter((entry) => !isSam(entry)));
   const unread = [];
   const implicitApis = new Map();
+  const shared = { unread, dir, existing: (logicalId) => resources[logicalId] };
   const propertiesOf = (r, globals) => merge(template.Globals?.[globals] ?? {}, r.Properties ?? {});
   entries.filter(isSam).forEach(([id, r]) => {
     const kind = r.Type.slice(PREFIX.length);
@@ -389,8 +484,7 @@ export function expandSam(template, dir) {
     }
     const inherit = (resource) => ({ ...(r.Condition ? { Condition: r.Condition } : {}), ...resource });
     const out = {
-      unread,
-      dir,
+      ...shared,
       add: (logicalId, resource) => {
         resources[logicalId] = inherit(resource);
       },
@@ -399,9 +493,9 @@ export function expandSam(template, dir) {
         return logicalId;
       },
       /** API の Auth。暗黙の API は Globals だけ、書かれた API はその定義に重ねる */
-      apiAuth: (api) => {
+      apiAuth: (api, globals) => {
         const target = template.Resources[api?.Ref ?? api];
-        return propertiesOf(target?.Type === `${PREFIX}Api` ? target : {}, 'Api').Auth;
+        return propertiesOf(target?.Type === `${PREFIX}${globals}` ? target : {}, globals).Auth;
       },
       addNotification: (bucket, notification) => {
         const target = resources[bucket] ?? template.Resources[bucket];
@@ -414,7 +508,7 @@ export function expandSam(template, dir) {
   implicitApis.forEach((conditions, id) => {
     if (resources[id]) return;
     const [globals, expand] = IMPLICIT_APIS[id];
-    expand(id, propertiesOf({}, globals), { add: (logicalId, resource) => { resources[logicalId] = { ...implicitCondition(conditions), ...resource }; } });
+    expand(id, propertiesOf({}, globals), { ...shared, add: (logicalId, resource) => { resources[logicalId] = { ...implicitCondition(conditions), ...resource }; } });
   });
   expandConnectors(entries, resources, unread);
   return { template: { ...template, Resources: resources }, unread };

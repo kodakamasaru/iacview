@@ -65,13 +65,14 @@ function* everyResource(name, parsed) {
   }
 }
 
-for (const name of ['base.yaml', 'services/template.yaml']) {
+// sam-domain.yaml は Domain のある SAM のテンプレート（手書き）
+for (const [name, minimum] of [['base.yaml', 100], ['services/template.yaml', 100], ['../review/fix5-rest/sam-domain.yaml', 40]]) {
   const parsed = prepared(name);
   const base = factsOf(name, parsed);
   for (const kind of Object.keys(REPLACEMENTS)) {
     test(`${name} の全位置を「${kind}」に変えても、落ちず、弱まらない`, () => {
       const { count, problems } = checkAll(base, everyPosition(name, parsed, kind));
-      assert.ok(count > 100);
+      assert.ok(count > minimum);
       assert.deepEqual(problems, []);
     });
   }

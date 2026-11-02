@@ -165,19 +165,19 @@ function primaryRegions(nodeResources, plan, index) {
  */
 export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const secrets = sensitiveStrings(plan);
-  // 関係の読み取りは式の中も読む。sources は画面に出るので、sensitive の式を丸ごと伏せる
-  const readable = Object.fromEntries(Object.entries(rawSources).map(([k, s]) => [k, { ...s, code: maskLiterals(s.code, secrets) }]));
+  // 関係の読み取りは伏せる前のコードを読む（sensitive の値が "*" のとき、別のリソースの "*" まで読めなくならないように）。
+  // sources は画面に出るので、sensitive の文字列と式を丸ごと伏せる
   const hidden = sensitiveExpressions(plan, scanned.locals);
-  const sources = Object.fromEntries(Object.entries(readable).map(([k, s]) => [k, { ...s, code: maskExpressions(s.code, hidden.get(k) ?? []) }]));
+  const sources = Object.fromEntries(Object.entries(rawSources).map(([k, s]) => [k, { ...s, code: maskExpressions(maskLiterals(s.code, secrets), hidden.get(k) ?? []) }]));
   const index = CLOUDS.reduce((acc, cloud) => cloud.prepare(acc), indexPlan(plan, { ...scanned, identifierAttrs: CLOUDS.flatMap((cloud) => cloud.identifierAttrs ?? []) }));
   const nodeResources = [...index.values()].filter(isNodeResource);
   const nodeIds = new Set(nodeResources.map((r) => r.address));
   const prefix = commonPrefix(nodeResources.map(displayNameOf));
-  const ctxs = new Map(CLOUDS.map((cloud) => [cloud, cloud.context(index, readable)]));
+  const ctxs = new Map(CLOUDS.map((cloud) => [cloud, cloud.context(index, rawSources)]));
   const nodesOf = (cloud) => nodeResources.filter((r) => cloud.owns(r.type));
 
   const written = withKeyNameBasis(
-    CLOUDS.flatMap((cloud) => cloud.relations({ index, ctx: ctxs.get(cloud), sources: readable, nodes: nodesOf(cloud) })),
+    CLOUDS.flatMap((cloud) => cloud.relations({ index, ctx: ctxs.get(cloud), sources: rawSources, nodes: nodesOf(cloud) })),
     index,
   );
   const exposures = CLOUDS.map((cloud) => cloud.exposure({ index, ctx: ctxs.get(cloud), nodes: nodesOf(cloud), relations: written }));

@@ -12,14 +12,33 @@ const HIDDEN_PREFIX = /^(force_|skip_|wait_for_|track_)/;
 const MASK = '********';
 const ALREADY_HIDDEN = '(sensitive)';
 const MIN_EMBEDDED_SECRET = 3;
-// 名前が機密の値（DB_PASSWORD など）。コード片を伏せる規則と同じ語で、語尾だけを見る（SECRET_ARN、TOKEN_TTL は機密の値ではない）
-const SECRET_NAME = /(?:password|secret|token|private_key|access_key)$/i;
+// 機密の名前の語。どの入口もここの語だけを使う。名前は区切りをそろえてから当てる（apiKey、API-KEY、api_key は同じ）
+// 名前のどこにあっても機密を示す語
+const SECRET_WORDS = 'passw(?:or)?d|passphrase|secret|token|private_?key|access_?key';
+// 語尾にあるときだけ機密を示す語（SECRET_ARN、TOKEN_TTL、API_KEY_SOURCE は機密の値ではない）。PASS と PWD は単独の語か DB の後だけ（BYPASS、COMPASS は違う）。PWD 単独は作業ディレクトリ
+const SECRET_END = new RegExp(`(?:${SECRET_WORDS}|(?:api|auth|secret)_?key|pre_?shared_?key|connection_?string|host_key_body|(?:secret|token|api_key)_(?:string|value)|(?:^|_|db)pass|(?:_|db)pwd)$`);
+const SECRET_PART = new RegExp(SECRET_WORDS);
+// 語尾が KEY だけの環境変数は、名前では決まらない（STRIPE_KEY と S3_KEY、PARTITION_KEY）。
+// 鍵は 1 語の長い文字列で、場所や識別子は区切りを含むか短いので、値の形で分ける。小文字の属性（hash_key）はプロバイダのスキーマが sensitive を決める
+const ENV_KEY_NAME = /^[A-Z][A-Z0-9_]*_KEY$/;
+const NOT_KEY_VALUE = /[/:.\s$]/;
+const MIN_KEY_LENGTH = 12;
 
 /** @typedef {{ key: string, value?: string, pending?: boolean, children?: ConfigEntry[] }} ConfigEntry */
 
-/** 名前から機密と読める値か。真偽値は設定なので伏せない */
+const wordsOf = (name) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replaceAll('-', '_').toLowerCase();
+
+/** 名前だけで機密と読めるか */
+export const isSecretName = (name) => typeof name === 'string' && SECRET_END.test(wordsOf(name));
+
+/** 名前のどこかに機密の語があるか。値でなく説明の属性（SECRET_ARN）も含むので、コード片に直書きした文字列にだけ使う */
+export const mentionsSecret = (name) => SECRET_PART.test(wordsOf(name));
+
+const isEnvKey = (name, value) => ENV_KEY_NAME.test(name) && String(value).length >= MIN_KEY_LENGTH && !NOT_KEY_VALUE.test(value);
+
+/** 名前と値の形から機密と読める値か。真偽値は設定なので伏せない */
 export function isSecretValue(name, value) {
-  return typeof name === 'string' && SECRET_NAME.test(name) && !['', ALREADY_HIDDEN].includes(value) && ['string', 'number'].includes(typeof value);
+  return typeof name === 'string' && (isSecretName(name) || isEnvKey(name, value)) && !['', ALREADY_HIDDEN].includes(value) && ['string', 'number'].includes(typeof value);
 }
 
 /** 名前から機密と読める値を伏せる */

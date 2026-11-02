@@ -503,6 +503,8 @@ export const RESOURCES = Object.freeze({
   'AWS::SecretsManager::Secret': { defaults: { recovery_window_in_days: 30 } },
   'AWS::SecretsManager::ResourcePolicy': { omit: ['ResourcePolicy'], rename: { SecretId: 'secret_arn' }, shape: (p, x) => ({ policy: x.policy(p.ResourcePolicy, x.id) }) },
   'AWS::ApiGateway::BasePathMapping': { rename: { RestApiId: 'api_id' } },
+  'AWS::ApiGateway::BasePathMappingV2': { rename: { RestApiId: 'api_id', DomainNameArn: 'domain_name' } },
+  'AWS::ApiGatewayV2::DomainName': { rename: { DomainNameConfigurations: 'domain_name_configuration' } },
   'AWS::SecretsManager::RotationSchedule': { rename: { RotationLambdaARN: 'rotation_lambda_arn' } },
 
   'AWS::WAFv2::WebACL': { rename: { Rules: 'rule' } },

@@ -208,6 +208,7 @@ const EXACT = Object.freeze({
   'AWS::AmazonMQ::Configuration': 'aws_mq_configuration',
   'AWS::Amplify::Domain': 'aws_amplify_domain_association',
   'AWS::ApiGateway::DomainNameV2': 'aws_api_gateway_domain_name',
+  'AWS::ApiGateway::BasePathMappingV2': 'aws_api_gateway_base_path_mapping',
   'AWS::AppRunner::AutoScalingConfiguration': 'aws_apprunner_auto_scaling_configuration_version',
   'AWS::AppSync::DataSource': 'aws_appsync_datasource',
   'AWS::AppSync::FunctionConfiguration': 'aws_appsync_function',

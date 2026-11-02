@@ -1,0 +1,51 @@
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  Rest:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      DisableExecuteApiEndpoint: true
+      Domain:
+        DomainName: rest.example.com
+        CertificateArn: arn:aws:acm:us-east-1:111111111111:certificate/x
+        BasePath: [/v1, /v2]
+        EndpointConfiguration: EDGE
+        Route53:
+          HostedZoneId: Z1234567890
+  Closed:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      DisableExecuteApiEndpoint: true
+      Domain:
+        DomainName: closed.example.com
+        CertificateArn: arn:aws:acm:us-east-1:111111111111:certificate/x
+        EndpointConfiguration: PRIVATE
+        Policy: {Version: '2012-10-17', Statement: []}
+  Http:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DisableExecuteApiEndpoint: true
+      Domain:
+        DomainName: http.example.com
+        CertificateArn: arn:aws:acm:us-east-1:111111111111:certificate/x
+        BasePath: [/a]
+        EndpointConfiguration: REGIONAL
+  Plain:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      DisableExecuteApiEndpoint: true
+  Fn:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: i.h
+      Runtime: nodejs20.x
+      InlineCode: x
+      Events:
+        A:
+          Type: Api
+          Properties: { RestApiId: !Ref Rest, Path: /a, Method: get }
+        B:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Http, Path: /b, Method: get }

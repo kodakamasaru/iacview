@@ -5,6 +5,7 @@
 // JSON 構文（*.tf.json、CDK for Terraform の cdk.tf.json）は HCL の形にしてから同じように読む。
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { isSecretName, isSecretValue, mentionsSecret } from '../config.mjs';
 import { jsonBlockLine, jsonToHcl } from './json-syntax.mjs';
 
 const BLOCK_START = /^(resource|data)\s+"([\w-]+)"\s+"([\w-]+)"\s*\{/;
@@ -17,16 +18,7 @@ const LOCAL_ENTRY = /^\s*([A-Za-z_][\w-]*)\s*=(?!=)/;
 // 参照になりうる文字列（module.x.y / data.t.n / var.x / local.x / type.name）
 const REF_PATTERN = /\b(module\.[\w-]+(?:\.[\w-]+)?|data\.[\w-]+\.[\w-]+|var\.[\w-]+|local\.[\w-]+|[a-z][a-z0-9]*_[a-z0-9_]+\.[A-Za-z_][\w-]*)/g;
 
-// コード片に直書きされた機密値を伏せる（ソースをそのまま図と一緒に配布してしまわないように）
-const SECRET_WORD = '[\\w-]*(?:password|secret|token|private_key|access_key)[\\w-]*';
-const SECRET_ASSIGNMENT = new RegExp(`(^|[\\s{,])("?${SECRET_WORD}"?\\s*=\\s*)"[^"]*"`, 'gim');
-// { name = "DB_PASSWORD", value = "..." } の形（コンテナの環境変数など）
-const SECRET_PAIR = new RegExp(`("?name"?\\s*[=:]\\s*"${SECRET_WORD}"\\s*,?\\s*"?value"?\\s*[=:]\\s*)"[^"]*"`, 'gi');
 const MASKED = '"********"';
-
-export function maskSecrets(code) {
-  return code.replace(SECRET_ASSIGNMENT, `$1$2${MASKED}`).replace(SECRET_PAIR, `$1${MASKED}`);
-}
 
 const HEREDOC_START = /<<[-~]?\s*(\w+)\s*$/;
 
@@ -180,21 +172,41 @@ const closingBracket = (text, start) => scanTo(text, start, '');
 /** 式の終わりの位置。括弧の外の改行かカンマ、または外側の閉じ括弧で終わる */
 const expressionEnd = (text, start) => scanTo(text, start, '\n,');
 
+// 行の配列ごとの全文と、行の先頭の位置。ブロックごとに連結し直すと、ファイルの大きさの 2 乗の時間がかかる
+const JOINED = new WeakMap();
+
+function joinedLines(lines) {
+  if (!JOINED.has(lines)) {
+    let offset = 0;
+    const offsets = lines.map((line) => {
+      const at = offset;
+      offset += line.length + 1;
+      return at;
+    });
+    JOINED.set(lines, { text: lines.join('\n'), offsets });
+  }
+  return JOINED.get(lines);
+}
+
 /** 開き括弧の行から、対応する閉じ括弧の行までを返す。文字列・ヒアドキュメント・コメントの中の括弧は数えない */
 export function blockEnd(lines, start) {
-  const text = lines.slice(start).join('\n');
-  return Math.min(start + text.slice(0, expressionEnd(text, 0)).split('\n').length - 1, lines.length - 1);
+  const { text, offsets } = joinedLines(lines);
+  const end = expressionEnd(text, offsets[start]);
+  let line = start;
+  while (offsets[line + 1] <= end) line += 1;
+  return line;
 }
 
 const ATTRIBUTE_HEAD = /(?:"([^"\n]*)"|([\w-]+))[ \t]*(?:=(?![=>])|:)/y;
 const BLOCK_HEAD = /([\w-]+)((?:[ \t]+"[^"\n]*")*)[ \t]*\{/y;
+const WORD = /[\w-]+/y;
 
 function matchAt(pattern, text, i) {
   pattern.lastIndex = i;
   return pattern.exec(text);
 }
 
-/** ブロックの本体 [start, end) の直下の項目。name は属性かブロックの名前、labels はブロックのラベル、range は式かブロックの本体の範囲 */
+/** ブロックの本体 [start, end) の直下の項目。name は属性かブロックの名前（名前の無いオブジェクトは空）、labels はブロックのラベル、range は式かブロックの本体の範囲 */
 function bodyItems(text, [start, end]) {
   const items = [];
   for (let i = start; i < end; ) {
@@ -208,9 +220,83 @@ function bodyItems(text, [start, end]) {
       const close = closingBracket(text, BLOCK_HEAD.lastIndex);
       items.push({ name: block[1], labels: [...block[2].matchAll(STRING_LITERAL)].map((m) => m[1]), block: true, range: [BLOCK_HEAD.lastIndex, close] });
       i = close + 1;
-    } else i = Math.max(tokenEnd(text, i), i + 1);
+    } else if (text[i] === '{') {
+      const close = closingBracket(text, i + 1);
+      items.push({ name: '', labels: [], block: true, range: [i + 1, close] });
+      i = close + 1;
+    } else i = Math.max(tokenEnd(text, i), matchAt(WORD, text, i) ? WORD.lastIndex : 0, i + 1);
   }
   return items;
+}
+
+const TRAILING_COMMENT = /^\s*(?:(?:#|\/\/|\/\*).*)?$/s;
+
+/** 式が文字列かヒアドキュメント 1 つなら、その中身 */
+function literalOf(text, [start, end]) {
+  const code = text.slice(start, end).trim();
+  const close = code ? tokenEnd(code, 0) : 0;
+  if (close === 0 || !'"<'.includes(code[0]) || !TRAILING_COMMENT.test(code.slice(close))) return null;
+  return code[0] === '"' ? code.slice(1, close - 1) : code;
+}
+
+/** 範囲の中の文字列とヒアドキュメントの範囲 */
+function literalRanges(text, [start, end]) {
+  const ranges = [];
+  for (let i = start; i < end; i += 1) {
+    const next = tokenEnd(text, i);
+    if (next > i && '"<'.includes(text[i])) ranges.push([i, next]);
+    if (next > i) i = next - 1;
+  }
+  return ranges;
+}
+
+/** 範囲の中のコメントとヒアドキュメントの中身の範囲。式としては読まれないが、機密は書かれうる */
+function unparsedRanges(text, [start, end]) {
+  const ranges = [];
+  for (let i = start; i < end; i += 1) {
+    const next = tokenEnd(text, i);
+    if (next > i && text[i] !== '"') ranges.push([i + 1, next]);
+    if (next > i) i = next - 1;
+  }
+  return ranges;
+}
+
+/** 属性の式のうち、伏せる文字列の範囲。{ name = "DB_PASSWORD", value = "..." } の value は name の名前で見る。name と value の順は問わない */
+function secretLiterals(text, range) {
+  const items = bodyItems(text, range);
+  const pair = items.find((item) => item.name.toLowerCase() === 'name' && !item.block);
+  const pairName = pair ? literalOf(text, pair.range) : null;
+  return items.flatMap((item) => {
+    const name = item.name.toLowerCase() === 'value' ? (pairName ?? item.name) : item.name;
+    const literal = item.block ? null : literalOf(text, item.range);
+    if (literal != null && (isSecretValue(name, literal) || mentionsSecret(name))) return [item.range];
+    if (literal == null && !item.block && isSecretName(name)) return literalRanges(text, item.range);
+    return secretLiterals(text, item.range);
+  });
+}
+
+function secretRanges(text, range) {
+  return [...secretLiterals(text, range), ...unparsedRanges(text, range).flatMap((inner) => secretRanges(text, inner))];
+}
+
+/** 範囲のうち、ほかの範囲に含まれないもの */
+function outermost(found) {
+  const ranges = [...new Map(found.map((range) => [range.join(), range])).values()];
+  return ranges.filter((r) => !ranges.some((o) => o !== r && o[0] <= r[0] && r[1] <= o[1]));
+}
+
+/**
+ * コード片に直書きされた機密値を伏せる（ソースをそのまま図と一緒に配布してしまわないように）。参照は値ではないので残す。
+ * コメントとヒアドキュメントの中も同じ規則で見る
+ */
+export function maskSecrets(code) {
+  return outermost(secretRanges(code, [0, code.length]))
+    .toSorted((a, b) => b[0] - a[0])
+    .reduce((text, [start, end]) => {
+      const lead = /^\s*/.exec(text.slice(start, end))[0];
+      const trail = /\s*$/.exec(text.slice(start, end))[0];
+      return `${text.slice(0, start)}${lead}${MASKED}${trail}${text.slice(end)}`;
+    }, code);
 }
 
 /**
@@ -227,6 +313,7 @@ function rangesOf(text, body, [key, ...rest]) {
 
 /**
  * sensitive の属性の式を丸ごと伏せる。式の中の文字列は jsonencode、ヒアドキュメント、連結の断片など、plan の値とは形が違う。
+ * そばのコメントにも前の値が残りうるので、伏せる属性のあるコード片はコメントも除く。
  * resource / data / module のブロックの形でなければ、そのまま返す
  * @param {string} code ブロックのコード片
  * @param {Array<Array<string|number>>} paths 伏せる値のパス
@@ -234,12 +321,12 @@ function rangesOf(text, body, [key, ...rest]) {
 export function maskExpressions(code, paths) {
   const head = code.match(BLOCK_START) ?? code.match(MODULE_BLOCK_START);
   if (!head) return code;
-  const body = [head[0].length, closingBracket(code, head[0].length)];
-  const found = paths.map((path) => path.filter((key) => typeof key === 'string')).filter((path) => path.length).flatMap((path) => rangesOf(code, body, path));
-  const ranges = [...new Map(found.map((range) => [range.join(), range])).values()];
-  const outer = ranges.filter((r) => !ranges.some((o) => o !== r && o[0] <= r[0] && r[1] <= o[1]));
+  const bare = stripComments(code);
+  const body = [head[0].length, closingBracket(bare, head[0].length)];
+  const found = paths.map((path) => path.filter((key) => typeof key === 'string')).filter((path) => path.length).flatMap((path) => rangesOf(bare, body, path));
+  if (!found.length) return code;
   // 後ろから置き換えるので、前の範囲の位置は変わらない
-  return outer.toSorted((a, b) => b[0] - a[0]).reduce((text, [start, end]) => `${text.slice(0, start)} ${MASKED}${text[start - 1] === '{' ? ' ' : ''}${text.slice(end)}`, code);
+  return outermost(found).toSorted((a, b) => b[0] - a[0]).reduce((text, [start, end]) => `${text.slice(0, start)} ${MASKED}${text[start - 1] === '{' ? ' ' : ''}${text.slice(end)}`, bare);
 }
 
 export function refsInText(text) {

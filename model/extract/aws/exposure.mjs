@@ -1,7 +1,7 @@
 // 抽出（公開の状態）: インターネットから届くかを、AWS の規則で解決して事実にする。
 // 「届く」は、外部アドレス・IGW への経路・SG の許可がすべてそろった状態。どれかが読めなければ unknown にする。
 // 誰にでも許可したポリシー・ACL、認証なしの URL も、届くものとして記録する。良し悪しは決めない（evaluate/ が決める）。
-import { allRefsOf, exprAt, referencing, refsOfType, resourcesOfType, UNKNOWN, unreadText, valueAt } from '../plan.mjs';
+import { allRefsOf, exprAt, referencing, refsOf, refsOfType, resourcesOfType, UNKNOWN, unreadText, valueAt } from '../plan.mjs';
 import { hasSgOutside, hasSubnetOutside, subnetsOf, unreadRouteTables, unreadSgs } from './network.mjs';
 import { SERVICE_NODES } from './services.mjs';
 import { ATTACHED_POLICIES } from './iam.mjs';
@@ -99,6 +99,7 @@ function notPrivate(types) {
 
 const API_MAPPINGS = Object.freeze(['aws_apigatewayv2_api_mapping', 'aws_api_gateway_base_path_mapping']);
 const API_DOMAINS = new Set(['aws_apigatewayv2_domain_name', 'aws_api_gateway_domain_name']);
+const API_TYPES = Object.freeze(['aws_apigatewayv2_api', 'aws_api_gateway_rest_api']);
 
 const domainOpen = (domain) =>
   allOf([whenRead(readWritten(domain, 'endpoint_configuration.0.types'), notPrivate), whenRead(readWritten(domain, 'domain_name_configuration.0.endpoint_type'), (type) => type !== 'PRIVATE')]);
@@ -297,9 +298,16 @@ const ATTACHED_RULES = Object.freeze([
   ['aws_api_gateway_base_path_mapping', 'api_id', 'aws_api_gateway_rest_api'],
 ]);
 
+/** 参照はあるが API に解決しない対応づけか（api_id = aws_apigatewayv2_stage.b.api_id など） */
+function mappingOwnerLost(mapping, index) {
+  const expr = mapping.expressions.api_id;
+  if (!API_MAPPINGS.includes(mapping.type)) return false;
+  return Boolean(expr?.references?.length || expr?.resolved?.length) && !refsOf(expr, index).some((a) => API_TYPES.includes(index.get(a).type));
+}
+
 /** 付け先の読めないルールがある種類のリソース。どれに付いたか分からないので、どれも決まらない */
 function ownerlessTargets(index) {
-  return ATTACHED_RULES.filter(([type, attr]) => resourcesOfType(index, type).some((rule) => unreadText(rule, attr, index))).flatMap(([, , owner]) => resourcesOfType(index, owner).map((r) => r.address));
+  return ATTACHED_RULES.filter(([type, attr]) => resourcesOfType(index, type).some((rule) => unreadText(rule, attr, index) || mappingOwnerLost(rule, index))).flatMap(([, , owner]) => resourcesOfType(index, owner).map((r) => r.address));
 }
 
 /**

@@ -1,6 +1,6 @@
 // 入口（CloudFormation）: テンプレートの読み取り。JSON と YAML を読み、短縮形（!Ref など）を完全形にそろえる。
 import { isMap, isPair, isScalar, Pair, parseDocument, Scalar, visit, YAMLMap } from 'yaml';
-import { isSecretValue } from '../../config.mjs';
+import { isSecretName, isSecretValue } from '../../config.mjs';
 
 // !Ref と !Condition 以外の短縮形は Fn:: を付けた完全形になる
 const fullName = (tag) => (tag === 'Ref' || tag === 'Condition' ? tag : `Fn::${tag}`);
@@ -82,11 +82,17 @@ const isLiteral = (node) => isScalar(node) && !POINTERS.has(node.tag);
 /** !Ref や { Ref: x } のように、値を持たず相手を指すだけの式 */
 const isPointer = (node) => (isScalar(node) ? POINTERS.has(node.tag) : isMap(node) && node.items.length === 1 && ['Ref', 'Fn::GetAtt'].includes(node.items[0].key?.value));
 
+/** 名前から見て、伏せる値か。リテラルは値の形も見る。!Sub や !Join で組み立てた値は式ごと伏せる。!Ref などの参照は残す */
+function isSecretNode(name, node, isSensitiveKey) {
+  if (isLiteral(node) && isSecretValue(name, node.value)) return true;
+  return Boolean(node) && !isPointer(node) && isSensitiveKey(String(name));
+}
+
 /** { Name: DB_PASSWORD, Value: ... } の形（コンテナの環境変数など）の、値の位置 */
-function namedPairValue(map) {
+function namedPairValue(map, isSensitiveKey) {
   const find = (key) => map.items.find((item) => String(item.key?.value).toLowerCase() === key)?.value;
   const [name, value] = [find('name'), find('value')];
-  return isScalar(name) && isLiteral(value) && isSecretValue(name.value, value.value) ? [value] : [];
+  return isScalar(name) && isSecretNode(name.value, value, isSensitiveKey) ? [value] : [];
 }
 
 /**
@@ -94,16 +100,15 @@ function namedPairValue(map) {
  * JSON は YAML として読めるので、書き方によらず同じ規則になる。!Ref などの参照は値ではないので残す
  * isSensitiveKey は機密の属性か。!Sub や !Join で組み立てた値も式ごと伏せる
  */
-export function maskNamedValues(code, isSensitiveKey = () => false) {
+export function maskNamedValues(code, isSensitiveKey = isSecretName) {
   const nodes = [];
   visit(parseDocument(code, { logLevel: 'silent', uniqueKeys: false }), {
     Pair(_, pair) {
       if (!isPair(pair)) return;
-      if (isLiteral(pair.value) && isSecretValue(pair.key?.value, pair.value.value)) nodes.push(pair.value);
-      else if (pair.value && !isPointer(pair.value) && isSensitiveKey(String(pair.key?.value))) nodes.push(pair.value);
+      if (isSecretNode(pair.key?.value, pair.value, isSensitiveKey)) nodes.push(pair.value);
     },
     Map(_, map) {
-      if (isMap(map)) nodes.push(...namedPairValue(map));
+      if (isMap(map)) nodes.push(...namedPairValue(map, isSensitiveKey));
     },
   });
   return [...new Map(nodes.filter((node) => node.range).map((node) => [node.range[0], node.range])).values()]

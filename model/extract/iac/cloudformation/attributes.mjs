@@ -2,6 +2,7 @@
 //   既定は PascalCase → snake_case、ネストはブロック（1 要素の配列）、Tags は map
 //   中間形の values / expressions / unknown / sensitive への分解もここで行う
 import { readFileSync } from 'node:fs';
+import { isSecretName } from '../../config.mjs';
 import { Expr, jsonOf, summarize } from './intrinsics.mjs';
 import { snake } from './types.mjs';
 
@@ -21,11 +22,11 @@ const NUMERIC_ATTRS = new Set([
 // Tags 以外の名前のタグ
 const TAG_PROPERTIES = new Set(['Tags', 'FileSystemTags', 'HostedZoneTags']);
 // 伏せる属性。種類ごとの属性は AWS プロバイダのスキーマの sensitive（sensitive-attributes.json）。
-// 名前が Terraform と違う属性や Terraform に無い種類のために、語尾でも決める（真偽値の manage_master_user_password などは文字列でないので当たらない）
+// 名前が Terraform と違う属性や Terraform に無い種類のために、名前でも決める（真偽値の manage_master_user_password などは文字列でないので当たらない）
 const SENSITIVE_OF_TYPE = JSON.parse(readFileSync(new URL('./sensitive-attributes.json', import.meta.url), 'utf8'));
-// token と secret は単独の名前だけ（service_token は ARN、generate_secret は真偽値）
-const SENSITIVE_NAME = /^(?:token|secret)$|(?:^|_)(?:password|passphrase|pre_?shared_key|private_key|host_key_body|secret_key|secret_access_key|client_secret|auth_key|api_key|api_key_value|secret_string|token_value|connection_string|(?:wallet|app|api_key|shared)_secret|(?:auth|access|refresh|api|bearer|jwt|sas|hec|secret|o_?auth)_token)$/;
-export const isSensitive = (type, attr) => SENSITIVE_OF_TYPE[type]?.includes(attr) || SENSITIVE_NAME.test(attr ?? '');
+// カスタムリソースの ServiceToken は名前に反して ARN
+const NOT_SECRET = 'service_token';
+export const isSensitive = (type, attr) => SENSITIVE_OF_TYPE[type]?.includes(attr) || (attr !== NOT_SECRET && isSecretName(attr));
 
 const coerceScalar = (value, attr) => {
   if (value === 'true') return true;

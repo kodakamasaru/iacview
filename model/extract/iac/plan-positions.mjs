@@ -44,13 +44,29 @@ function forgetConstant(expressions, path) {
 /** 書かれていない属性の null は、値が無いと決まっている。読めなくなることがない */
 const canBeUnread = (values, config, path) => valueOf(values, path) != null || config?.expressions?.[path[0]] !== undefined;
 
+/** リソースの設定のアドレス。モジュールの設定は module_calls の下にある（module.a.aws_x.y → a の中の aws_x.y） */
+function configOf(root, address) {
+  const parts = address.replace(/\[.*?\]/g, '').split('.');
+  const calls = parts.slice(0, -2).filter((_, i) => i % 2 === 1);
+  const mod = calls.reduce((node, call) => node?.module_calls?.[call]?.module, root);
+  return { calls, config: mod?.resources?.find((r) => r.address === parts.slice(-2).join('.')) };
+}
+
+/** 設定の木の、calls の先のモジュールの resources で config を replaced に置き換える。ほかは元のまま共有する */
+function withConfig(mod, calls, config, replaced) {
+  if (!calls.length) return { ...mod, resources: mod.resources?.map((r) => (r === config ? replaced : r)) };
+  const [call, ...rest] = calls;
+  const target = mod.module_calls[call];
+  return { ...mod, module_calls: { ...mod.module_calls, [call]: { ...target, module: withConfig(target.module, rest, config, replaced) } } };
+}
+
 const withResource = (mod, resource, replaced) => ({
   ...mod,
   ...(mod.resources ? { resources: mod.resources.map((r) => (r === resource ? replaced : r)) } : {}),
   ...(mod.child_modules ? { child_modules: mod.child_modules.map((child) => withResource(child, resource, replaced)) } : {}),
 });
 
-function brokenPlan(plan, resource, config, kind, path) {
+function brokenPlan(plan, resource, { calls, config }, kind, path) {
   const target = structuredClone(resource);
   const change = plan.resource_changes?.find((c) => c.address === resource.address);
   const changed = { ...(change ?? { address: resource.address, type: resource.type, name: resource.name, mode: resource.mode }), change: { after: structuredClone(resource.values), ...structuredClone(change?.change) } };
@@ -59,7 +75,7 @@ function brokenPlan(plan, resource, config, kind, path) {
   if (newConfig) forgetConstant(newConfig.expressions, path);
   return {
     ...plan,
-    configuration: { ...plan.configuration, root_module: { ...plan.configuration.root_module, resources: plan.configuration.root_module.resources?.map((r) => (r === config ? newConfig : r)) } },
+    configuration: { ...plan.configuration, root_module: withConfig(plan.configuration.root_module, calls, config, newConfig) },
     planned_values: { ...plan.planned_values, root_module: withResource(plan.planned_values.root_module, resource, target) },
     resource_changes: [...(plan.resource_changes ?? []).filter((c) => c !== change), changed],
   };
@@ -73,13 +89,13 @@ function brokenPlan(plan, resource, config, kind, path) {
  */
 export function* planPositions(plan, kind, factsOf) {
   for (const resource of walkResources(plan.planned_values?.root_module)) {
-    const config = plan.configuration?.root_module?.resources?.find((r) => r.address === resource.address.replace(/\[.*?\]/g, ''));
+    const found = configOf(plan.configuration?.root_module, resource.address);
     for (const path of positions(resource.values ?? {})) {
-      if (!canBeUnread(resource.values, config, path)) continue;
+      if (!canBeUnread(resource.values, found.config, path)) continue;
       yield {
         label: `${kind} ${resource.address}.${path.join('.')}`,
         value: valueOf(resource.values, path),
-        extract: () => factsOf(brokenPlan(plan, resource, config, kind, path)),
+        extract: () => factsOf(brokenPlan(plan, resource, found, kind, path)),
       };
     }
   }
