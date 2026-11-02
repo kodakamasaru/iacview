@@ -1,5 +1,5 @@
 // ソースが無いとき（plan の JSON だけ）の参照の解決。locals の中身、dynamic の式、添字のテンプレートは plan に入らない。
-//   値が読めるとき       : 属性の値に書かれた識別子で決める（事実）
+//   値が読めるとき       : 属性の値に書かれた識別子で決める。長い形（ARN など）は事実、短い識別子は推定
 //   値が未確定のとき     : 候補が 1 つだけ、または名前にキーを含むものを推定にする
 //   それでも決まらないとき : 線を作らず、読めなかった参照の数を残す
 import { test } from 'node:test';
@@ -23,11 +23,12 @@ const targets = (facts, type) => relationsOf(facts, type).map((r) => r.to).sort(
 
 const VPC = val('aws_vpc.main', 'aws_vpc', { id: 'vpc-0abc123', cidr_block: '10.0.0.0/16' });
 
-test('local を通る参照は、値の識別子で決める。basis は推定にしない', () => {
+test('local を通る参照は、値の識別子で決める。値の一致なので推定として記録する', () => {
   const plan = planOf([cfg('aws_vpc.main', 'aws_vpc'), cfg('aws_vpc.other', 'aws_vpc'), cfg('aws_subnet.a', 'aws_subnet', { vpc_id: refs('local.vpc_id') })], [VPC, val('aws_vpc.other', 'aws_vpc', { id: 'vpc-0def456' }), val('aws_subnet.a', 'aws_subnet', { vpc_id: 'vpc-0abc123', cidr_block: '10.0.1.0/24' })]);
   const facts = extractFacts(plan);
   assert.deepEqual(targets(facts, 'in-network'), ['aws_vpc.main']);
-  assert.equal(relationsOf(facts, 'in-network')[0].basis, 'declared');
+  assert.equal(relationsOf(facts, 'in-network')[0].basis, 'inferred');
+  assert.equal(relationsOf(facts, 'in-network')[0].rule, 'value-in-attribute');
   assert.equal(facts.meta.unreadReferences, 0);
 });
 
@@ -118,4 +119,73 @@ test('丸ごと未確定のブロックは計算される値なので数えな�
 test('ソースを読めたモジュールでは、式の無いブロックを値から補わない', () => {
   const facts = extractFacts(planOf([...SUBNETS, cfg('aws_lambda_function.f', 'aws_lambda_function')], [...subnetValues, dynamicLambda]), {}, { locals: { '': {} } });
   assert.deepEqual(relationsOf(facts, 'in-subnet').filter((r) => r.from === 'aws_lambda_function.f'), []);
+});
+
+const lambdaWith = (expressions, values, unknown) =>
+  planOf(
+    [cfg('aws_lambda_function.api', 'aws_lambda_function', expressions), cfg('aws_rds_cluster.orders', 'aws_rds_cluster'), cfg('aws_s3_bucket.assets', 'aws_s3_bucket'), cfg('aws_s3_bucket_public_access_block.assets', 'aws_s3_bucket_public_access_block')],
+    [
+      val('aws_lambda_function.api', 'aws_lambda_function', { function_name: 'fn-api', ...values }),
+      val('aws_rds_cluster.orders', 'aws_rds_cluster', { id: 'shop-orders', arn: 'arn:aws:rds:ap-northeast-1:111111111111:cluster:shop-orders' }),
+      val('aws_s3_bucket.assets', 'aws_s3_bucket', { id: 'shop-assets', bucket: 'shop-assets', arn: 'arn:aws:s3:::shop-assets' }),
+      val('aws_s3_bucket_public_access_block.assets', 'aws_s3_bucket_public_access_block', { id: 'shop-assets', bucket: 'shop-assets' }),
+    ],
+    unknown,
+  );
+const relatedOf = (facts) => facts.resources.find((r) => r.id === 'aws_lambda_function.api').related ?? [];
+const referencesOf = (facts) => relationsOf(facts, 'references').map((r) => r.to);
+
+test('ホスト名の一部が識別子と同じでも、値の一致にしない', () => {
+  const facts = extractFacts(lambdaWith({ environment: [{ variables: refs('local.env') }] }, { environment: [{ variables: { DB: 'shop-orders.db-proxy-abc.ap-northeast-1.rds.amazonaws.com' } }] }));
+  assert.deepEqual(referencesOf(facts), []);
+});
+
+test('パスの一部が識別子と同じでも、値の一致にしない', () => {
+  const facts = extractFacts(lambdaWith({ environment: [{ variables: refs('local.env') }] }, { environment: [{ variables: { CODE: 's3://shop-orders/shop-assets/main.py' } }] }));
+  assert.deepEqual(referencesOf(facts), []);
+});
+
+test('ARN は値の途中でも一致として読み、推定にしない', () => {
+  const facts = extractFacts(lambdaWith({ environment: [{ variables: refs('local.env') }] }, { environment: [{ variables: { BUCKET: 'arn:aws:s3:::shop-assets/*' } }] }));
+  assert.ok(relatedOf(facts).concat(referencesOf(facts)).includes('aws_s3_bucket.assets'));
+  assert.ok(facts.relations.every((r) => r.rule !== 'value-in-attribute'));
+});
+
+test('同じ識別子を持つ部品ではなく、本体に結ぶ', () => {
+  const facts = extractFacts(lambdaWith({ environment: [{ variables: refs('local.env') }] }, { environment: [{ variables: { BUCKET: 'shop-assets' } }] }));
+  const found = relatedOf(facts).concat(referencesOf(facts));
+  assert.ok(!found.includes('aws_s3_bucket_public_access_block.assets'));
+});
+
+test('tags の値は参照先にしない', () => {
+  const facts = extractFacts(lambdaWith({ tags: refs('local.tags') }, { tags: { Bucket: 'shop-assets' } }));
+  assert.deepEqual(relatedOf(facts), []);
+  assert.equal(facts.meta.unreadReferences, 0);
+});
+
+test('値の一致はスタックをまたがない', () => {
+  const stack = (name) => ({ ...val('aws_vpc.main', 'aws_vpc', { id: 'vpc-0same123' }), address: `module.${name}.aws_vpc.main`, stack: name });
+  const subnet = (name) => ({ ...val('aws_subnet.a', 'aws_subnet', { vpc_id: 'vpc-0same123', cidr_block: '10.0.1.0/24' }), address: `module.${name}.aws_subnet.a`, stack: name });
+  const moduleOf = () => ({ resources: [cfg('aws_vpc.main', 'aws_vpc'), cfg('aws_subnet.a', 'aws_subnet', { vpc_id: refs('local.vpc_id') })] });
+  const plan = {
+    configuration: { root_module: { module_calls: { dev: { module: moduleOf() }, prod: { module: moduleOf() } } } },
+    planned_values: { root_module: { child_modules: ['dev', 'prod'].map((name) => ({ address: `module.${name}`, resources: [stack(name), subnet(name)] })) } },
+    resource_changes: [],
+  };
+  const pairs = relationsOf(extractFacts(plan), 'in-network').filter((r) => r.from.endsWith('aws_subnet.a')).map((r) => [r.from.split('.')[1], r.to.split('.')[1]]);
+  assert.deepEqual(pairs.sort(), [['dev', 'dev'], ['prod', 'prod']]);
+});
+
+test('種類を試す読み取りでは、候補が 1 つでも local の参照先と決めない', () => {
+  const plan = planOf(
+    [
+      cfg('aws_apigatewayv2_api.a', 'aws_apigatewayv2_api'),
+      cfg('aws_lb.main', 'aws_lb'),
+      cfg('aws_lb_listener.l', 'aws_lb_listener', { load_balancer_arn: refs('aws_lb.main.arn') }),
+      cfg('aws_apigatewayv2_integration.i', 'aws_apigatewayv2_integration', { api_id: refs('aws_apigatewayv2_api.a.id'), integration_uri: refs('local.uri') }),
+    ],
+    [val('aws_apigatewayv2_api.a', 'aws_apigatewayv2_api', { name: 'api' }), val('aws_lb.main', 'aws_lb', { name: 'lb' }), val('aws_lb_listener.l', 'aws_lb_listener', {}), val('aws_apigatewayv2_integration.i', 'aws_apigatewayv2_integration', {})],
+    { 'aws_apigatewayv2_integration.i': { integration_uri: true } },
+  );
+  assert.deepEqual(relationsOf(extractFacts(plan), 'flow').filter((r) => r.from === 'aws_apigatewayv2_api.a'), []);
 });

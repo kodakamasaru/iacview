@@ -175,15 +175,78 @@ test('sensitive の値がスキーマの名前や判定の語彙と同じでも�
   });
 });
 
-test('アドレスは名前なので変えず、関係のつなぎ目を保つ。アドレスでない端点の値は伏せる', () => {
+test('ブロック名はコードの名前なので変えず、添字の値は関係のつなぎ目を保って伏せる', () => {
   const plan = planOf({
-    planned: [SSM(SECRET), val(`aws_s3_bucket.${SECRET}`, 'aws_s3_bucket', { bucket: 'b', description: `aws_s3_bucket.${SECRET}-x` })],
+    planned: [SSM(SECRET), val(`aws_s3_bucket.${SECRET}`, 'aws_s3_bucket', { bucket: 'b', description: `aws_s3_bucket.${SECRET}-x` }), val(`aws_sqs_queue.q["${SECRET}"]`, 'aws_sqs_queue', { name: 'q' }), val('aws_sqs_queue.q["other"]', 'aws_sqs_queue', { name: 'r' })],
   });
-  const { facts } = htmlOf(plan);
+  const { facts, html } = htmlOf(plan);
   const bucket = facts.resources.find((r) => r.type === 'aws_s3_bucket');
   assert.equal(bucket.id, `aws_s3_bucket.${SECRET}`);
-  assert.ok(facts.configs[bucket.id]);
   assert.equal(bucket.attrs.description, 'aws_s3_bucket.********-x');
+  assert.ok(!html.includes(`["${SECRET}"]`));
+  const queue = facts.resources.find((r) => r.id === 'aws_sqs_queue.q["********"]');
+  assert.ok(queue);
+  assert.ok(facts.configs[queue.id]);
+  assert.ok(facts.configs['aws_sqs_queue.q["other"]']);
+});
+
+test('添字が同じ伏せ字になっても、アドレスは重ならない', () => {
+  const { facts } = htmlOf(
+    planOf({
+      planned: [
+        val('aws_ssm_parameter.a', 'aws_ssm_parameter', { name: 'a', value: 'canary-index-one' }, { sensitive_values: { value: true } }),
+        val('aws_ssm_parameter.b', 'aws_ssm_parameter', { name: 'b', value: 'canary-index-two' }, { sensitive_values: { value: true } }),
+        val('aws_sqs_queue.q["canary-index-one"]', 'aws_sqs_queue', { name: 'q1' }),
+        val('aws_sqs_queue.q["canary-index-two"]', 'aws_sqs_queue', { name: 'q2' }),
+      ],
+    }),
+  );
+  const ids = facts.resources.filter((r) => r.type === 'aws_sqs_queue').map((r) => r.id);
+  assert.equal(new Set(ids).size, 2);
+  ids.forEach((id) => assert.ok(!id.includes('canary')));
+});
+
+test('語彙と同じ名前の属性に入った plan の値も伏せる（role、key など）', () => {
+  const secret = 'hunter2-super-secret-password';
+  const { facts, html } = htmlOf(
+    planOf({
+      planned: [
+        SSM(secret),
+        val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', role: `arn:aws:iam::111111111111:role/r-${secret}`, type: `t-${secret}`, service: `s-${secret}`, exposure: `e-${secret}`, tags: { [secret]: 'x' }, config: { key: `k-${secret}`, via: `v-${secret}` } }),
+      ],
+    }),
+  );
+  assertAbsent(html, [secret]);
+  assert.equal(facts.resources.find((r) => r.id === 'aws_lambda_function.f').attrs.role, 'arn:aws:iam::111111111111:role/r-********');
+});
+
+test('sensitive の値が権限の範囲や端点の語彙と同じでも、判定に使う語彙は変わらない', () => {
+  const grantPlan = (secret) => ({
+    ...planOf({
+      planned: [
+        SSM(secret),
+        val('aws_iam_role.r', 'aws_iam_role', { name: 'role-r', assume_role_policy: '{}' }),
+        val('aws_iam_role_policy.p', 'aws_iam_role_policy', { name: 'p', role: 'role-r', policy: JSON.stringify({ Statement: [{ Effect: 'Allow', Action: '*', Resource: '*' }] }) }),
+      ],
+    }),
+  });
+  const shape = (facts) => facts.relations.filter((r) => r.type === 'grant').map((r) => [r.to, r.detail.scope]);
+  const baseline = shape(extractFacts(grantPlan('canary-unrelated')));
+  ['all', 'any', 'internet', 'preset', 'pattern', 'listed', 'unknown'].forEach((secret) => {
+    assert.deepEqual(shape(extractFacts(grantPlan(secret))), baseline, secret);
+  });
+});
+
+test('cidr と principal の端点は、語彙を残して値だけ伏せる', () => {
+  const secret = '203.0.113.77/32';
+  const plan = planOf({
+    planned: [
+      SSM(secret),
+      val('aws_security_group.s', 'aws_security_group', { name: 's', ingress: [{ cidr_blocks: [secret], from_port: 443, to_port: 443, protocol: 'tcp', security_groups: [] }] }),
+    ],
+  });
+  const relations = extractFacts(plan).relations.filter((r) => r.type === 'firewall-allow');
+  relations.forEach((r) => assert.match(r.from, /^cidr:\*{8}$/));
 });
 
 test('スタックをまとめても、スタックの sensitive な変数と output を伏せる', () => {

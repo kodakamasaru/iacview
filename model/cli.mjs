@@ -92,6 +92,7 @@ function readViewer() {
 }
 
 function writeNew(path, text, force) {
+  if (statSync(path, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`${path}: ディレクトリ（-o はファイル名）`);
   try {
     writeFileSync(path, text, { flag: force ? 'w' : 'wx' });
   } catch (err) {

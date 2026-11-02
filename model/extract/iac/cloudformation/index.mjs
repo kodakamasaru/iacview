@@ -47,9 +47,9 @@ function serverlessInput(dir) {
   return { name: basename(dir), file: join(dir, SERVERLESS_TEMPLATE), parsed: readTemplate(join(dir, SERVERLESS_TEMPLATE)), region };
 }
 
-function inputsOf(path, isDirectory) {
+function inputsOf(path, isDirectory, text) {
   if (basename(path) === MANIFEST) return assemblyInputs(dirname(path));
-  if (!isDirectory) return [{ name: stackNameOf(path), file: path, parsed: readTemplate(path) }];
+  if (!isDirectory) return [{ name: stackNameOf(path), file: path, parsed: parseTemplate(text) }];
   if (existsSync(join(path, MANIFEST))) return assemblyInputs(path);
   if (existsSync(join(path, SERVERLESS_TEMPLATE))) return [serverlessInput(path)];
   return directoryInputs(path);
@@ -67,5 +67,5 @@ export const cloudformation = Object.freeze({
     if (basename(path) === MANIFEST && doc?.artifacts) return true;
     return isTemplate(doc ?? parseTemplate(text)?.template);
   },
-  read: ({ path, isDirectory }) => buildStacks(inputsOf(path, isDirectory)),
+  read: ({ path, text, isDirectory }) => buildStacks(inputsOf(path, isDirectory, text)),
 });

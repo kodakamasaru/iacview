@@ -377,7 +377,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
     const values = instances.get(address)?.values ?? {};
     return [...IDENTIFIER_ATTRS, ...identifierAttrs].map((attr) => values[attr]).filter((v) => typeof v === 'string' && v.length >= MIN_IDENTIFIER_LENGTH && v !== SENSITIVE);
   };
-  const valuesOf = (address, attrs) => attrs.map((attr) => instances.get(address)?.values?.[attr]);
+  const identified = identifierIndex(instances, identifierAttrs);
   const annotatedFor = (address, blockKey, key) => {
     // 自分の値で絞るので、結果はインスタンスごとに違う
     const cacheKey = address;
@@ -390,14 +390,16 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
     const prefix = scope.path ? `${scope.path}.` : '';
     const keyNamedTargets = new Set();
     const soleTargets = new Set();
+    const valueTargets = new Set();
     const unreadExpressions = new Set();
     const each = {
       address,
       stack: instances.get(address)?.stack,
       modulePath: scope.path,
       soleTargets,
+      valueTargets,
       unreadExpressions,
-      allInstances: () => [...instances.keys()],
+      identified,
       prefix,
       moduleInstances: moduleInstancesOf(address),
       key,
@@ -407,7 +409,6 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
       localLiterals: localMapLiterals[scope.path] ?? {},
       labelsOf,
       identifiersOf,
-      valuesOf,
       keyNamed: keyNamedTargets,
     };
     // 値の照合は属性ごと（ファイアウォールのルールの security_group_id と referenced_security_group_id は別のインスタンスを指す）
@@ -415,11 +416,11 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
     const expand = localEntryRefs(localLookups[blockKey], localMaps[scope.path], key);
     const annotated = Object.entries(annotate(expressions, scope, resolve, eachBlocks, expand)).map(([attr, expr]) => [
       attr,
-      withInstances(expr, toInstances, { ...each, ownText: JSON.stringify(ownValues[attr] ?? null), known: !anyUnknown(changes.get(address)?.change?.after_unknown?.[attr]) && ownValues[attr] != null }),
+      withInstances(expr, toInstances, { ...each, attr, ownValue: ownValues[attr], ownText: JSON.stringify(ownValues[attr] ?? null), known: !anyUnknown(changes.get(address)?.change?.after_unknown?.[attr]) && ownValues[attr] != null }),
     ]);
     const unknown = changes.get(address)?.change?.after_unknown;
     const written = Object.fromEntries(annotated);
-    const result = { scope, expressions: { ...written, ...(locals[scope.path] ? {} : valueBlocks(ownValues, written, each, unknown)) }, keyNamed: keyNamedTargets, soleTargets, unreadExpressions };
+    const result = { scope, expressions: { ...written, ...(locals[scope.path] ? {} : valueBlocks(ownValues, written, each, unknown)) }, keyNamed: keyNamedTargets, soleTargets, valueTargets, unreadExpressions };
     annotatedCache.set(cacheKey, result);
     return result;
   };
@@ -449,6 +450,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
           shown: { values: shown, unknown },
           keyNamed: block?.keyNamed ?? new Set(),
           soleTargets: block?.soleTargets ?? new Set(),
+          valueTargets: block?.valueTargets ?? new Set(),
           unreadExpressions: block?.unreadExpressions ?? new Set(),
           ...(r.stack ? { stack: r.stack } : {}),
           ...(r.conditional ? { conditional: true } : {}),
@@ -499,7 +501,7 @@ function hasToken(key, target) {
 // 値の突き合わせに使う属性
 const NAME_ATTRS = Object.freeze(['name']);
 // 値がリソースの説明で、参照を書く場所ではない属性
-const NON_BLOCK_ATTRS = new Set(['tags', 'tags_all', 'timeouts']);
+const NON_REFERENCE_ATTRS = new Set(['tags', 'tags_all', 'timeouts']);
 const IDENTIFIER_ATTRS = Object.freeze(['id', ...NAME_ATTRS, 'url']);
 const MIN_IDENTIFIER_LENGTH = 3;
 
@@ -599,18 +601,61 @@ function narrowInstances(addresses, refs, each) {
   return viaEach ?? narrowed;
 }
 
-/** 値がそのまま参照先の識別子になるインスタンス（名前は別のリソースと重なるので使わない） */
-function instancesIdentifiedInOwnValues({ address, allInstances, identifiersOf, ownText, valuesOf }) {
-  const named = (a) => new Set(valuesOf(a, NAME_ATTRS));
-  return allInstances().filter((a) => a !== address && identifiersOf(a).some((id) => !named(a).has(id) && mentions(ownText, id)));
+const isLongForm = (id) => /[:/]/.test(id);
+const MAX_SPAN_CUTS = 24;
+
+/**
+ * スタックごとの、識別子 → インスタンス。名前は別のリソースと重なるので使わない。
+ * 同じ識別子を持つインスタンスのうち、長い形の識別子（: や / を含む）も持つものが本体（id が本体の名前と同じ部品を除く）
+ */
+function identifierIndex(instances, identifierAttrs) {
+  const attrs = [...IDENTIFIER_ATTRS.filter((attr) => !NAME_ATTRS.includes(attr)), ...identifierAttrs];
+  const idsOf = (r) => attrs.map((attr) => r.values?.[attr]).filter((v) => typeof v === 'string' && v.length >= MIN_IDENTIFIER_LENGTH && v !== SENSITIVE);
+  const owners = new Map();
+  instances.forEach((r, address) => idsOf(r).forEach((id) => {
+    const key = `${r.stack ?? ''}|${id}`;
+    owners.set(key, [...(owners.get(key) ?? []), address]);
+  }));
+  const main = (addresses) => {
+    const withLongForm = addresses.filter((a) => idsOf(instances.get(a)).some(isLongForm));
+    return withLongForm.length ? withLongForm : addresses;
+  };
+  return { owners: new Map([...owners].map(([key, addresses]) => [key, main(addresses)])), stackOf: (address) => instances.get(address)?.stack ?? '' };
+}
+
+/** 文字列の中の、: と / で区切られた範囲。長い形の識別子が値の途中にあるとき（呼び出し用の URI など）に使う */
+function spansOf(text) {
+  const cuts = [...text.matchAll(/[:/]/g)].map((m) => m.index);
+  if (!cuts.length || cuts.length > MAX_SPAN_CUTS) return [];
+  const starts = [0, ...cuts.map((c) => c + 1)];
+  const ends = [...cuts, text.length];
+  return starts.flatMap((start) => ends.filter((end) => end > start).map((end) => text.slice(start, end)));
+}
+
+/**
+ * 値に書かれた識別子のインスタンス。文字列の全体が一致するか、長い形の識別子が途中に現れるときだけ認める。
+ * 短い識別子を途中で探すと、ホスト名やパスの一部に当たる。
+ * 長い形は一意なので事実として扱う。短い識別子は名前と同じことがあるので、valueTargets に入れて推定にする
+ */
+function instancesIdentifiedIn(value, { address, identified: { owners, stackOf }, valueTargets }) {
+  const stack = stackOf(address);
+  const lookup = (id) => owners.get(`${stack}|${id}`) ?? [];
+  const words = stringsIn(value).flatMap((text) => text.split(/[\s"',;=()]+/));
+  const long = words.flatMap((word) => [word, ...spansOf(word)]).filter(isLongForm).flatMap(lookup);
+  const short = words.filter((word) => !isLongForm(word)).flatMap(lookup).filter((a) => a !== address && !long.includes(a));
+  short.forEach((a) => valueTargets.add(a));
+  return [...new Set([...long, ...short])].filter((a) => a !== address);
 }
 
 /**
  * local を通る参照。ソースが無いと参照先が分からないので、値が読めれば値で決める。
- * 値が未確定なら unreadLocal を残す。種類を指定して読むときに候補が 1 つだけなら使う（refsOfType）
+ * 値が未確定なら unreadLocal を残す。必ず指す種類が分かっている読み取りで、候補が 1 つだけなら使う（requiredRefOfType）
  */
 function withUnreadLocal(expr, each) {
-  if (each.known) return { ...expr, resolved: [...new Set([...expr.resolved, ...instancesIdentifiedInOwnValues(each)])] };
+  if (NON_REFERENCE_ATTRS.has(each.attr)) return expr;
+  if (each.known) {
+    return { ...expr, resolved: [...new Set([...expr.resolved, ...instancesIdentifiedIn(each.ownValue, each)])] };
+  }
   if (expr.resolved.length) return expr;
   const unreadLocal = { modulePath: each.modulePath, stack: each.stack, soleTargets: each.soleTargets, unreadExpressions: each.unreadExpressions };
   each.unreadExpressions.add(unreadLocal);
@@ -622,8 +667,8 @@ function withUnreadLocal(expr, each) {
  * 値が読めないのに中身があるブロックは、読めなかった参照として数える。丸ごと未確定のブロックは計算される値なので数えない
  */
 function valueBlocks(ownValues, expressions, each, unknown = {}) {
-  const blockAttrs = Object.entries(ownValues).filter(([attr, value]) => expressions[attr] === undefined && value != null && typeof value === 'object' && Object.keys(value).length && !NON_BLOCK_ATTRS.has(attr));
-  const blocks = blockAttrs.map(([attr, value]) => [attr, instancesIdentifiedInOwnValues({ ...each, ownText: JSON.stringify(value) })]);
+  const blockAttrs = Object.entries(ownValues).filter(([attr, value]) => expressions[attr] === undefined && value != null && typeof value === 'object' && Object.keys(value).length && !NON_REFERENCE_ATTRS.has(attr));
+  const blocks = blockAttrs.map(([attr, value]) => [attr, instancesIdentifiedIn(value, each)]);
   blocks.filter(([attr, found]) => !found.length && anyUnknown(unknown[attr]) && unknown[attr] !== true).forEach(([attr]) => each.unreadExpressions.add(attr));
   return Object.fromEntries(blocks.filter(([, found]) => found.length).map(([attr, resolved]) => [attr, [{ dynamic: { resolved } }]]));
 }
@@ -656,14 +701,19 @@ export function toAddress(ref) {
 
 /** 式が参照しているリソースのうち、指定した種類のもの（output が複数のリソースを指すことがあるので種類で絞る） */
 export function refsOfType(expr, index, ...types) {
-  const found = refsOf(expr, index).filter((a) => types.includes(index.get(a).type));
-  return found.length || !expr?.unreadLocal ? found : soleCandidate(expr.unreadLocal, index, types);
+  return refsOf(expr, index).filter((a) => types.includes(index.get(a).type));
 }
 
 /**
- * local が読めないとき、求める種類がモジュールに 1 つだけ（無ければスタックに 1 つだけ）なら、それを指すと推定する。
+ * refsOfType に加えて、local が読めないとき、種類がモジュールに 1 つだけ（無ければスタックに 1 つだけ）なら、それを指すと推定する。
+ * その属性が必ずその種類を指すと分かっている読み取りだけで使う（種類を試す読み取りで使うと、無関係なリソースに決まる）。
  * 2 つ以上なら決めない。読めなかった参照のまま数える
  */
+export function requiredRefOfType(expr, index, ...types) {
+  const found = refsOfType(expr, index, ...types);
+  return found.length || !expr?.unreadLocal ? found : soleCandidate(expr.unreadLocal, index, types);
+}
+
 function soleCandidate(unread, index, types) {
   const { modulePath, stack, soleTargets, unreadExpressions } = unread;
   const inStack = [...index.values()].filter((r) => types.includes(r.type) && r.stack === stack);

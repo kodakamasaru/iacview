@@ -35,7 +35,7 @@ function singleFile() {
       const page = bundle['index.html'];
       const text = notices();
       const html = String(page.source)
-        .replace(/\s*<link[^>]*https?:\/\/[^>]*>/g, '')
+        .replace(/\s*<link[^>]*href="https?:[^>]*>/g, '')
         .replace(/\s*<script type="module"[^>]*><\/script>/, '')
         .replace(/\s*<link rel="stylesheet"[^>]*>/, () => `\n    <style>${css}</style>`)
         .replace('</body>', () => `  <script type="module">${inScript(js)}</script>\n  </body>`);

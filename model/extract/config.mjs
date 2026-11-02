@@ -51,35 +51,19 @@ export function maskLiterals(code, secrets) {
 
 /** sensitive の文字列を、値の途中に入っていても伏せる（識別子の中のアカウント ID など）。短い文字列は無関係な値の一部にも一致するので除く */
 export function maskText(text, secrets) {
-  return secrets.filter((s) => s.length >= MIN_EMBEDDED_SECRET).reduce((acc, s) => acc.replaceAll(s, MASK), text);
+  const pattern = secretPattern(secrets);
+  return pattern ? text.replace(pattern, MASK) : text;
 }
 
-// 後段が値を比べて分岐する語彙。plan の値ではないので、秘密の値と同じ語でも書き換えない
-const VOCABULARY_KEYS = new Set(['schema', 'type', 'service', 'role', 'variant', 'exposure', 'basis', 'rule', 'via', 'key']);
-// キーが値になっている map。ほかのキーはスキーマの名前やアドレスなので書き換えない
-const VALUE_KEYED_MAPS = new Set(['accounts']);
+const patterns = new WeakMap();
 
-function maskKeys(map, secrets) {
-  return Object.fromEntries(Object.entries(map).map(([k, v]) => [maskText(k, secrets), v]));
-}
-
-/**
- * 正本のすべての値から sensitive の文字列を伏せる。出口で 1 度通すので、経路によらず残らない。
- * アドレスはコードに書かれた名前で、関係のつなぎ目なので、完全に一致する文字列は変えない
- * @param {unknown} value
- * @param {string[]} secrets
- * @param {Set<string>} addresses
- */
-export function maskDeep(value, secrets, addresses) {
-  if (typeof value === 'string') return addresses.has(value) ? value : maskText(value, secrets);
-  if (Array.isArray(value)) return value.map((v) => maskDeep(v, secrets, addresses));
-  if (value == null || typeof value !== 'object') return value;
-  const masked = Object.entries(value).map(([k, v]) => {
-    if (VOCABULARY_KEYS.has(k)) return [k, v];
-    const inner = maskDeep(v, secrets, addresses);
-    return [k, VALUE_KEYED_MAPS.has(k) ? maskKeys(inner, secrets) : inner];
-  });
-  return Object.fromEntries(masked);
+/** 秘密の一覧を 1 つの正規表現にする。長い順に並べ、短い値が長い値の途中を先に取らないようにする */
+function secretPattern(secrets) {
+  if (!patterns.has(secrets)) {
+    const usable = secrets.filter((s) => s.length >= MIN_EMBEDDED_SECRET).sort((a, b) => b.length - a.length);
+    patterns.set(secrets, usable.length ? new RegExp(usable.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g') : null);
+  }
+  return patterns.get(secrets);
 }
 
 function parsedJson(text) {

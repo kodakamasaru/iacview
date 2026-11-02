@@ -29,7 +29,8 @@
 import { indexPlan, allRefsOf, sensitiveExpressions, sensitiveStrings, shownOf, stripIndex } from './plan.mjs';
 import { CLOUDS, NO_CLOUD, cloudOf, displayNameOf, isNodeResource } from './clouds.mjs';
 import { INTERNET_ID, commonPrefix } from '../common.mjs';
-import { configOf, maskByName, maskDeep, maskLiterals } from './config.mjs';
+import { configOf, maskByName, maskLiterals } from './config.mjs';
+import { maskFacts } from './mask.mjs';
 import { EXTRACT_RULES, internetRelations } from './relation.mjs';
 import { maskExpressions } from './terraform/source.mjs';
 
@@ -51,8 +52,13 @@ function uniqueIds(relations) {
 
 /** キー名の一致で絞った参照から作った関係は、書かれた事実ではなく推定として記録する */
 export function withKeyNameBasis(relations, index) {
-  const guessed = (r, field) => [r.from, ...r.evidence.map((e) => e.address)].some((a) => index.get(a)?.[field]?.has(r.to));
-  const ruleOf = (r) => (guessed(r, 'keyNamed') ? EXTRACT_RULES.keyNameInAddress : guessed(r, 'soleTargets') ? EXTRACT_RULES.soleCandidate : null);
+  const sourcesOf = (r) => [r.from, ...r.evidence.map((e) => e.address)].map((a) => index.get(a)).filter(Boolean);
+  const guessed = (r, field) => sourcesOf(r).some((source) => source[field]?.has(r.to));
+  const ruleOf = (r) => {
+    if (guessed(r, 'keyNamed')) return EXTRACT_RULES.keyNameInAddress;
+    if (guessed(r, 'soleTargets')) return EXTRACT_RULES.soleCandidate;
+    return guessed(r, 'valueTargets') ? EXTRACT_RULES.valueInAttribute : null;
+  };
   return relations.map((r) => (r.basis !== 'inferred' && ruleOf(r) ? { ...r, basis: 'inferred', rule: ruleOf(r) } : r));
 }
 
@@ -187,7 +193,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
     .filter((r) => nodeIds.has(r.address) || mentioned.has(r.address) || (r.mode === 'managed' && cloudOf(r.type).structural.has(r.type)))
     .map((r) => resourceFact(r, { index, ctxs, sources, prefix, isNode: nodeIds.has(r.address), plan, exposure: states, regions, peripheral }));
 
-  const facts = maskDeep({
+  const facts = maskFacts({
     schema: FACTS_SCHEMA,
     meta: {
       region: regions.main,

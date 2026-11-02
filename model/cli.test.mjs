@@ -146,6 +146,19 @@ test('知らないオプションと引数なしは、スタックトレース�
   assert.equal(run(['--version']).stdout.trim(), '9.9.9');
 });
 
+test('CloudFormation のテンプレートも標準入力から読む', () => {
+  const template = 'Resources:\n  Q:\n    Type: AWS::SQS::Queue\n    Properties:\n      QueueName: q\n';
+  const res = run(['model', '-'], template);
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(JSON.parse(res.stdout).nodes.some((n) => n.type === 'aws_sqs_queue'));
+});
+
+test('出力先がディレクトリなら、そう伝える', () => {
+  const res = run(['plan.json', '-o', '.']);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /ディレクトリ/);
+});
+
 test('constructor のような名前のファイルをコマンドと取り違えない', () => {
   writeFileSync(join(cwd, 'constructor'), PLAN_TEXT);
   clean('infralens.html');
