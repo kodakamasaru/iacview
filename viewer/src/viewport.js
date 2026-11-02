@@ -32,3 +32,11 @@ export function fitViewport(bb, vp) {
 export function centerViewport(point, zoom, vp) {
   return { x: visibleWidth(vp) / 2 - point.x * zoom, y: vp.height / 2 - point.y * zoom };
 }
+
+/**
+ * 範囲の表示を解除したときに戻す倍率と位置。範囲の解除が視点の切り替えによるときは戻さない（倍率と位置は視点ごとのもの）
+ * @param {{ rangeEnded: boolean, viewChanged: boolean, saved: { zoom: number, pan: { x: number, y: number } } | null }} change
+ */
+export function viewportToRestore({ rangeEnded, viewChanged, saved }) {
+  return rangeEnded && !viewChanged ? saved : null;
+}

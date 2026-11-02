@@ -257,7 +257,9 @@ body[data-perm='graph'] .perm-body { display: none; }
 .perm-title .perm-kind { display: block; margin: 0; }
 .perm-modes { display: inline-flex; gap: var(--space-1); }
 .perm-modes .detail-step[aria-pressed='true'] { border-color: var(--ink); background: var(--paper-deep); font-weight: 600; }
-.perm-body { overflow-y: auto; padding: var(--space-3) var(--space-4) calc(var(--space-4) * 3); }
+.perm-body { overflow-y: auto; padding: var(--space-3) var(--space-4) calc(var(--space-4) * 5); }
+/* 権限では左の一覧に重なるので、一覧の右に置く（右下は図の倍率のボタン） */
+body[data-view='permission'] .finding-dock { left: calc(20rem + var(--space-4)); }
 .perm-common { display: grid; gap: var(--space-1); margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--grid); }
 .perm-common-row { display: flex; gap: var(--space-3); }
 .perm-common-label { flex: none; width: 5rem; padding-top: 4px; color: var(--ink-faint); font-size: var(--text-sm); font-weight: 600; }

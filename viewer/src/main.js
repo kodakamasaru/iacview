@@ -11,7 +11,7 @@ import { facetRows, indexMatches, sortedIndex } from './indexTable.js';
 import { UNRESOLVED, axisGroups, permissionGraph, realNodeId, rowsOf, sharedColumns, tableLines } from './permissionTable.js';
 import { createOverlay } from './overlay.js';
 import { gridLayout } from './gridLayout.js';
-import { fitViewport, centerViewport } from './viewport.js';
+import { fitViewport, centerViewport, viewportToRestore } from './viewport.js';
 import { edgeCurves } from './edgeRouting.js';
 import { GROUP_PADDING, GROUP_MIN_WIDTH, GROUP_MIN_HEIGHT } from './cyStyle.js';
 
@@ -638,7 +638,8 @@ async function renderGraph() {
   await done;
   if (viewChanged || rangeChanged || subjectChanged) fitTo(cy.elements(), { animate: false });
   if (rangeChanged && state.flowRoots.length) readRange();
-  if (rangeChanged && state.flowRoots.length === 0 && viewportBeforeRange) cy.viewport(viewportBeforeRange);
+  const restored = viewportToRestore({ rangeEnded: rangeChanged && state.flowRoots.length === 0, viewChanged, saved: viewportBeforeRange });
+  if (restored) cy.viewport(restored);
   overlay.build();
   applySelection();
   els.canvas.classList.remove('is-switching');
