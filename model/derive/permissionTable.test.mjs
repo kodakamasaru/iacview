@@ -4,10 +4,10 @@ import { permissionTable } from './permissionTable.mjs';
 import { buildPermissionView } from './permission.mjs';
 import { lookup } from '../facts/lookup.mjs';
 
-const edge = (kind, source, target, extra = {}) => ({ id: `${kind}:${source}->${target}`, kind, source, target, label: '', actions: [], via: [], basis: 'resolved', ...extra });
+const edge = (kind, source, target, extra = {}) => ({ id: `${kind}:${source}->${target}`, kind, source, target, label: '', actions: [], via: [], evidence: [], basis: 'resolved', ...extra });
 const kinds = { fn: 'Function', api: 'API', role: 'Role', db: 'Table', 'all:db': '全リソース', 'preset:Full': '管理ポリシー' };
 const relations = { read: { detail: { operations: { 'db:Get': 'read', 'db:Put': 'write' } } }, full: { detail: { access: 'all' } } };
-const options = { kindOf: (id) => kinds[id] ?? id, relationOf: (id) => relations[id], trustedBy: () => [], serviceOf: () => 'db', baselineOf: () => [] };
+const options = { kindOf: (id) => kinds[id] ?? id, relationOf: (id) => relations[id], trustedBy: () => [], serviceOf: () => 'db', baselineOf: () => ({ purposes: [], evidence: [] }) };
 
 test('許可の線は、ロールを使うアクセス元と操作の種類を付けた行になる', () => {
   const view = { edges: [edge('runs-as', 'fn', 'role'), edge('allow', 'role', 'db', { actions: ['db:Get', 'db:Put'], via: ['read'] })] };
@@ -31,6 +31,11 @@ test('使うものが読めないロールは、信頼するサービスをア�
   assert.deepEqual(rows[0].sources, [{ name: 'すべての EKS', kind: 'EKS', icon: 'aws-eks' }]);
 });
 
+test('信頼するサービスはサービス名で呼ぶ', () => {
+  const { rows } = permissionTable({ edges: [edge('allow', 'role', 'db')] }, { ...options, trustedBy: () => ['apigateway.amazonaws.com'] });
+  assert.deepEqual(rows[0].sources.map((s) => s.kind), ['API Gateway']);
+});
+
 test('リソース側の許可は、ロールのない行になる', () => {
   const { rows } = permissionTable({ edges: [edge('resource-policy', 'api', 'fn')] }, options);
   assert.deepEqual(rows.map((r) => [r.role, r.sources, r.target]), [[null, [{ id: 'api', kind: 'API' }], 'fn']]);
@@ -49,8 +54,8 @@ test('許可の見つからないロールは「なし」の行に出す', () =>
 
 test('線にしない基本の実行権限は、用途の行に出す', () => {
   const view = { edges: [edge('runs-as', 'fn', 'role'), edge('allow', 'role', 'db', { actions: ['db:Get'], via: ['read'] })] };
-  const { rows } = permissionTable(view, { ...options, baselineOf: () => ['ログ出力'] });
-  assert.deepEqual(rows.map((r) => [r.target, r.operations]), [['db', ['読み取り']], [null, ['ログ出力']]]);
+  const { rows } = permissionTable(view, { ...options, baselineOf: () => ({ purposes: ['ログ出力'], evidence: [] }) });
+  assert.deepEqual(rows.map((r) => [r.target, r.targetLabel, r.operations]), [['db', undefined, ['読み取り']], [null, 'すべてのリソース', ['ログ出力']]]);
 });
 
 test('リソースを含む全リソース許可の行き先を持つ', () => {
@@ -69,4 +74,17 @@ test('権限の視点の線を、そのまま行にする（定義済みの権�
   const byId = new Map(relations.map((r) => [r.id, r]));
   const { rows } = permissionTable(buildPermissionView(f, new Set(['db'])), { ...options, relationOf: (id) => byId.get(id) });
   assert.deepEqual(rows.map((r) => [r.target, r.operations]), [['preset:Logs', ['ログ出力']], ['db', ['読み取り']]]);
+});
+
+test('書かれたポリシーは名前と場所、中身の入れ物を持つ', () => {
+  const evidence = [{ text: 'インライン', address: 'policy.a' }, { text: '中身', address: 'doc.a' }];
+  const { rows } = permissionTable({ edges: [edge('allow', 'role', 'db', { via: ['read'], evidence })] }, { ...options, policyName: () => 'orders' });
+  assert.deepEqual(rows[0].policies, [{ name: 'orders', address: 'policy.a', document: 'doc.a' }]);
+});
+
+test('定義済みのポリシーは名前と公式の定義を持ち、ロールの定義済みも同じ形にする', () => {
+  const details = { managed: { to: 'preset:Reader', detail: { builtin: true } }, role: { detail: { policy: { name: 'roles/viewer', builtin: true } } } };
+  const view = { edges: [edge('preset', 'role', 'preset:Reader', { via: ['managed'] }), edge('allow', 'role', 'db', { via: ['role'] })] };
+  const { rows } = permissionTable(view, { ...options, relationOf: (id) => details[id], policyUrl: (name) => `https://example.test/${name}` });
+  assert.deepEqual(rows.map((r) => r.policies), [[{ name: 'Reader', builtin: true, url: 'https://example.test/Reader' }], [{ name: 'roles/viewer', builtin: true, url: 'https://example.test/roles/viewer' }]]);
 });

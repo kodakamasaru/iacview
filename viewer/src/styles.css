@@ -262,7 +262,7 @@ body[data-perm='graph'] .perm-body { display: none; }
 .perm-common-row { display: flex; gap: var(--space-3); }
 .perm-common-label { flex: none; width: 5rem; padding-top: 4px; color: var(--ink-faint); font-size: var(--text-sm); font-weight: 600; }
 .perm-common-value { display: flex; flex-wrap: wrap; column-gap: var(--space-4); min-width: 0; }
-.perm-common-value .perm-ref { width: auto; }
+.perm-common-value .perm-ref, .perm-common-value .perm-policy { width: auto; }
 .perm-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .perm-table th { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--grid); color: var(--ink-faint); font-size: var(--text-sm); font-weight: 600; text-align: left; }
 .perm-table td { padding: var(--space-1) var(--space-3); border-bottom: 1px solid color-mix(in srgb, var(--grid) 45%, transparent); vertical-align: top; overflow-wrap: anywhere; }
@@ -270,6 +270,13 @@ body[data-perm='graph'] .perm-body { display: none; }
 .perm-table tr[data-diff='removed'] { box-shadow: inset 3px 0 0 var(--diff-removed); }
 .perm-table tr[data-diff='removed'] .perm-name { text-decoration: line-through; }
 .perm-table tr[data-diff='changed'] { box-shadow: inset 3px 0 0 var(--diff-changed); }
+.perm-policy { display: block; padding: 4px 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--text-sm); text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; overflow-wrap: anywhere; cursor: pointer; }
+.perm-policy[aria-expanded='true'] { color: var(--accent); font-weight: 600; }
+.perm-policy:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.perm-policy-open { margin-bottom: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--paper); }
+.perm-policy-row td { padding: var(--space-3) var(--space-4); background: var(--paper); }
+.perm-policy-note { display: flex; gap: var(--space-3); margin: 0; color: var(--ink-faint); font-size: var(--text-sm); }
+.perm-policy-note a { color: var(--accent); text-underline-offset: 3px; }
 .perm-ref { display: flex; align-items: flex-start; gap: var(--space-1); width: 100%; min-height: 24px; padding: 2px 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; }
 button.perm-ref { cursor: pointer; }
 button.perm-ref:hover .perm-name { text-decoration: underline; }

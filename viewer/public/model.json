@@ -4958,6 +4958,13 @@
             "operations": [
               "読み取り"
             ],
+            "policies": [
+              {
+                "name": "api_exec",
+                "address": "aws_iam_role_policy.api_exec",
+                "document": "data.aws_iam_policy_document.api_exec"
+              }
+            ],
             "serviceOperation": false,
             "actions": [
               "secretsmanager:GetSecretValue"
@@ -4978,6 +4985,13 @@
             "operations": [
               "書き込み"
             ],
+            "policies": [
+              {
+                "name": "api_task",
+                "address": "aws_iam_role_policy.api_task",
+                "document": "data.aws_iam_policy_document.api_task"
+              }
+            ],
             "serviceOperation": false,
             "actions": [
               "s3:PutObject"
@@ -4997,6 +5011,13 @@
             "targetKind": "DynamoDB",
             "operations": [
               "読み取り"
+            ],
+            "policies": [
+              {
+                "name": "api_task",
+                "address": "aws_iam_role_policy.api_task",
+                "document": "data.aws_iam_policy_document.api_task"
+              }
             ],
             "serviceOperation": false,
             "actions": [
@@ -5019,6 +5040,13 @@
             "operations": [
               "読み取り"
             ],
+            "policies": [
+              {
+                "name": "api_task",
+                "address": "aws_iam_role_policy.api_task",
+                "document": "data.aws_iam_policy_document.api_task"
+              }
+            ],
             "serviceOperation": false,
             "actions": [
               "s3:GetObject"
@@ -5040,11 +5068,18 @@
               "書き込み",
               "読み取り"
             ],
+            "policies": [
+              {
+                "name": "thumbnail",
+                "address": "aws_iam_role_policy.thumbnail",
+                "document": "data.aws_iam_policy_document.thumbnail"
+              }
+            ],
             "serviceOperation": false,
             "actions": [
-              "sqs:ReceiveMessage",
               "sqs:DeleteMessage",
-              "sqs:GetQueueAttributes"
+              "sqs:GetQueueAttributes",
+              "sqs:ReceiveMessage"
             ],
             "basis": "resolved"
           },
@@ -5061,6 +5096,13 @@
             "targetKind": "S3",
             "operations": [
               "読み取り"
+            ],
+            "policies": [
+              {
+                "name": "thumbnail",
+                "address": "aws_iam_role_policy.thumbnail",
+                "document": "data.aws_iam_policy_document.thumbnail"
+              }
             ],
             "serviceOperation": false,
             "actions": [
@@ -5082,6 +5124,13 @@
             "operations": [
               "書き込み"
             ],
+            "policies": [
+              {
+                "name": "thumbnail",
+                "address": "aws_iam_role_policy.thumbnail",
+                "document": "data.aws_iam_policy_document.thumbnail"
+              }
+            ],
             "serviceOperation": false,
             "actions": [
               "s3:PutObject"
@@ -5101,6 +5150,13 @@
             "targetKind": "DynamoDB",
             "operations": [
               "書き込み"
+            ],
+            "policies": [
+              {
+                "name": "thumbnail",
+                "address": "aws_iam_role_policy.thumbnail",
+                "document": "data.aws_iam_policy_document.thumbnail"
+              }
             ],
             "serviceOperation": false,
             "actions": [
@@ -5122,6 +5178,13 @@
             "targetKind": "SQS",
             "operations": [
               "書き込み"
+            ],
+            "policies": [
+              {
+                "name": "uploaded",
+                "address": "aws_sqs_queue_policy.uploaded",
+                "document": "data.aws_iam_policy_document.uploaded_queue"
+              }
             ],
             "serviceOperation": false,
             "actions": [

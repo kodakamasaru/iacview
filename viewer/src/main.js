@@ -2,7 +2,7 @@ import cytoscape from 'cytoscape';
 import elk from 'cytoscape-elk';
 import { findingCounts, projectView, visibleOwner, orderByOrigin, rangeOf, selectableOn, withinRange } from './graph.js';
 import { cyStyle, readTokens, legendSwatch, layerSwatch, diffSwatch } from './cyStyle.js';
-import { renderPanel } from './panel.js';
+import { codeBlock, configTree, renderPanel } from './panel.js';
 import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, DEFAULT_LAYERS, CERTAINTY_LEGEND, DIFF_LEGEND, PERMISSION_AXES, PERMISSION_COLUMNS, PERMISSION_MODES } from './views.js';
 import { h } from './dom.js';
 import { iconOf } from './icons.js';
@@ -108,6 +108,7 @@ let state = {
   indexOpenFacets: [],
   permissionQuery: '',
   permissionGroups: {},
+  permissionPolicy: null,
 };
 
 // ---------- DOM ----------
@@ -165,13 +166,13 @@ function showsGraph() {
   return !permissionPage() || state.permissionMode === 'graph';
 }
 
-/** 今の軸で見ている項目。選んでいなければ先頭 */
+/** 今の軸で見ている項目。選んでいなければ null */
 function permissionItem() {
   const items = axisGroups(model, state.permissionAxis, '').flatMap((g) => g.items);
-  return items.find((item) => item.key === state.permissionItem)?.key ?? items[0]?.key;
+  return items.find((item) => item.key === state.permissionItem)?.key ?? null;
 }
 
-const permissionRows = () => rowsOf(model, state.permissionAxis, permissionItem());
+const permissionRows = () => (permissionItem() === null ? [] : rowsOf(model, state.permissionAxis, permissionItem()));
 
 /** そのノードを見られる軸。無ければ今の軸のまま */
 function axisOfNode(id) {
@@ -226,6 +227,7 @@ const actions = {
   },
   toggleProblems: () => setState({ selection: state.selection?.type === 'problems' ? null : { type: 'problems' } }),
   // 表の名前を押すと、その軸に移る
+  togglePermissionPolicy: (key) => setState({ permissionPolicy: state.permissionPolicy === key ? null : key }),
   showPermission: (permissionAxis, permissionItem) => {
     const group = axisGroups(model, permissionAxis, '').find((g) => g.items.some((item) => item.key === permissionItem))?.group;
     setState({ permissionAxis, permissionItem, permissionGroups: { ...state.permissionGroups, [`${permissionAxis}|${group}`]: true } });
@@ -307,7 +309,7 @@ function findingCount() {
 
 function renderChrome() {
   els.body.dataset.view = state.view;
-  const empty = model.views[state.view].empty;
+  const empty = model.views[state.view].empty ?? (permissionPage() && showsGraph() && permissionItem() === null ? NOT_SELECTED : undefined);
   els.emptyNote.hidden = !empty;
   els.emptyNote.textContent = empty ?? '';
   renderTabs();
@@ -398,6 +400,8 @@ function renderIndex() {
 
 // ---------- 権限 ----------
 
+const NOT_SELECTED = '未選択';
+
 const nodeNamed = (id) => model.nodes.find((n) => n.id === id);
 
 /** 表の中の名前。押すとその軸で見る */
@@ -418,9 +422,23 @@ function sourceRef(source) {
 const PERMISSION_VALUES = Object.freeze({
   source: (line) => (line.sources.length ? line.sources.map(sourceRef) : h('span', { class: 'perm-none' }, UNRESOLVED)),
   role: (line) => (line.role ? permissionRef('role', line.role, { kind: false }) : null),
-  target: (line) => line.targets.map((id) => permissionRef('target', id)),
+  target: (line) => (line.targets.length ? line.targets.map((id) => permissionRef('target', id)) : h('span', { class: 'perm-none' }, line.targetLabel)),
   operation: (line) => line.operations.map((label) => h('span', { class: 'perm-operation' }, label)),
+  policy: (line) => line.policies.map((policy) => h('button', { type: 'button', class: 'perm-policy', 'aria-expanded': String(state.permissionPolicy === policyKey(policy)), onClick: () => actions.togglePermissionPolicy(policyKey(policy)) }, policy.name)),
 });
+
+const policyKey = (policy) => policy.address ?? policy.name;
+
+/** 値が未確定の項目があるか。あれば、書かれたコードも出す */
+const hasPending = (entries) => entries.some((e) => e.pending || (e.children && hasPending(e.children)));
+
+/** ポリシーの中身。解釈せず、書かれたとおりに出す。定義済みのものは入力に中身が無いので、公式の定義を指す */
+function policyBody(policy) {
+  if (!policy.address) return h('p', { class: 'perm-policy-note' }, policy.url ? h('a', { href: policy.url, target: '_blank', rel: 'noreferrer' }, '公式の定義') : UNRESOLVED);
+  const address = policy.document ?? policy.address;
+  const config = model.configs[address]?.config ?? [];
+  return [config.length ? configTree(config) : null, !config.length || hasPending(config) ? codeBlock(model, address) : null];
+}
 
 function permissionCell(key, line) {
   const operation = key === 'operation' ? { class: line.inferred ? 'perm-inferred' : null, title: line.actions.join('\n') || null } : {};
@@ -433,15 +451,24 @@ function permissionDetail(axis, key) {
   const lines = tableLines(permissionRows(), axis, key, (id) => edgeDiff.get(id));
   if (lines.length === 0) return [h('p', { class: 'perm-empty' }, 'なし')];
   const shared = sharedColumns(lines, axis);
-  const noTargets = lines.every((l) => l.targets.length === 0);
-  const hidden = (column) => shared.includes(column) || (column === 'target' && noTargets) || (column === axis && (axis !== 'target' || lines.every((l) => l.targets.every((id) => id === key))));
+  const hidden = (column) => shared.includes(column) || (column === axis && (axis !== 'target' || lines.every((l) => l.targets.every((id) => id === key))));
   const columns = PERMISSION_COLUMNS.filter((c) => !hidden(c.key));
-  const common = PERMISSION_COLUMNS.filter((c) => shared.includes(c.key) && PERMISSION_VALUES[c.key](lines[0])).map((c) => h('div', { class: 'perm-common-row' }, [h('span', { class: 'perm-common-label' }, c.label), h('div', { class: 'perm-common-value' }, PERMISSION_VALUES[c.key](lines[0]))]));
+  // 同じポリシーが何行にあっても、中身は 1 か所だけに開く
+  const openedLine = shared.includes('policy') ? null : lines.find((l) => l.policies.some((p) => policyKey(p) === state.permissionPolicy));
+  const openedPolicy = lines[0].policies.concat(openedLine?.policies ?? []).find((p) => policyKey(p) === state.permissionPolicy);
+  const common = PERMISSION_COLUMNS.filter((c) => shared.includes(c.key) && PERMISSION_VALUES[c.key](lines[0])?.length !== 0 && PERMISSION_VALUES[c.key](lines[0])).map((c) => h('div', { class: 'perm-common-row' }, [h('span', { class: 'perm-common-label' }, c.label), h('div', { class: 'perm-common-value' }, PERMISSION_VALUES[c.key](lines[0]))]));
   return [
     common.length ? h('div', { class: 'perm-common' }, common) : null,
+    shared.includes('policy') && openedPolicy ? h('div', { class: 'perm-policy-open' }, policyBody(openedPolicy)) : null,
     h('table', { class: 'perm-table' }, [
       h('thead', {}, h('tr', {}, columns.map((c) => h('th', {}, c.label)))),
-      h('tbody', {}, lines.map((line) => h('tr', { 'data-diff': diffOn() ? line.diff : null }, columns.map((c) => permissionCell(c.key, line))))),
+      h('tbody', {}, lines.flatMap((line) => {
+        const opened = line === openedLine ? openedPolicy : null;
+        return [
+          h('tr', { 'data-diff': diffOn() ? line.diff : null }, columns.map((c) => permissionCell(c.key, line))),
+          opened ? h('tr', { class: 'perm-policy-row' }, h('td', { colspan: columns.length }, policyBody(opened))) : null,
+        ];
+      })),
     ]),
   ];
 }
@@ -462,11 +489,11 @@ function permissionGroup({ group, items }, selected, searching) {
 }
 
 function permissionHead(axis, key) {
-  const node = nodeNamed(key);
+  const node = key === null ? null : nodeNamed(key);
   const icon = node ? iconOf(node) : null;
   return [
     icon ? h('img', { src: icon, alt: '', width: 28, height: 28 }) : null,
-    h('div', { class: 'perm-title' }, [h('span', { class: 'perm-kind' }, node?.kind ?? PERMISSION_AXES.find((a) => a.key === axis).label), h('h2', {}, node?.name ?? key)]),
+    h('div', { class: 'perm-title' }, key === null ? null : [h('span', { class: 'perm-kind' }, node?.kind ?? PERMISSION_AXES.find((a) => a.key === axis).label), h('h2', {}, node?.name ?? key)]),
     node ? h('span', { class: 'index-finding' }, findingMarks([key])) : null,
     h('div', { class: 'perm-modes', role: 'group', 'aria-label': '見せ方' }, PERMISSION_MODES.map((m) => h('button', { type: 'button', class: 'detail-step', 'aria-pressed': String(state.permissionMode === m.key), onClick: () => actions.setPermissionMode(m.key) }, m.label))),
   ];
@@ -487,7 +514,8 @@ function renderPermission() {
   els.permList.replaceChildren(...axisGroups(model, axis, state.permissionQuery).flatMap((g) => permissionGroup(g, key, searching)));
   els.permHead.dataset.item = `${axis}|${key}`;
   els.permHead.replaceChildren(...permissionHead(axis, key).filter(Boolean));
-  els.permBody.replaceChildren(...(state.permissionMode === 'table' ? permissionDetail(axis, key).filter(Boolean) : []));
+  const detail = key === null ? [h('p', { class: 'perm-empty' }, NOT_SELECTED)] : permissionDetail(axis, key).filter(Boolean);
+  els.permBody.replaceChildren(...(state.permissionMode === 'table' ? detail : []));
   els.permList.scrollTop = sameItem ? listTop : els.permList.scrollTop;
   els.permBody.scrollTop = sameItem ? bodyTop : 0;
 }
@@ -626,6 +654,7 @@ function readRange() {
 function viewElements() {
   if (!showsGraph()) return [];
   if (permissionPage()) {
+    if (permissionItem() === null) return [];
     const { view, nodes } = permissionGraph(model, permissionRows(), state.permissionAxis, permissionItem());
     return projectView({ ...model, nodes: [...model.nodes, ...nodes], views: { ...model.views, permission: view } }, 'permission', state.collapsed.permission, projectOptions());
   }

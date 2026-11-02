@@ -56,21 +56,23 @@ function mergedDiff(statuses) {
 
 /** 表の行: 同じロールで同じ許可内容の相手をまとめる。用途の分かるポリシーは操作対象を持たず、許可内容だけの行になる */
 export function tableLines(rows, axis, key, diffOf = () => undefined) {
-  const lines = [...Map.groupBy(rows, (r) => `${r.role}|${r.operations.join()}|${r.targetKind}`).values()].map((group) => ({
+  const lines = [...Map.groupBy(rows, (r) => `${r.role}|${r.operations.join()}|${r.targetKind}|${r.targetLabel}`).values()].map((group) => ({
     role: group[0].role,
     sources: axis === 'source' ? group[0].sources.filter((s) => sourceKey(s) === key) : [...new Map(group.flatMap((r) => r.sources).map((s) => [sourceKey(s), s])).values()],
     targets: [...new Set(group.flatMap((r) => (r.serviceOperation ? [] : (r.target ?? []))))],
     operations: group[0].operations,
+    targetLabel: group[0].targetLabel,
     actions: [...new Set(group.flatMap((r) => r.actions))],
     inferred: group.every((r) => r.basis === 'inferred'),
+    policies: [...new Map(group.flatMap((r) => r.policies ?? []).map((p) => [p.address ?? p.name, p])).values()],
     diff: mergedDiff(group.map((r) => diffOf(r.id))),
   }));
   return lines;
 }
 
-/** 全行で同じになる操作者とロールの列。行ごとに繰り返さず、表の上に 1 回だけ出す */
+/** 全行で同じになる操作者、ロール、ポリシーの列。行ごとに繰り返さず、表の上に 1 回だけ出す */
 export function sharedColumns(lines, axis) {
-  const valueOf = { source: (line) => line.sources.map(sourceKey).join(), role: (line) => line.role ?? '' };
+  const valueOf = { source: (line) => line.sources.map(sourceKey).join(), role: (line) => line.role ?? '', policy: (line) => line.policies.map((p) => p.address ?? p.name).join() };
   return Object.keys(valueOf).filter((column) => column !== axis && lines.length > 0 && new Set(lines.map(valueOf[column])).size === 1);
 }
 

@@ -57,14 +57,14 @@ function egressRelations(index) {
 
 function permissionRelations(index, nodes) {
   const bindings = identityBindings(nodes, index).map((b) => relation({ type: 'runs-as', from: b.compute, to: b.identity, detail: { as: b.as }, evidence: [{ text: b.as, address: b.compute }] }));
-  const grants = roleGrants(index).map(({ principal, target, address, scope, actions, services, access, operation, operations, known, inferred, conditional }) =>
+  const grants = roleGrants(index).map(({ principal, target, address, scope, actions, services, access, operation, operations, policy, known, inferred, conditional }) =>
     relation({
       type: 'grant',
       from: principal,
       to: target,
       basis: inferred ? 'inferred' : 'resolved',
       ...(inferred ? { rule: EXTRACT_RULES.nameWithoutOwner } : {}),
-      detail: { scope, actions, services, ...(access ? { access } : {}), ...(operation ? { operation } : {}), ...(operations ? { operations } : {}), operationsBasis: 'inferred', ...(known !== undefined ? { known } : {}), ...(conditional ? { conditional } : {}) },
+      detail: { scope, actions, services, ...(access ? { access } : {}), ...(operation ? { operation } : {}), ...(operations ? { operations } : {}), ...(policy ? { policy } : {}), operationsBasis: 'inferred', ...(known !== undefined ? { known } : {}), ...(conditional ? { conditional } : {}) },
       evidence: [{ text: '役割の割り当て', address }],
       key: address,
     }),

@@ -179,26 +179,29 @@ function operationsOfGrant(actions, custom) {
 
 const actionsOf = (custom) => blocksOf(custom.values.permissions).map((p) => p.replace('.', ':'));
 
+/** 付いているロール。定義済みのものは名前だけで、中身は plan に無い */
+const policyOf = (role, custom) => (custom ? { policy: { name: custom.values.title ?? custom.values.role_id ?? custom.address, address: custom.address } } : role ? { policy: { name: role, builtin: true } } : {});
+
 /** 階層に付けたロール: 定義済みのロールは中身が plan に無いので、範囲を言えるのは基本ロールだけ */
 function hierarchyGrant({ role, conditional }, custom) {
   if (custom) {
     const actions = actionsOf(custom);
-    return { to: 'any:*', detail: { scope: { targets: conditional ? 'unknown' : 'all', actions: actions.length ? 'listed' : 'unknown' }, actions, services: [...new Set(actions.map(permissionService))], ...operationsOfGrant(actions, true) } };
+    return { to: 'any:*', detail: { scope: { targets: conditional ? 'unknown' : 'all', actions: actions.length ? 'listed' : 'unknown' }, actions, services: [...new Set(actions.map(permissionService))], ...operationsOfGrant(actions, true), ...policyOf(role, custom) } };
   }
   const level = WIDE_ROLES.has(role) && !conditional ? 'all' : 'unknown';
   const basic = BASIC_SCOPE[role];
-  return { to: `preset:${role ?? '未確定'}`, detail: { scope: { targets: level, actions: level }, actions: [], services: basic ? [basic.service] : [], access: basic?.access, operation: roleOperation(role), operationsBasis: 'inferred', known: Boolean(basic) } };
+  return { to: `preset:${role ?? '未確定'}`, detail: { scope: { targets: level, actions: level }, actions: [], services: basic ? [basic.service] : [], access: basic?.access, operation: roleOperation(role), operationsBasis: 'inferred', ...policyOf(role), known: Boolean(basic) } };
 }
 
 /** 個別の対象に付けたロール */
 function resourceGrant(target, { role, conditional }, custom) {
   const actions = custom ? actionsOf(custom) : role ? [role] : [];
   const level = conditional ? 'unknown' : WIDE_ROLES.has(role) ? 'all' : custom ? 'listed' : 'unknown';
-  return { to: target, detail: { scope: { targets: conditional ? 'unknown' : 'listed', actions: level }, actions, services: [...new Set(custom ? actions.map(permissionService) : [])], ...operationsOfGrant(actions, Boolean(custom)) } };
+  return { to: target, detail: { scope: { targets: conditional ? 'unknown' : 'listed', actions: level }, actions, services: [...new Set(custom ? actions.map(permissionService) : [])], ...operationsOfGrant(actions, Boolean(custom)), ...policyOf(role, custom) } };
 }
 
 /** 対象が plan の中に見つからないロール。権限があることだけを残す */
-const outsideGrant = ({ role }) => ({ to: `preset:${role ?? '未確定'}`, detail: { scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], operation: roleOperation(role), operationsBasis: 'inferred', known: false } });
+const outsideGrant = ({ role }) => ({ to: `preset:${role ?? '未確定'}`, detail: { scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], operation: roleOperation(role), operationsBasis: 'inferred', ...policyOf(role), known: false } });
 
 const basisOf = (inferred) => (inferred ? { basis: 'inferred', rule: EXTRACT_RULES.nameWithoutOwner } : { basis: 'resolved' });
 
@@ -246,7 +249,7 @@ export function datasetUnreadAccess(index) {
 }
 
 const datasetGrant = (from, { address, target, role }, member, inferred) =>
-  relation({ type: 'grant', from, to: target, ...basisOf(inferred), detail: { scope: { targets: 'listed', actions: 'unknown' }, actions: role ? [role] : [], ...operationsOfGrant(role ? [role] : [], false), services: [] }, evidence: [{ text: role ?? 'IAM', address }], key: `${address}#${member}` });
+  relation({ type: 'grant', from, to: target, ...basisOf(inferred), detail: { scope: { targets: 'listed', actions: 'unknown' }, actions: role ? [role] : [], ...operationsOfGrant(role ? [role] : [], false), ...policyOf(role), services: [] }, evidence: [{ text: role ?? 'IAM', address }], key: `${address}#${member}` });
 
 /** 主体の値が読めない access。書かれた式の参照から主体を読む。式はブロックに分かれていないことがあるので、ブロックを問わず集める */
 function datasetUnreadMembers(index) {

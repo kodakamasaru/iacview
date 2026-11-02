@@ -60,9 +60,20 @@ test('まとめた行の差分は、全部同じならその状態、混ざれ�
 
 test('全行で同じになるリソースとロールは、列から外す', () => {
   const lines = tableLines(rowsOf(model, 'role', 'r'), 'role', 'r');
-  assert.deepEqual(sharedColumns(lines, 'role'), ['source']);
+  assert.deepEqual(sharedColumns(lines, 'role'), ['source', 'policy']);
   const mixed = tableLines(rowsOf(model, 'target', 't'), 'target', 't');
-  assert.deepEqual(sharedColumns(mixed, 'target'), []);
+  assert.ok(!sharedColumns(mixed, 'target').includes('source'));
+});
+
+test('同じポリシーでも、行ごとに違えば列に残す', () => {
+  const lines = [{ sources: [], role: 'r', policies: [{ name: 'a' }] }, { sources: [], role: 'r', policies: [{ name: 'b' }] }];
+  assert.deepEqual(sharedColumns(lines, 'role'), ['source']);
+});
+
+test('操作対象をリソースで言えない行は、呼び方を持つ', () => {
+  const base = row('b', 'r', null, ['ログ出力'], 'fn', { serviceOperation: true, targetLabel: 'すべてのリソース', targetKind: null });
+  const [line] = tableLines([base], 'role', 'r');
+  assert.deepEqual([line.targets, line.targetLabel], [[], 'すべてのリソース']);
 });
 
 test('ロールで選ぶと、ロールの枠の中にリソースを置き、枠から許可先へ線を引く', () => {

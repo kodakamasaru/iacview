@@ -97,6 +97,7 @@ function managedDetail(name) {
     services: table ? [table.service] : [],
     access: table?.access ?? (MANAGED_PURPOSE[name] ? 'service' : undefined),
     purposes: MANAGED_PURPOSE[name],
+    builtin: true,
     known: Object.hasOwn(MANAGED_SCOPE, name) || BASE_MANAGED.has(name),
   };
 }

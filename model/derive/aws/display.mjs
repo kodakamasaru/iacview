@@ -80,9 +80,9 @@ export const AWS_DISPLAY = Object.freeze({ ...SERVICE_DISPLAY, ...CORE_DISPLAY }
 
 // 権限の短縮名（IAM のサービス名）の呼び方。無ければ短縮名のまま
 const SERVICE_NAME = Object.freeze({
-  acm: 'ACM', backup: 'AWS Backup', batch: 'AWS Batch', ce: 'Cost Explorer', codebuild: 'CodeBuild', codedeploy: 'CodeDeploy', 'cognito-idp': 'Cognito',
+  acm: 'ACM', apigateway: 'API Gateway', backup: 'AWS Backup', batch: 'AWS Batch', ce: 'Cost Explorer', cloudfront: 'CloudFront', cloudtrail: 'CloudTrail', codebuild: 'CodeBuild', codedeploy: 'CodeDeploy', codepipeline: 'CodePipeline', 'cognito-idp': 'Cognito',
   dynamodb: 'DynamoDB', ec2: 'EC2', ecr: 'ECR', ecs: 'ECS', eks: 'EKS', elasticloadbalancing: 'ロードバランサー', es: 'OpenSearch', events: 'EventBridge',
-  firehose: 'Data Firehose', glue: 'Glue', iam: 'IAM', kinesis: 'Kinesis', kms: 'KMS', lambda: 'Lambda', logs: 'CloudWatch Logs', rds: 'RDS',
+  firehose: 'Data Firehose', glue: 'Glue', iam: 'IAM', kinesis: 'Kinesis', kms: 'KMS', lambda: 'Lambda', logs: 'CloudWatch Logs', rds: 'RDS', redshift: 'Redshift',
   'rds-db': 'RDS の接続', s3: 'S3', secretsmanager: 'Secrets Manager', ses: 'SES', shield: 'Shield', sns: 'SNS', sqs: 'SQS', ssm: 'Systems Manager',
   ssmmessages: 'Systems Manager の接続', states: 'Step Functions', 'waf-regional': 'WAF Classic', wafv2: 'WAF',
 });
@@ -154,4 +154,5 @@ export const awsDisplay = Object.freeze({
   shortType,
   principal,
   serviceName: (service) => SERVICE_NAME[service] ?? service,
+  policyUrl: (name) => `https://docs.aws.amazon.com/aws-managed-policy/latest/reference/${name}.html`,
 });

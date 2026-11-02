@@ -32,6 +32,7 @@ const AZURE_INDEX_FACETS = Object.freeze({
 });
 
 export const azureDisplay = Object.freeze({
+  policyUrl: () => 'https://learn.microsoft.com/azure/role-based-access-control/built-in-roles',
   name: 'azure',
   owns,
   rows: AZURE_DISPLAY,

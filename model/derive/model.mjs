@@ -279,6 +279,8 @@ export function deriveModel(facts, findings = []) {
     trustedBy: (id) => f.resource(id)?.attrs?.trustedBy ?? [],
     serviceOf: (id) => f.resource(id)?.service,
     baselineOf: (role) => baselinePurposes(f, role),
+    policyName: (address) => facts.configs?.[address]?.name ?? nameOf(address),
+    policyUrl: (name) => main.policyUrl?.(name),
   });
   return {
     meta: { prefix, region, generatedFrom: facts.meta.generatedFrom, toolVersion: facts.meta.toolVersion, unsupported: facts.meta.unsupported, unreadModules: facts.meta.unreadModules ?? [] },

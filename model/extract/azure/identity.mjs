@@ -111,7 +111,7 @@ function roleIn(assignment, index) {
   if (definition) {
     const permissions = definition.values.permissions ?? [];
     const actions = permissions.flatMap((p) => [...(p.actions ?? []), ...(p.data_actions ?? [])]);
-    return { name: definition.values.name ?? definition.name, actions, level: scopeOfActions(actions) };
+    return { name: definition.values.name ?? definition.name, address: definition.address, actions, level: scopeOfActions(actions) };
   }
   const id = valueAt(assignment, 'role_definition_id');
   const byId = typeof id === 'string' ? FULL_ROLE_IDS[id.split('/').at(-1)] : undefined;
@@ -173,14 +173,17 @@ const OPERATION_OF_ACTION = Object.freeze([
 const operationOfName = (name) => OPERATION_OF_ROLE.find(([, pattern]) => pattern.test(name))?.[0] ?? 'unknown';
 const operationOf = (action) => OPERATION_OF_ACTION.find(([, pattern]) => pattern.test(action))?.[0] ?? operationOfName(action);
 
+/** 付いているロール。組み込みのものは名前だけで、中身は plan に無い */
+const policyOf = (role) => (role.address ? { name: role.name, address: role.address } : { name: role.name, builtin: true });
+
 /** 定義済みのロールへの権限。図のサービス全体の線に使う services と access も持つ */
 function presetGrant(role, targets) {
   const known = role.level === 'all';
-  return { target: `preset:${role.name}`, scope: { targets: targets ?? (known ? 'all' : 'unknown'), actions: role.level }, actions: [], services: known ? ['*'] : [], access: 'all', operation: operationOfName(role.name), known };
+  return { target: `preset:${role.name}`, scope: { targets: targets ?? (known ? 'all' : 'unknown'), actions: role.level }, actions: [], services: known ? ['*'] : [], access: 'all', operation: operationOfName(role.name), policy: policyOf(role), known };
 }
 
 function resourceGrant(role, target, targets) {
-  return { target, scope: { targets, actions: role.level }, actions: role.actions, services: [], operations: Object.fromEntries(role.actions.map((a) => [a, operationOf(a)])) };
+  return { target, scope: { targets, actions: role.level }, actions: role.actions, services: [], operations: Object.fromEntries(role.actions.map((a) => [a, operationOf(a)])), policy: policyOf(role) };
 }
 
 /** 条件（ABAC）付きの割り当てか。条件の中身は読まないので、書かれていれば範囲も操作も言えない。condition は書かなくても plan で未確定になる */
