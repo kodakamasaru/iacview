@@ -1,0 +1,183 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Parameters:
+  DbPassword:
+    Type: String
+    NoEcho: true
+    Default: LEAK-noecho-default
+  ApiToken:
+    Type: String
+    NoEcho: true
+Resources:
+  Fn:
+    Type: AWS::Lambda::Function
+    Properties:
+      Handler: i.h
+      Runtime: nodejs20.x
+      Role: !GetAtt Role.Arn
+      Code: { ZipFile: "x" }
+      Environment:
+        Variables:
+          DB_CONN: !Sub "postgres://u:${DbPassword}@h/db"
+          DB_PASS: !Ref DbPassword
+          DB_PASSWORD: !Ref DbPassword
+          API_TOKEN: LEAK-env-token
+          GITHUB_TOKEN: !Sub "LEAK-env-sub-${AWS::Region}"
+          MY_API_KEY: LEAK-env-apikey
+          STRIPE_KEY: LEAK-env-stripe
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal: { Service: lambda.amazonaws.com }
+  Db:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      Engine: postgres
+      DBInstanceClass: db.t3.micro
+      AllocatedStorage: '20'
+      MasterUsername: admin
+      MasterUserPassword: !Join ['', ['LEAK-join-a', 'LEAK-join-b']]
+  Db2:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      Engine: postgres
+      DBInstanceClass: db.t3.micro
+      AllocatedStorage: '20'
+      MasterUsername: admin
+      MasterUserPassword:
+        Fn::Sub:
+          - "LEAK-sub-a${X}"
+          - X: LEAK-sub-b
+  Db3:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      Engine: postgres
+      DBInstanceClass: db.t3.micro
+      AllocatedStorage: '20'
+      MasterUsername: admin
+      MasterUserPassword: !If [IsProd, LEAK-if-a, LEAK-if-b]
+  Sec:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      SecretString: !Sub '{"username":"LEAK-ss-user","password":"LEAK-ss-pw","r":"${AWS::Region}"}'
+  Sec2:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      SecretString: '{"username":"LEAK-ss2-user","password":"LEAK-ss2-pw"}'
+  Sec3:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      GenerateSecretString:
+        SecretStringTemplate: '{"username":"LEAK-tpl-user","password":"LEAK-tpl-pw"}'
+        GenerateStringKey: api
+  SecPol:
+    Type: AWS::SecretsManager::ResourcePolicy
+    Properties:
+      SecretId: !Ref Sec
+      BlockPublicPolicy: true
+      ResourcePolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: "*"
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref Sec
+  Sec2Pol:
+    Type: AWS::SecretsManager::ResourcePolicy
+    Properties:
+      SecretId: !GetAtt Sec2.Id
+      ResourcePolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: "*"}
+            Action: secretsmanager:GetSecretValue
+            Resource: "*"
+  Repo:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: repo
+      RepositoryPolicyText:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: pub
+            Effect: Allow
+            Principal: "*"
+            Action: ["ecr:BatchGetImage"]
+  Repo2:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryPolicyText:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: pub
+            Effect: Allow
+            Principal: {AWS: "*"}
+            Action: ["ecr:BatchGetImage"]
+  Repo3:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryPolicyText:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: acct
+            Effect: Allow
+            Principal: {AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root"}
+            Action: ["ecr:BatchGetImage"]
+  Http:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: h
+      ProtocolType: HTTP
+      DisableExecuteApiEndpoint: true
+  Stage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties: { ApiId: !Ref Http, StageName: $default }
+  Dom:
+    Type: AWS::ApiGatewayV2::DomainName
+    Properties:
+      DomainName: a.example.com
+      DomainNameConfigurations:
+        - CertificateArn: arn:aws:acm:ap-northeast-1:111111111111:certificate/x
+          EndpointType: REGIONAL
+  Map:
+    Type: AWS::ApiGatewayV2::ApiMapping
+    Properties: { ApiId: !Ref Http, DomainName: !Ref Dom, Stage: !Ref Stage }
+  Rest:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: r
+      DisableExecuteApiEndpoint: true
+      EndpointConfiguration: { Types: [REGIONAL] }
+  Dep:
+    Type: AWS::ApiGateway::Deployment
+    Properties: { RestApiId: !Ref Rest, StageName: prod }
+  RDom:
+    Type: AWS::ApiGateway::DomainName
+    Properties:
+      DomainName: b.example.com
+      RegionalCertificateArn: arn:aws:acm:ap-northeast-1:111111111111:certificate/x
+      EndpointConfiguration: { Types: [REGIONAL] }
+  RMap:
+    Type: AWS::ApiGateway::BasePathMapping
+    Properties: { RestApiId: !Ref Rest, DomainName: !Ref RDom, Stage: prod }
+  Rest2:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: r2
+      DisableExecuteApiEndpoint: true
+      EndpointConfiguration: { Types: [REGIONAL] }
+  RDom2:
+    Type: AWS::ApiGateway::DomainNameV2
+    Properties:
+      DomainName: c.example.com
+      EndpointConfiguration: { Types: [PRIVATE] }
+  RMap2:
+    Type: AWS::ApiGateway::BasePathMappingV2
+    Properties: { RestApiId: !Ref Rest2, DomainNameArn: !Ref RDom2, Stage: prod }
+Conditions:
+  IsProd: !Equals [!Ref 'AWS::Region', 'us-east-1']

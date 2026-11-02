@@ -2,7 +2,7 @@
 // 誰でも（allUsers など）は権限ではなく公開の事実にする（exposure.mjs）。
 import { allRefsOf, blocksOf, refsOf, resourcesOfType, sameStack, UNKNOWN, unreadText, valueAt } from '../plan.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
-import { displayName, isNodeResource, rowOf } from './catalog.mjs';
+import { displayName, isNodeResource, isSupportedType, rowOf } from './catalog.mjs';
 import { anyUnknown, inProject, matchesEmail, projectOfPath } from './values.mjs';
 
 const IAM_TYPE = /^(.+)_iam_(member|binding|policy)$/;
@@ -31,20 +31,28 @@ function accountOfMember(member, index, from) {
   return { account: (certain ?? local.find((s) => matchesEmail(s, member) === null))?.address, certain: Boolean(certain) };
 }
 
+// 値も参照も読めない主体。権限があることは残す
+const UNREAD_MEMBER = '未確定';
+
 /**
  * 権限を受ける相手。値と参照の両方から読む
  * @returns {{ accounts: string[], others: string[], isPublic: boolean, unread: boolean, inferred: string[] }}
- *   accounts は plan の中のサービスアカウント、others はそれ以外の主体。inferred は accounts のうち、プロジェクトまでは読めなかったもの。
+ *   accounts は plan の中のサービスアカウント、others はそれ以外の主体（値が読めない主体は、値の元のリソースのアドレスか UNREAD_MEMBER）。
+ *   inferred は accounts のうち、プロジェクトまでは読めなかったもの。
  *   unread は読めない値が残っている。リソースの属性を指す値は未確定でも、誰でも（allUsers）にはならない
  */
 function membersOf(literal, unknown, expr, index, from) {
   const fromValues = literal.map((m) => ({ member: m, ...accountOfMember(m, index, from) }));
-  const others = fromValues.filter((m) => !m.account && !isPublicMember(m.member)).map((m) => m.member);
+  const named = fromValues.filter((m) => !m.account && !isPublicMember(m.member)).map((m) => m.member);
+  const accounts = [...new Set([...serviceAccounts(expr, index), ...fromValues.flatMap((m) => m.account ?? [])])];
+  const refs = allRefsOf(expr, index);
+  const unread = unknown && refs.length === 0;
+  const unresolved = unknown ? refs.filter((a) => !accounts.includes(a)) : [];
   return {
-    accounts: [...new Set([...serviceAccounts(expr, index), ...fromValues.flatMap((m) => m.account ?? [])])],
-    others,
+    accounts,
+    others: [...named, ...unresolved, ...(unread ? [UNREAD_MEMBER] : [])],
     isPublic: literal.some(isPublicMember),
-    unread: unknown && allRefsOf(expr, index).length === 0,
+    unread,
     inferred: fromValues.filter((m) => m.account && !m.certain).map((m) => m.account),
   };
 }
@@ -64,7 +72,7 @@ function parsedPolicy(text) {
   }
 }
 
-const UNREAD_POLICY = Object.freeze([{ members: { accounts: [], others: [], isPublic: false, unread: true, inferred: [] } }]);
+const UNREAD_POLICY = Object.freeze([{ members: { accounts: [], others: [UNREAD_MEMBER], isPublic: false, unread: true, inferred: [] } }]);
 const strings = (list) => (list ?? []).filter((m) => typeof m === 'string');
 const isReadList = (list) => Array.isArray(list) && list.every((m) => typeof m === 'string');
 
@@ -120,7 +128,7 @@ function ownersByName(r, index, types) {
 /** IAM のリソースを 1 行ずつの権限にする */
 export function iamBindings(index) {
   return [...index.values()]
-    .filter((r) => r.mode === 'managed' && IAM_TYPE.test(r.type))
+    .filter((r) => r.mode === 'managed' && isSupportedType(r.type) && IAM_TYPE.test(r.type))
     .flatMap((r) => {
       const ownerType = IAM_TYPE.exec(r.type)[1];
       const hierarchy = HIERARCHY_TYPES.has(ownerType);
@@ -237,11 +245,29 @@ export function datasetUnreadAccess(index) {
   return [...inline, ...separate];
 }
 
-function datasetGrants(index) {
-  return datasetAccess(index).filter((a) => !isPublicMember(a.member)).map((a) => {
-    const { account, certain } = accountOfMember(a.member.replace(/^user:/, ''), index, index.get(a.target));
-    return relation({ type: 'grant', from: account ?? `principal:${a.member}`, to: a.target, ...basisOf(account && !certain), detail: { scope: { targets: 'listed', actions: 'unknown' }, actions: a.role ? [a.role] : [], ...operationsOfGrant(a.role ? [a.role] : [], false), services: [] }, evidence: [{ text: a.role ?? 'IAM', address: a.address }], key: `${a.address}#${a.member}` });
+const datasetGrant = (from, { address, target, role }, member, inferred) =>
+  relation({ type: 'grant', from, to: target, ...basisOf(inferred), detail: { scope: { targets: 'listed', actions: 'unknown' }, actions: role ? [role] : [], ...operationsOfGrant(role ? [role] : [], false), services: [] }, evidence: [{ text: role ?? 'IAM', address }], key: `${address}#${member}` });
+
+/** 主体の値が読めない access。書かれた式の参照から主体を読む。式はブロックに分かれていないことがあるので、ブロックを問わず集める */
+function datasetUnreadMembers(index) {
+  const pick = (expressions) => Object.fromEntries(DATASET_MEMBER_ATTRS.map((attr) => [attr, expressions?.[attr]]));
+  const isUnread = (mask) => mask === true || DATASET_MEMBER_ATTRS.some((attr) => mask?.[attr] === true);
+  const masks = ({ access }) => (access === true ? [true] : Array.isArray(access) ? access : []);
+  const inline = resourcesOfType(index, 'google_bigquery_dataset').filter((d) => d.expressions.access).flatMap((d) => masks(d.unknown).flatMap((mask, i) => (isUnread(mask) ? [{ address: d.address, target: d.address, role: d.values.access?.[i]?.role, exprs: blocksOf(d.expressions.access).map(pick) }] : [])));
+  const written = (a) => isUnread(Object.fromEntries(DATASET_MEMBER_ATTRS.map((attr) => [attr, a.expressions[attr] && a.unknown?.[attr]])));
+  const separate = resourcesOfType(index, 'google_bigquery_dataset_access').filter(written).flatMap((a) => allRefsOf(a.expressions.dataset_id, index).filter((d) => index.get(d).type === 'google_bigquery_dataset').map((target) => ({ address: a.address, target, role: a.values.role, exprs: pick(a.expressions) })));
+  return [...inline, ...separate].flatMap((access) => {
+    const { accounts, others } = membersOf([], true, access.exprs, index, index.get(access.target));
+    return [...accounts, ...others.map((m) => `principal:${m}`)].map((from) => datasetGrant(from, access, from, false));
   });
+}
+
+function datasetGrants(index) {
+  const read = datasetAccess(index).filter((a) => !isPublicMember(a.member)).map((a) => {
+    const { account, certain } = accountOfMember(a.member.replace(/^user:/, ''), index, index.get(a.target));
+    return datasetGrant(account ?? `principal:${a.member}`, a, a.member, account && !certain);
+  });
+  return [...read, ...datasetUnreadMembers(index)];
 }
 
 export const permissionRelations = (index, bindings) => [...bindings.flatMap((b) => grantsOf(b, index)), ...datasetGrants(index)];

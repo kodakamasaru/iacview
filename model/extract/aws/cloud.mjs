@@ -9,7 +9,7 @@ import { policyContext } from './policy.mjs';
 import { iamServiceOf } from './arn.mjs';
 import { explicitFlows, imageUses, taskDefinitionUses } from './wiring.mjs';
 import { subnetsOf, securityGroupsOf, subnetTables, normalizeSgRules, routesOf } from './network.mjs';
-import { roleBindings, rolePermissions, resourcePolicies, trustedBy } from './iam.mjs';
+import { externalTargets, roleBindings, rolePermissions, resourcePolicies, trustedBy } from './iam.mjs';
 import { knownTargets } from './references.mjs';
 import { grantDetail, operationsOf } from './grants.mjs';
 import { exposureOf } from './exposure.mjs';
@@ -281,6 +281,7 @@ export const awsCloud = Object.freeze({
   exposure: ({ index, ctx, nodes, relations }) => exposureOf(nodes, index, relations, resourcePolicies(index, ctx)),
   settings(r, { index, ctx, sources, prefix }) {
     const extra = r.type === 'aws_iam_role' ? { trustedBy: trustedBy(r, index, ctx) } : {};
-    return { ...settingsOf(r, { index, sources, prefix, ...extra }), attrs: extra };
+    const external = r.type === 'aws_iam_role' ? externalTargets(r, index, ctx) : [];
+    return { ...settingsOf(r, { index, sources, prefix, external, ...extra }), attrs: extra };
   },
 });

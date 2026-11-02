@@ -20,6 +20,8 @@ const EXCLUDED = [
   /\.dependsOn(?:\.|$)|^(?:\$schema|contentVersion|metadata|languageVersion)(?:\.|$)/,
   // copy の項目ごと読めなければ、その項目から作る名前が変わる（modular の variables.servers）
   /\.variables\.servers\.\d+$/,
+  // 1vm-2nics はリソースの名前を変数に書くので、name と同じく比べる id そのものが変わる
+  /^variables(?:\.(?:virtualMachineName|diagStorageAccountName))?$/,
 ];
 // resources の列と項目は ARM が式を許さない位置。リソースごと消えるので、落ちないことだけを確かめる
 const STRUCTURE = /(?:^|\.)resources(?:\.[^.]+)?$/;
@@ -54,14 +56,14 @@ function factsOf(doc) {
   return sameEntity(extractFacts(plan, sources, { unreadModules }));
 }
 
-for (const name of ['main.json', 'paas.json', 'modular/main.json']) {
+for (const [name, atLeast] of [['main.json', 200], ['paas.json', 200], ['modular/main.json', 200], ['../review/fix6-azure/1vm-2nics.json', 100]]) {
   test(`実 Bicep の build ${name}: どの位置を読めなくしても落ちず、結果が弱まらない`, () => {
     const doc = JSON.parse(readFileSync(fixture(name), 'utf8'));
     const baseFacts = factsOf(doc);
     const base = summaryOf(baseFacts);
     assert.ok(base.exposure.size > 0);
     const targets = positions(doc).filter((path) => path.length > 0 && !EXCLUDED.some((rule) => rule.test(path.join('.'))));
-    assert.ok(targets.length > 200, `${targets.length} か所`);
+    assert.ok(targets.length > atLeast, `${targets.length} か所`);
     const failures = targets.flatMap((path) => {
       const at = path.join('.');
       try {

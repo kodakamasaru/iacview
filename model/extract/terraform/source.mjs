@@ -5,6 +5,7 @@
 // JSON 構文（*.tf.json、CDK for Terraform の cdk.tf.json）は HCL の形にしてから同じように読む。
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { isSecretName, isSecretValue, mentionsSecret } from '../config.mjs';
 import { jsonBlockLine, jsonToHcl } from './json-syntax.mjs';
 
 const BLOCK_START = /^(resource|data)\s+"([\w-]+)"\s+"([\w-]+)"\s*\{/;
@@ -17,15 +18,7 @@ const LOCAL_ENTRY = /^\s*([A-Za-z_][\w-]*)\s*=(?!=)/;
 // 参照になりうる文字列（module.x.y / data.t.n / var.x / local.x / type.name）
 const REF_PATTERN = /\b(module\.[\w-]+(?:\.[\w-]+)?|data\.[\w-]+\.[\w-]+|var\.[\w-]+|local\.[\w-]+|[a-z][a-z0-9]*_[a-z0-9_]+\.[A-Za-z_][\w-]*)/g;
 
-// コード片に直書きされた機密値を伏せる（ソースをそのまま図と一緒に配布してしまわないように）
-const SECRET_WORD = '[\\w-]*(?:password|secret|token|private_key|access_key)[\\w-]*';
-const SECRET_ASSIGNMENT = new RegExp(`(^|[\\s{,])("?${SECRET_WORD}"?\\s*=\\s*)"[^"]*"`, 'gim');
-// { name = "DB_PASSWORD", value = "..." } の形（コンテナの環境変数など）
-const SECRET_PAIR = new RegExp(`("?name"?\\s*[=:]\\s*"${SECRET_WORD}"\\s*,?\\s*"?value"?\\s*[=:]\\s*)"[^"]*"`, 'gi');
-
-export function maskSecrets(code) {
-  return code.replace(SECRET_ASSIGNMENT, '$1$2"********"').replace(SECRET_PAIR, '$1"********"');
-}
+const MASKED = '"********"';
 
 const HEREDOC_START = /<<[-~]?\s*(\w+)\s*$/;
 
@@ -115,14 +108,225 @@ function bracketDelta(line) {
   return opens - closes;
 }
 
-/** 開き括弧の行から、対応する閉じ括弧の行までを返す（文字列中の括弧も ${} で対になるので数えるだけで足りる） */
-export function blockEnd(lines, start) {
-  let depth = 0;
-  for (let i = start; i < lines.length; i += 1) {
-    depth += bracketDelta(lines[i]);
-    if (depth === 0) return i;
+const HEREDOC_AT = /<<[-~]?(\w+)[ \t]*\r?(?=\n)/y;
+
+/** 文字列の終わりの次の位置。文字列は行をまたがない。${...} と %{...} の中はコードに戻り、その中にも文字列を書ける */
+function stringEnd(text, start) {
+  for (let i = start + 1; i < text.length; i += 1) {
+    if (text[i] === '\n') return i;
+    if (text[i] === '"') return i + 1;
+    if (text[i] === '\\') i += 1;
+    else if (text.startsWith('$${', i) || text.startsWith('%%{', i)) i += 2;
+    else if (text.startsWith('${', i) || text.startsWith('%{', i)) i = closingBracket(text, i + 2);
   }
-  return lines.length - 1;
+  return text.length;
+}
+
+/** ヒアドキュメントの閉じの語の行末。閉じていなければ、コードの終わり */
+function heredocEnd(text, start, tag) {
+  for (let i = text.indexOf('\n', start); i >= 0; i = text.indexOf('\n', i + 1)) {
+    const next = text.indexOf('\n', i + 1);
+    const end = next < 0 ? text.length : next;
+    if (text.slice(i + 1, end).trim() === tag) return end;
+  }
+  return text.length;
+}
+
+/** text[i] から始まる文字列・ヒアドキュメント・コメントの終わりの次の位置。どれでもなければ i。これらの中の括弧は数えない */
+function tokenEnd(text, i) {
+  if (text[i] === '"') return stringEnd(text, i);
+  if (text[i] === '#' || text.startsWith('//', i)) {
+    const end = text.indexOf('\n', i);
+    return end < 0 ? text.length : end;
+  }
+  if (text.startsWith('/*', i)) {
+    const end = text.indexOf('*/', i);
+    return end < 0 ? text.length : end + 2;
+  }
+  HEREDOC_AT.lastIndex = i;
+  const heredoc = text[i] === '<' ? HEREDOC_AT.exec(text) : null;
+  return heredoc ? heredocEnd(text, i, heredoc[1]) : i;
+}
+
+/** start から見て、stops のどれかに深さ 0 で当たる位置。閉じ括弧は深さ 0 なら必ず止まる */
+function scanTo(text, start, stops) {
+  let depth = 0;
+  for (let i = start; i < text.length; i += 1) {
+    const end = tokenEnd(text, i);
+    if (end > i) {
+      i = end - 1;
+      continue;
+    }
+    if ('{[('.includes(text[i])) depth += 1;
+    else if ('}])'.includes(text[i])) {
+      if (depth === 0) return i;
+      depth -= 1;
+    } else if (depth === 0 && stops.includes(text[i])) return i;
+  }
+  return text.length;
+}
+
+/** 開いた括弧の中の start から、対応する閉じ括弧の位置 */
+const closingBracket = (text, start) => scanTo(text, start, '');
+
+/** 式の終わりの位置。括弧の外の改行かカンマ、または外側の閉じ括弧で終わる */
+const expressionEnd = (text, start) => scanTo(text, start, '\n,');
+
+// 行の配列ごとの全文と、行の先頭の位置。ブロックごとに連結し直すと、ファイルの大きさの 2 乗の時間がかかる
+const JOINED = new WeakMap();
+
+function joinedLines(lines) {
+  if (!JOINED.has(lines)) {
+    let offset = 0;
+    const offsets = lines.map((line) => {
+      const at = offset;
+      offset += line.length + 1;
+      return at;
+    });
+    JOINED.set(lines, { text: lines.join('\n'), offsets });
+  }
+  return JOINED.get(lines);
+}
+
+/** 開き括弧の行から、対応する閉じ括弧の行までを返す。文字列・ヒアドキュメント・コメントの中の括弧は数えない */
+export function blockEnd(lines, start) {
+  const { text, offsets } = joinedLines(lines);
+  const end = expressionEnd(text, offsets[start]);
+  let line = start;
+  while (offsets[line + 1] <= end) line += 1;
+  return line;
+}
+
+const ATTRIBUTE_HEAD = /(?:"([^"\n]*)"|([\w-]+))[ \t]*(?:=(?![=>])|:)/y;
+const BLOCK_HEAD = /([\w-]+)((?:[ \t]+"[^"\n]*")*)[ \t]*\{/y;
+const WORD = /[\w-]+/y;
+
+function matchAt(pattern, text, i) {
+  pattern.lastIndex = i;
+  return pattern.exec(text);
+}
+
+/** ブロックの本体 [start, end) の直下の項目。name は属性かブロックの名前（名前の無いオブジェクトは空）、labels はブロックのラベル、range は式かブロックの本体の範囲 */
+function bodyItems(text, [start, end]) {
+  const items = [];
+  for (let i = start; i < end; ) {
+    const attribute = matchAt(ATTRIBUTE_HEAD, text, i);
+    const block = attribute ? null : matchAt(BLOCK_HEAD, text, i);
+    if (attribute) {
+      const valueEnd = expressionEnd(text, ATTRIBUTE_HEAD.lastIndex);
+      items.push({ name: attribute[1] ?? attribute[2], labels: [], range: [ATTRIBUTE_HEAD.lastIndex, valueEnd] });
+      i = valueEnd;
+    } else if (block) {
+      const close = closingBracket(text, BLOCK_HEAD.lastIndex);
+      items.push({ name: block[1], labels: [...block[2].matchAll(STRING_LITERAL)].map((m) => m[1]), block: true, range: [BLOCK_HEAD.lastIndex, close] });
+      i = close + 1;
+    } else if (text[i] === '{') {
+      const close = closingBracket(text, i + 1);
+      items.push({ name: '', labels: [], block: true, range: [i + 1, close] });
+      i = close + 1;
+    } else i = Math.max(tokenEnd(text, i), matchAt(WORD, text, i) ? WORD.lastIndex : 0, i + 1);
+  }
+  return items;
+}
+
+const TRAILING_COMMENT = /^\s*(?:(?:#|\/\/|\/\*).*)?$/s;
+
+/** 式が文字列かヒアドキュメント 1 つなら、その中身 */
+function literalOf(text, [start, end]) {
+  const code = text.slice(start, end).trim();
+  const close = code ? tokenEnd(code, 0) : 0;
+  if (close === 0 || !'"<'.includes(code[0]) || !TRAILING_COMMENT.test(code.slice(close))) return null;
+  return code[0] === '"' ? code.slice(1, close - 1) : code;
+}
+
+/** 範囲の中の文字列とヒアドキュメントの範囲 */
+function literalRanges(text, [start, end]) {
+  const ranges = [];
+  for (let i = start; i < end; i += 1) {
+    const next = tokenEnd(text, i);
+    if (next > i && '"<'.includes(text[i])) ranges.push([i, next]);
+    if (next > i) i = next - 1;
+  }
+  return ranges;
+}
+
+/** 範囲の中のコメントとヒアドキュメントの中身の範囲。式としては読まれないが、機密は書かれうる */
+function unparsedRanges(text, [start, end]) {
+  const ranges = [];
+  for (let i = start; i < end; i += 1) {
+    const next = tokenEnd(text, i);
+    if (next > i && text[i] !== '"') ranges.push([i + 1, next]);
+    if (next > i) i = next - 1;
+  }
+  return ranges;
+}
+
+/** 属性の式のうち、伏せる文字列の範囲。{ name = "DB_PASSWORD", value = "..." } の value は name の名前で見る。name と value の順は問わない */
+function secretLiterals(text, range) {
+  const items = bodyItems(text, range);
+  const pair = items.find((item) => item.name.toLowerCase() === 'name' && !item.block);
+  const pairName = pair ? literalOf(text, pair.range) : null;
+  return items.flatMap((item) => {
+    const name = item.name.toLowerCase() === 'value' ? (pairName ?? item.name) : item.name;
+    const literal = item.block ? null : literalOf(text, item.range);
+    if (literal != null && (isSecretValue(name, literal) || mentionsSecret(name))) return [item.range];
+    if (literal == null && !item.block && isSecretName(name)) return literalRanges(text, item.range);
+    return secretLiterals(text, item.range);
+  });
+}
+
+function secretRanges(text, range) {
+  return [...secretLiterals(text, range), ...unparsedRanges(text, range).flatMap((inner) => secretRanges(text, inner))];
+}
+
+/** 範囲のうち、ほかの範囲に含まれないもの */
+function outermost(found) {
+  const ranges = [...new Map(found.map((range) => [range.join(), range])).values()];
+  return ranges.filter((r) => !ranges.some((o) => o !== r && o[0] <= r[0] && r[1] <= o[1]));
+}
+
+/**
+ * コード片に直書きされた機密値を伏せる（ソースをそのまま図と一緒に配布してしまわないように）。参照は値ではないので残す。
+ * コメントとヒアドキュメントの中も同じ規則で見る
+ */
+export function maskSecrets(code) {
+  return outermost(secretRanges(code, [0, code.length]))
+    .toSorted((a, b) => b[0] - a[0])
+    .reduce((text, [start, end]) => {
+      const lead = /^\s*/.exec(text.slice(start, end))[0];
+      const trail = /\s*$/.exec(text.slice(start, end))[0];
+      return `${text.slice(0, start)}${lead}${MASKED}${trail}${text.slice(end)}`;
+    }, code);
+}
+
+/**
+ * 値のパスに対応する、ソースの範囲。パスの途中の属性の式は 1 つの値なので、式全体になる。
+ * ブロックの番号はソースと対応しないので、同じ名前のブロックをすべて見る。dynamic は生成の式ごと本体全体になる
+ */
+function rangesOf(text, body, [key, ...rest]) {
+  return bodyItems(text, body).flatMap((item) => {
+    if (item.name === 'dynamic' && item.labels[0] === key) return [item.range];
+    if (item.name !== key) return [];
+    return item.block && rest.length ? rangesOf(text, item.range, rest) : [item.range];
+  });
+}
+
+/**
+ * sensitive の属性の式を丸ごと伏せる。式の中の文字列は jsonencode、ヒアドキュメント、連結の断片など、plan の値とは形が違う。
+ * そばのコメントにも前の値が残りうるので、伏せる属性のあるコード片はコメントも除く。
+ * resource / data / module のブロックの形でなければ、そのまま返す
+ * @param {string} code ブロックのコード片
+ * @param {Array<Array<string|number>>} paths 伏せる値のパス
+ */
+export function maskExpressions(code, paths) {
+  const head = code.match(BLOCK_START) ?? code.match(MODULE_BLOCK_START);
+  if (!head) return code;
+  const bare = stripComments(code);
+  const body = [head[0].length, closingBracket(bare, head[0].length)];
+  const found = paths.map((path) => path.filter((key) => typeof key === 'string')).filter((path) => path.length).flatMap((path) => rangesOf(bare, body, path));
+  if (!found.length) return code;
+  // 後ろから置き換えるので、前の範囲の位置は変わらない
+  return outermost(found).toSorted((a, b) => b[0] - a[0]).reduce((text, [start, end]) => `${text.slice(0, start)} ${MASKED}${text[start - 1] === '{' ? ' ' : ''}${text.slice(end)}`, bare);
 }
 
 export function refsInText(text) {

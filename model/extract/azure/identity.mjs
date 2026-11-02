@@ -2,6 +2,7 @@
 // システム割り当ての ID はリソースとして書かれないが、Azure AD に実体があるので、本体ごとに 1 つの実体にする。
 // role_assignment の scope をリソースに解決して、権限の範囲（all / pattern / listed / unknown）の事実にする。良し悪しは evaluate/ が決める。
 import { allRefsOf, referencing, refsOf, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
+import { withAzapiResources } from './azapi.mjs';
 import { displayName, isNodeResource, roleOf } from './catalog.mjs';
 import { matchesId, parseResourceId, sameText } from './resource-id.mjs';
 import { SERVICE_NODES } from './services.mjs';
@@ -70,8 +71,9 @@ function locations(index) {
   return locationOf;
 }
 
-/** Azure の解釈に使う情報を足す。書かれていない実体（システム割り当ての ID、スタックの外の主体）と、継承した場所 */
-export function withAzureFacts(index) {
+/** Azure の解釈に使う情報を足す。azapi の読み替えと、書かれていない実体（システム割り当ての ID、スタックの外の主体）と、継承した場所 */
+export function withAzureFacts(planned) {
+  const index = withAzapiResources(planned);
   const owned = [...index.values()].filter((r) => r.type.startsWith('azurerm_') || r.type.startsWith('azuread_'));
   if (!owned.length) return index;
   const locationOf = locations(index);

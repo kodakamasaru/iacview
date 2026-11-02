@@ -91,7 +91,8 @@ export function mergeStacks(stacks) {
 /** ファイルかディレクトリを読み、対応する入口で中間形にする */
 export function readStack(path, dir) {
   const isDirectory = statSync(path).isDirectory();
-  const text = isDirectory ? '' : readFileSync(path, 'utf8');
+  // Windows のツールが書く JSON には BOM が付く
+  const text = isDirectory ? '' : readFileSync(path, 'utf8').replace(/^\uFEFF/, '');
   const input = { path, text, doc: parseJson(text), dir, isDirectory };
   const frontend = FRONTENDS.find((candidate) => candidate.detect(input));
   if (!frontend) throw new Error(`${path}: 対応していない${isDirectory ? 'ディレクトリ' : '入力'}`);

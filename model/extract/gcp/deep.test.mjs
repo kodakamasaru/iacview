@@ -128,7 +128,7 @@ test('権限: 基本ロールは preset で all、ほかの定義済みロール
 
 test('権限: 個別の対象、カスタムロール、binding、policy', () => {
   const to = (target) => relations('grant').filter((r) => r.to === target);
-  assert.deepEqual(to('google_storage_bucket.uniform').map((r) => r.from).sort(), ['google_service_account.web', 'principal:user:alice@example.com']);
+  assert.deepEqual(to('google_storage_bucket.uniform').map((r) => r.from).sort(), ['google_service_account.web', 'principal:google_project.other', 'principal:user:alice@example.com']);
   assert.deepEqual(to('google_storage_bucket.assets')[0].detail.actions, ['storage:objects.get', 'storage:objects.list']);
   assert.deepEqual(to('google_storage_bucket.assets')[0].detail.scope, { targets: 'listed', actions: 'listed' });
   assert.deepEqual(to('google_secret_manager_secret.policed').map((r) => [r.from, r.detail.actions[0]]), [['google_service_account.worker', 'roles/secretmanager.admin']]);

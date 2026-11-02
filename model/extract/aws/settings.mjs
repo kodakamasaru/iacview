@@ -307,6 +307,7 @@ function iamRole(r, ctx) {
       ['信頼する相手', ctx.trustedBy ?? []],
       ['インラインポリシー', policies.length ? `${policies.length} 件` : null],
       ['マネージドポリシー', attachments.map((a) => attachedPolicyName(a, ctx.index)).filter(Boolean)],
+      ['外部の対象', ctx.external ?? []],
       ['最大セッション', seconds(valueAt(r, 'max_session_duration'))],
     ]),
   };

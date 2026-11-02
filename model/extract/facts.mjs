@@ -22,16 +22,17 @@
 // クラウドの解釈は clouds.mjs から選ぶ。ここはどのクラウドでも同じ組み立てだけを持つ。
 // resource.exposure（解決できる種類だけ）: public / private / unknown（読めない値があり、決まらない）
 // grant.detail.scope: { targets, actions }（all / pattern / listed / unknown）。絞り込まず、すべての権限を記録する
-// grant.to: リソースの ID、any:*（すべての対象）、preset:<名前>（定義済みの権限のまとまり）
+// grant.to: リソースの ID、any:*（すべての対象）、preset:<名前>（定義済みの権限のまとまり）、external:<値>（書かれた対象のうち、入力のどのリソースにも合わないもの。図の線にしない）
 // relation.basis:
 //   declared  コードに直接書かれている（属性の参照など）
 //   resolved  決まった手順で解決した（ポリシーの識別子をリソースに突き合わせる、メインルートテーブル など）
 //   inferred  値が未確定のため、ソースの文字列などから推定した（rule に推定の規則の名前を入れる）
-import { indexPlan, allRefsOf, sensitiveStrings, shownOf, stripIndex } from './plan.mjs';
+import { indexPlan, allRefsOf, sensitiveExpressions, sensitiveStrings, shownOf, stripIndex } from './plan.mjs';
 import { CLOUDS, NO_CLOUD, cloudOf, displayNameOf, isNodeResource } from './clouds.mjs';
 import { INTERNET_ID, commonPrefix } from '../common.mjs';
 import { configOf, maskByName, maskLiterals, maskText } from './config.mjs';
 import { EXTRACT_RULES, internetRelations } from './relation.mjs';
+import { maskExpressions } from './terraform/source.mjs';
 
 export { EXTRACT_RULES };
 export const FACTS_SCHEMA = 'infralens.facts/2';
@@ -74,12 +75,17 @@ function primitiveAttrs(values) {
   );
 }
 
-/** ノードではない周辺リソース（ファイアウォール、タスク定義、ポリシーなど）のうち、このノードと直接参照し合っているもの */
-function relatedResources(address, index) {
-  const others = [...index.values()].filter((r) => r.address !== address && !isNodeResource(r));
-  const referencing = others.filter((r) => allRefsOf(r.expressions, index).includes(address));
+/** ノードではない周辺リソース（ファイアウォール、タスク定義、ポリシーなど）がどのリソースを参照しているか。参照先 → 周辺リソース */
+function peripheralReferences(index) {
+  const peripheral = [...index.values()].filter((r) => !isNodeResource(r));
+  return Map.groupBy(peripheral.flatMap((r) => allRefsOf(r.expressions, index).map((target) => ({ target, address: r.address }))), (ref) => ref.target);
+}
+
+/** 周辺リソースのうち、このノードと直接参照し合っているもの */
+function relatedResources(address, index, peripheral) {
+  const referencing = (peripheral.get(address) ?? []).map((ref) => ref.address).filter((a) => a !== address);
   const referenced = allRefsOf(index.get(address).expressions, index).filter((a) => !isNodeResource(index.get(a)));
-  return { uses: [...new Set(referenced)], related: [...new Set([...referenced, ...referencing.map((r) => r.address)])] };
+  return { uses: [...new Set(referenced)], related: [...new Set([...referenced, ...referencing])] };
 }
 
 /** 主要な設定には環境変数の値も入るので、別のリソースで sensitive になっている文字列を伏せる */
@@ -105,7 +111,7 @@ function sourceAliases(index, sources) {
   return Object.fromEntries([...index.keys()].filter((a) => !sources[a] && sources[stripIndex(a)]).map((a) => [a, stripIndex(a)]));
 }
 
-function resourceFact(r, { index, ctxs, sources, prefix, isNode, plan, exposure, secrets, regions }) {
+function resourceFact(r, { index, ctxs, sources, prefix, isNode, plan, exposure, secrets, regions, peripheral }) {
   const cloud = cloudOf(r.type);
   const region = cloud.region(r, plan);
   const account = cloud.account(plan, r.providerKey, r);
@@ -132,7 +138,7 @@ function resourceFact(r, { index, ctxs, sources, prefix, isNode, plan, exposure,
   if (!isNode && !(base.managed && role === 'delivery')) return base;
   // 設定の一覧は画面に出す値なので、伏せた値は (sensitive) のまま読む
   const { summary, settings, attrs = {} } = cloud.settings({ ...r, ...shownOf(r) }, { index, ctx: ctxs.get(cloud), sources, prefix });
-  return { ...base, ...(exposure.has(r.address) ? { exposure: exposure.get(r.address) } : {}), summary, settings: settings.map((s) => maskSetting(s, secrets)), attrs: { ...maskedAttrs(primitiveAttrs(shownOf(r).values), secrets), ...attrs }, ...relatedResources(r.address, index) };
+  return { ...base, ...(exposure.has(r.address) ? { exposure: exposure.get(r.address) } : {}), summary, settings: settings.map((s) => maskSetting(s, secrets)), attrs: { ...maskedAttrs(primitiveAttrs(shownOf(r).values), secrets), ...attrs }, ...relatedResources(r.address, index, peripheral) };
 }
 
 /** 読めなかった種類のリソースの、種類ごとの件数 */
@@ -160,16 +166,19 @@ function primaryRegions(nodeResources, plan, index) {
  */
 export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const secrets = sensitiveStrings(plan);
-  const sources = Object.fromEntries(Object.entries(rawSources).map(([k, s]) => [k, { ...s, code: maskLiterals(s.code, secrets) }]));
+  // 関係の読み取りは伏せる前のコードを読む（sensitive の値が "*" のとき、別のリソースの "*" まで読めなくならないように）。
+  // sources は画面に出るので、sensitive の文字列と式を丸ごと伏せる
+  const hidden = sensitiveExpressions(plan, scanned.locals);
+  const sources = Object.fromEntries(Object.entries(rawSources).map(([k, s]) => [k, { ...s, code: maskExpressions(maskLiterals(s.code, secrets), hidden.get(k) ?? []) }]));
   const index = CLOUDS.reduce((acc, cloud) => cloud.prepare(acc), indexPlan(plan, { ...scanned, identifierAttrs: CLOUDS.flatMap((cloud) => cloud.identifierAttrs ?? []) }));
   const nodeResources = [...index.values()].filter(isNodeResource);
   const nodeIds = new Set(nodeResources.map((r) => r.address));
   const prefix = commonPrefix(nodeResources.map(displayNameOf));
-  const ctxs = new Map(CLOUDS.map((cloud) => [cloud, cloud.context(index, sources)]));
+  const ctxs = new Map(CLOUDS.map((cloud) => [cloud, cloud.context(index, rawSources, secrets)]));
   const nodesOf = (cloud) => nodeResources.filter((r) => cloud.owns(r.type));
 
   const written = withKeyNameBasis(
-    CLOUDS.flatMap((cloud) => cloud.relations({ index, ctx: ctxs.get(cloud), sources, nodes: nodesOf(cloud) })),
+    CLOUDS.flatMap((cloud) => cloud.relations({ index, ctx: ctxs.get(cloud), sources: rawSources, nodes: nodesOf(cloud) })),
     index,
   );
   const exposures = CLOUDS.map((cloud) => cloud.exposure({ index, ctx: ctxs.get(cloud), nodes: nodesOf(cloud), relations: written }));
@@ -179,9 +188,10 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
   // ノードと、関係の端点・置き場所として出てくるリソース（サブネット、ファイアウォール、ルートテーブルなど）を正本に残す
   const mentioned = new Set(relations.flatMap((r) => [r.from, r.to]));
   const regions = primaryRegions(nodeResources, plan, index);
+  const peripheral = peripheralReferences(index);
   const resources = [...index.values()]
     .filter((r) => nodeIds.has(r.address) || mentioned.has(r.address) || (r.mode === 'managed' && cloudOf(r.type).structural.has(r.type)))
-    .map((r) => resourceFact(r, { index, ctxs, sources, prefix, isNode: nodeIds.has(r.address), plan, exposure: states, secrets, regions }));
+    .map((r) => resourceFact(r, { index, ctxs, sources, prefix, isNode: nodeIds.has(r.address), plan, exposure: states, secrets, regions, peripheral }));
 
   return {
     schema: FACTS_SCHEMA,

@@ -26,10 +26,23 @@ export function stripIndex(address) {
   return address.replace(/\[[^\]]*\]/g, '');
 }
 
+/** 値の木の中の文字列をすべて集める */
+function stringsIn(value) {
+  if (typeof value === 'string') return [value];
+  return value != null && typeof value === 'object' ? Object.values(value).flatMap(stringsIn) : [];
+}
+
 function sensitiveLeaves(values, mask) {
-  if (mask === true) return typeof values === 'string' ? [values] : [];
+  if (mask === true) return stringsIn(values);
   if (mask == null || typeof mask !== 'object' || values == null || typeof values !== 'object') return [];
   return Object.keys(mask).flatMap((k) => sensitiveLeaves(values[k], mask[k]));
+}
+
+/** マスクの中の、true の位置のパス */
+function maskPaths(mask, path = []) {
+  if (mask === true) return [path];
+  if (mask == null || typeof mask !== 'object') return [];
+  return Object.entries(mask).flatMap(([k, v]) => maskPaths(v, [...path, Array.isArray(mask) ? Number(k) : k]));
 }
 
 function walkResources(mod) {
@@ -104,6 +117,41 @@ function masksOf(plan) {
     add(c.address, c.change?.after_sensitive);
   });
   return masks;
+}
+
+/**
+ * コード片の中で伏せる式。リソースは plan のマスクの位置。module の呼び出しは sensitive な変数の引数と、
+ * 中で sensitive の属性に流れる引数。for_each の中の値が流れていれば、for_each の式も伏せる
+ * @param {object} plan
+ * @param {Record<string, Record<string, string[]>>} [locals] モジュールのアドレスごとの、locals の参照
+ * @returns {Map<string, Array<Array<string|number>>>} ブロックのアドレス → 値のパス
+ */
+export function sensitiveExpressions(plan, locals = {}) {
+  const found = new Map();
+  const add = (block, paths) => found.set(block, [...(found.get(block) ?? []), ...paths]);
+  const passedVars = (scope, block, expr) => {
+    const refs = referencesIn(expr);
+    if (refs.some((r) => r.startsWith('each.value'))) add(block, [['for_each']]);
+    return [...new Set(varNamesOf(refs, scope, locals))];
+  };
+  /** スコープの変数を受け取る引数を伏せ、引数の式が使う呼び出し元の変数へさかのぼる */
+  const markVars = (scope, names) => {
+    if (!scope.call) return;
+    add(scope.path, names.map((name) => [name]));
+    names.forEach((name) => markVars(scope.parent, passedVars(scope.parent, scope.path, scope.call.expressions?.[name])));
+  };
+  masksOf(plan).forEach((masks, address) => add(stripIndex(address), masks.flatMap((mask) => maskPaths(mask))));
+  const rootConfig = plan?.configuration?.root_module;
+  if (!rootConfig) return found;
+  buildScopes(rootConfig).forEach((scope) => {
+    markVars(scope, Object.entries(scope.config.variables ?? {}).filter(([, v]) => v.sensitive).map(([name]) => name));
+    (scope.config.resources ?? []).forEach((cfg) => {
+      const block = scope.path ? `${scope.path}.${cfg.address}` : cfg.address;
+      const attrs = [...new Set((found.get(block) ?? []).map((path) => path[0]))];
+      attrs.forEach((attr) => markVars(scope, passedVars(scope, block, cfg.expressions?.[attr])));
+    });
+  });
+  return found;
 }
 
 /** 式の中の references をすべて集める（ネストしたブロックを含む） */
@@ -303,6 +351,7 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
     const keyNamedTargets = new Set();
     const each = {
       prefix,
+      moduleInstances: moduleInstancesOf(address),
       key,
       values: eachValuesFor(cfg, scope, key, locals, localMapLiterals, moduleMapLiterals),
       templates: indexTemplates[blockKey] ?? {},
@@ -373,6 +422,20 @@ function withDynamics(expressions, dynamicRefs = {}, guards = {}, key = null) {
 /** resolvedBlocks（ブロック単位）を、インスタンスのアドレスの resolved に変換する */
 // 参照に書かれたインスタンスの指定（x.this["raw"]、x.app[0]）
 const INDEXED_REF = /^((?:data\.)?[a-z][a-z0-9_]*\.[\w-]+)\[("[^"]*"|\d+)\]/;
+
+// アドレスの先頭のモジュールの並び（module.m["a"].module.n[0].）
+const MODULE_INSTANCES = /^(?:module\.[\w-]+(?:\[(?:"(?:[^"\\]|\\.)*"|\d+)\])?\.)*/;
+const MODULE_INSTANCE = /module\.([\w-]+)((?:\[(?:"(?:[^"\\]|\\.)*"|\d+)\])?)\./g;
+
+/** インスタンスのアドレスのうち、キーを含むモジュールの部分。ルートは空 */
+const moduleInstancesOf = (address) => address.match(MODULE_INSTANCES)[0];
+
+/** 2 つのアドレスが、同じモジュールの呼び出しで別のインスタンスに分かれていないか */
+function sameModuleInstance(a, b) {
+  const [ours, theirs] = [a, b].map((address) => [...moduleInstancesOf(address).matchAll(MODULE_INSTANCE)]);
+  const diverged = ours.findIndex((m, i) => theirs[i]?.[1] !== m[1] || theirs[i][2] !== m[2]);
+  return diverged < 0 || theirs[diverged]?.[1] !== ours[diverged][1];
+}
 
 /** key が、target を区切り（- _ . / :）で囲まれた部分として含むか（domain00-api は domain00 を含むが domain0 は含まない） */
 function hasToken(key, target) {
@@ -449,22 +512,23 @@ function outputKeyInstances(instances, refs, each) {
 }
 
 /**
- * ブロックの参照をインスタンスに絞る。
+ * ブロックの参照をインスタンスに絞る。同じモジュールのインスタンスの中の相手だけが候補（module.m["a"] の中は module.m["a"] を指す）。
  *   x["k"] / x[0]              : そのインスタンスだけ
  *   module.m.out["k"]          : outputKeyInstances
  *   each を使う添字            : eachInstances
  * それ以外はブロックのすべてのインスタンス
  */
 function narrowInstances(addresses, refs, each) {
-  const literal = refs.map((r) => r.match(INDEXED_REF)).filter(Boolean).map((m) => ({ block: `${each.prefix}${m[1]}`, address: `${each.prefix}${m[1]}[${m[2]}]` }));
-  const kept = new Map([...new Set(addresses.map(stripIndex))].map((block) => {
-    const instances = addresses.filter((a) => stripIndex(a) === block);
+  const reachable = addresses.filter((a) => sameModuleInstance(a, each.moduleInstances));
+  const literal = refs.map((r) => r.match(INDEXED_REF)).filter(Boolean).map((m) => ({ block: `${each.prefix}${m[1]}`, address: `${each.moduleInstances}${m[1]}[${m[2]}]` }));
+  const kept = new Map([...new Set(reachable.map(stripIndex))].map((block) => {
+    const instances = reachable.filter((a) => stripIndex(a) === block);
     const pinned = literal.filter((l) => l.block === block).map((l) => l.address);
     if (pinned.length) return [block, new Set(instances.filter((a) => pinned.includes(a)))];
     const byEach = each.key != null ? eachInstances(block, instances, refs, each) : null;
     return [block, new Set(byEach ?? outputKeyInstances(instances, refs, each) ?? instances)];
   }));
-  return addresses.filter((a) => kept.get(stripIndex(a)).has(a));
+  return reachable.filter((a) => kept.get(stripIndex(a)).has(a));
 }
 
 function withInstances(expr, toInstances, each) {

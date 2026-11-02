@@ -26,6 +26,9 @@ const NAME_ATTRS = Object.freeze({
   aws_iam_group_policy_attachment: ['group'],
   aws_iam_instance_profile: ['role'],
   aws_ecs_service: ['task_definition'],
+  aws_ecr_repository_policy: ['repository'],
+  aws_kms_key_policy: ['key_id'],
+  aws_secretsmanager_secret_policy: ['secret_arn'],
 });
 
 // ARN の形をした値の中で、相手を別の形で指すもの

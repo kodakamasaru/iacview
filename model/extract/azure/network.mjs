@@ -82,7 +82,8 @@ function subnetNsgs(subnet, index) {
 }
 
 /** スケールセットの NIC はブロックで書かれ、NSG も中の属性 */
-const blockNsgs = (resource, index) => (Array.isArray(resource.values.network_interface) ? resource.values.network_interface : []).map((_, i) => nsgAt(resource, `network_interface.${i}.network_security_group_id`, index, false));
+const blockCount = (resource) => (Array.isArray(resource.values.network_interface) ? resource.values.network_interface.length : 0);
+const blockNsgs = (resource, i, index) => nsgAt(resource, `network_interface.${i}.network_security_group_id`, index, false);
 
 /** 1 段の状態。none は NSG なしで全部通し、read は nsgs の規則で決まり、unread はどちらとも言えない */
 function levelOf(found, unreadRules) {
@@ -92,17 +93,34 @@ function levelOf(found, unreadRules) {
 }
 
 /**
- * 通信が通る NSG。Azure ではサブネットと NIC の両方の許可が要るので、段ごとに返す
- * @param {Set<string>} [unreadRules] 規則を読めなかった NSG
+ * 1 つの NIC を通る NSG。Azure ではサブネットと NIC の両方の許可が要るので、段ごとに返す
+ * @param {Array<string[]|null>} nicFound NIC に付いた NSG
+ * @param {string[]} subnets この NIC のサブネット
  * @returns {{ nic: { state: 'none'|'read'|'unread', nsgs: string[] }, subnet: { state: 'none'|'read'|'unread', nsgs: string[] } }}
  */
-export function nsgLevels(resource, index, unreadRules = new Set()) {
-  const nics = nicsOf(resource, index).map((a) => index.get(a));
-  const subnets = subnetsOf(resource, index).map((a) => index.get(a));
+function levelsOf(nicFound, subnets, index, unreadRules) {
   return {
-    nic: levelOf([...nics.flatMap((nic) => nicNsgs(nic, index)), placementRefs(resource, index, NSG), ...blockNsgs(resource, index)], unreadRules),
-    subnet: levelOf(subnets.length ? subnets.flatMap((subnet) => subnetNsgs(subnet, index)) : [null], unreadRules),
+    nic: levelOf(nicFound, unreadRules),
+    subnet: levelOf(subnets.length ? subnets.flatMap((a) => subnetNsgs(index.get(a), index)) : [null], unreadRules),
   };
+}
+
+/** NIC を通る NSG。@param {Set<string>} unreadRules 規則を読めなかった NSG */
+export const nicNsgLevels = (nic, index, unreadRules) => levelsOf(nicNsgs(nic, index), placementRefs(nic, index, SUBNET), index, unreadRules);
+
+/** スケールセットの i 番目の NIC のブロックを通る NSG。dynamic のブロックは参照が先頭のブロックにまとまる */
+export function blockNsgLevels(resource, i, index, unreadRules) {
+  const refs = allRefsOf(exprAt(resource.expressions, `network_interface.${i}`), index);
+  const ofType = (type) => refs.filter((a) => index.get(a).type === type);
+  return levelsOf([ofType(NSG), blockNsgs(resource, i, index)], ofType(SUBNET), index, unreadRules);
+}
+
+/** リソースが通る NSG のすべて */
+export function nsgsOf(resource, index) {
+  const nicFound = nicsOf(resource, index).flatMap((a) => nicNsgs(index.get(a), index));
+  const blocks = Array.from({ length: blockCount(resource) }, (_, i) => blockNsgs(resource, i, index));
+  const subnets = subnetsOf(resource, index).flatMap((a) => subnetNsgs(index.get(a), index));
+  return [...new Set([...nicFound, placementRefs(resource, index, NSG), ...blocks, ...subnets].filter(Boolean).flat())];
 }
 
 /** アプリケーションセキュリティグループ。NSG の規則の送信元と宛先に使う、実体のまとまり */
@@ -221,8 +239,11 @@ export function normalizeNsgEgress(index) {
     }));
 }
 
-/** 規則を読めなかった NSG。値が未確定か、作られるか読めない規則か、plan の外の NSG で規則が値に無いもの。中に書いた規則でも、別のリソースの規則でも同じ */
+/**
+ * 規則を読めなかった NSG。値が未確定か、作られるか読めない規則か、plan の外の NSG で規則が値に無いもの。中に書いた規則でも、別のリソースの規則でも同じ。
+ * security_rule はプロバイダが computed にしているので、書かれていないと plan では未確定になる。そのときの規則は別のリソースの分だけ
+ */
 export function unreadNsgs(index) {
-  const whole = allNsgs(index).filter((nsg) => nsg.unknown.security_rule === true || nsg.conditional || (nsg.mode === 'data' && !Array.isArray(nsg.values.security_rule))).map((nsg) => nsg.address);
+  const whole = allNsgs(index).filter((nsg) => (nsg.unknown.security_rule === true && 'security_rule' in nsg.expressions) || nsg.conditional || (nsg.mode === 'data' && !Array.isArray(nsg.values.security_rule))).map((nsg) => nsg.address);
   return new Set([...whole, ...allRules(index).filter((rule) => rule.unread || !rule.attached).map((rule) => rule.nsg)]);
 }

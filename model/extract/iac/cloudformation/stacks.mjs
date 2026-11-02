@@ -11,6 +11,7 @@ import { conditionValue, deployedExpr, evaluate, Expr, knownExpr, NO_VALUE, plai
 import { policyAttribute } from './policies.mjs';
 import { shapeResource } from './resources.mjs';
 import { expandSam } from './sam.mjs';
+import { isSensitive } from './attributes.mjs';
 import { isTemplate, maskNamedValues, parseTemplate, writtenForms } from './template.mjs';
 import { isResource, LAMBDA_ALIAS, LAMBDA_VERSION, snake, terraformType } from './types.mjs';
 
@@ -280,8 +281,8 @@ class Stack {
     const plan = toPlan({ resources: resources.map((r) => withLocalRefs(r, this.prefix)), generatedFrom: 'cloudformation', version: this.version ?? this.template.AWSTemplateFormatVersion, providers });
     // テンプレートの文字列は引用符が無いことも多いので、ここで伏せる
     const secrets = sensitiveStrings(plan);
-    const maskedCode = (code) => maskText(maskNamedValues(code), [...writtenForms(code, secrets), ...secrets]);
-    const sourceOf = (r) => ({ file: basename(this.file), ...this.sources[r.name], code: maskedCode(this.sources[r.name].code) });
+    const maskedCode = (code, type) => maskText(maskNamedValues(code, (key) => isSensitive(type, key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase())), [...writtenForms(code, secrets), ...secrets]);
+    const sourceOf = (r) => ({ file: basename(this.file), ...this.sources[r.name], code: maskedCode(this.sources[r.name].code, r.type) });
     const sources = Object.fromEntries(resources.filter((r) => this.sources[r.name] && r.mode !== 'data').map((r) => [`${r.type}.${r.name}`, sourceOf(r)]));
     return { name: this.name, plan, sources };
   }

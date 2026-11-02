@@ -339,3 +339,12 @@ Outputs:
 `);
   assert.equal(facts.resources.length, 1);
 });
+
+test('手書き secret-expr: 機密の属性は組み立てた式ごと伏せ、Secret と ECR のポリシーの公開を読む', () => {
+  const facts = factsOf(fileURLToPath(new URL('../../../fixtures/review/fix4-final/secret-expr.yaml', import.meta.url)));
+  assert.equal(JSON.stringify(facts).includes('SENTINELSUB'), false);
+  assert.equal(JSON.stringify(facts).includes("'JOIN'"), false);
+  assert.equal(exposure(facts, 'aws_secretsmanager_secret.S'), 'public');
+  assert.equal(exposure(facts, 'aws_ecr_repository.R'), 'public');
+  assert.deepEqual(facts.meta.unsupported, {});
+});

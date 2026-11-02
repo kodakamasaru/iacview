@@ -1,12 +1,13 @@
 // 抽出（IAM）: 「誰がどのロールを使い」「ロールに何が許可され」「誰から呼ばれてよいか」を事実として読む。
 //   - リソース → ロール     : Lambda の role、ECS タスク定義の task_role_arn など（ロールを使う側）
 //   - ロール → リソース     : ロールに付いたポリシー（インライン、アタッチ、inline_policy、AWS 管理ポリシー）。ユーザーとグループも同じ
-//   - リソースベースポリシー : Lambda の実行許可、SQS / SNS / S3 のポリシー（誰から呼ばれてよいか）
+//   - リソースベースポリシー : Lambda の実行許可、SQS / SNS / S3 / KMS / Secrets Manager / ECR のポリシー（誰から呼ばれてよいか）
 import { blocksOf, refsOf, refsOfType, resourcesOfType, unreadText, valueAt, UNKNOWN } from '../plan.mjs';
 import { withManagedTwins } from './twins.mjs';
 import { isNodeResource } from './catalog.mjs';
 import { statementsOf, inlinePoliciesOf, managedPolicyOf, policyContext } from './policy.mjs';
 import { resourcesForArn } from './arn.mjs';
+import { maskText } from '../config.mjs';
 
 // ロールを使う側の属性。キーは属性名、値は詳細パネルでの呼び方
 export const ROLE_ATTRIBUTES = Object.freeze({
@@ -104,6 +105,7 @@ function policiesOfIdentity(identity, kind, index, ctx) {
 }
 
 const IDENTITY_KINDS = ['role', 'user', 'group'];
+const EXTERNAL = 'external:';
 
 /**
  * ロール、ユーザー、グループに付いている権限を「主体 → 対象」の単位に並べる
@@ -118,12 +120,32 @@ export function rolePermissions(index, ctx = policyContext(index)) {
         const evidence = [p.evidence, ...(st.source !== p.evidence.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])];
         // 対象が読めない文も、許可があったことは残す（対象は any:*、範囲は unknown）
         const targetsUnread = st.targetsUnread === true && !st.wildcard;
-        const targets = [...st.resources, ...(st.wildcard || targetsUnread ? ['any:*'] : [])];
+        const external = (st.external ?? []).map((value) => `${EXTERNAL}${maskText(value, ctx.secrets)}`);
+        const targets = [...st.resources, ...external, ...(st.wildcard || targetsUnread ? ['any:*'] : [])];
         return targets.map((target) => ({ role: role.address, target, actions: st.actions, patterned: st.patterned, targetsUnread: targetsUnread && target === 'any:*', evidence, estimated: st.estimated && !st.certain?.includes(target) }));
       });
     }),
   );
 }
+
+/** 主体の権限の対象のうち、入力のどのノードにも合わない値。図の線にならないので、詳細パネルに出す */
+export function externalTargets(role, index, ctx) {
+  ctx.externalTargets ??= Map.groupBy(rolePermissions(index, ctx).filter((p) => p.target.startsWith(EXTERNAL)), (p) => p.role);
+  return [...new Set((ctx.externalTargets.get(role.address) ?? []).map((p) => p.target.slice(EXTERNAL.length)))];
+}
+
+// 別のリソースとして付けるリソースポリシー。付け先の属性と、付け先の種類
+export const ATTACHED_POLICIES = Object.freeze([
+  ['aws_sqs_queue_policy', 'queue_url', 'aws_sqs_queue'],
+  ['aws_sns_topic_policy', 'arn', 'aws_sns_topic'],
+  ['aws_s3_bucket_policy', 'bucket', 'aws_s3_bucket'],
+  ['aws_kms_key_policy', 'key_id', 'aws_kms_key'],
+  ['aws_secretsmanager_secret_policy', 'secret_arn', 'aws_secretsmanager_secret'],
+  ['aws_ecr_repository_policy', 'repository', 'aws_ecr_repository'],
+]);
+
+// リソース自身の policy 属性に書くリソースポリシー
+const OWN_POLICIES = Object.freeze(['aws_sqs_queue', 'aws_sns_topic', 'aws_s3_bucket', 'aws_kms_key', 'aws_secretsmanager_secret']);
 
 /**
  * リソースベースポリシー: 誰（caller）が、どのリソース（owner）を呼んでよいか
@@ -142,32 +164,27 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
     const unread = valueAt(perm, 'principal') === UNKNOWN && !refsOf(perm.expressions.principal, index).length;
     return [{ owner, callers: [...new Set(callers)], actions: [perm.values.action ?? 'lambda:InvokeFunction'], principals: [perm.values.principal].filter(Boolean), unread, evidence: [{ text: 'Lambda の実行許可', address: perm.address }] }];
   });
-  const policyResources = [
-    ['aws_sqs_queue_policy', 'queue_url', 'aws_sqs_queue'],
-    ['aws_sns_topic_policy', 'arn', 'aws_sns_topic'],
-    ['aws_s3_bucket_policy', 'bucket', 'aws_s3_bucket'],
-    ['aws_ecr_repository_policy', 'repository', 'aws_ecr_repository'],
-  ].flatMap(([type, ownerAttr, ownerType]) =>
-    resourcesOfType(index, type).flatMap((p) => {
-      const owner = refsOfType(p.expressions[ownerAttr], index, ownerType)[0];
-      if (!owner) return [];
-      return statementsOf(p, 'policy', ctx).map((st) => {
-        // 値が確定しない JSON の場合は、ポリシーが参照している自分以外のリソースを呼び出し元とみなす（推定）
-        const assumed = st.estimated && !st.sourceArns.length ? st.resources.filter((a) => a !== owner) : [];
-        return {
-          owner,
-          callers: st.sourceArns.length ? st.sourceArns : assumed,
-          estimated: assumed.length > 0,
-          actions: st.actions,
-          // ECR は別のアカウントへの公開に使うので、サービス以外の相手も読む
-          principals: type === 'aws_ecr_repository_policy' ? [...st.principals, ...(st.trustees ?? [])] : st.principals,
-          unread: st.unread === true,
-          fromSource: st.estimated === true,
-          evidence: [{ text: 'リソースベースポリシー', address: p.address }, ...(st.source !== p.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])],
-        };
-      });
-    }),
-  );
+  const attached = ATTACHED_POLICIES.flatMap(([type, ownerAttr, ownerType]) => resourcesOfType(index, type).map((p) => [p, refsOfType(p.expressions[ownerAttr], index, ownerType)[0]]));
+  // 書かなかった policy は、適用済みなら AWS の既定のポリシーが値に入り、未適用なら未確定になる。どちらもポリシーが無いのと同じ
+  const own = OWN_POLICIES.flatMap((type) => resourcesOfType(index, type)).filter((r) => r.expressions.policy !== undefined).map((r) => [r, r.address]);
+  const policyResources = [...attached, ...own].flatMap(([p, owner]) => {
+    if (!owner) return [];
+    return statementsOf(p, 'policy', ctx).map((st) => {
+      // 値が確定しない JSON の場合は、ポリシーが参照している自分以外のリソースを呼び出し元とみなす（推定）
+      const assumed = st.estimated && !st.sourceArns.length ? st.resources.filter((a) => a !== owner) : [];
+      return {
+        owner,
+        callers: st.sourceArns.length ? st.sourceArns : assumed,
+        estimated: assumed.length > 0,
+        actions: st.actions,
+        // ECR は別のアカウントへの公開に使うので、サービス以外の相手も読む
+        principals: p.type === 'aws_ecr_repository_policy' ? [...st.principals, ...(st.trustees ?? [])] : st.principals,
+        unread: st.unread === true,
+        fromSource: st.estimated === true,
+        evidence: [{ text: 'リソースベースポリシー', address: p.address }, ...(st.source !== p.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])],
+      };
+    });
+  });
   return [...lambdaPermissions, ...policyResources];
 }
 
