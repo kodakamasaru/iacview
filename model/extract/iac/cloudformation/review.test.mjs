@@ -164,17 +164,6 @@ Resources:
   assert.deepEqual(facts.relations.filter((r) => r.type === 'grant').map((r) => `${r.from} ${r.to}`).sort(), ['aws_iam_group.G preset:AdministratorAccess', 'aws_iam_user.U any:*', 'aws_iam_user.U preset:AdministratorAccess']);
 });
 
-test('手書き: 属性名の違う機密も伏せる（種類の表と語尾）', () => {
-  const facts = factsOfText(`
-Resources:
-  V: {Type: AWS::EC2::VPNConnection, Properties: {Type: ipsec.1, CustomerGatewayId: a, VpnTunnelOptionsSpecifications: [{PreSharedKey: TunnelKeySecret1}]}}
-  H: {Type: AWS::CodePipeline::Webhook, Properties: {Authentication: GITHUB_HMAC, AuthenticationConfiguration: {SecretToken: HookTokenSecret2}, Filters: [], TargetAction: a, TargetPipeline: b, TargetPipelineVersion: 1}}
-  S: {Type: AWS::CodeBuild::SourceCredential, Properties: {AuthType: PERSONAL_ACCESS_TOKEN, ServerType: GITHUB, Token: SourceTokenSecret3}}
-`);
-  const text = JSON.stringify(facts);
-  for (const secret of ['TunnelKeySecret1', 'HookTokenSecret2', 'SourceTokenSecret3']) assert.ok(!text.includes(secret), secret);
-});
-
 // AWS プロバイダのスキーマ（terraform providers schema -json の出力）があるときだけ動く。無ければ skip で、未検証
 const SCHEMA = process.env.INFRALENS_AWS_SCHEMA;
 test('表: sensitive-attributes.json は AWS プロバイダのスキーマの sensitive と一致する', { skip: !(SCHEMA && existsSync(SCHEMA)) && 'INFRALENS_AWS_SCHEMA がありません' }, () => {

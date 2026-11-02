@@ -47,6 +47,12 @@ function secretsIn(plan) {
   return [...new Set([...fromResources, ...fromVars])].filter((s) => s.length >= MIN_SECRET_LENGTH);
 }
 
+/** 伏せる規則と同じく、1 語として現れるか。JSON に書かれた形で探す */
+function asWord(secret) {
+  const written = JSON.stringify(secret).slice(1, -1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\w-])${written}(?![\\w-])`);
+}
+
 export function coverageOf(plan, model, modelText = JSON.stringify(model)) {
   const managed = [...walkModule(plan.planned_values?.root_module)].filter((r) => r.mode === 'managed');
   const nodeIds = new Set(model.nodes.map((n) => n.id));
@@ -68,7 +74,7 @@ export function coverageOf(plan, model, modelText = JSON.stringify(model)) {
     edges: Object.fromEntries(Object.entries(model.views).map(([k, v]) => [k, v.edges.length])),
     inferred: model.views.data.edges.filter((e) => e.inferred).length,
     // 漏れていた値そのものは出さず、先頭3文字だけにする
-    leaks: secretsIn(plan).filter((s) => modelText.includes(s)).map((s) => `${s.slice(0, 3)}…`),
+    leaks: secretsIn(plan).filter((s) => asWord(s).test(modelText)).map((s) => `${s.slice(0, 3)}…`),
   };
 }
 

@@ -12,58 +12,22 @@ const HIDDEN_PREFIX = /^(force_|skip_|wait_for_|track_)/;
 const MASK = '********';
 const ALREADY_HIDDEN = '(sensitive)';
 const MIN_EMBEDDED_SECRET = 3;
-// 機密の名前の語。どの入口もここの語だけを使う。名前は区切りをそろえてから当てる（apiKey、API-KEY、api_key は同じ）
-// 名前のどこにあっても機密を示す語
-const SECRET_WORDS = 'passw(?:or)?d|passphrase|secret|token|private_?key|access_?key';
-// 語尾にあるときだけ機密を示す語（SECRET_ARN、TOKEN_TTL、API_KEY_SOURCE は機密の値ではない）。PASS と PWD は単独の語か DB の後だけ（BYPASS、COMPASS は違う）。PWD 単独は作業ディレクトリ
-const SECRET_END = new RegExp(`(?:${SECRET_WORDS}|(?:api|auth|secret)_?key|pre_?shared_?key|connection_?string|host_key_body|(?:secret|token|api_key)_(?:string|value)|(?:^|_|db)pass|(?:_|db)pwd)$`);
-const SECRET_PART = new RegExp(SECRET_WORDS);
-// 語尾が KEY だけの環境変数は、名前では決まらない（STRIPE_KEY と S3_KEY、PARTITION_KEY）。
-// 鍵は 1 語の長い文字列で、場所や識別子は区切りを含むか短いので、値の形で分ける。小文字の属性（hash_key）はプロバイダのスキーマが sensitive を決める
-const ENV_KEY_NAME = /^[A-Z][A-Z0-9_]*_KEY$/;
-const NOT_KEY_VALUE = /[/:.\s$]/;
-const MIN_KEY_LENGTH = 12;
 
 /** @typedef {{ key: string, value?: string, pending?: boolean, children?: ConfigEntry[] }} ConfigEntry */
 
-const wordsOf = (name) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replaceAll('-', '_').toLowerCase();
-
-/** 名前だけで機密と読めるか */
-export const isSecretName = (name) => typeof name === 'string' && SECRET_END.test(wordsOf(name));
-
-/** 名前のどこかに機密の語があるか。値でなく説明の属性（SECRET_ARN）も含むので、コード片に直書きした文字列にだけ使う */
-export const mentionsSecret = (name) => SECRET_PART.test(wordsOf(name));
-
-const isEnvKey = (name, value) => ENV_KEY_NAME.test(name) && String(value).length >= MIN_KEY_LENGTH && !NOT_KEY_VALUE.test(value);
-
-/** 名前と値の形から機密と読める値か。真偽値は設定なので伏せない */
-export function isSecretValue(name, value) {
-  return typeof name === 'string' && (isSecretName(name) || isEnvKey(name, value)) && !['', ALREADY_HIDDEN].includes(value) && ['string', 'number'].includes(typeof value);
-}
-
-/** 名前から機密と読める値を伏せる */
-export const maskByName = (name, value) => (isSecretValue(name, value) ? MASK : value);
-
-/** sensitive だった値が文字列リテラルとして書かれていたら伏せる（属性名で判別できない value = "..." など） */
-export function maskLiterals(code, secrets) {
-  return secrets.reduce((acc, s) => acc.replaceAll(`"${s}"`, '"********"'), code);
-}
-
-/** sensitive の文字列を、値の途中に入っていても伏せる（識別子の中のアカウント ID など）。短い文字列は無関係な値の一部にも一致するので除く */
+/** sensitive の文字列が、1 語として現れたら伏せる（識別子の中のアカウント ID など）。短い文字列は無関係な値の一部にも一致するので除く */
 export function maskText(text, secrets) {
-  return secretPatterns(secrets).reduce((acc, pattern) => acc.replace(pattern, MASK), text);
+  const pattern = secretPattern(secrets);
+  return pattern ? text.replace(pattern, MASK) : text;
 }
 
 const patterns = new WeakMap();
 
-const SECRETS_PER_PATTERN = 2000;
-
-/** 秘密の一覧を正規表現にする。長い順に並べ、短い値が長い値の途中を先に取らないようにする。巨大な一覧は 1 つの式に入らないので分ける */
-function secretPatterns(secrets) {
+/** 秘密の一覧を 1 つの正規表現にする。shop-prod-db の prod は名前の一部で、値ではないので 1 語として見る */
+function secretPattern(secrets) {
   if (!patterns.has(secrets)) {
     const usable = secrets.filter((s) => s.length >= MIN_EMBEDDED_SECRET).sort((a, b) => b.length - a.length).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    const chunks = Array.from({ length: Math.ceil(usable.length / SECRETS_PER_PATTERN) }, (_, i) => usable.slice(i * SECRETS_PER_PATTERN, (i + 1) * SECRETS_PER_PATTERN));
-    patterns.set(secrets, chunks.map((chunk) => new RegExp(chunk.join('|'), 'g')));
+    patterns.set(secrets, usable.length ? new RegExp(`(?<![\\w-])(?:${usable.join('|')})(?![\\w-])`, 'g') : null);
   }
   return patterns.get(secrets);
 }
@@ -89,10 +53,7 @@ function isObject(value) {
 
 function childEntries(value, unknown, expr, secrets) {
   const keys = [...new Set([...Object.keys(value ?? {}), ...Object.keys(isObject(unknown) ? unknown : {})])].sort();
-  // 環境変数は { name = "DB_PASSWORD", value = "..." } の形でも書かれる
-  const nameOfValue = (k) => (k === 'value' ? value?.name : k);
-  const shown = (k) => (unknown?.[k] === true ? value?.[k] : maskByName(nameOfValue(k), value?.[k]));
-  return keys.filter((k) => !HIDDEN_KEYS.has(k) && !HIDDEN_PREFIX.test(k)).map((k) => entryOf(k, shown(k), unknown?.[k], expr?.[k], secrets)).filter(Boolean);
+  return keys.filter((k) => !HIDDEN_KEYS.has(k) && !HIDDEN_PREFIX.test(k)).map((k) => entryOf(k, value?.[k], unknown?.[k], expr?.[k], secrets)).filter(Boolean);
 }
 
 function listEntry(key, list, unknown, expr, secrets) {

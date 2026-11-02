@@ -3,7 +3,6 @@
 // plan 時点で値が決まらないもの（jsonencode の中で ARN を参照しているコンテナ定義など）は、ソースの HCL から拾う。
 import { blocksOf, refsOf, refsOfType, referencing, valueAt, UNKNOWN, resourcesOfType, stripIndex } from '../plan.mjs';
 import { withManagedTwins } from './twins.mjs';
-import { maskByName } from '../config.mjs';
 
 const PENDING = '未確定';
 
@@ -161,7 +160,7 @@ function ecsService(r, ctx) {
 function lambdaFunction(r, ctx) {
   const v = r.values;
   const esm = referencing(ctx.index, r.address, 'aws_lambda_event_source_mapping')[0];
-  const envPairs = Object.entries(v.environment?.[0]?.variables ?? {}).map(([name, value]) => `${name} = ${maskByName(name, value)}`);
+  const envPairs = Object.entries(v.environment?.[0]?.variables ?? {}).map(([name, value]) => `${name} = ${value}`);
   const envFallback = [...codeOf(ctx.sources, r.address).matchAll(/^\s*([A-Z0-9_]+)\s*=/gm)].map((m) => m[1]);
   const arch = v.architectures?.[0];
   return {

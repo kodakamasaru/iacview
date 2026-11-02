@@ -2,7 +2,6 @@
 //   既定は PascalCase → snake_case、ネストはブロック（1 要素の配列）、Tags は map
 //   中間形の values / expressions / unknown / sensitive への分解もここで行う
 import { readFileSync } from 'node:fs';
-import { isSecretName } from '../../config.mjs';
 import { Expr, jsonOf, summarize } from './intrinsics.mjs';
 import { snake } from './types.mjs';
 
@@ -21,12 +20,13 @@ const NUMERIC_ATTRS = new Set([
 ]);
 // Tags 以外の名前のタグ
 const TAG_PROPERTIES = new Set(['Tags', 'FileSystemTags', 'HostedZoneTags']);
-// 伏せる属性。種類ごとの属性は AWS プロバイダのスキーマの sensitive（sensitive-attributes.json）。
-// 名前が Terraform と違う属性や Terraform に無い種類のために、名前でも決める（真偽値の manage_master_user_password などは文字列でないので当たらない）
-const SENSITIVE_OF_TYPE = JSON.parse(readFileSync(new URL('./sensitive-attributes.json', import.meta.url), 'utf8'));
-// カスタムリソースの ServiceToken は名前に反して ARN
-const NOT_SECRET = 'service_token';
-export const isSensitive = (type, attr) => SENSITIVE_OF_TYPE[type]?.includes(attr) || (attr !== NOT_SECRET && isSecretName(attr));
+// 伏せる属性。CloudFormation には値の印が無いので、AWS プロバイダのスキーマの sensitive（sensitive-attributes.json）で決める
+const SENSITIVE_OF_TYPE = {
+  ...JSON.parse(readFileSync(new URL('./sensitive-attributes.json', import.meta.url), 'utf8')),
+  // Terraform では別のリソース（secret_version）の属性なので、スキーマの表に出ない
+  aws_secretsmanager_secret: ['secret_string', 'generate_secret_string'],
+};
+export const isSensitive = (type, attr) => Boolean(SENSITIVE_OF_TYPE[type]?.includes(attr));
 
 const coerceScalar = (value, attr) => {
   if (value === 'true') return true;

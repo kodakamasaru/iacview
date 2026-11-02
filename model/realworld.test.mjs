@@ -13,7 +13,7 @@ import { buildModel } from './model.mjs';
 import { extractFacts } from './extract/facts.mjs';
 import { deriveModel } from './derive/model.mjs';
 import { evaluate } from './evaluate/evaluate.mjs';
-import { parseLocals, parseDynamics, parseModuleMapArgs, parseLocalMaps, maskSecrets } from './extract/terraform/source.mjs';
+import { parseLocals, parseDynamics, parseModuleMapArgs, parseLocalMaps } from './extract/terraform/source.mjs';
 
 const refs = (...r) => ({ references: r });
 const cfg = (address, type, expressions = {}, extra = {}) => ({ address, type, name: address.split('.').at(-1), mode: 'managed', expressions, ...extra });
@@ -1008,10 +1008,6 @@ test('parseLocals / parseDynamics / parseModuleMapArgs がソースから参照�
   // オブジェクトの属性（1行、複数行のリスト）もキーごとに拾う
   const obj = parseModuleMapArgs('module "fn" {\n  cfg = {\n    role_arn = module.iam.arn\n    ids = [\n      module.a.id,\n      module.b.id,\n    ]\n    name = "x"\n  }\n}\n');
   assert.deepEqual(obj, { fn: { cfg: { role_arn: ['module.iam.arn'], ids: ['module.a.id', 'module.b.id'], name: [] } } });
-});
-
-test('maskSecrets はコード片に直書きされた機密値を伏せる', () => {
-  assert.equal(maskSecrets('  password = "hunter2"\n  name = "x"'), '  password = "********"\n  name = "x"');
 });
 
 test('依存: 権限だけ（接続先として参照していない）の相手には、依存の線を引かない（権限のレイヤーにある事実なので二重に描かない）', () => {

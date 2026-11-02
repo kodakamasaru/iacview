@@ -20,12 +20,14 @@ infralens <input|-> [dir] [-o path] [--force] [--stack <name>=<file>[:<dir>]] [-
 
 ## 渡す前に
 
-plan で sensitive の値は伏せます。sensitive でない設定値（ARN、アカウント ID、ホスト名、環境変数の値、`tf-dir` のコード片）は HTML に残るので、渡す相手に合わせて確かめてください。
+IaC が機密と示した値（Terraform の sensitive、CloudFormation の NoEcho、ARM の secureString、Pulumi の secret）を伏せます。同じ文字列が 1 語として別の場所に現れたら、そこも伏せます。
 
-sensitive の値は、次の場所には残ることがあります。
+次のものは HTML に残ります。
 
-- リソースのブロック名（`for_each` の添字は伏せます）。Pulumi の論理名も同じです
-- sensitive な map のキーと、数値の値が別の属性に書かれたとき。3 文字未満の値が別の属性に書かれたとき
+- 印の無い値。環境変数に直書きしたパスワードも含みます。機密は sensitive などの印を付けてください
+- 機密の値と同じ文字列が、名前の一部として現れるとき（`shop-prod-db` の `prod`）と、アドレスの中にあるとき
+- 3 文字未満の値が別の場所に現れたとき。その属性の場所では伏せます
+- ARN、アカウント ID、ホスト名、環境変数の値。`tf-dir` を渡したときのコード片
 
 ## 開発
 

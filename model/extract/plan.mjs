@@ -60,14 +60,6 @@ function walkResources(mod) {
   return mod ? [...(mod.resources ?? []), ...(mod.child_modules ?? []).flatMap(walkResources)] : [];
 }
 
-const JSONENCODE_ESCAPES = Object.freeze({ '&': '\\u0026', '<': '\\u003c', '>': '\\u003e' });
-
-/** 値がほかの場所に現れるときの形。JSON の文字列の中ではエスケープされ（jsonencode は & < > も）、複数行の値はソースで字下げされる */
-function writtenForms(secret) {
-  const json = JSON.stringify(secret).slice(1, -1);
-  return [secret, json, json.replace(/[&<>]/g, (c) => JSONENCODE_ESCAPES[c]), ...secret.split('\n').map((line) => line.trim())];
-}
-
 const isSensitiveVar = (plan, name) => plan.configuration?.root_module?.variables?.[name]?.sensitive === true;
 
 /** root の変数の値。sensitive なら読まない（値の一部を取り出すと、全体を伏せても残るため） */
@@ -83,10 +75,7 @@ export function sensitiveInputs(plan) {
   return [...variables, ...outputs, ...changes, ...stringsIn(plan.sensitive_strings ?? [])];
 }
 
-/**
- * plan で sensitive になっている文字列（別の属性やコード片に書かれていたら伏せるため）。
- * 短い値が長い値の一部のとき、先に伏せると長い値の残りが出るので、長い順に並べる
- */
+/** plan で sensitive になっている文字列（別の属性やコード片に書かれていたら伏せるため） */
 export function sensitiveStrings(plan) {
   const masks = masksOf(plan);
   const fromValues = [plan.prior_state?.values, plan.planned_values]
@@ -95,8 +84,7 @@ export function sensitiveStrings(plan) {
   const fromChanges = (plan.resource_changes ?? []).flatMap((c) =>
     (masks.get(c.address) ?? []).flatMap((mask) => [...sensitiveLeaves(c.change?.before, mask), ...sensitiveLeaves(c.change?.after, mask)]),
   );
-  const written = [...fromValues, ...fromChanges, ...sensitiveInputs(plan)].flatMap(writtenForms);
-  return [...new Set(written)].filter(Boolean).sort((a, b) => b.length - a.length);
+  return [...new Set([...fromValues, ...fromChanges, ...sensitiveInputs(plan)])].filter(Boolean);
 }
 
 /** sensitive_values / after_sensitive で true になっている値を伏せる。null は値が無いと分かっているので伏せない */

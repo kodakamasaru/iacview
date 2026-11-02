@@ -132,17 +132,6 @@ test('Pulumi の秘密の subscriptionId で、サブスクリプションをま
 
 // ---------- ソース片の機密 ----------
 
-test('CloudFormation のソース片は、名前が機密の値を YAML でも JSON でも伏せる', () => {
-  const yaml = factsOfFile(review('leak.yaml'));
-  const code = Object.values(yaml.sources).map((s) => s.code).join('\n');
-  ['YamlEnvS3cret', 'YamlTokenS3cret', 'YamlEcsS3cret'].forEach((text) => assert.equal(code.includes(text), false, text));
-  assert.ok(code.includes('DB_PASSWORD'));
-  const serverless = factsOfFile(review('serverless'));
-  const generated = JSON.stringify(serverless.sources);
-  assert.equal(generated.includes('JsonEnvS3cret'), false);
-  assert.ok(generated.includes('STAGE'));
-});
-
 // ---------- 落ちる入力 ----------
 
 test('ブロックが 1 つの式でも落ちない。読める参照は線に残す', () => {
