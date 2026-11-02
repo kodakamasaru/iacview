@@ -60,6 +60,12 @@ function walkResources(mod) {
   return mod ? [...(mod.resources ?? []), ...(mod.child_modules ?? []).flatMap(walkResources)] : [];
 }
 
+/** 値がほかの場所に現れるときの形。JSON の中ではエスケープされ（jsonencode は & < > も）、複数行の値は行ごとに字下げされる */
+function writtenForms(secret) {
+  const json = JSON.stringify(secret).slice(1, -1);
+  return [secret, json, json.replace(/[&<>]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`), ...secret.split('\n').map((line) => line.trim())];
+}
+
 const isSensitiveVar = (plan, name) => plan.configuration?.root_module?.variables?.[name]?.sensitive === true;
 
 /** root の変数の値。sensitive なら読まない（値の一部を取り出すと、全体を伏せても残るため） */
@@ -84,7 +90,7 @@ export function sensitiveStrings(plan) {
   const fromChanges = (plan.resource_changes ?? []).flatMap((c) =>
     (masks.get(c.address) ?? []).flatMap((mask) => [...sensitiveLeaves(c.change?.before, mask), ...sensitiveLeaves(c.change?.after, mask)]),
   );
-  return [...new Set([...fromValues, ...fromChanges, ...sensitiveInputs(plan)])].filter(Boolean);
+  return [...new Set([...fromValues, ...fromChanges, ...sensitiveInputs(plan)].flatMap(writtenForms))].filter(Boolean);
 }
 
 /** sensitive_values / after_sensitive で true になっている値を伏せる。null は値が無いと分かっているので伏せない */

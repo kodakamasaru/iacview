@@ -248,6 +248,36 @@ test('語彙は残す: 公開の経路の via、全アドレスの CIDR、操作
   assert.deepEqual(masked.relations[2].detail.actions, ['s3:GetObject', '*', 'note ********']);
 });
 
+test('JSON の文字列の中に書かれた値も伏せる（引用符、jsonencode の & < >）', () => {
+  ['ab"cd\\\\ef-canary', 'Kx9&mQ-2vLpZt'].forEach((secret) => {
+    const written = JSON.stringify({ db_password: secret }).replaceAll('&', '\\u0026');
+    const { html } = htmlOf(planOf({ planned: [SSM(secret), val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', environment: [{ variables: { CFG: written } }] })] }));
+    assert.ok(!html.includes('mQ-2vLpZt') && !html.includes('ef-canary'));
+  });
+});
+
+test('複数行の値は、後ろに行が続いても、字下げされたコード片でも伏せる', () => {
+  const pem = '-----BEGIN KEY-----\nbm90LWEtcmVhbC1rZXk0123456789\n-----END KEY-----\n';
+  const code = `resource "aws_lambda_function" "f" {\n  user_data = <<-EOT\n    -----BEGIN KEY-----\n    bm90LWEtcmVhbC1rZXk0123456789\n    -----END KEY-----\n  EOT\n}`;
+  const { html } = htmlOf(
+    planOf({ planned: [SSM(pem), val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', description: `x\n${pem}EOF\n` })] }),
+    { 'aws_lambda_function.f': { file: 'main.tf', line: 1, code } },
+  );
+  assertAbsent(html, ['bm90LWEtcmVhbC1rZXk0123456789']);
+});
+
+test('長い値でも落ちず、伏せる', () => {
+  const secret = `canary${'Ab9'.repeat(12000)}`;
+  const { html } = htmlOf(planOf({ planned: [SSM(secret), val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', description: `x ${secret} y` })] }));
+  assertAbsent(html, ['canaryAb9']);
+});
+
+test('ポートの語彙は、機密の値と同じ語でも変わらない', () => {
+  const relation = { type: 'firewall-allow', from: 'a', to: 'b', basis: 'declared', evidence: [], detail: { ports: { protocol: 'tcp', from: 443, to: 443 } } };
+  const masked = maskFacts({ schema: 's', meta: { accounts: {} }, resources: [], relations: [relation], sources: {}, sourceAliases: {}, configs: {} }, ['tcp'], new Set());
+  assert.equal(masked.relations[0].detail.ports.protocol, 'tcp');
+});
+
 test('スタックをまとめても、スタックの sensitive な変数と output を伏せる', () => {
   const stack = (name, secret) => {
     const plan = planOf({ planned: [val('aws_lambda_function.f', 'aws_lambda_function', { function_name: name, description: `${SECRET}-a ${SECRET}-b` })], variables: { token: { value: secret } } });

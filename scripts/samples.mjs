@@ -279,7 +279,7 @@ function modelSample(sample) {
       writeFileSync(join(outDir(sample), `${slug}.model.json`), text);
       writeFileSync(join(viewerDir, `${sample.id}--${slug}.json`), text);
       const recall = recallOf(model, EXPECTATIONS[`${sample.id}/${stack.dir}`]);
-      return { id: sample.id, stack: stack.dir, ok: true, phase: 'modeled', coverage: coverageOf(planJson, model, text), recall };
+      return { id: sample.id, stack: stack.dir, ok: true, phase: 'modeled', coverage: coverageOf(planJson, model), recall };
     } catch (err) {
       return { id: sample.id, stack: stack.dir, ok: false, phase: 'model', detail: err.stack };
     }

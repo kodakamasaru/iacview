@@ -7,7 +7,7 @@ import { maskText } from './config.mjs';
 
 const RESOURCE_VOCABULARY = Object.freeze(['type', 'service', 'role', 'variant', 'exposure']);
 const RELATION_VOCABULARY = Object.freeze(['type', 'basis', 'rule']);
-const DETAIL_VOCABULARY = Object.freeze(['scope', 'services', 'access', 'known', 'rule']);
+const DETAIL_VOCABULARY = Object.freeze(['scope', 'services', 'access', 'known', 'rule', 'ports']);
 // via は経路ではアドレス、公開の経路では語彙
 const VIA_WORDS = new Set(['network', 'policy', 'acl', 'endpoint']);
 const WORD_ENDPOINTS = new Set(['any:*', 'cidr:0.0.0.0/0', 'cidr:::/0']);

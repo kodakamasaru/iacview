@@ -76,7 +76,6 @@ export function writtenForms(code, secrets) {
 
 // 値を書かず別の場所を指す短縮形
 const POINTERS = new Set(['!Ref', '!GetAtt', '!ImportValue']);
-const isLiteral = (node) => isScalar(node) && !POINTERS.has(node.tag);
 
 /** !Ref や { Ref: x } のように、値を持たず相手を指すだけの式 */
 const isPointer = (node) => (isScalar(node) ? POINTERS.has(node.tag) : isMap(node) && node.items.length === 1 && ['Ref', 'Fn::GetAtt'].includes(node.items[0].key?.value));

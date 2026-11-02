@@ -10,24 +10,26 @@ import { shownOf } from './plan.mjs';
 const HIDDEN_KEYS = new Set(['tags_all', 'revoke_rules_on_delete', 'apply_immediately', 'timeouts', 'triggers', 'filename', 'source_code_hash', 'json', 'minified_json']);
 const HIDDEN_PREFIX = /^(force_|skip_|wait_for_|track_)/;
 const MASK = '********';
-const ALREADY_HIDDEN = '(sensitive)';
 const MIN_EMBEDDED_SECRET = 3;
+const LONG_SECRET = 1000;
 
 /** @typedef {{ key: string, value?: string, pending?: boolean, children?: ConfigEntry[] }} ConfigEntry */
 
 /** sensitive の文字列が、1 語として現れたら伏せる（識別子の中のアカウント ID など）。短い文字列は無関係な値の一部にも一致するので除く */
 export function maskText(text, secrets) {
-  const pattern = secretPattern(secrets);
-  return pattern ? text.replace(pattern, MASK) : text;
+  const { pattern, long } = secretPattern(secrets);
+  const masked = long.reduce((acc, s) => acc.replaceAll(s, MASK), text);
+  return pattern ? masked.replace(pattern, MASK) : masked;
 }
 
 const patterns = new WeakMap();
 
-/** 秘密の一覧を 1 つの正規表現にする。shop-prod-db の prod は名前の一部で、値ではないので 1 語として見る */
+/** 秘密の一覧を 1 つの正規表現にする。shop-prod-db の prod は名前の一部で、値ではないので 1 語として見る。長い値は名前にならず、正規表現にも入らない */
 function secretPattern(secrets) {
   if (!patterns.has(secrets)) {
-    const usable = secrets.filter((s) => s.length >= MIN_EMBEDDED_SECRET).sort((a, b) => b.length - a.length).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    patterns.set(secrets, usable.length ? new RegExp(`(?<![\\w-])(?:${usable.join('|')})(?![\\w-])`, 'g') : null);
+    const usable = secrets.filter((s) => s.length >= MIN_EMBEDDED_SECRET).sort((a, b) => b.length - a.length);
+    const words = usable.filter((s) => s.length <= LONG_SECRET).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    patterns.set(secrets, { long: usable.filter((s) => s.length > LONG_SECRET), pattern: words.length ? new RegExp(`(?<![\\w-])(?:${words.join('|')})(?![\\w-])`, 'g') : null });
   }
   return patterns.get(secrets);
 }

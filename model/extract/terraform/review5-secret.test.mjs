@@ -1,5 +1,5 @@
 // PR #1 の 5 回目のレビューの指摘の回帰テスト: コード片の伏せ漏れ、ソースの読み取りの速度。
-// fixtures/review/fix5-rest の tfe は実際の terraform plan で、env-pairs.yaml と noecho.yaml は手書きのテンプレート。ほかの入力はテストの中の手書き
+// fixtures/review/fix5-rest の tfe は実際の terraform plan で、noecho.yaml は手書きのテンプレート。ほかの入力はテストの中の手書き
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

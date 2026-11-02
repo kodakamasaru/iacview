@@ -170,7 +170,7 @@ function primaryRegions(nodeResources, plan, index) {
 export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const secrets = sensitiveStrings(plan);
   // 関係の読み取りは伏せる前のコードを読む（sensitive の値が "*" のとき、別のリソースの "*" まで読めなくならないように）。
-  // sources は画面に出るので、sensitive の文字列と式を丸ごと伏せる
+  // sources は画面に出るので、sensitive の式を丸ごと伏せる。文字列は maskFacts が伏せる
   const hidden = sensitiveExpressions(plan, scanned.locals);
   const sources = Object.fromEntries(Object.entries(rawSources).map(([k, s]) => [k, { ...s, code: maskExpressions(s.code, hidden.get(k) ?? []) }]));
   const index = CLOUDS.reduce((acc, cloud) => cloud.prepare(acc), indexPlan(plan, { ...scanned, identifierAttrs: CLOUDS.flatMap((cloud) => cloud.identifierAttrs ?? []) }));
