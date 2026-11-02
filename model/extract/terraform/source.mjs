@@ -5,7 +5,6 @@
 // JSON 構文（*.tf.json、CDK for Terraform の cdk.tf.json）は HCL の形にしてから同じように読む。
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { isSecretName, isSecretValue, mentionsSecret } from '../config.mjs';
 import { jsonBlockLine, jsonToHcl } from './json-syntax.mjs';
 
 const BLOCK_START = /^(resource|data)\s+"([\w-]+)"\s+"([\w-]+)"\s*\{/;
@@ -229,76 +228,6 @@ function bodyItems(text, [start, end]) {
   return items;
 }
 
-const TRAILING_COMMENT = /^\s*(?:(?:#|\/\/|\/\*).*)?$/s;
-
-/** 式が文字列かヒアドキュメント 1 つなら、その中身 */
-function literalOf(text, [start, end]) {
-  const code = text.slice(start, end).trim();
-  const close = code ? tokenEnd(code, 0) : 0;
-  if (close === 0 || !'"<'.includes(code[0]) || !TRAILING_COMMENT.test(code.slice(close))) return null;
-  return code[0] === '"' ? code.slice(1, close - 1) : code;
-}
-
-/** 範囲の中の文字列とヒアドキュメントの範囲 */
-function literalRanges(text, [start, end]) {
-  const ranges = [];
-  for (let i = start; i < end; i += 1) {
-    const next = tokenEnd(text, i);
-    if (next > i && '"<'.includes(text[i])) ranges.push([i, next]);
-    if (next > i) i = next - 1;
-  }
-  return ranges;
-}
-
-/** 範囲の中のコメントとヒアドキュメントの中身の範囲。式としては読まれないが、機密は書かれうる */
-function unparsedRanges(text, [start, end]) {
-  const ranges = [];
-  for (let i = start; i < end; i += 1) {
-    const next = tokenEnd(text, i);
-    if (next > i && text[i] !== '"') ranges.push([i + 1, next]);
-    if (next > i) i = next - 1;
-  }
-  return ranges;
-}
-
-/** 属性の式のうち、伏せる文字列の範囲。{ name = "DB_PASSWORD", value = "..." } の value は name の名前で見る。name と value の順は問わない */
-function secretLiterals(text, range) {
-  const items = bodyItems(text, range);
-  const pair = items.find((item) => item.name.toLowerCase() === 'name' && !item.block);
-  const pairName = pair ? literalOf(text, pair.range) : null;
-  return items.flatMap((item) => {
-    const name = item.name.toLowerCase() === 'value' ? (pairName ?? item.name) : item.name;
-    const literal = item.block ? null : literalOf(text, item.range);
-    if (literal != null && (isSecretValue(name, literal) || mentionsSecret(name))) return [item.range];
-    if (literal == null && !item.block && isSecretName(name)) return literalRanges(text, item.range);
-    return secretLiterals(text, item.range);
-  });
-}
-
-function secretRanges(text, range) {
-  return [...secretLiterals(text, range), ...unparsedRanges(text, range).flatMap((inner) => secretRanges(text, inner))];
-}
-
-/** 範囲のうち、ほかの範囲に含まれないもの */
-function outermost(found) {
-  const ranges = [...new Map(found.map((range) => [range.join(), range])).values()];
-  return ranges.filter((r) => !ranges.some((o) => o !== r && o[0] <= r[0] && r[1] <= o[1]));
-}
-
-/**
- * コード片に直書きされた機密値を伏せる（ソースをそのまま図と一緒に配布してしまわないように）。参照は値ではないので残す。
- * コメントとヒアドキュメントの中も同じ規則で見る
- */
-export function maskSecrets(code) {
-  return outermost(secretRanges(code, [0, code.length]))
-    .toSorted((a, b) => b[0] - a[0])
-    .reduce((text, [start, end]) => {
-      const lead = /^\s*/.exec(text.slice(start, end))[0];
-      const trail = /\s*$/.exec(text.slice(start, end))[0];
-      return `${text.slice(0, start)}${lead}${MASKED}${trail}${text.slice(end)}`;
-    }, code);
-}
-
 /**
  * 値のパスに対応する、ソースの範囲。パスの途中の属性の式は 1 つの値なので、式全体になる。
  * ブロックの番号はソースと対応しないので、同じ名前のブロックをすべて見る。dynamic は生成の式ごと本体全体になる
@@ -309,6 +238,12 @@ function rangesOf(text, body, [key, ...rest]) {
     if (item.name !== key) return [];
     return item.block && rest.length ? rangesOf(text, item.range, rest) : [item.range];
   });
+}
+
+/** 範囲のうち、ほかの範囲に含まれないもの */
+function outermost(found) {
+  const ranges = [...new Map(found.map((range) => [range.join(), range])).values()];
+  return ranges.filter((r) => !ranges.some((o) => o !== r && o[0] <= r[0] && r[1] <= o[1]));
 }
 
 /**
@@ -352,7 +287,7 @@ export function scanSource(fileName, text, prefix = '') {
       const mod = m ? null : line.match(MODULE_BLOCK_START);
       if (!m && !mod) return [];
       const address = m ? `${prefix}${m[1] === 'data' ? `data.${m[2]}.${m[3]}` : `${m[2]}.${m[3]}`}` : `${prefix}module.${mod[1]}`;
-      const code = maskSecrets(lines.slice(i, blockEnd(lines, i) + 1).join('\n'));
+      const code = lines.slice(i, blockEnd(lines, i) + 1).join('\n');
       return [[address, { file: fileName, line: i + 1, code }]];
     }),
   );

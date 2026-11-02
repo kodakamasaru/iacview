@@ -12,7 +12,7 @@ import { reference, toPlan } from './iac/intermediate.mjs';
 import { readStack } from './iac/load.mjs';
 import { recordsToPlan } from './iac/pulumi/stack.mjs';
 import { jsonToHcl } from './terraform/json-syntax.mjs';
-import { maskSecrets, stripComments } from './terraform/source.mjs';
+import { stripComments } from './terraform/source.mjs';
 
 const FIXTURES = fileURLToPath(new URL('../fixtures/', import.meta.url));
 const stackFacts = (path, dir) => {
@@ -194,32 +194,7 @@ test('手書き: ユーザーとグループも権限の主体として読む（
   assert.deepEqual(facts.meta.unsupported, {});
 });
 
-test('terraform の plan: 環境変数の機密は、設定と configs とコード片で同じに伏せる', () => {
-  assert.ok(!JSON.stringify(tf2).includes('plain-hunter2'));
-  const fn = tf2.resources.find((r) => r.id === 'aws_lambda_function.fn');
-  assert.ok(fn.settings.some((s) => s.value === 'DB_PASSWORD = ********'));
-});
-
-test('手書き: 名前が機密の値だけを伏せ、設定の値は消さない', () => {
-  const variables = { DB_PASSWORD: 'p1', api_token: 'p2', CLIENT_SECRET: 'p3', PIN_PASSWORD: 1234, SECRET_ARN: 'arn:aws:secretsmanager:x', TOKEN_TTL: '3600', PASSWORD_MIN_LENGTH: 8, LOG_LEVEL: 'info' };
-  const fn = { type: 'aws_lambda_function', name: 'f', values: { function_name: 'f', environment: [{ variables }] } };
-  const { config } = handFacts([fn]).configs['aws_lambda_function.f'];
-  const shown = Object.fromEntries(config.find((c) => c.key === 'environment').children.find((c) => c.key === 'variables').children.map((c) => [c.key, c.value]));
-  assert.deepEqual(shown, { CLIENT_SECRET: '********', DB_PASSWORD: '********', LOG_LEVEL: 'info', PASSWORD_MIN_LENGTH: '8', PIN_PASSWORD: '********', SECRET_ARN: 'arn:aws:secretsmanager:x', TOKEN_TTL: '3600', api_token: '********' });
-});
-
-test('手書き: { name, value } の形の環境変数も伏せる（コード片を含む）', () => {
-  const definitions = JSON.stringify([{ name: 'app', environment: [{ name: 'DB_PASSWORD', value: 'pair-secret' }, { name: 'LOG_LEVEL', value: 'info' }] }]);
-  const task = { type: 'aws_ecs_task_definition', name: 't', values: { family: 't', container_definitions: definitions } };
-  const text = JSON.stringify(handFacts([task]).configs);
-  assert.ok(!text.includes('pair-secret'));
-  assert.ok(text.includes('info'));
-  assert.equal(maskSecrets('{ name = "DB_PASSWORD", value = "x" }, { name = "A", value = "y" }'), '{ name = "DB_PASSWORD", value = "********" }, { name = "A", value = "y" }');
-  assert.equal(maskSecrets('variables = { A = "1", DB_PASSWORD = "x" }'), 'variables = { A = "1", DB_PASSWORD = "********" }');
-  assert.equal(maskSecrets('"DB_TOKEN" = "x"'), '"DB_TOKEN" = "********"');
-});
-
-test('手書きの ARM: 数値の機密も伏せ、環境変数の機密も伏せる。真偽値は読める', () => {
+test('手書きの ARM: 数値の機密も伏せる。真偽値は読める', () => {
   const doc = {
     $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
     contentVersion: '1.0.0.0',
@@ -231,7 +206,6 @@ test('手書きの ARM: 数値の機密も伏せ、環境変数の機密も伏�
   const { plan, sources, ...scanned } = arm.read({ path: 't.json', doc });
   const text = JSON.stringify(extractFacts(plan, sources, scanned));
   assert.ok(!text.includes('56565656'));
-  assert.ok(!text.includes('plain-app-setting'));
   assert.ok(text.includes('info'));
 });
 

@@ -9,7 +9,7 @@ import { toPlan } from '../intermediate.mjs';
 import { arr, defined, toResource } from './attributes.mjs';
 import { conditionValue, deployedExpr, evaluate, Expr, knownExpr, NO_VALUE, plain, secretly, summarize, UNKNOWN_TEXT, unknownExpr } from './intrinsics.mjs';
 import { policyAttribute } from './policies.mjs';
-import { shapeResource } from './resources.mjs';
+import { RESOURCES, shapeResource } from './resources.mjs';
 import { expandSam } from './sam.mjs';
 import { isSensitive } from './attributes.mjs';
 import { isTemplate, maskNamedValues, parseTemplate, writtenForms } from './template.mjs';
@@ -281,8 +281,10 @@ class Stack {
     const plan = toPlan({ resources: resources.map((r) => withLocalRefs(r, this.prefix)), generatedFrom: 'cloudformation', version: this.version ?? this.template.AWSTemplateFormatVersion, providers });
     // テンプレートの文字列は引用符が無いことも多いので、ここで伏せる
     const secrets = sensitiveStrings(plan);
-    const maskedCode = (code, type) => maskText(maskNamedValues(code, (key) => isSensitive(type, key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase())), [...writtenForms(code, secrets), ...secrets]);
-    const sourceOf = (r) => ({ file: basename(this.file), ...this.sources[r.name], code: maskedCode(this.sources[r.name].code, r.type) });
+    // 属性名は値の変換と同じ規則で読む（MasterUserPassword → password）
+    const attrOf = (name, key) => RESOURCES[this.template.Resources?.[name]?.Type]?.rename?.[key] ?? snake(key);
+    const maskedCode = (code, type, name) => maskText(maskNamedValues(code, (key) => isSensitive(type, attrOf(name, key))), [...writtenForms(code, secrets), ...secrets]);
+    const sourceOf = (r) => ({ file: basename(this.file), ...this.sources[r.name], code: maskedCode(this.sources[r.name].code, r.type, r.name) });
     const sources = Object.fromEntries(resources.filter((r) => this.sources[r.name] && r.mode !== 'data').map((r) => [`${r.type}.${r.name}`, sourceOf(r)]));
     return { name: this.name, plan, sources };
   }

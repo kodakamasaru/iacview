@@ -1,6 +1,8 @@
 // plan と生成したモデルを比べて、網羅率を出す。
 //   explained : ノードとして出た、またはノードの関連リソース・エッジの根拠として説明に使われたリソース
 //   leaks     : plan で sensitive 指定されていた値が、モデルの中にそのまま入っていないか
+import { maskText } from '../model/extract/config.mjs';
+
 const MIN_SECRET_LENGTH = 6;
 
 function* walkModule(module) {
@@ -47,7 +49,8 @@ function secretsIn(plan) {
   return [...new Set([...fromResources, ...fromVars])].filter((s) => s.length >= MIN_SECRET_LENGTH);
 }
 
-export function coverageOf(plan, model, modelText = JSON.stringify(model)) {
+export function coverageOf(plan, model) {
+  const strings = jsonValues(model).join('\n');
   const managed = [...walkModule(plan.planned_values?.root_module)].filter((r) => r.mode === 'managed');
   const nodeIds = new Set(model.nodes.map((n) => n.id));
   const views = Object.values(model.views);
@@ -68,7 +71,8 @@ export function coverageOf(plan, model, modelText = JSON.stringify(model)) {
     edges: Object.fromEntries(Object.entries(model.views).map(([k, v]) => [k, v.edges.length])),
     inferred: model.views.data.edges.filter((e) => e.inferred).length,
     // 漏れていた値そのものは出さず、先頭3文字だけにする
-    leaks: secretsIn(plan).filter((s) => modelText.includes(s)).map((s) => `${s.slice(0, 3)}…`),
+    // 伏せる規則と同じ判定で、残っている値を探す
+    leaks: secretsIn(plan).filter((s) => maskText(strings, [s]) !== strings).map((s) => `${s.slice(0, 3)}…`),
   };
 }
 

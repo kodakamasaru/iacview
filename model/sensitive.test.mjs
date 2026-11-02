@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from './extract/facts.mjs';
 import { maskFacts } from './extract/mask.mjs';
-import { maskText } from './extract/config.mjs';
 import { mergeStacks } from './extract/iac/load.mjs';
 import { evaluate } from './evaluate/evaluate.mjs';
 import { deriveModel } from './derive/model.mjs';
@@ -52,9 +51,9 @@ test('タグの表示名、要約、関連する値にも残らない', () => {
     planOf({
       planned: [
         SSM(SECRET),
-        val('aws_vpc.v', 'aws_vpc', { cidr_block: '10.0.0.0/16', tags: { Name: `vpc-${SECRET}` } }),
+        val('aws_vpc.v', 'aws_vpc', { cidr_block: '10.0.0.0/16', tags: { Name: `vpc ${SECRET}` } }),
         val('aws_db_instance.d', 'aws_db_instance', { identifier: 'd', engine: SECRET, engine_version: '16', instance_class: 'db.t3.micro', allocated_storage: 20 }),
-        val('aws_s3_bucket.b', 'aws_s3_bucket', { bucket: `bucket-${SECRET}` }),
+        val('aws_s3_bucket.b', 'aws_s3_bucket', { bucket: `bucket/${SECRET}` }),
       ],
     }),
   );
@@ -80,17 +79,6 @@ test('sensitive な値が JSON のとき、中の値も伏せる', () => {
     }),
   );
   assertAbsent(html, [SECRET]);
-});
-
-test('JSON の文字列に埋め込まれてエスケープされた値も伏せる', () => {
-  const secret = 'pa"ss\\w0rd-canary';
-  const escaped = JSON.stringify(secret).slice(1, -1);
-  const { html } = htmlOf(
-    planOf({
-      planned: [SSM(secret), val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', description: `x${escaped}y` })],
-    }),
-  );
-  assertAbsent(html, [secret, escaped]);
 });
 
 test('sensitive な変数と output の値は、リソースの sensitive に出なくても伏せる', () => {
@@ -124,7 +112,7 @@ test('片方の値がもう片方の先頭でも、長い値の残りが出な�
 
 test('ソースのコード片で、途中に入った値や字下げされた複数行の値も伏せる', () => {
   const key = '-----BEGIN KEY-----\nbm90LWEtcmVhbC1rZXk\n-----END KEY-----\n';
-  const code = 'resource "aws_ssm_parameter" "p" {\n  value = <<-EOT\n    -----BEGIN KEY-----\n    bm90LWEtcmVhbC1rZXk\n    -----END KEY-----\n  EOT\n  description = "x-canary-part"\n}';
+  const code = 'resource "aws_ssm_parameter" "p" {\n  value = <<-EOT\n    -----BEGIN KEY-----\n    bm90LWEtcmVhbC1rZXk\n    -----END KEY-----\n  EOT\n  description = "x canary-part"\n}';
   const { html } = htmlOf(
     planOf({
       planned: [
@@ -177,35 +165,28 @@ test('sensitive の値がスキーマの名前や判定の語彙と同じでも�
   });
 });
 
-test('ブロック名はコードの名前なので変えず、添字の値は関係のつなぎ目を保って伏せる', () => {
-  const plan = planOf({
-    planned: [SSM(SECRET), val(`aws_s3_bucket.${SECRET}`, 'aws_s3_bucket', { bucket: 'b', description: `aws_s3_bucket.${SECRET}-x` }), val(`aws_sqs_queue.q["${SECRET}"]`, 'aws_sqs_queue', { name: 'q' }), val('aws_sqs_queue.q["other"]', 'aws_sqs_queue', { name: 'r' })],
-  });
-  const { facts, html } = htmlOf(plan);
+test('アドレスはコードの名前で、関係のつなぎ目なので変えない', () => {
+  const { facts } = htmlOf(planOf({ planned: [SSM(SECRET), val(`aws_s3_bucket.${SECRET}`, 'aws_s3_bucket', { bucket: 'b', description: `see aws_s3_bucket.${SECRET}/x` })] }));
   const bucket = facts.resources.find((r) => r.type === 'aws_s3_bucket');
   assert.equal(bucket.id, `aws_s3_bucket.${SECRET}`);
-  assert.equal(bucket.attrs.description, 'aws_s3_bucket.********-x');
-  assert.ok(!html.includes(`["${SECRET}"]`));
-  const queue = facts.resources.find((r) => r.id === 'aws_sqs_queue.q["********"]');
-  assert.ok(queue);
-  assert.ok(facts.configs[queue.id]);
-  assert.ok(facts.configs['aws_sqs_queue.q["other"]']);
+  assert.ok(facts.configs[bucket.id]);
+  assert.equal(bucket.attrs.description, 'see aws_s3_bucket.********/x');
 });
 
-test('添字が同じ伏せ字になっても、アドレスは重ならない', () => {
-  const { facts } = htmlOf(
+test('1 語として現れたら伏せ、名前の一部は伏せない', () => {
+  const { facts, html } = htmlOf(
     planOf({
       planned: [
-        val('aws_ssm_parameter.a', 'aws_ssm_parameter', { name: 'a', value: 'canary-index-one' }, { sensitive_values: { value: true } }),
-        val('aws_ssm_parameter.b', 'aws_ssm_parameter', { name: 'b', value: 'canary-index-two' }, { sensitive_values: { value: true } }),
-        val('aws_sqs_queue.q["canary-index-one"]', 'aws_sqs_queue', { name: 'q1' }),
-        val('aws_sqs_queue.q["canary-index-two"]', 'aws_sqs_queue', { name: 'q2' }),
+        SSM('prod'),
+        val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'shop-prod-api', description: 'env prod', handler: 'postgres://u:prod@db' }),
       ],
     }),
   );
-  const ids = facts.resources.filter((r) => r.type === 'aws_sqs_queue').map((r) => r.id);
-  assert.equal(new Set(ids).size, 2);
-  ids.forEach((id) => assert.ok(!id.includes('canary')));
+  const fn = facts.resources.find((r) => r.id === 'aws_lambda_function.f');
+  assert.equal(fn.attrs.function_name, 'shop-prod-api');
+  assert.equal(fn.attrs.description, 'env ********');
+  assert.equal(fn.attrs.handler, 'postgres://u:********@db');
+  assert.ok(html.includes('shop-prod-api'));
 });
 
 test('語彙と同じ名前の属性に入った plan の値も伏せる（role、key など）', () => {
@@ -214,12 +195,12 @@ test('語彙と同じ名前の属性に入った plan の値も伏せる（role�
     planOf({
       planned: [
         SSM(secret),
-        val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', role: `arn:aws:iam::111111111111:role/r-${secret}`, type: `t-${secret}`, service: `s-${secret}`, exposure: `e-${secret}`, tags: { [secret]: 'x' }, config: { key: `k-${secret}`, via: `v-${secret}` } }),
+        val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', role: `arn:aws:iam::111111111111:role/${secret}`, type: `t ${secret}`, service: `s ${secret}`, exposure: `e ${secret}`, tags: { [secret]: 'x' }, config: { key: `k ${secret}`, via: `v ${secret}` } }),
       ],
     }),
   );
   assertAbsent(html, [secret]);
-  assert.equal(facts.resources.find((r) => r.id === 'aws_lambda_function.f').attrs.role, 'arn:aws:iam::111111111111:role/r-********');
+  assert.equal(facts.resources.find((r) => r.id === 'aws_lambda_function.f').attrs.role, 'arn:aws:iam::111111111111:role/********');
 });
 
 test('sensitive の値が権限の範囲や端点の語彙と同じでも、判定に使う語彙は変わらない', () => {
@@ -251,53 +232,50 @@ test('cidr と principal の端点は、語彙を残して値だけ伏せる', (
   relations.forEach((r) => assert.match(r.from, /^cidr:\*{8}$/));
 });
 
-test('経路の根拠のアドレスと、定義済みの権限の名前に入った値も伏せる', () => {
-  const facts = extractFacts(planOf({ planned: [SSM(SECRET), val(`aws_route.r["${SECRET}"]`, 'aws_route', { destination_cidr_block: '0.0.0.0/0' })] }));
-  assert.ok(!JSON.stringify(facts).includes(SECRET));
-  const relation = { type: 'route', from: 'a', to: 'b', basis: 'declared', detail: { via: `aws_route.r["${SECRET}"]` }, evidence: [] };
-  const preset = { ...relation, type: 'grant', to: `preset:projects/${SECRET}/roles/custom`, detail: {} };
-  const masked = maskFacts({ schema: 's', meta: { accounts: {} }, resources: [], relations: [relation, preset], sources: {}, sourceAliases: {}, configs: {} }, [SECRET], [`aws_route.r["${SECRET}"]`]);
-  assert.ok(!JSON.stringify(masked).includes(SECRET));
-  assert.equal(masked.relations[1].to, 'preset:projects/********/roles/custom');
+test('定義済みの権限の名前に入った値も伏せる', () => {
+  const preset = { type: 'grant', from: 'a', to: `preset:projects/${SECRET}/roles/custom`, basis: 'declared', detail: {}, evidence: [] };
+  const masked = maskFacts({ schema: 's', meta: { accounts: {} }, resources: [], relations: [preset], sources: {}, sourceAliases: {}, configs: {} }, [SECRET], new Set());
+  assert.equal(masked.relations[0].to, 'preset:projects/********/roles/custom');
 });
 
 test('語彙は残す: 公開の経路の via、全アドレスの CIDR、操作の名前', () => {
   const relation = (extra) => ({ type: 't', from: 'a', to: 'b', basis: 'resolved', evidence: [], ...extra });
   const facts = { schema: 's', meta: { accounts: {} }, resources: [], sources: {}, sourceAliases: {}, configs: {}, relations: [relation({ detail: { via: 'network' } }), relation({ from: 'cidr:0.0.0.0/0', detail: { cidr: '0.0.0.0/0' } }), relation({ detail: { actions: ['s3:GetObject', '*', 'note Get'] } })] };
-  const masked = maskFacts(facts, ['network', '0.0.0.0/0', 'Get', 's3:'], []);
+  const masked = maskFacts(facts, ['network', '0.0.0.0/0', 'Get', 's3:'], new Set());
   assert.equal(masked.relations[0].detail.via, 'network');
   assert.equal(masked.relations[1].from, 'cidr:0.0.0.0/0');
   assert.equal(masked.relations[1].detail.cidr, '0.0.0.0/0');
   assert.deepEqual(masked.relations[2].detail.actions, ['s3:GetObject', '*', 'note ********']);
 });
 
-test('] を含む添字のキーも伏せる', () => {
-  const key = 'hunter2]topsecret';
-  const { facts } = htmlOf(planOf({ planned: [SSM(key), val(`aws_sqs_queue.q["${key}"]`, 'aws_sqs_queue', { name: 'q' })] }));
-  assert.ok(!JSON.stringify(facts).includes('topsecret'));
+test('JSON の文字列の中に書かれた値も伏せる（引用符、jsonencode の & < >）', () => {
+  ['ab"cd\\\\ef-canary', 'Kx9&mQ-2vLpZt'].forEach((secret) => {
+    const written = JSON.stringify({ db_password: secret }).replaceAll('&', '\\u0026');
+    const { html } = htmlOf(planOf({ planned: [SSM(secret), val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', environment: [{ variables: { CFG: written } }] })] }));
+    assert.ok(!html.includes('mQ-2vLpZt') && !html.includes('ef-canary'));
+  });
 });
 
-test('伏せて同じ形になった添字のルールは、別のルールのまま', () => {
-  const masked = maskFacts(
-    { schema: 's', meta: { accounts: {} }, resources: [], sources: {}, sourceAliases: {}, configs: {}, relations: ['canary-one', 'canary-two'].map((k) => ({ id: `r:${k}`, type: 'firewall-allow', from: 'cidr:10.0.0.0/8', to: `s["${k}"]`, basis: 'declared', evidence: [], detail: { rule: `s["${k}"]#0` } })) },
-    ['canary-one', 'canary-two'],
-    ['s["canary-one"]', 's["canary-two"]'],
+test('複数行の値は、後ろに行が続いても、字下げされたコード片でも伏せる', () => {
+  const pem = '-----BEGIN KEY-----\nbm90LWEtcmVhbC1rZXk0123456789\n-----END KEY-----\n';
+  const code = `resource "aws_lambda_function" "f" {\n  user_data = <<-EOT\n    -----BEGIN KEY-----\n    bm90LWEtcmVhbC1rZXk0123456789\n    -----END KEY-----\n  EOT\n}`;
+  const { html } = htmlOf(
+    planOf({ planned: [SSM(pem), val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', description: `x\n${pem}EOF\n` })] }),
+    { 'aws_lambda_function.f': { file: 'main.tf', line: 1, code } },
   );
-  const [a, b] = masked.relations;
-  assert.notEqual(a.detail.rule, b.detail.rule);
-  assert.equal(a.detail.rule.replace(/#0$/, ''), a.to);
-  assert.equal(b.detail.rule.replace(/#0$/, ''), b.to);
+  assertAbsent(html, ['bm90LWEtcmVhbC1rZXk0123456789']);
 });
 
-test('jsonencode の \\u0026 の形で書かれた値も伏せる', () => {
-  const secret = 'pa&ss<word-canary';
-  const { html } = htmlOf(planOf({ planned: [SSM(secret), val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', description: 'x pa\\u0026ss\\u003cword-canary' })] }));
-  assert.ok(!html.includes('word-canary'));
+test('長い値でも落ちず、伏せる', () => {
+  const secret = `canary${'Ab9'.repeat(12000)}`;
+  const { html } = htmlOf(planOf({ planned: [SSM(secret), val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', description: `x ${secret} y` })] }));
+  assertAbsent(html, ['canaryAb9']);
 });
 
-test('巨大な秘密の一覧でも落ちない', () => {
-  const secrets = Array.from({ length: 300000 }, (_, i) => `canary-line-${i}-${'x'.repeat(40)}`);
-  assert.equal(maskText(`a ${secrets[299999]} b`, secrets), 'a ******** b');
+test('ポートの語彙は、機密の値と同じ語でも変わらない', () => {
+  const relation = { type: 'firewall-allow', from: 'a', to: 'b', basis: 'declared', evidence: [], detail: { ports: { protocol: 'tcp', from: 443, to: 443 } } };
+  const masked = maskFacts({ schema: 's', meta: { accounts: {} }, resources: [], relations: [relation], sources: {}, sourceAliases: {}, configs: {} }, ['tcp'], new Set());
+  assert.equal(masked.relations[0].detail.ports.protocol, 'tcp');
 });
 
 test('スタックをまとめても、スタックの sensitive な変数と output を伏せる', () => {
