@@ -67,6 +67,48 @@ function sgRelations(index) {
   });
 }
 
+const portsOverlap = (a, b) => [a.protocol, b.protocol].some((p) => p === '-1' || p === 'all') || (a.protocol === b.protocol && a.from <= b.to && b.from <= a.to);
+
+/** SG の送信ルール。読めないルールは行き先の分からない関係として残す */
+function egressRelations(rules) {
+  return rules.flatMap((rule) => {
+    const common = { type: 'firewall-egress', from: rule.target, evidence: [{ address: rule.address }], key: rule.key };
+    return [
+      ...rule.sourceSgs.map((sg) => relation({ ...common, to: sg, detail: { rule: rule.key, ports: rule.ports } })),
+      ...rule.cidrs.map((cidr) => relation({ ...common, to: `cidr:${cidr}`, detail: { rule: rule.key, ports: rule.ports, cidr } })),
+      ...(rule.unread ? [relation({ ...common, to: 'any:*', detail: { rule: rule.key, ports: rule.ports, unread: true } })] : []),
+    ];
+  });
+}
+
+/**
+ * 受信は許可されているのに、送信ルールで届かない組。
+ * 言い切れるのは、SG に送信ルールがあり、行き先がすべて SG で読めているときだけ。
+ * CIDR は相手のアドレスと比べないので、CIDR を持つ SG は届かないと言わない
+ */
+function blockedPaths(rules, relations) {
+  const bySg = Map.groupBy(rules, (rule) => rule.target);
+  const closed = (sg) => bySg.has(sg) && bySg.get(sg).every((rule) => !rule.unread && rule.cidrs.length === 0);
+  const members = (sg) => relations.filter((r) => r.type === 'in-firewall' && r.to === sg).map((r) => r.from);
+  return relations
+    .filter((r) => r.type === 'firewall-allow' && closed(r.from))
+    .filter((allow) => !bySg.get(allow.from).some((rule) => rule.sourceSgs.includes(allow.to) && portsOverlap(rule.ports, allow.detail.ports)))
+    .flatMap((allow) =>
+      members(allow.from).flatMap((source) =>
+        members(allow.to)
+          .filter((target) => target !== source)
+          .map((target) => relation({ type: 'egress-blocked', from: source, to: target, detail: { ports: allow.detail.ports }, evidence: [...allow.evidence, ...bySg.get(allow.from).map((rule) => ({ address: rule.address }))], key: allow.id })),
+      ),
+    );
+}
+
+/** 置き場所、受信、送信と、それらから決まる届かない組 */
+function firewallRelations(index, nodes) {
+  const egress = normalizeSgRules(index, 'egress');
+  const placed = [...placementRelations(index, nodes), ...sgRelations(index)];
+  return [...placed, ...egressRelations(egress), ...blockedPaths(egress, placed)];
+}
+
 // ---------- IAM ----------
 
 function permissionRelations(index, ctx) {
@@ -229,9 +271,8 @@ export const awsCloud = Object.freeze({
   prepare: prepareAws,
   context: policyContext,
   relations: ({ index, ctx, sources, nodes }) => [
-    ...placementRelations(index, nodes),
+    ...firewallRelations(index, nodes),
     ...routeRelations(index),
-    ...sgRelations(index),
     ...permissionRelations(index, ctx),
     ...dataRelations(index, ctx, sources),
     ...artifactRelations(index),

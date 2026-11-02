@@ -32,6 +32,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `resource.role: 'entry'` | インターネットからの通信を受ける実体 | ロードバランサー、CDN、API Gateway、AppSync、App Runner、Transfer Family など |
 | `resource.exposure` | `public` / `private` / `unknown` | 外部アドレス、IGW への経路、SG、公開ポリシー、公開 ACL、認証なしの URL、公開エンドポイントの設定 |
 | `internet-access` | 届く経路とポート | SG の許可と経路の根拠 |
+| `egress-blocked` | 受信は許可されているのに、送信で届かない組 | AWS は SG の送信ルールの行き先がすべて SG で読めているときだけ。CIDR は比べない。GCP と Azure は既定で通るので、全宛先の拒否があり、それより優先する許可が無いときだけ |
 | `runs-as` | 処理が使う権限の主体 | 実行ロールなど |
 | `grant.detail.scope` | 対象と操作の範囲（`all` / `pattern` / `listed` / `unknown`）。絞り込まず、すべての権限を記録する | `*` と `s3:*` は `all`、`bucket/*` と `s3:Get*` は `pattern`。サービスの意味は解釈しない。管理ポリシーは `AdministratorAccess` だけ `all`、ほかは `unknown` |
 

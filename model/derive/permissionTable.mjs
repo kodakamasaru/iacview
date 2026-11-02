@@ -2,6 +2,7 @@
 import { principalOf } from './display.mjs';
 import { scopeNodeId } from './grants.mjs';
 
+const PRINCIPAL = 'principal:';
 const NO_GRANT = 'なし';
 const GRANT_KINDS = new Set(['allow', 'preset', 'allow-broad']);
 const OPERATION_LABEL = Object.freeze({ all: 'すべて', permission: '権限変更', write: '書き込み', invoke: '実行', read: '読み取り', unknown: '不明' });
@@ -42,7 +43,8 @@ export function permissionTable(view, { kindOf, relationOf, trustedBy, serviceOf
   const isGrant = (e) => GRANT_KINDS.has(e.kind) && !(e.kind === 'preset' && e.via.some((id) => spelled.has(id)));
   const row = (e, role, sources) => ({ id: e.id, role, sources, target: e.target, targetKind: kindOf(e.target), operations: operationLabels(e, relationOf), serviceOperation: e.via.some((id) => relationOf(id)?.detail.access === 'service'), actions: e.actions, basis: e.basis });
   const grants = view.edges.filter(isGrant).map((e) => row(e, e.source, sourcesOf(e.source)));
-  const direct = view.edges.filter((e) => e.kind === 'resource-policy').map((e) => row(e, null, [{ id: e.source, kind: kindOf(e.source) }]));
+  const directSource = (id) => (id.startsWith(PRINCIPAL) ? trustee(id.slice(PRINCIPAL.length)) : { id, kind: kindOf(id) });
+  const direct = view.edges.filter((e) => e.kind === 'resource-policy').map((e) => row(e, null, [directSource(e.source)]));
   // 線にしない基本の実行権限。許可の 1 つも無いロールも行に出す
   const granted = new Set(grants.map((r) => r.role));
   const basics = [...new Set([...assumed.keys(), ...granted])].flatMap((role) => {

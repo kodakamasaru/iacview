@@ -47,9 +47,9 @@ export const PERMISSION_MODES = Object.freeze([
 
 // 権限の見方の軸と、表の列
 export const PERMISSION_AXES = Object.freeze([
-  { key: 'source', label: 'リソース' },
+  { key: 'source', label: '操作者' },
   { key: 'role', label: 'ロール' },
-  { key: 'target', label: '許可先' },
+  { key: 'target', label: '操作対象' },
 ]);
 export const PERMISSION_COLUMNS = Object.freeze([...PERMISSION_AXES, { key: 'operation', label: '許可内容' }]);
 

@@ -1,4 +1,4 @@
-// 権限の引き方（DOM に依存しない純粋関数）。リソース / ロール / 許可先 のどれかの軸で 1 つ選び、その行を返す。判定はしない。
+// 権限の引き方（DOM に依存しない純粋関数）。操作者 / ロール / 操作対象 のどれかの軸で 1 つ選び、その行を返す。判定はしない。
 export const UNRESOLVED = '不明';
 
 const sourceKey = (s) => s.id ?? s.name;
@@ -16,7 +16,7 @@ function itemsOfRow(row, axis, { nameOf, kindOf }) {
   if (axis === 'source') return row.sources.map((s) => ({ key: sourceKey(s), name: s.id ? nameOf(s.id) : s.name, group: s.kind, id: s.id, icon: s.icon }));
   // ロールは 1 種類なので、塊に分けない
   if (axis === 'role') return row.role ? [{ key: row.role, name: nameOf(row.role), group: null, id: row.role }] : [];
-  // 用途の分かるポリシーは、許可先のリソースではない
+  // 用途の分かるポリシーは、操作対象のリソースではない
   return row.target && !row.serviceOperation ? [{ key: row.target, name: nameOf(row.target), group: row.targetKind ?? kindOf(row.target), id: row.target }] : [];
 }
 
@@ -54,7 +54,7 @@ function mergedDiff(statuses) {
   return unique.length > 1 ? 'changed' : unique[0];
 }
 
-/** 表の行: 同じロールで同じ許可内容の相手をまとめる。用途の分かるポリシーは許可先を持たず、許可内容だけの行になる */
+/** 表の行: 同じロールで同じ許可内容の相手をまとめる。用途の分かるポリシーは操作対象を持たず、許可内容だけの行になる */
 export function tableLines(rows, axis, key, diffOf = () => undefined) {
   const lines = [...Map.groupBy(rows, (r) => `${r.role}|${r.operations.join()}|${r.targetKind}`).values()].map((group) => ({
     role: group[0].role,
@@ -68,7 +68,7 @@ export function tableLines(rows, axis, key, diffOf = () => undefined) {
   return lines;
 }
 
-/** 全行で同じになるリソースとロールの列。行ごとに繰り返さず、表の上に 1 回だけ出す */
+/** 全行で同じになる操作者とロールの列。行ごとに繰り返さず、表の上に 1 回だけ出す */
 export function sharedColumns(lines, axis) {
   const valueOf = { source: (line) => line.sources.map(sourceKey).join(), role: (line) => line.role ?? '' };
   return Object.keys(valueOf).filter((column) => column !== axis && lines.length > 0 && new Set(lines.map(valueOf[column])).size === 1);
@@ -81,8 +81,8 @@ const COPY = '::';
 export const realNodeId = (id) => id.split(COPY)[0];
 
 /**
- * 権限の図: ロールを枠にして、付いているリソースを中に置き、枠から許可先へ線を引く。
- * リソースを選んだときは、そのリソースから直接引く。全リソース許可は、選んだリソースへ直接つなぐ
+ * 権限の図: ロールを枠にして、付いているリソースを中に置き、枠から操作対象へ線を引く。
+ * 操作者を選んだときは、そこから直接引く。全リソース許可は、選んだリソースへ直接つなぐ
  * @returns {{ view: { nodes: string[], parents: Record<string, string>, edges: object[] }, nodes: object[] }} nodes は足すノード
  */
 export function permissionGraph(model, rows, axis, key) {
@@ -110,7 +110,7 @@ export function permissionGraph(model, rows, axis, key) {
   const drawn = rows.filter((r) => r.target && !r.serviceOperation);
   if (!single) rows.forEach((r) => r.role && r.sources.forEach((s) => member(s, r.role)));
   const roles = new Set(single ? [] : rows.flatMap((r) => r.role ?? []));
-  /** 枠の中のノードへは線を引けないので、許可先には写しを置く */
+  /** 枠の中のノードへは線を引けないので、操作対象には写しを置く */
   const targetNode = (id) => (parents[id] || roles.has(id) ? place(`${id}${COPY}target`, nodeById.get(id) ?? { name: id }) : id);
   const edges = drawn.map((r) => ({
     ...edgeById.get(r.id),

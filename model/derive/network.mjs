@@ -11,7 +11,7 @@ const AZ_SUFFIX = /[_-](?:\d?[a-f]|az\d+)$/i;
 // どこからでも、を表す CIDR（IPv4 と IPv6）
 const EVERYWHERE = new Set(['0.0.0.0/0', '::/0']);
 
-function portLabel({ protocol, from, to }) {
+export function portLabel({ protocol, from, to }) {
   if (protocol === '-1' || protocol === 'all') return 'all';
   return from === to ? `${protocol}/${from}` : `${protocol}/${from}-${to}`;
 }

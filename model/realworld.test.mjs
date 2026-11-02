@@ -12,6 +12,7 @@ import { isNodeResource } from './extract/aws/catalog.mjs';
 import { buildModel } from './model.mjs';
 import { extractFacts } from './extract/facts.mjs';
 import { deriveModel } from './derive/model.mjs';
+import { evaluate } from './evaluate/evaluate.mjs';
 import { parseLocals, parseDynamics, parseModuleMapArgs, parseLocalMaps, maskSecrets } from './extract/terraform/source.mjs';
 
 const refs = (...r) => ({ references: r });
@@ -1111,4 +1112,85 @@ test('参照しているが個別の許可が見つからない相手は、理�
   assert.deepEqual(byTarget, { 'aws_s3_bucket.b': 'broad', 'aws_dynamodb_table.t': 'none' });
   // 全リソース許可は、構成図で「使う側 → S3」の太い IAM 許可の線になる
   assert.ok(model.views.unified.edges.some((e) => e.kind === 'allow-broad' && e.layer === 'permission' && e.source === 'aws_lambda_function.fn' && e.target === 'aws_s3_bucket.b'));
+});
+
+// ---------- 本体に付く設定 ----------
+
+test('WAF の関連付けは、WAF から守る相手への線にする', () => {
+  const plan = makePlan({
+    root: { resources: [cfg('aws_wafv2_web_acl.w', 'aws_wafv2_web_acl'), cfg('aws_lb.a', 'aws_lb'), cfg('aws_wafv2_web_acl_association.x', 'aws_wafv2_web_acl_association', { web_acl_arn: refs('aws_wafv2_web_acl.w.arn', 'aws_wafv2_web_acl.w'), resource_arn: refs('aws_lb.a.arn', 'aws_lb.a') })] },
+    planned: [val('aws_wafv2_web_acl.w', 'aws_wafv2_web_acl'), val('aws_lb.a', 'aws_lb', { load_balancer_type: 'application' }), val('aws_wafv2_web_acl_association.x', 'aws_wafv2_web_acl_association')],
+  });
+  const facts = extractFacts(plan);
+  assert.ok(facts.relations.some((r) => r.type === 'flow' && r.from === 'aws_wafv2_web_acl.w' && r.to === 'aws_lb.a'));
+  assert.deepEqual(facts.meta.unsupported, {});
+});
+
+test('API のルートごとの認証と、オーソライザーを設定に出す', () => {
+  const route = (name, auth) => [cfg(`aws_apigatewayv2_route.${name}`, 'aws_apigatewayv2_route', { api_id: refs('aws_apigatewayv2_api.a.id', 'aws_apigatewayv2_api.a') }), val(`aws_apigatewayv2_route.${name}`, 'aws_apigatewayv2_route', { authorization_type: auth })];
+  const routes = [route('x', 'JWT'), route('y', 'NONE'), route('z', 'NONE')];
+  const plan = makePlan({
+    root: { resources: [cfg('aws_apigatewayv2_api.a', 'aws_apigatewayv2_api'), cfg('aws_apigatewayv2_authorizer.c', 'aws_apigatewayv2_authorizer', { api_id: refs('aws_apigatewayv2_api.a.id', 'aws_apigatewayv2_api.a') }), ...routes.map((r) => r[0])] },
+    planned: [val('aws_apigatewayv2_api.a', 'aws_apigatewayv2_api'), val('aws_apigatewayv2_authorizer.c', 'aws_apigatewayv2_authorizer', { name: 'cognito' }), ...routes.map((r) => r[1])],
+  });
+  const { settings } = extractFacts(plan).resources.find((r) => r.id === 'aws_apigatewayv2_api.a');
+  assert.deepEqual(settings.map((s) => [s.label, s.value]), [['ルートの認証', 'JWT 1 / なし 2'], ['オーソライザー', 'cognito']]);
+});
+
+test('ECR のリポジトリポリシーは、別のアカウントもリソース側の許可にする', () => {
+  const policy = JSON.stringify({ Statement: [{ Effect: 'Allow', Principal: { AWS: 'arn:aws:iam::111122223333:root' }, Action: 'ecr:BatchGetImage' }] });
+  const plan = makePlan({
+    root: { resources: [cfg('aws_ecr_repository.r', 'aws_ecr_repository'), cfg('aws_ecr_repository_policy.p', 'aws_ecr_repository_policy', { repository: refs('aws_ecr_repository.r.name', 'aws_ecr_repository.r') })] },
+    planned: [val('aws_ecr_repository.r', 'aws_ecr_repository'), val('aws_ecr_repository_policy.p', 'aws_ecr_repository_policy', { policy })],
+  });
+  const facts = extractFacts(plan);
+  assert.deepEqual(facts.relations.filter((r) => r.type === 'resource-policy').map((r) => [r.from, r.to]), [['principal:arn:aws:iam::111122223333:root', 'aws_ecr_repository.r']]);
+  assert.deepEqual(facts.meta.unsupported, {});
+  const { rows } = deriveModel(facts).views.permission.table;
+  assert.deepEqual(rows.map((r) => [r.sources[0].name, r.sources[0].kind, r.operations]), [['111122223333', 'AWS アカウント', ['読み取り']]]);
+});
+
+// ---------- 送信ルール ----------
+
+function egressPlan(egress) {
+  const sgRef = (name) => refs(`aws_security_group.${name}.id`, `aws_security_group.${name}`);
+  const instance = (name) => cfg(`aws_instance.${name}`, 'aws_instance', { vpc_security_group_ids: sgRef(name) });
+  return makePlan({
+    root: {
+      resources: [
+        cfg('aws_security_group.a', 'aws_security_group'), cfg('aws_security_group.b', 'aws_security_group'), cfg('aws_security_group.c', 'aws_security_group'), instance('a'), instance('b'),
+        cfg('aws_vpc_security_group_ingress_rule.b', 'aws_vpc_security_group_ingress_rule', { security_group_id: sgRef('b'), referenced_security_group_id: sgRef('a') }),
+        cfg('aws_vpc_security_group_egress_rule.a', 'aws_vpc_security_group_egress_rule', { security_group_id: sgRef('a'), ...(egress.to ? { referenced_security_group_id: sgRef(egress.to) } : {}) }),
+      ],
+    },
+    planned: [
+      ...['a', 'b', 'c'].map((n) => val(`aws_security_group.${n}`, 'aws_security_group')), val('aws_instance.a', 'aws_instance'), val('aws_instance.b', 'aws_instance'),
+      val('aws_vpc_security_group_ingress_rule.b', 'aws_vpc_security_group_ingress_rule', { ip_protocol: 'tcp', from_port: 443, to_port: 443, referenced_security_group_id: 'sg-a' }),
+      val('aws_vpc_security_group_egress_rule.a', 'aws_vpc_security_group_egress_rule', { ip_protocol: 'tcp', from_port: egress.port ?? 443, to_port: egress.port ?? 443, ...(egress.cidr ? { cidr_ipv4: egress.cidr } : { referenced_security_group_id: 'sg-x' }) }),
+    ],
+  });
+}
+const blocked = (plan) => extractFacts(plan).relations.filter((r) => r.type === 'egress-blocked').map((r) => [r.from, r.to]);
+
+test('送信先が別の SG だけなら、受信の許可があっても届かない組にする', () => {
+  assert.deepEqual(blocked(egressPlan({ to: 'c' })), [['aws_instance.a', 'aws_instance.b']]);
+});
+
+test('相手の SG への送信があれば届く。ポートが違えば届かない', () => {
+  assert.deepEqual(blocked(egressPlan({ to: 'b' })), []);
+  assert.deepEqual(blocked(egressPlan({ to: 'b', port: 80 })), [['aws_instance.a', 'aws_instance.b']]);
+});
+
+test('CIDR の送信があれば、届かないとは言わない', () => {
+  assert.deepEqual(blocked(egressPlan({ cidr: '10.0.0.0/8' })), []);
+  assert.deepEqual(extractFacts(egressPlan({ cidr: '0.0.0.0/0' })).meta.unsupported, {});
+});
+
+test('送信の許可は設定欄に出し、届かない組は指摘にする', () => {
+  const facts = extractFacts(egressPlan({ to: 'c' }));
+  assert.ok(facts.relations.some((r) => r.type === 'firewall-egress' && r.from === 'aws_security_group.a' && r.to === 'aws_security_group.c'));
+  const model = deriveModel(facts);
+  assert.deepEqual(model.nodes.find((n) => n.id === 'aws_instance.a').settings.filter((s) => s.label === 'アウトバウンド').map((s) => s.value), ['c tcp/443']);
+  const findings = evaluate(facts).filter((x) => x.rule === 'egress-blocked');
+  assert.deepEqual(findings.map((x) => x.target), ['aws_instance.a']);
 });

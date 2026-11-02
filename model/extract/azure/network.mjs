@@ -131,6 +131,9 @@ const listed = (one, many) => [one, ...(many ?? [])].filter((x) => typeof x === 
 // 受信の許可を決める属性。どれかが未確定なら、規則を読めない
 const RULE_ATTRS = ['access', 'direction', 'priority', 'protocol', 'source_address_prefix', 'source_address_prefixes', 'destination_port_range', 'destination_port_ranges'];
 
+// 送信の許可を決める属性
+const EGRESS_ATTRS = ['access', 'direction', 'priority', 'protocol', 'destination_address_prefix', 'destination_address_prefixes', 'destination_port_range', 'destination_port_ranges'];
+
 const hasUnknown = (mask) => mask === true || (Array.isArray(mask) && mask.some(hasUnknown));
 
 /** 属性の名前は、NSG の中のブロックと独立した規則で同じ。unknown はこの規則の after_unknown */
@@ -144,6 +147,8 @@ function ruleOf(v, { nsg, address, key, asgs, unknown, attached = true, conditio
     direction: v.direction,
     priority: v.priority,
     cidrs: listed(v.source_address_prefix, v.source_address_prefixes).map(sourceCidr),
+    destinations: listed(v.destination_address_prefix, v.destination_address_prefixes).map(sourceCidr),
+    egressUnread: unknown === true || conditional || EGRESS_ATTRS.some((attr) => hasUnknown(unknown?.[attr])),
     ports: listed(v.destination_port_range, v.destination_port_ranges).map((text) => ({ protocol: protocolOf(v.protocol), ...portRange(text) })),
     sourceAsgs: asgs.source,
     targetAsgs: asgs.target,
@@ -200,6 +205,20 @@ export function normalizeNsgRules(index) {
   return rules
     .filter((r) => r.access === 'Allow' && r.direction === 'Inbound')
     .flatMap((r) => effectivePorts(r, rules).map((ports, i) => ({ ...r, ports, key: `${r.key}:${i}` })));
+}
+
+// 同じ VNet の中の通信も止める宛先
+const WIDE_DESTINATIONS = new Set(['0.0.0.0/0', '::/0', 'VirtualNetwork']);
+
+/** NSG の送信の規則。Azure は既定で送信を通すので、拒否だけが届かない理由になる */
+export function normalizeNsgEgress(index) {
+  return allRules(index)
+    .filter((r) => r.attached && r.direction === 'Outbound')
+    .map((r) => ({
+      ...r,
+      wide: r.destinations.some((d) => WIDE_DESTINATIONS.has(d)),
+      unread: r.egressUnread,
+    }));
 }
 
 /** 規則を読めなかった NSG。値が未確定か、作られるか読めない規則か、plan の外の NSG で規則が値に無いもの。中に書いた規則でも、別のリソースの規則でも同じ */

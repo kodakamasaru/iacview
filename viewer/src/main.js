@@ -321,7 +321,7 @@ function renderChrome() {
   const unreadItem = unread.length ? [h('li', { class: 'legend-alert', title: unread.join('\n') }, `未読のモジュール ${unread.length} 件`)] : [];
   const unsupported = Object.entries(model.meta?.unsupported ?? {});
   const unsupportedCount = unsupported.reduce((sum, [, count]) => sum + count, 0);
-  const unsupportedItem = unsupported.length ? [h('li', { class: 'legend-alert', title: unsupported.map(([type, count]) => `${type} ${count} 件`).join('\n') }, `未対応のリソース ${unsupportedCount} 件`)] : [];
+  const unsupportedItem = unsupported.length ? [h('li', { class: 'legend-alert', title: unsupported.map(([type, count]) => `${type} ${count} 件`).join('\n') }, `図の対象外 ${unsupportedCount} 件`)] : [];
   els.legend.replaceChildren(...diffLegend(), ...byView, ...CERTAINTY_LEGEND.map(legendItem), ...unreadItem, ...unsupportedItem);
 }
 
@@ -427,7 +427,7 @@ function permissionCell(key, line) {
   return h('td', operation, PERMISSION_VALUES[key](line));
 }
 
-/** 表。選んだ軸の列と、全行で同じ列は繰り返さない。全リソースの許可が混ざる許可先の列は残す */
+/** 表。選んだ軸の列と、全行で同じ列は繰り返さない。全リソースの許可が混ざる操作対象の列は残す */
 function permissionDetail(axis, key) {
   const edgeDiff = new Map(model.views.permission.edges.map((e) => [e.id, e.diff]));
   const lines = tableLines(permissionRows(), axis, key, (id) => edgeDiff.get(id));

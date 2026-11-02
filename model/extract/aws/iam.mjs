@@ -146,6 +146,7 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
     ['aws_sqs_queue_policy', 'queue_url', 'aws_sqs_queue'],
     ['aws_sns_topic_policy', 'arn', 'aws_sns_topic'],
     ['aws_s3_bucket_policy', 'bucket', 'aws_s3_bucket'],
+    ['aws_ecr_repository_policy', 'repository', 'aws_ecr_repository'],
   ].flatMap(([type, ownerAttr, ownerType]) =>
     resourcesOfType(index, type).flatMap((p) => {
       const owner = refsOfType(p.expressions[ownerAttr], index, ownerType)[0];
@@ -158,7 +159,8 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
           callers: st.sourceArns.length ? st.sourceArns : assumed,
           estimated: assumed.length > 0,
           actions: st.actions,
-          principals: st.principals,
+          // ECR は別のアカウントへの公開に使うので、サービス以外の相手も読む
+          principals: type === 'aws_ecr_repository_policy' ? [...st.principals, ...(st.trustees ?? [])] : st.principals,
           unread: st.unread === true,
           fromSource: st.estimated === true,
           evidence: [{ text: 'リソースベースポリシー', address: p.address }, ...(st.source !== p.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])],

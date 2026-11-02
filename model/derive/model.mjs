@@ -4,7 +4,7 @@
 import { INTERNET_ID, edge, mergeEdges } from '../common.mjs';
 import { INDEX_SECTIONS, cloudOf, mainDisplay, principalKind, resourceDisplay, withDisplay, typeLabel } from './display.mjs';
 import { lookup } from '../facts/lookup.mjs';
-import { buildNetworkView } from './network.mjs';
+import { buildNetworkView, portLabel } from './network.mjs';
 import { buildPermissionView } from './permission.mjs';
 import { permissionTable } from './permissionTable.mjs';
 import { baselinePurposes } from './grants.mjs';
@@ -64,6 +64,19 @@ const EMPTY_REASON = Object.freeze({
 function withEmptyReason(name, view, groupIds) {
   const hasContent = view.edges.length > 0 || view.nodes.some((id) => !groupIds.has(id));
   return hasContent ? view : { ...view, nodes: [], parents: {}, edges: [], empty: EMPTY_REASON[name] };
+}
+
+const EVERYWHERE = new Set(['0.0.0.0/0', '::/0']);
+
+/** ファイアウォールの送信の許可を、リソースの設定欄に足す。読めないルールは隠さない */
+function withEgress(node, f, nameOf) {
+  const firewalls = f.resource(node.id) ? f.out('in-firewall', node.id).map((m) => m.to) : [];
+  const rules = [node.id, ...firewalls].flatMap((id) => f.out('firewall-egress', id));
+  if (rules.length === 0) return node;
+  const place = ({ to, detail }) => (EVERYWHERE.has(detail.cidr) ? 'すべての宛先' : (detail.cidr ?? f.resource(to)?.displayName ?? nameOf(to)));
+  const port = ({ protocol }, label) => (protocol === '-1' || protocol === 'all' ? '全ポート' : label);
+  const text = (r) => (r.detail.unread ? '不明' : `${r.detail.access === 'deny' ? '拒否 ' : ''}${place(r)} ${port(r.detail.ports, portLabel(r.detail.ports))}`);
+  return { ...node, settings: [...node.settings, { label: 'アウトバウンド', value: [...new Set(rules.map(text))].join(' / ') }] };
 }
 
 /** NW 視点で線にしなかった「枠の中からの許可」を、リソースの設定欄に足す */
@@ -228,7 +241,7 @@ export function deriveModel(facts, findings = []) {
     const unresolved = unresolvedReferences(f, nodeIds, [...data.edges, ...deploy.edges, ...images]);
     // 参照しているが個別の許可が見つからない相手（理由付き）。線にはせず、詳細パネルに出す
     const withUnresolved = (n) => (unresolved.has(n.id) ? { ...n, unresolvedReferences: unresolved.get(n.id) } : n);
-    return all.map((n) => withUnresolved(withNotes(n, notes, nameOf)));
+    return all.map((n) => withUnresolved(withEgress(withNotes(n, notes, nameOf), f, nameOf)));
   })();
 
   // まとめ方（ファイアウォール・ロール）に使う、ノードごとのファイアウォールとロールの名前

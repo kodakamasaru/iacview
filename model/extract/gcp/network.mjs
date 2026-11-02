@@ -90,6 +90,32 @@ export function firewallRules(index) {
     .map((r) => ruleOf(r, index));
 }
 
+/** 送信のルール。宛先を書かなければ、すべての宛先 */
+export function egressRules(index) {
+  return resourcesOfType(index, 'google_compute_firewall')
+    .filter((r) => r.values.direction === 'EGRESS' && r.values.disabled !== true)
+    .map((r) => {
+      const ranges = (r.values.destination_ranges ?? []).filter((v) => typeof v === 'string');
+      const unknownRanges = anyUnknown(r.unknown?.destination_ranges);
+      return { ...ruleOf(r, index), destinationRanges: ranges.length || unknownRanges ? ranges : ['0.0.0.0/0'], rangesUnread: unknownRanges };
+    });
+}
+
+/** インスタンスごとの送信の関係。GCP は既定で送信を通すので、拒否だけが届かない理由になる */
+export function egressRelations(rules, members) {
+  return rules.flatMap((rule) =>
+    members.filter((m) => ruleApplies(rule, m)).flatMap((m) => {
+      const common = { type: 'firewall-egress', from: m.address, evidence: [{ address: rule.address }] };
+      const wide = rule.destinationRanges.includes('0.0.0.0/0');
+      const rows = [...rule.allow.map((ports) => ({ ports, access: 'allow' })), ...rule.deny.map((ports) => ({ ports, access: 'deny' }))];
+      const read = rows.flatMap(({ ports, access }, n) =>
+        rule.destinationRanges.map((cidr) => relation({ ...common, to: `cidr:${cidr}`, detail: { rule: rule.address, ports, access, cidr, wide, priority: rule.priority }, key: `${rule.address}#${n}` })),
+      );
+      return rule.unread || rule.rangesUnread ? [...read, relation({ ...common, to: 'any:*', detail: { rule: rule.address, ports: { protocol: 'all' }, unread: true }, key: rule.address })] : read;
+    }),
+  );
+}
+
 const isFirewalled = (r) => 'tags' in (rowOf(r) ?? {});
 
 /** ファイアウォールが見るインスタンス。ネットワーク、タグ、サービスアカウント。tagsUnread はタグの値が未確定 */

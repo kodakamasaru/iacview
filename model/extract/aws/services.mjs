@@ -246,6 +246,11 @@ export const SERVICE_NODES = Object.freeze({
 });
 
 export const PART_TYPES = Object.freeze(new Set([
+  // 本体に付く設定。線にはせず、詳細パネルの関連リソースに出す
+  'aws_apigatewayv2_api_mapping', 'aws_api_gateway_domain_name', 'aws_appautoscaling_policy', 'aws_cloudfront_function', 'aws_cloudfront_origin_access_control',
+  'aws_codedeploy_deployment_group', 'aws_codestarnotifications_notification_rule', 'aws_db_parameter_group', 'aws_db_proxy_default_target_group', 'aws_db_proxy_endpoint',
+  'aws_default_network_acl', 'aws_default_security_group', 'aws_ecr_lifecycle_policy', 'aws_ecr_repository_policy', 'aws_ecs_cluster_capacity_providers', 'aws_service_discovery_http_namespace',
+  'aws_service_discovery_private_dns_namespace', 'aws_sesv2_email_identity_mail_from_attributes', 'aws_vpc_dhcp_options', 'aws_vpc_dhcp_options_association', 'aws_vpc_security_group_egress_rule', 'aws_vpc_security_group_rules_exclusive',
   // ネットワークの枠と、線の根拠になるもの
   'aws_subnet', 'aws_security_group', 'aws_security_group_rule', 'aws_network_acl', 'aws_network_acl_rule', 'aws_network_interface', 'aws_eip',
   'aws_route_table_association', 'aws_route53_record', 'aws_route53_resolver_rule', 'aws_vpc_peering_connection', 'aws_vpc_peering_connection_accepter',
@@ -283,6 +288,11 @@ const iotActions = ['dynamodb.table_name', 'dynamodbv2.put_item', 'firehose.deli
 const appsyncSources = ['dynamodb_config.table_name', 'elasticsearch_config.endpoint', 'event_bridge_config.event_bus_arn', 'http_config.endpoint', 'lambda_config.function_arn', 'opensearchservice_config.endpoint', 'relational_database_config.http_endpoint_config'];
 
 export const CONNECTIONS = Object.freeze([
+  { type: 'aws_wafv2_web_acl_association', from: 'web_acl_arn', to: 'resource_arn', label: 'WAF' },
+  { type: 'aws_cloudfront_distribution', from: 'web_acl_id', to: 'self', label: 'WAF' },
+  { type: 'aws_apigatewayv2_authorizer', from: 'api_id', to: 'authorizer_uri', label: '認証' },
+  { type: 'aws_api_gateway_authorizer', from: 'rest_api_id', to: 'authorizer_uri', label: '認証' },
+  { type: 'aws_api_gateway_authorizer', from: 'rest_api_id', to: 'provider_arns', label: '認証' },
   ...appsyncSources.map((to) => ({ type: 'aws_appsync_datasource', from: 'api_id', to, label: 'データソース' })),
   ...iotActions.map((to) => ({ type: 'aws_iot_topic_rule', from: 'self', to, label: 'IoT ルール' })),
   { type: 'aws_cognito_user_pool', from: 'self', to: 'lambda_config.*', label: 'トリガー' },
