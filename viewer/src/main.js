@@ -11,7 +11,7 @@ import { facetRows, indexMatches, sortedIndex } from './indexTable.js';
 import { UNRESOLVED, axisGroups, permissionGraph, realNodeId, rowsOf, sharedColumns, tableLines } from './permissionTable.js';
 import { createOverlay } from './overlay.js';
 import { gridLayout } from './gridLayout.js';
-import { fitViewport, centerViewport, viewportToRestore } from './viewport.js';
+import { fitViewport, centerViewport } from './viewport.js';
 import { edgeCurves } from './edgeRouting.js';
 import { GROUP_PADDING, GROUP_MIN_WIDTH, GROUP_MIN_HEIGHT } from './cyStyle.js';
 
@@ -638,8 +638,9 @@ async function renderGraph() {
   await done;
   if (viewChanged || rangeChanged || subjectChanged) fitTo(cy.elements(), { animate: false });
   if (rangeChanged && state.flowRoots.length) readRange();
-  const restored = viewportToRestore({ rangeEnded: rangeChanged && state.flowRoots.length === 0, viewChanged, saved: viewportBeforeRange });
-  if (restored) cy.viewport(restored);
+  // 倍率と位置は視点ごとのものなので、視点が変わったら持ち越さない
+  if (viewChanged) viewportBeforeRange = null;
+  if (rangeChanged && state.flowRoots.length === 0 && viewportBeforeRange) cy.viewport(viewportBeforeRange);
   overlay.build();
   applySelection();
   els.canvas.classList.remove('is-switching');
@@ -948,7 +949,7 @@ async function main() {
     const current = selectedId(state.selection);
     const next = selectedId(fromHash.selection);
     const layersChanged = fromHash.layers.join() !== state.layers.join();
-    if (fromHash.view !== state.view || next !== current || layersChanged || fromHash.diff !== state.diff || JSON.stringify(fromHash.indexFilters) !== JSON.stringify(state.indexFilters) || fromHash.indexQuery !== state.indexQuery || fromHash.permissionMode !== state.permissionMode || fromHash.permissionAxis !== state.permissionAxis || fromHash.permissionItem !== state.permissionItem) setState({ ...fromHash });
+    if (fromHash.view !== state.view || next !== current || layersChanged || fromHash.diff !== state.diff || JSON.stringify(fromHash.indexFilters) !== JSON.stringify(state.indexFilters) || fromHash.indexQuery !== state.indexQuery || fromHash.permissionMode !== state.permissionMode || fromHash.permissionAxis !== state.permissionAxis || fromHash.permissionItem !== state.permissionItem) setState({ ...fromHash, flowRoots: fromHash.view === state.view ? state.flowRoots : [] });
   });
   await render();
 }

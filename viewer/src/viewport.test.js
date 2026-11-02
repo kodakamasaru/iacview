@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fitViewport, centerViewport, viewportToRestore } from './viewport.js';
+import { fitViewport, centerViewport } from './viewport.js';
 
 const VIEW = Object.freeze({ width: 1440, height: 800, padding: 40, minZoom: 0.1, maxZoom: 1 });
 
@@ -32,18 +32,4 @@ test('収めるには小さすぎる倍率になるときは minZoom で止め�
 test('畳んだあとは倍率を変えずに、その位置を見える範囲の中央に持ってくる', () => {
   const pan = centerViewport({ x: 500, y: 300 }, 0.5, { ...VIEW, occludedRight: 400 });
   assert.deepEqual(pan, { x: (1440 - 400) / 2 - 250, y: 400 - 150 });
-});
-
-const SAVED = Object.freeze({ zoom: 0.5, pan: { x: 10, y: 20 } });
-
-test('同じ視点で範囲を解除したときは、範囲を出す前の倍率と位置に戻す', () => {
-  assert.equal(viewportToRestore({ rangeEnded: true, viewChanged: false, saved: SAVED }), SAVED);
-});
-
-test('範囲のまま別の視点へ移ったときは、前の視点の倍率と位置を持ち込まない', () => {
-  assert.equal(viewportToRestore({ rangeEnded: true, viewChanged: true, saved: SAVED }), null);
-});
-
-test('範囲を解除していないときは戻さない', () => {
-  assert.equal(viewportToRestore({ rangeEnded: false, viewChanged: false, saved: SAVED }), null);
 });
