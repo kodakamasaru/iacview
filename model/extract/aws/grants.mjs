@@ -124,8 +124,8 @@ export function operationsOf(actions) {
 const opaqueDetail = () => ({ scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], known: false });
 
 /** 権限 1 件を、クラウドによらない grant の detail にする */
-export function grantDetail({ target, actions, patterned, managed, customer, targetsUnread }) {
+export function grantDetail({ target, actions, patterned, managed, customer, targetsUnread, excludedTargets = [], excludedActions = [] }) {
   if (customer) return opaqueDetail();
   if (managed) return managedDetail(managed);
-  return { scope: { targets: scopeOfTargets(target, patterned, targetsUnread), actions: scopeOfActions(actions) }, actions, services: [...new Set(actions.map(serviceOf))], ...operationsOf(actions) };
+  return { scope: { targets: scopeOfTargets(target, patterned, targetsUnread), actions: scopeOfActions(actions) }, actions, services: [...new Set(actions.map(serviceOf))], ...operationsOf(actions), ...(excludedTargets.length ? { excludedTargets } : {}), ...(excludedActions.length ? { excludedActions } : {}) };
 }

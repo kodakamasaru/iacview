@@ -51,3 +51,23 @@ test('宛先がファイアウォールの拒否は、そのメンバーへの�
   assert.deepEqual(pairs([toGroup('group-b')]), [['a', 'b']]);
   assert.deepEqual(pairs([toGroup('other')]), []);
 });
+
+test('拒否の CIDR が相手のサブネットを含めば止まる。重ならなければ止まらない', () => {
+  const rule = (cidr) => egress({ wide: false, cidr, to: `cidr:${cidr}` });
+  const ranges = (node) => (node === 'b' ? ['10.0.2.0/24'] : ['10.0.1.0/24']);
+  const paths = (extra) => denyBlockedPaths([...base, ...extra], ranges).map((r) => [r.from, r.to]);
+  assert.deepEqual(paths([rule('10.0.0.0/8')]), [['a', 'b']]);
+  assert.deepEqual(paths([rule('192.168.0.0/16')]), []);
+  assert.deepEqual(paths([rule('10.0.2.128/25')]), [], '一部だけの重なりでは言い切らない');
+});
+
+test('許可の CIDR が相手のサブネットと重ならなければ、拒否を打ち消さない。送信元の CIDR も同じ', () => {
+  const ranges = (node) => (node === 'b' ? ['10.0.2.0/24'] : ['10.0.1.0/24']);
+  const paths = (extra) => denyBlockedPaths([...base, ...extra], ranges).map((r) => [r.from, r.to]);
+  const allow = (detail) => egress({ access: 'allow', priority: 100, ports: tcp, wide: false, ...detail });
+  assert.deepEqual(paths([egress({}), allow({ cidr: '172.16.0.0/12' })]), [['a', 'b']]);
+  assert.deepEqual(paths([egress({}), allow({ cidr: '10.0.2.0/24' })]), []);
+  assert.deepEqual(paths([egress({ sourceCidrs: ['10.0.1.0/24'] })]), [['a', 'b']]);
+  assert.deepEqual(paths([egress({ sourceCidrs: ['10.0.9.0/24'] })]), []);
+  assert.deepEqual(paths([egress({ sourceCidrs: ['AzureLoadBalancer'] })]), [], '読めない値では言い切らない');
+});

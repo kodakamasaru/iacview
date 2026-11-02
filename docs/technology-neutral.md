@@ -32,7 +32,8 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `resource.role: 'entry'` | インターネットからの通信を受ける実体 | ロードバランサー、CDN、API Gateway、AppSync、App Runner、Transfer Family など |
 | `resource.exposure` | `public` / `private` / `unknown` | 外部アドレス、IGW への経路、SG、公開ポリシー、公開 ACL、認証なしの URL、公開エンドポイントの設定 |
 | `internet-access` | 届く経路とポート | SG の許可と経路の根拠 |
-| `egress-blocked` | 受信は許可されているのに、送信で届かない組 | AWS は SG が付いているものの和で効くので、送信元のすべての SG のルールを読めていて、宛先のどの SG にも CIDR にも開いていないときだけ。CIDR は相手のアドレスと比べず、ポートが合えば届くとみなす。ルールの無い plan の SG は閉じている（作るときに既定の全許可が取り除かれる。CloudFormation は `SecurityGroupEgress` を書かなければ全許可が残る）。Azure と GCP は既定で通るので、ルールの組（NSG、インスタンス）のどれかに全宛先の拒否があり、それより優先する許可が無いときだけ。Azure の宛先の `Internet` は VNet の外だけを指す。読めないルールが組にあれば言い切らない |
+| `deny` | 許可を打ち消すかもしれない Deny | AWS のポリシーの Deny の文。条件付きがあるので許可は消さず、表の行に添える。`excludedTargets` と `excludedActions` は NotResource と NotAction で除く対象 |
+| `egress-blocked` | 受信は許可されているのに、送信で届かない組 | AWS は SG が付いているものの和で効くので、送信元のすべての SG のルールを読めていて、宛先のどの SG にも CIDR にも開いていないときだけ。CIDR は相手のサブネットの範囲と比べ、重ならないと分かるものだけ外す。ルールの無い plan の SG は閉じている（作るときに既定の全許可が取り除かれる。CloudFormation は `SecurityGroupEgress` を書かなければ全許可が残る）。Azure と GCP は既定で通るので、ルールの組（NSG、インスタンス）のどれかに全宛先の拒否があり、それより優先する許可が無いときだけ。拒否の CIDR は相手のサブネットをすべて含むときだけ当たるとする。Azure の宛先の `Internet` は VNet の外だけを指す。読めないルールが組にあれば言い切らない |
 | `runs-as` | 処理が使う権限の主体 | 実行ロールなど |
 | `grant.detail.scope` | 対象と操作の範囲（`all` / `pattern` / `listed` / `unknown`）。絞り込まず、すべての権限を記録する | `*` と `s3:*` は `all`、`bucket/*` と `s3:Get*` は `pattern`。サービスの意味は解釈しない。管理ポリシーは `AdministratorAccess` だけ `all`、ほかは `unknown` |
 | `grant.to` | リソースの ID、`any:*`（すべての対象）、`preset:<名前>`（定義済みの権限のまとまり）、`external:<値>`（書かれた対象のうち、入力のどのリソースにも合わないもの）。`external:` の値は書かれたままで、解釈は抽出器の中に閉じる。図の線にしない | ポリシーの `Resource` の ARN が plan の中のノードに合わないと `external:<ARN>`。範囲は同じ規則で `pattern` / `listed` |

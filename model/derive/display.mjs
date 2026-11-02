@@ -1,10 +1,11 @@
 // 表示器: ノードの見せ方（段・アイコン・配管）を決める。クラウド固有の表は <クラウド名>/ に分ける。
 import { awsDisplay } from './aws/display.mjs';
 import { azureDisplay } from './azure/display.mjs';
+import { datadogDisplay } from './datadog/display.mjs';
 import { gcpDisplay } from './gcp/display.mjs';
 
 // クラウドごとの表。クラウドを足すときは、ここに 1 行足す
-const CLOUD_DISPLAYS = Object.freeze([awsDisplay, gcpDisplay, azureDisplay]);
+const CLOUD_DISPLAYS = Object.freeze([awsDisplay, gcpDisplay, azureDisplay, datadogDisplay]);
 
 // リソースではないノード（枠、インターネット、権限の行き先など）
 const GENERIC_DISPLAY = Object.freeze({

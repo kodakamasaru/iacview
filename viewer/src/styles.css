@@ -286,6 +286,8 @@ button.perm-ref:focus-visible { outline: 2px solid var(--accent); outline-offset
 .perm-none { display: block; min-height: 24px; line-height: 24px; color: var(--ink-faint); }
 .perm-operation { display: inline-block; margin: 3px var(--space-1) 3px 0; padding: 0 var(--space-2); border: 1px solid var(--grid); border-radius: 4px; background: var(--paper); font-size: var(--text-xs); line-height: 1.6; white-space: nowrap; }
 .perm-inferred .perm-operation { border-style: dashed; }
+.perm-except { display: block; color: var(--ink-faint); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.perm-deny { display: block; margin-top: 2px; color: var(--accent); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .perm-empty { margin: var(--space-2) var(--space-3); color: var(--ink-faint); font-size: var(--text-sm); }
 .index-facets { overflow-y: auto; padding: var(--space-4); border-right: 1px solid var(--grid); background: var(--paper); }
 .facet { margin-bottom: var(--space-4); }

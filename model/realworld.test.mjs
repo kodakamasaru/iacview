@@ -1266,3 +1266,48 @@ test('リソースポリシーの別アカウントの主体は、JSON でも文
   const everyone = pair('aws_s3_bucket_policy.p', 'aws_s3_bucket_policy', { bucket: refs('aws_s3_bucket.b.id', 'aws_s3_bucket.b') }, { policy: JSON.stringify({ Statement: [{ ...statement, Principal: '*' }] }) });
   assert.deepEqual(extractFacts(planOf(bucket, everyone)).relations.filter((r) => r.type === 'resource-policy').map((r) => r.from), ['principal:*']);
 });
+
+test('送信の CIDR が相手のサブネットと重ならなければ届かない。重なれば届く', () => {
+  const subnet = pair('aws_subnet.s', 'aws_subnet', {}, { cidr_block: '10.0.2.0/24' });
+  const y = pair('aws_instance.y', 'aws_instance', { vpc_security_group_ids: sgRef('b'), subnet_id: refs('aws_subnet.s.id', 'aws_subnet.s') });
+  const to = (cidr) => pair(`${EGRESS}.a`, EGRESS, { security_group_id: sgRef('a') }, { ...tcp443, cidr_ipv4: cidr });
+  assert.deepEqual(blocked(planOf(...sgs('a', 'b'), subnet, instance('x', 'a'), y, ingressFromA, to('172.16.0.0/12'))), [['aws_instance.x', 'aws_instance.y']]);
+  assert.deepEqual(blocked(planOf(...sgs('a', 'b'), subnet, instance('x', 'a'), y, ingressFromA, to('10.0.0.0/8'))), []);
+});
+
+const roleWith = (document, attached = {}) => planOf(pair('aws_s3_bucket.b', 'aws_s3_bucket', {}, { bucket: 'b', arn: 'arn:aws:s3:::b' }), pair('aws_iam_role.r', 'aws_iam_role', {}, { name: 'r' }), pair('aws_iam_role_policy.p', 'aws_iam_role_policy', { role: refs('aws_iam_role.r.id', 'aws_iam_role.r'), ...attached }, { policy: JSON.stringify({ Statement: document }) }));
+
+test('NotResource の許可は、除く対象を持つ全リソースへの許可になる', () => {
+  const facts = extractFacts(roleWith([{ Effect: 'Allow', Action: 's3:DeleteObject', NotResource: 'arn:aws:s3:::b' }]));
+  const grant = facts.relations.find((r) => r.type === 'grant');
+  assert.equal(grant.to, 'any:*');
+  assert.equal(grant.detail.scope.targets, 'all');
+  assert.deepEqual(grant.detail.excludedTargets, [{ value: 'arn:aws:s3:::b', targets: ['aws_s3_bucket.b'] }]);
+  assert.ok(evaluate(facts).some((x) => x.rule === 'broad-permission'));
+});
+
+test('Deny の文を許可とは別の事実として読む', () => {
+  const facts = extractFacts(roleWith([{ Effect: 'Allow', Action: 's3:*', Resource: '*' }, { Effect: 'Deny', Action: 's3:*', NotResource: 'arn:aws:s3:::b', Condition: { Bool: { 'aws:SecureTransport': 'false' } } }]));
+  const [deny] = facts.relations.filter((r) => r.type === 'deny');
+  assert.deepEqual([deny.from, deny.to, deny.detail.conditional, deny.detail.excludedTargets[0].targets], ['aws_iam_role.r', 'any:*', true, ['aws_s3_bucket.b']]);
+  assert.equal(facts.relations.filter((r) => r.type === 'grant').length, 1, '許可は消さない');
+});
+
+test('リソースポリシーのすべての相手への Deny は、そのリソースの制限になる', () => {
+  const bucket = pair('aws_s3_bucket.b', 'aws_s3_bucket');
+  const policy = pair('aws_s3_bucket_policy.p', 'aws_s3_bucket_policy', { bucket: refs('aws_s3_bucket.b.id', 'aws_s3_bucket.b') }, { policy: JSON.stringify({ Statement: [{ Effect: 'Deny', Principal: '*', Action: 's3:*', Resource: '*', Condition: { Bool: { 'aws:SecureTransport': 'false' } } }] }) });
+  const deny = extractFacts(planOf(bucket, policy)).relations.find((r) => r.type === 'deny');
+  assert.deepEqual([deny.from, deny.to, deny.detail.conditional], ['principal:*', 'aws_s3_bucket.b', true]);
+});
+
+test('未対応のリソース: IaC の道具は数えず、Datadog は読む', () => {
+  const tools = ['random_password', 'null_resource', 'time_sleep', 'local_file', 'terraform_data'].map((type) => pair(`${type}.x`, type));
+  const monitor = pair('datadog_monitor.m', 'datadog_monitor', {}, { name: 'cpu', type: 'metric alert', query: 'avg:cpu{*} > 90' });
+  const facts = extractFacts(planOf(...tools, monitor));
+  assert.deepEqual(facts.meta.unsupported, {});
+  const node = deriveModel(facts).nodes.find((n) => n.id === 'datadog_monitor.m');
+  assert.deepEqual([node.name, node.kind, node.settings.map((s) => s.value)], ['cpu', 'Datadog モニター', ['metric alert', 'avg:cpu{*} > 90']]);
+  const mixed = deriveModel(extractFacts(planOf(monitor, pair('aws_s3_bucket.b', 'aws_s3_bucket'))));
+  const frameOf = (id) => mixed.views.unified.parents[id];
+  assert.notEqual(frameOf('datadog_monitor.m'), frameOf('aws_s3_bucket.b'), 'クラウドの枠に入れない');
+});

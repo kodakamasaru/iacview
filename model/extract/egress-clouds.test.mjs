@@ -177,3 +177,16 @@ test('読み書きの役割と、権限を変える操作を分ける', () => {
   assert.equal(operationOf('Microsoft.Authorization/roleAssignments/write'), 'permission');
   assert.equal(operationOf('Microsoft.Authorization/roleAssignments/read'), 'read');
 });
+
+test('Azure の CIDR の拒否は、相手のサブネットを含めば止まる', () => {
+  assert.equal(pathsOf(azureEgress(azurePair(), 'out', { destination_address_prefix: '10.0.0.0/8' })).length, 1);
+  assert.deepEqual(pathsOf(azureEgress(azurePair(), 'out', { destination_address_prefix: '192.168.0.0/16' })), []);
+});
+
+test('Azure の送信元を CIDR で絞った拒否は、送信元のサブネットを含めば効く', () => {
+  assert.equal(pathsOf(azureEgress(azurePair(), 'out', { source_address_prefix: '10.0.1.0/24' })).length, 1);
+});
+
+test('GCP のカスタムルートを読む', () => {
+  assert.deepEqual(extractFacts(fixture('gcp')).meta.unsupported, {});
+});

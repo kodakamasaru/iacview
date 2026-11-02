@@ -38,13 +38,13 @@ test('手書き p1: 未確定の Principal は unknown、Principal: {AWS: [*]} �
   assert.equal(exposure(facts, 'aws_s3_bucket.B4'), 'public');
 });
 
-test('手書き p1: 未確定の Resource と Action、Not の書き方は、権限を消さず範囲 unknown にする', () => {
+test('手書き p1: 未確定の Resource と Action、Not の書き方は、権限を消さない', () => {
   const facts = factsOf(fixture('p1.yml'));
   assert.deepEqual(grants(facts, 'aws_iam_role_policy.R1_0'), ['any:* unknown/all']);
   assert.deepEqual(grants(facts, 'aws_iam_role_policy.R1_1'), ['any:* unknown/all']);
   assert.deepEqual(grants(facts, 'aws_iam_role_policy.R1_2'), ['any:* all/unknown']);
   assert.deepEqual(grants(facts, 'aws_iam_role_policy.R1_3'), ['any:* all/unknown']);
-  assert.deepEqual(grants(facts, 'aws_iam_role_policy.R1_4'), ['any:* unknown/all']);
+  assert.deepEqual(grants(facts, 'aws_iam_role_policy.R1_4'), ['any:* all/all']);
   assert.ok(!JSON.stringify(facts.relations).includes('"?"'));
 });
 

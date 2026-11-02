@@ -153,3 +153,12 @@ test('範囲の読めない許可は、図の外の相手や定義済みの権�
   const m = { ...model, views: { permission: { ...model.views.permission, table: { rows, scopes: {}, resources: ['u'] } } } };
   assert.deepEqual(rowsOf(m, 'target', 'arn:other').map((r) => r.id), ['e']);
 });
+
+test('除く対象は、そのリソースの行にも項目にも出さない', () => {
+  const rows = [row('w', 'r', 'all:db', ['すべて'], 'fn', { except: ['items'], excludes: ['t'] })];
+  const m = { ...model, views: { permission: { ...model.views.permission, table: { rows, scopes: { t: ['all:db'], u: ['all:db'] }, resources: ['t', 'u'] } } } };
+  const keys = axisGroups(m, 'target', '').flatMap((g) => g.items.map((i) => i.key));
+  assert.ok(keys.includes('u') && !keys.includes('t'));
+  assert.deepEqual(rowsOf(m, 'target', 't'), []);
+  assert.deepEqual(tableLines(rows, 'role', 'r')[0].except, ['items']);
+});

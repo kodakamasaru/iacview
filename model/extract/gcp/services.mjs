@@ -19,6 +19,7 @@ const DATA_STORE = Object.freeze({ networkOnly: true });
 export const SERVICE_NODES = Object.freeze({
   // ネットワーク
   google_compute_network: { role: 'network', global: true },
+  google_compute_route: {},
   google_compute_router: {},
   google_compute_router_nat: { role: 'nat' },
   google_compute_vpn_gateway: {},

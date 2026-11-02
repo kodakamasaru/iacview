@@ -15,13 +15,17 @@
 //   settings(r, { index, ctx, sources, prefix }) { summary, settings, attrs? }
 import { awsCloud } from './aws/cloud.mjs';
 import { azureCloud } from './azure/cloud.mjs';
+import { datadogCloud } from './datadog/cloud.mjs';
 import { gcpCloud } from './gcp/cloud.mjs';
 
-export const CLOUDS = Object.freeze([awsCloud, gcpCloud, azureCloud]);
+export const CLOUDS = Object.freeze([awsCloud, gcpCloud, azureCloud, datadogCloud]);
+
+// クラウドの実体を持たない IaC の道具（値の生成、待ち時間、ローカルのファイル）。図に出すものが無いので、未対応に数えない
+const TOOL_TYPE = /^(?:random_|time_|tls_|null_resource$|null_data_source$|terraform_data$|local_file$|local_sensitive_file$)/;
 
 // どのクラウドの種類でもないリソース。図には出さず、未対応として件数を残す
 export const NO_CLOUD = Object.freeze({
-  reads: () => false,
+  reads: (type) => TOOL_TYPE.test(type),
   isNode: () => false,
   role: () => undefined,
   variant: () => undefined,

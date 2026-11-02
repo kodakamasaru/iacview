@@ -5,7 +5,7 @@
 import { blocksOf, refsOf, refsOfType, resourcesOfType, unreadText, valueAt, UNKNOWN } from '../plan.mjs';
 import { withManagedTwins } from './twins.mjs';
 import { isNodeResource } from './catalog.mjs';
-import { statementsOf, inlinePoliciesOf, managedPolicyOf, policyContext } from './policy.mjs';
+import { denyStatementsOf, inlineDenyStatementsOf, statementsOf, inlinePoliciesOf, managedPolicyOf, policyContext } from './policy.mjs';
 import { resourcesForArn } from './arn.mjs';
 import { maskText } from '../config.mjs';
 
@@ -79,6 +79,7 @@ const managedEvidence = (customer) => (customer ? '顧客管理ポリシー' : '
 function policiesOfArn(att, index, ctx) {
   const custom = refsOfType(att.expressions.policy_arn, index, 'aws_iam_policy').map((p) => ({
     statements: statementsOf(index.get(p), 'policy', ctx),
+    denies: denyStatementsOf(index.get(p), 'policy', ctx),
     evidence: { text: 'アタッチしたポリシー', address: p },
   }));
   const managedByData = custom.length ? [] : refsOf(att.expressions.policy_arn, index).map((d) => index.get(d)).filter((d) => d.mode === 'data');
@@ -94,9 +95,9 @@ function policiesOfArn(att, index, ctx) {
 /** 権限の主体（ロール、ユーザー、グループ）に付いているポリシーを、出どころ（根拠）付きで集める */
 function policiesOfIdentity(identity, kind, index, ctx) {
   const attachedTo = (type, attr) => resourcesOfType(index, type).filter((x) => refsOfType(x.expressions[attr], index, identity.type).includes(identity.address));
-  const inline = attachedTo(`aws_iam_${kind}_policy`, kind).map((rp) => ({ statements: statementsOf(rp, 'policy', ctx), evidence: { text: 'インラインポリシー', address: rp.address } }));
+  const inline = attachedTo(`aws_iam_${kind}_policy`, kind).map((rp) => ({ statements: statementsOf(rp, 'policy', ctx), denies: denyStatementsOf(rp, 'policy', ctx), evidence: { text: 'インラインポリシー', address: rp.address } }));
   const attached = [...attachedTo(`aws_iam_${kind}_policy_attachment`, kind), ...attachedTo('aws_iam_policy_attachment', `${kind}s`)].flatMap((att) => policiesOfArn(att, index, ctx));
-  const roleInline = { statements: inlinePoliciesOf(identity, ctx), evidence: { text: 'ロールの inline_policy', address: identity.address } };
+  const roleInline = { statements: inlinePoliciesOf(identity, ctx), denies: inlineDenyStatementsOf(identity, ctx), evidence: { text: 'ロールの inline_policy', address: identity.address } };
   const roleManaged = blocksOf(identity.values.managed_policy_arns).map(managedPolicyOf).filter(Boolean).map((p) => ({ ...p, evidence: { text: 'managed_policy_arns', address: identity.address } }));
   // 付け先の読めないポリシーは、どの主体のものか決まらないので、どの主体にも「付いているかもしれない」と残す
   const ownerless = [[`aws_iam_${kind}_policy`, kind], [`aws_iam_${kind}_policy_attachment`, kind], ['aws_iam_policy_attachment', `${kind}s`]].flatMap(([type, attr]) => resourcesOfType(index, type).filter((x) => unreadText(x, attr, index)));
@@ -119,13 +120,42 @@ export function rolePermissions(index, ctx = policyContext(index)) {
       return p.statements.flatMap((st) => {
         const evidence = [p.evidence, ...(st.source !== p.evidence.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])];
         // 対象が読めない文も、許可があったことは残す（対象は any:*、範囲は unknown）
-        const targetsUnread = st.targetsUnread === true && !st.wildcard;
+        const excepted = exceptedTargets(st, ctx);
+        const targetsUnread = st.targetsUnread === true && !st.wildcard && excepted.length === 0;
         const external = (st.external ?? []).map((value) => `${EXTERNAL}${maskText(value, ctx.secrets)}`);
-        const targets = [...st.resources, ...external, ...(st.wildcard || targetsUnread ? ['any:*'] : [])];
-        return targets.map((target) => ({ role: role.address, target, actions: st.actions, patterned: st.patterned, targetsUnread: targetsUnread && target === 'any:*', evidence, estimated: st.estimated && !st.certain?.includes(target) }));
+        const targets = [...st.resources, ...external, ...(st.wildcard || targetsUnread || excepted.length ? ['any:*'] : [])];
+        return targets.map((target) => ({ role: role.address, target, actions: st.actions, patterned: st.patterned, targetsUnread: targetsUnread && target === 'any:*', excludedTargets: excepted, excludedActions: st.notActions ?? [], evidence, estimated: st.estimated && !st.certain?.includes(target) }));
       });
     }),
   );
+}
+
+/** NotResource で除く対象。書かれた対象を除くすべてへの許可になる */
+const exceptedTargets = (st, ctx) => (st.notResources ?? []).map(({ value, targets }) => ({ value: maskText(value, ctx.secrets), targets }));
+
+/** 文を、主体か公開の相手から対象への Deny の関係の材料にする */
+function denyOf(st, ctx) {
+  const excludedTargets = exceptedTargets(st, ctx);
+  const targets = [...st.resources, ...(st.wildcard || excludedTargets.length || st.targetsUnread ? ['any:*'] : [])];
+  const detail = { actions: st.actions, excludedActions: st.notActions ?? [], excludedTargets, conditional: st.conditional === true };
+  return targets.map((target) => ({ target, detail }));
+}
+
+/** 主体のポリシーの Deny。許可を打ち消すかは条件によるので、許可は消さずに事実として残す */
+export function roleDenies(index, ctx = policyContext(index)) {
+  const identities = IDENTITY_KINDS.flatMap((kind) => resourcesOfType(index, `aws_iam_${kind}`).map((role) => [role, kind]));
+  return identities.flatMap(([role, kind]) =>
+    policiesOfIdentity(role, kind, index, ctx).flatMap((p) => (p.denies ?? []).flatMap((st) => denyOf(st, ctx).map((d) => ({ ...d, role: role.address, evidence: [p.evidence] })))),
+  );
+}
+
+/** リソースポリシーの Deny。誰に効くかが読める「すべての相手」の文だけを、そのリソースの制限として残す */
+export function resourceDenies(index, ctx = policyContext(index)) {
+  const attached = ATTACHED_POLICIES.flatMap(([type, ownerAttr, ownerType]) => resourcesOfType(index, type).map((p) => [p, refsOfType(p.expressions[ownerAttr], index, ownerType)[0]]));
+  const own = OWN_POLICIES.flatMap((type) => resourcesOfType(index, type)).filter((r) => r.expressions.policy !== undefined).map((r) => [r, r.address]);
+  return [...attached, ...own].flatMap(([p, owner]) => (owner ? denyStatementsOf(p, 'policy', ctx) : [])
+    .filter((st) => st.principals.includes('*') || st.conditional)
+    .map((st) => ({ owner, detail: { actions: st.actions, excludedActions: st.notActions ?? [], excludedTargets: exceptedTargets(st, ctx), conditional: st.conditional === true }, evidence: [{ text: 'リソースベースポリシー', address: p.address }] })));
 }
 
 /** 主体の権限の対象のうち、入力のどのノードにも合わない値。図の線にならないので、詳細パネルに出す */

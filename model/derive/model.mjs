@@ -281,6 +281,7 @@ export function deriveModel(facts, findings = []) {
     serviceOf: (id) => f.resource(id)?.service,
     baselineOf: (role) => baselinePurposes(f, role),
     grants: f.relations('grant'),
+    denies: f.relations('deny'),
     resourceIds: displayed.filter((n) => f.resource(n.id)).map((n) => n.id),
     nameOf,
     policyName: (address) => facts.configs?.[address]?.name ?? nameOf(address),

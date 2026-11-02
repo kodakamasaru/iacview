@@ -1,4 +1,5 @@
 // 抽出（AWS）: 中間形を AWS の実体として解釈し、正本の関係を作る。
+import { cidrRelation, subnetRanges } from '../cidr.mjs';
 import { allRefsOf, refsOfType, resourcesOfType } from '../plan.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { referenceFlows, tableFlows } from '../links.mjs';
@@ -9,7 +10,7 @@ import { policyContext } from './policy.mjs';
 import { iamServiceOf } from './arn.mjs';
 import { explicitFlows, imageUses, taskDefinitionUses } from './wiring.mjs';
 import { subnetsOf, securityGroupsOf, subnetTables, normalizeSgRules, routesOf, hasSgOutside, hasUnplacedEgress } from './network.mjs';
-import { externalTargets, roleBindings, rolePermissions, resourcePolicies, trustedBy } from './iam.mjs';
+import { externalTargets, resourceDenies, roleBindings, roleDenies, rolePermissions, resourcePolicies, trustedBy } from './iam.mjs';
 import { knownTargets } from './references.mjs';
 import { grantDetail, operationsOf } from './grants.mjs';
 import { exposureOf } from './exposure.mjs';
@@ -81,8 +82,8 @@ function egressRelations(rules) {
   });
 }
 
-/** 送信ルールが相手に届く道を開けているか。CIDR は相手のアドレスと比べないので、ポートが合えば届くとみなす */
-const opensTo = (rule, targetSgs, ports) => rule.unread || (portsOverlap(rule.ports, ports) && (rule.cidrs.length > 0 || rule.sourceSgs.some((sg) => targetSgs.includes(sg))));
+/** 送信ルールが相手に届く道を開けているか。CIDR は相手のサブネットと重ならないと分かるときだけ外す */
+const opensTo = (rule, targetSgs, targetRanges, ports) => rule.unread || (portsOverlap(rule.ports, ports) && (rule.cidrs.some((cidr) => cidrRelation(cidr, targetRanges) !== 'apart') || rule.sourceSgs.some((sg) => targetSgs.includes(sg))));
 
 /**
  * 受信は許可されているのに、送信ルールで届かない組。SG は付いているものの和で効くので、送信元と宛先のすべての SG を見る。
@@ -98,9 +99,10 @@ function blockedPaths(index, rules, relations, nodes) {
   const sgsOfNode = Map.groupBy(placed, (r) => r.from);
   const sgsOf = (node) => (sgsOfNode.get(node) ?? []).map((r) => r.to);
   const outside = new Set(nodes.filter((r) => hasSgOutside(r, index)).map((r) => r.address));
+  const rangesOf = subnetRanges(relations, (subnet) => [index.get(subnet)?.values.cidr_block ?? []].flat());
   const blocked = (source, target, ports) => {
     const sgs = sgsOf(source);
-    return !outside.has(source) && !outside.has(target) && sgs.every(readable) && !sgs.flatMap((sg) => bySg.get(sg) ?? []).some((rule) => opensTo(rule, sgsOf(target), ports));
+    return !outside.has(source) && !outside.has(target) && sgs.every(readable) && !sgs.flatMap((sg) => bySg.get(sg) ?? []).some((rule) => opensTo(rule, sgsOf(target), rangesOf(target), ports));
   };
   return relations
     .filter((r) => r.type === 'firewall-allow' && r.detail.cidr === undefined)
@@ -153,7 +155,11 @@ function permissionRelations(index, ctx) {
       }),
     );
   });
-  return [...assume, ...permissions, ...resourcePolicyRelations];
+  const denies = [
+    ...roleDenies(index, ctx).map((d) => relation({ type: 'deny', from: d.role, to: d.target, detail: d.detail, evidence: d.evidence, key: d.evidence[0]?.address })),
+    ...resourceDenies(index, ctx).map((d) => relation({ type: 'deny', from: 'principal:*', to: d.owner, detail: d.detail, evidence: d.evidence, key: d.evidence[0]?.address })),
+  ];
+  return [...assume, ...permissions, ...resourcePolicyRelations, ...denies];
 }
 
 // ---------- データの流れ ----------
