@@ -15,7 +15,7 @@ infralens <input|-> [dir] [-o path] [--force] [--stack <name>=<file>[:<dir>]] [-
 
 - 入力は plan の JSON のほか、CloudFormation、ARM、Pulumi、Terragrunt を中身から判別する
 - `-` で標準入力から読む
-- `tf-dir` は任意。`locals` などは plan に入らないので、渡さないと `for_each` の線が総当たりになったり、線が欠けたりする。正確な図には plan を取ったディレクトリを渡す。コード片は HTML に入る
+- `tf-dir` は任意。`locals` や `dynamic` の式は plan に入らないので、渡さないときは plan の値に書かれた ID や ARN から線を引く。値が未確定で決められない線は破線の推定にするか、読めなかった件数を標準エラーに出す。正確な図には plan を取ったディレクトリを渡す。渡すとコード片が HTML に入る
 - 既存のファイルは上書きしない。上書きは `--force`
 
 ## 渡す前に

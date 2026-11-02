@@ -22,7 +22,7 @@ function parseJson(text) {
   }
 }
 
-const STACK_FIELDS = new Set(['name', 'plan', 'inputs', 'unreadModules', 'notes']);
+const STACK_FIELDS = new Set(['name', 'plan', 'inputs', 'unreadModules']);
 const ZIP_MAGIC = Buffer.from('PK\x03\x04', 'latin1');
 const UTF16_BOM = Buffer.from([0xff, 0xfe]);
 

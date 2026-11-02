@@ -5,7 +5,7 @@
 //
 // facts = {
 //   schema: 'infralens.facts/2',
-//   meta:      { region, accounts, prefix, generatedFrom, toolVersion, unsupported, unreadModules },  unsupported は読めなかった種類ごとの件数、unreadModules は中身を読めなかったモジュール
+//   meta:      { region, accounts, prefix, generatedFrom, toolVersion, unsupported, unreadModules, unreadReferences },  unreadReferences は値が未確定で locals も読めず、参照先が分からなかった式の数  unsupported は読めなかった種類ごとの件数、unreadModules は中身を読めなかったモジュール
 //   resources: [{ id, type, managed, name, nameHints, node, displayName, values, service, role?, variant?, networkOnly?, offPath?, exposure?, region?, account?, summary?, settings?, attrs?, related?, uses? }],
 //   relations: [{ id, type, from, to, basis, detail, evidence }],
 //   sources:   { [address]: { file, code } },
@@ -51,9 +51,13 @@ function uniqueIds(relations) {
 
 /** キー名の一致で絞った参照から作った関係は、書かれた事実ではなく推定として記録する */
 export function withKeyNameBasis(relations, index) {
-  const viaKeyName = (r) => [r.from, ...r.evidence.map((e) => e.address)].some((a) => index.get(a)?.keyNamed.has(r.to));
-  return relations.map((r) => (r.basis !== 'inferred' && viaKeyName(r) ? { ...r, basis: 'inferred', rule: EXTRACT_RULES.keyNameInAddress } : r));
+  const guessed = (r, field) => [r.from, ...r.evidence.map((e) => e.address)].some((a) => index.get(a)?.[field]?.has(r.to));
+  const ruleOf = (r) => (guessed(r, 'keyNamed') ? EXTRACT_RULES.keyNameInAddress : guessed(r, 'soleTargets') ? EXTRACT_RULES.soleCandidate : null);
+  return relations.map((r) => (r.basis !== 'inferred' && ruleOf(r) ? { ...r, basis: 'inferred', rule: ruleOf(r) } : r));
 }
+
+/** 読めなかった参照の数。refsOfType で候補が決まると減る */
+const unreadCount = (r) => r.unreadExpressions?.size ?? 0;
 
 /** 作られるかどうかが読めないリソースに由来する関係は、推定として記録する */
 function withConditionBasis(relations, index) {
@@ -193,6 +197,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
       toolVersion: plan.terraform_version,
       unsupported: unsupportedResources(index),
       unreadModules: scanned.unreadModules ?? [],
+      unreadReferences: [...index.values()].reduce((n, r) => n + unreadCount(r), 0),
     },
     resources,
     relations,

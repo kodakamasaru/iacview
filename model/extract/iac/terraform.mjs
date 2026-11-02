@@ -13,11 +13,8 @@ export const inputError = (label, what) => new Error(`${label}: ${what}\n次の�
  */
 const isOpenTofu = (doc) => Object.values(doc.configuration?.provider_config ?? {}).some((p) => p.full_name?.startsWith(OPENTOFU_REGISTRY));
 
-// locals は plan に入らない。for_each の map が読めず、線が総当たりになったり欠けたりする
-const NO_SOURCE = 'tf-dir なし（線の過不足の恐れ）';
-
 export const terraform = Object.freeze({
   id: 'terraform',
   detect: ({ doc }) => Boolean(doc?.format_version && (doc.configuration || doc.planned_values)),
-  read: ({ doc, dir }) => ({ plan: { ...doc, generated_from: isOpenTofu(doc) ? 'tofu show -json' : 'terraform show -json' }, ...(dir ? scanStack(dir) : { sources: {}, notes: [NO_SOURCE] }) }),
+  read: ({ doc, dir }) => ({ plan: { ...doc, generated_from: isOpenTofu(doc) ? 'tofu show -json' : 'terraform show -json' }, ...(dir ? scanStack(dir) : { sources: {} }) }),
 });
