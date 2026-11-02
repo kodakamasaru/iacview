@@ -410,3 +410,29 @@ Resources:
   assert.equal(blocked(template('')), 0);
   assert.equal(blocked(template('\n      SecurityGroupEgress:\n        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 10.0.0.0/8 }')), 1);
 });
+
+test('参照を含む文でも、NotResource と NotAction と Deny を読む', () => {
+  const template = `
+Resources:
+  Bucket:
+    Type: AWS::S3::Bucket
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: { Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: sts:AssumeRole }] }
+      Policies:
+        - PolicyName: p
+          PolicyDocument:
+            Statement:
+              - { Effect: Allow, Action: s3:*, NotResource: !GetAtt Bucket.Arn }
+              - { Effect: Allow, NotAction: iam:*, Resource: !GetAtt Bucket.Arn }
+              - { Effect: Deny, Action: s3:DeleteObject, Resource: !GetAtt Bucket.Arn }
+`;
+  const relations = withTemplate(template, (path) => factsOf(path).relations);
+  const grants = relations.filter((r) => r.type === 'grant');
+  const wide = grants.find((r) => r.to === 'any:*');
+  assert.equal(wide.detail.scope.targets, 'all');
+  assert.deepEqual(wide.detail.excludedTargets.flatMap((x) => x.targets).length, 1);
+  assert.ok(grants.some((r) => r.detail.excludedActions?.includes('iam:*')));
+  assert.equal(relations.filter((r) => r.type === 'deny').length, 1);
+});

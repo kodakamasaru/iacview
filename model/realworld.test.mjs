@@ -1266,3 +1266,83 @@ test('リソースポリシーの別アカウントの主体は、JSON でも文
   const everyone = pair('aws_s3_bucket_policy.p', 'aws_s3_bucket_policy', { bucket: refs('aws_s3_bucket.b.id', 'aws_s3_bucket.b') }, { policy: JSON.stringify({ Statement: [{ ...statement, Principal: '*' }] }) });
   assert.deepEqual(extractFacts(planOf(bucket, everyone)).relations.filter((r) => r.type === 'resource-policy').map((r) => r.from), ['principal:*']);
 });
+
+test('送信の CIDR が相手のサブネットと重ならなければ届かない。重なれば届く', () => {
+  const subnet = pair('aws_subnet.s', 'aws_subnet', {}, { cidr_block: '10.0.2.0/24' });
+  const y = pair('aws_instance.y', 'aws_instance', { vpc_security_group_ids: sgRef('b'), subnet_id: refs('aws_subnet.s.id', 'aws_subnet.s') });
+  const to = (cidr) => pair(`${EGRESS}.a`, EGRESS, { security_group_id: sgRef('a') }, { ...tcp443, cidr_ipv4: cidr });
+  assert.deepEqual(blocked(planOf(...sgs('a', 'b'), subnet, instance('x', 'a'), y, ingressFromA, to('172.16.0.0/12'))), [['aws_instance.x', 'aws_instance.y']]);
+  assert.deepEqual(blocked(planOf(...sgs('a', 'b'), subnet, instance('x', 'a'), y, ingressFromA, to('10.0.0.0/8'))), []);
+});
+
+const roleWith = (document, attached = {}) => planOf(pair('aws_s3_bucket.b', 'aws_s3_bucket', {}, { bucket: 'b', arn: 'arn:aws:s3:::b' }), pair('aws_iam_role.r', 'aws_iam_role', {}, { name: 'r' }), pair('aws_iam_role_policy.p', 'aws_iam_role_policy', { role: refs('aws_iam_role.r.id', 'aws_iam_role.r'), ...attached }, { policy: JSON.stringify({ Statement: document }) }));
+
+test('NotResource の許可は、除く対象を持つ全リソースへの許可になる', () => {
+  const facts = extractFacts(roleWith([{ Effect: 'Allow', Action: 's3:DeleteObject', NotResource: 'arn:aws:s3:::b' }]));
+  const grant = facts.relations.find((r) => r.type === 'grant');
+  assert.equal(grant.to, 'any:*');
+  assert.equal(grant.detail.scope.targets, 'all');
+  assert.deepEqual(grant.detail.excludedTargets, [{ value: 'arn:aws:s3:::b', targets: ['aws_s3_bucket.b'] }]);
+  assert.ok(evaluate(facts).some((x) => x.rule === 'broad-permission'));
+});
+
+test('Deny の文を許可とは別の事実として読む', () => {
+  const facts = extractFacts(roleWith([{ Effect: 'Allow', Action: 's3:*', Resource: '*' }, { Effect: 'Deny', Action: 's3:*', NotResource: 'arn:aws:s3:::b', Condition: { Bool: { 'aws:SecureTransport': 'false' } } }]));
+  const [deny] = facts.relations.filter((r) => r.type === 'deny');
+  assert.deepEqual([deny.from, deny.to, deny.detail.conditional, deny.detail.excludedTargets[0].targets], ['aws_iam_role.r', 'any:*', true, ['aws_s3_bucket.b']]);
+  assert.equal(facts.relations.filter((r) => r.type === 'grant').length, 1, '許可は消さない');
+});
+
+test('リソースポリシーのすべての相手への Deny は、そのリソースの制限になる', () => {
+  const bucket = pair('aws_s3_bucket.b', 'aws_s3_bucket');
+  const policy = pair('aws_s3_bucket_policy.p', 'aws_s3_bucket_policy', { bucket: refs('aws_s3_bucket.b.id', 'aws_s3_bucket.b') }, { policy: JSON.stringify({ Statement: [{ Effect: 'Deny', Principal: '*', Action: 's3:*', Resource: '*', Condition: { Bool: { 'aws:SecureTransport': 'false' } } }] }) });
+  const deny = extractFacts(planOf(bucket, policy)).relations.find((r) => r.type === 'deny');
+  assert.deepEqual([deny.from, deny.to, deny.detail.conditional], ['principal:*', 'aws_s3_bucket.b', true]);
+});
+
+test('未対応のリソース: IaC の道具は数えず、Datadog は読む', () => {
+  const tools = ['random_password', 'null_resource', 'time_sleep', 'local_file', 'terraform_data'].map((type) => pair(`${type}.x`, type));
+  const monitor = pair('datadog_monitor.m', 'datadog_monitor', {}, { name: 'cpu', type: 'metric alert', query: 'avg:cpu{*} > 90' });
+  const facts = extractFacts(planOf(...tools, monitor));
+  assert.deepEqual(facts.meta.unsupported, {});
+  const node = deriveModel(facts).nodes.find((n) => n.id === 'datadog_monitor.m');
+  assert.deepEqual([node.name, node.kind, node.settings.map((s) => s.value)], ['cpu', 'Datadog モニター', ['metric alert', 'avg:cpu{*} > 90']]);
+  const mixed = deriveModel(extractFacts(planOf(monitor, pair('aws_s3_bucket.b', 'aws_s3_bucket'))));
+  const frameOf = (id) => mixed.views.unified.parents[id];
+  assert.notEqual(frameOf('datadog_monitor.m'), frameOf('aws_s3_bucket.b'), 'クラウドの枠に入れない');
+});
+
+test('ポートの読めない送信ルールでは、届かないと言わない', () => {
+  const rule = pair('aws_security_group_rule.e', 'aws_security_group_rule', { security_group_id: sgRef('a'), from_port: refs('aws_db_instance.d.port'), to_port: refs('aws_db_instance.d.port') }, { type: 'egress', protocol: 'tcp', cidr_blocks: ['0.0.0.0/0'] });
+  assert.deepEqual(blocked(planOf(...sgs('a', 'b'), instance('x', 'a'), instance('y', 'b'), ingressFromA, rule)), []);
+  const ingress = pair(`${INGRESS}.b`, INGRESS, { security_group_id: sgRef('b'), referenced_security_group_id: sgRef('a') }, { ip_protocol: 'tcp', referenced_security_group_id: 'sg-a' });
+  const wide = pair(`${EGRESS}.a`, EGRESS, { security_group_id: sgRef('a'), referenced_security_group_id: sgRef('b') }, { ip_protocol: 'tcp', from_port: 0, to_port: 65535, referenced_security_group_id: 'sg-b' });
+  assert.deepEqual(blocked(planOf(...sgs('a', 'b'), instance('x', 'a'), instance('y', 'b'), ingress, wide)), []);
+});
+
+test('AWS が SG を足す種類は、付いている SG を読み切れないので届かないと言わない', () => {
+  const cluster = pair('aws_eks_cluster.c', 'aws_eks_cluster', { vpc_config: [{ security_group_ids: refs(`${SG}.a.id`, `${SG}.a`) }] }, { vpc_config: [{ security_group_ids: ['sg-a'] }] });
+  assert.deepEqual(blocked(planOf(...sgs('a', 'b'), cluster, instance('y', 'b'), ingressFromA)), []);
+});
+
+test('Deny を重ねた文書からも読み、文字列にしかない Deny はあることを残す', () => {
+  const inner = { ...pair('data.aws_iam_policy_document.tls', 'aws_iam_policy_document', { statement: [{ effect: { constant_value: 'Deny' }, actions: { constant_value: ['s3:*'] }, resources: { constant_value: ['*'] }, principals: [{ type: { constant_value: '*' }, identifiers: { constant_value: ['*'] } }] }] }) };
+  inner[0].mode = 'data'; inner[1].mode = 'data'; inner[1].values = { statement: [{ effect: 'Deny', actions: ['s3:*'], resources: ['*'], principals: [{ type: '*', identifiers: ['*'] }] }] }; 
+  const combined = pair('data.aws_iam_policy_document.combined', 'aws_iam_policy_document', { source_policy_documents: refs('data.aws_iam_policy_document.tls.json', 'data.aws_iam_policy_document.tls') });
+  combined[0].mode = 'data'; combined[1].mode = 'data';
+  const plan = planOf(pair('aws_s3_bucket.b', 'aws_s3_bucket'), inner, combined, pair('aws_s3_bucket_policy.p', 'aws_s3_bucket_policy', { bucket: refs('aws_s3_bucket.b.id', 'aws_s3_bucket.b'), policy: refs('data.aws_iam_policy_document.combined.json', 'data.aws_iam_policy_document.combined') }));
+  plan.resource_changes = [{ address: 'data.aws_iam_policy_document.combined', type: 'aws_iam_policy_document', name: 'combined', mode: 'data', change: { actions: ['read'], after: {}, after_unknown: { json: true } } }, { address: 'data.aws_iam_policy_document.tls', type: 'aws_iam_policy_document', name: 'tls', mode: 'data', change: { actions: ['read'], after: {}, after_unknown: { json: true } } }, { address: 'aws_s3_bucket_policy.p', type: 'aws_s3_bucket_policy', name: 'p', mode: 'managed', change: { actions: ['create'], after: {}, after_unknown: { policy: true } } }];
+  assert.deepEqual(extractFacts(plan).relations.filter((r) => r.type === 'deny').map((r) => [r.from, r.to]), [['principal:*', 'aws_s3_bucket.b']]);
+});
+
+test('Datadog を足しても、クラウドの枠は変わらない', () => {
+  const bucket = pair('aws_s3_bucket.b', 'aws_s3_bucket');
+  const monitor = pair('datadog_monitor.m', 'datadog_monitor', {}, { name: 'cpu' });
+  const framesOf = (model) => model.views.unified.nodes.filter((id) => /^(?:region|account):/.test(id) && !id.includes('グローバル') && !id.includes('Datadog'));
+  const before = framesOf(deriveModel(extractFacts(planOf(bucket))));
+  assert.deepEqual(framesOf(deriveModel(extractFacts(planOf(bucket, monitor)))), before);
+  const many = ['a', 'b', 'c'].map((n) => pair(`datadog_monitor.${n}`, 'datadog_monitor', {}, { name: n }));
+  const model = deriveModel(extractFacts(planOf(bucket, ...many)));
+  assert.ok(!model.views.unified.nodes.some((id) => /null/.test(id)), 'Datadog が多くても枠の名前は null にならない');
+  assert.ok(deriveModel(extractFacts(planOf(...many))).views.unified.nodes.every((id) => !/null/.test(id)));
+});

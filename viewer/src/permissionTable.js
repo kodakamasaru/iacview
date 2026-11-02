@@ -72,12 +72,15 @@ function mergedDiff(statuses) {
 
 /** 表の行: 同じロールで同じ許可内容の相手をまとめる。用途の分かるポリシーは操作対象を持たず、許可内容だけの行になる */
 export function tableLines(rows, axis, key, diffOf = () => undefined) {
-  const lines = [...Map.groupBy(rows, (r) => `${r.role}|${r.operations.join()}|${r.targetKind}|${r.targetLabel}`).values()].map((group) => ({
+  const lines = [...Map.groupBy(rows, (r) => `${r.role}|${r.operations.join()}|${r.targetKind}|${r.targetLabel}|${r.except}|${r.denies}|${r.qualifier}`).values()].map((group) => ({
     role: group[0].role,
     sources: axis === 'source' ? group[0].sources.filter((s) => sourceKey(s) === key) : [...new Map(group.flatMap((r) => r.sources).map((s) => [sourceKey(s), s])).values()],
     targets: [...new Set(group.flatMap((r) => (r.serviceOperation ? [] : (r.target ?? []))))],
     operations: group[0].operations,
     targetLabel: group[0].targetLabel,
+    except: group[0].except ?? [],
+    denies: group[0].denies ?? [],
+    qualifier: group[0].qualifier,
     actions: [...new Set(group.flatMap((r) => r.actions))],
     // 確定と推定が混ざる行は、不確かなほうに合わせる
     inferred: group.some((r) => r.basis === 'inferred' || r.operationsInferred),

@@ -161,3 +161,48 @@ test('サービス全体への線になった許可は、範囲不明にしな�
   const table = permissionTable({ edges: [edge('allow-broad', 'role', 'all:ecr', { via: ['managed'] })] }, { ...options, relationOf: () => relation, resourceIds: ['repo'] });
   assert.equal(table.rows[0].opaque, undefined);
 });
+
+test('NotAction の許可は、除く操作を許可内容に出す', () => {
+  const rows = hiddenRows(grant('g', 'any:*', { scope: { targets: 'all', actions: 'unknown' }, excludedActions: ['iam:*'] }));
+  assert.deepEqual(rows[0].operations, ['iam:* 以外']);
+});
+
+test('NotResource の許可は、除く対象の名前を持つ。バケットと中身を両方書いても 1 回', () => {
+  const relation = { detail: { actions: ['s3:*'], operations: { 's3:*': 'all' }, excludedTargets: [{ value: 'arn:orders', targets: ['bucket.orders'] }, { value: 'arn:orders/*', targets: ['bucket.orders'] }, { value: 'arn:other', targets: [] }] } };
+  const view = { edges: [edge('allow-broad', 'role', 'all:s3', { actions: ['s3:*'], via: ['g'] })] };
+  const { rows } = permissionTable(view, { ...options, relationOf: () => relation, nameOf: (id) => id.split('.').at(-1) });
+  assert.deepEqual(rows[0].except, ['orders', 'arn:other']);
+});
+
+test('別の許可と合流した線では、すべての許可が除く対象だけを「以外」にする', () => {
+  const byId = { wide: { detail: { operations: {} } }, except: { detail: { operations: {}, excludedTargets: [{ value: 'arn:sec', targets: ['sec'] }] } } };
+  const view = { edges: [edge('allow-broad', 'role', 'all:s3', { actions: ['s3:GetObject'], via: ['wide', 'except'] })] };
+  assert.equal(permissionTable(view, { ...options, relationOf: (id) => byId[id] }).rows[0].except, undefined);
+});
+
+test('別の許可と合流した NotAction は、書かれた操作も消さない', () => {
+  const byId = { all: { detail: { operations: { 's3:*': 'all' } } }, not: { detail: { excludedActions: ['s3:DeleteObject'] } } };
+  const view = { edges: [edge('allow', 'role', 'db', { actions: ['s3:*'], via: ['all', 'not'] })] };
+  assert.deepEqual(permissionTable(view, { ...options, relationOf: (id) => byId[id] }).rows[0].operations, ['すべて', 's3:DeleteObject 以外']);
+});
+
+test('NotAction の全リソースの許可は、どのリソースの項目からも引ける', () => {
+  const rows = hiddenRows(grant('g', 'any:*', { scope: { targets: 'all', actions: 'unknown' }, excludedActions: ['iam:*'] }));
+  assert.equal(rows[0].opaque, true);
+});
+
+test('Deny は許可の関係に添えられたものを呼ぶ', () => {
+  const deny = (extra) => ({ to: 'any:*', actions: ['s3:DeleteObject'], excludedActions: [], ...extra });
+  const label = (d) => permissionTable({ edges: [edge('allow', 'role', 'db', { via: ['g'] })] }, { ...options, relationOf: () => ({ detail: { denies: [d] } }), nameOf: (id) => id.split('.').at(-1) }).rows[0].denies;
+  assert.deepEqual(label(deny({})), ['拒否 s3:DeleteObject すべてのリソース']);
+  assert.deepEqual(label(deny({ conditional: true })), ['条件付きの拒否 s3:DeleteObject すべてのリソース']);
+  assert.deepEqual(label(deny({ partial: true, to: 'bucket.b' })), ['一部の相手への拒否 s3:DeleteObject b']);
+  assert.deepEqual(label(deny({ excludedTargets: [{ value: 'arn:b', targets: ['bucket.b'] }] })), ['拒否 s3:DeleteObject b 以外']);
+  assert.deepEqual(label(deny({ actions: [], excludedActions: ['iam:*'] })), ['拒否 iam:* 以外 すべてのリソース']);
+  assert.deepEqual(label(deny({ unread: true })), ['内容不明の拒否']);
+});
+
+test('条件付きの許可は、そのことを行に持つ', () => {
+  const { rows } = permissionTable({ edges: [edge('resource-policy', 'principal:*', 'topic', { via: ['p'] })] }, { ...options, relationOf: () => ({ detail: { conditional: true } }) });
+  assert.equal(rows[0].qualifier, '条件付き');
+});

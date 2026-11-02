@@ -18,8 +18,8 @@ const factsOf = (resources, sources = {}) => extractFacts(toPlan({ resources, ge
 const rolePolicy = (statement) => ({ type: 'aws_iam_role_policy', name: 'p', values: { policy: JSON.stringify({ Statement: [statement] }) }, expressions: { role: reference('aws_iam_role.r') } });
 const bucketPolicy = (statement) => ({ type: 'aws_s3_bucket_policy', name: 'p', values: { policy: JSON.stringify({ Statement: [statement] }) }, expressions: { bucket: reference('aws_s3_bucket.b') } });
 
-test('手書き plan（確定した JSON）: Not の書き方は範囲 unknown、AWS の配列の * は公開', () => {
-  assert.deepEqual(scopes(factsOf([bucket, role, rolePolicy({ Effect: 'Allow', Action: 's3:*', NotResource: 'arn:aws:s3:::x' })])), ['any:* unknown/all']);
+test('手書き plan（確定した JSON）: NotResource は除く対象つきの全リソース、NotAction は操作 unknown、AWS の配列の * は公開', () => {
+  assert.deepEqual(scopes(factsOf([bucket, role, rolePolicy({ Effect: 'Allow', Action: 's3:*', NotResource: 'arn:aws:s3:::x' })])), ['any:* all/all']);
   assert.deepEqual(scopes(factsOf([bucket, role, rolePolicy({ Effect: 'Allow', NotAction: 'iam:*', Resource: '*' })])), ['any:* all/unknown']);
   const exposureOf = (statement) => factsOf([bucket, bucketPolicy(statement)]).resources.find((r) => r.id === 'aws_s3_bucket.b').exposure;
   assert.equal(exposureOf({ Effect: 'Allow', Principal: { AWS: ['arn:aws:iam::1:root', '*'] }, Action: 's3:GetObject', Resource: 'arn:aws:s3:::data/*' }), 'public');
@@ -33,7 +33,7 @@ const usesDocument = (type, owner) => ({ type, name: 'p', unknown: { policy: tru
 
 test('手書き plan（aws_iam_policy_document）: not_resources、not_actions、not_principals、effect = Deny', () => {
   const grants = (statement) => scopes(factsOf([bucket, role, pendingDocument(statement), usesDocument('aws_iam_role_policy', { role: reference('aws_iam_role.r') })]));
-  assert.deepEqual(grants({ actions: { constant_value: ['s3:*'] }, not_resources: { constant_value: ['arn:aws:s3:::x'] } }), ['any:* unknown/all']);
+  assert.deepEqual(grants({ actions: { constant_value: ['s3:*'] }, not_resources: { constant_value: ['arn:aws:s3:::x'] } }), ['any:* all/all']);
   assert.deepEqual(grants({ not_actions: { constant_value: ['iam:*'] }, resources: { constant_value: ['*'] } }), ['any:* all/unknown']);
   assert.deepEqual(grants({ effect: { constant_value: 'Deny' }, actions: { constant_value: ['s3:*'] }, resources: reference('aws_s3_bucket.b') }), []);
   const exposed = factsOf([bucket, pendingDocument({ not_principals: [{ type: { constant_value: 'AWS' }, identifiers: { constant_value: ['x'] } }], actions: { constant_value: ['s3:*'] }, resources: reference('aws_s3_bucket.b') }), usesDocument('aws_s3_bucket_policy', { bucket: reference('aws_s3_bucket.b') })]);

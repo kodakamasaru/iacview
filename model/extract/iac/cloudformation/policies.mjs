@@ -28,9 +28,12 @@ const actionUnread = (statement) => statement.NotAction != null || isOpen(statem
 
 function structural(statement, resources, conditionArns) {
   const refs = [...new Set(resources.flatMap((r) => summarize(r).refs))];
+  const excluded = arr(statement.NotResource);
   return {
     actions: actionUnread(statement) ? UNREAD : { constant_value: arr(plain(statement.Action)) },
+    ...(statement.NotAction != null && !isOpen(statement.NotAction) ? { not_actions: { constant_value: arr(plain(statement.NotAction)) } } : {}),
     resources: statement.NotResource != null ? UNREAD : { references: refs, constant_value: plain(resources) },
+    ...(excluded.length ? { not_resources: { references: [...new Set(excluded.flatMap((r) => summarize(r).refs))], constant_value: plain(excluded).filter((r) => typeof r === 'string') } } : {}),
     principals: [{ identifiers: principalUnread(statement) ? UNREAD : { constant_value: principalsOf(plain(statement.Principal)) } }],
     condition: conditionArns.length ? [{ variable: { constant_value: 'aws:SourceArn' }, values: { references: [...new Set(conditionArns.flatMap((a) => a.refs))] } }] : [],
   };

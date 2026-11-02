@@ -6,6 +6,7 @@ import { CONNECTIONS } from './services.mjs';
 import { resourceRegion, primaryRegion, resourceProject, projectAliases } from './location.mjs';
 import { withGcpLiteralRefs } from './literals.mjs';
 import { egressRelations, egressRules, firewallMembers, firewallRelations, firewallRules, hasFirewallPolicy, placementRelations } from './network.mjs';
+import { subnetRanges } from '../cidr.mjs';
 import { denyBlockedPaths } from '../egress.mjs';
 import { listenerRelations, loadBalancerFlows } from './loadbalancer.mjs';
 import { iamBindings, permissionRelations, refsUnderKey, runsAsRelations } from './iam.mjs';
@@ -64,11 +65,13 @@ export const gcpCloud = Object.freeze({
   relations({ index, ctx, nodes }) {
     const artifacts = artifactRelations(nodes, index);
     const firewall = [...firewallRelations(ctx.rules, ctx.members), ...egressRelations(egressRules(index), ctx.members)];
+    const placement = placementRelations(nodes, index);
+    const rangesOf = subnetRanges(placement, (subnet) => [index.get(subnet)?.values.ip_cidr_range ?? [], ...(index.get(subnet)?.values.secondary_ip_range ?? []).map((r) => r?.ip_cidr_range)].flat());
     return [
-      ...placementRelations(nodes, index),
+      ...placement,
       ...firewall,
       // 階層のポリシーは送信も変えるので、ルールだけでは言い切らない
-      ...(hasFirewallPolicy(index) ? [] : denyBlockedPaths(firewall)),
+      ...(hasFirewallPolicy(index) ? [] : denyBlockedPaths(firewall, rangesOf)),
       ...listenerRelations(index),
       ...runsAsRelations(nodes, index),
       ...permissionRelations(index, ctx.bindings),

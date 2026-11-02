@@ -115,6 +115,9 @@ export function blockNsgLevels(resource, i, index, unreadRules) {
   return levelsOf([ofType(NSG), blockNsgs(resource, i, index)], ofType(SUBNET), index, unreadRules);
 }
 
+/** サブネットの範囲 */
+export const subnetCidrs = (subnet) => listed(subnet?.values.address_prefix, subnet?.values.address_prefixes);
+
 /** リソースが通る NSG のすべて */
 export function nsgsOf(resource, index) {
   const nicFound = nicsOf(resource, index).flatMap((a) => nicNsgs(index.get(a), index));
@@ -159,6 +162,9 @@ const EGRESS_ATTRS = ['access', 'direction', 'priority', 'protocol', 'source_add
 
 const hasUnknown = (mask) => mask === true || (Array.isArray(mask) && mask.some(hasUnknown));
 
+/** ASG の ID を書いたのに plan の ASG に解決できない */
+const asgLost = (written, resolved) => (written?.length ?? 0) > 0 && resolved.length === 0;
+
 /** 属性の名前は、NSG の中のブロックと独立した規則で同じ。unknown はこの規則の after_unknown */
 function ruleOf(v, { nsg, address, key, asgs, unknown, attached = true, conditional = false }) {
   return {
@@ -171,7 +177,7 @@ function ruleOf(v, { nsg, address, key, asgs, unknown, attached = true, conditio
     priority: v.priority,
     cidrs: listed(v.source_address_prefix, v.source_address_prefixes).map(sourceCidr),
     destinations: listed(v.destination_address_prefix, v.destination_address_prefixes).map(destinationCidr),
-    egressUnread: unknown === true || conditional || EGRESS_ATTRS.some((attr) => hasUnknown(unknown?.[attr])),
+    egressUnread: unknown === true || conditional || EGRESS_ATTRS.some((attr) => hasUnknown(unknown?.[attr])) || asgLost(v.source_application_security_group_ids, asgs.source) || asgLost(v.destination_application_security_group_ids, asgs.target),
     ports: listed(v.destination_port_range, v.destination_port_ranges).map((text) => ({ protocol: protocolOf(v.protocol), ...portRange(text) })),
     sourceAsgs: asgs.source,
     targetAsgs: asgs.target,
@@ -237,14 +243,15 @@ const WIDE_SOURCES = new Set(['0.0.0.0/0', '::/0', 'VirtualNetwork']);
 /**
  * NSG の送信の規則。Azure は既定で送信を通すので、拒否だけが届かない理由になる。
  * 向きの読めない規則と、付け先の読めない規則も、読めない規則として残す。
- * wide は VNet の中のどの実体からどの実体へも当たる。送信元を CIDR で絞った規則は、どの実体に当たるか比べないので wide にしない
+ * wide は宛先が VNet の中のすべて。sourceCidrs は送信元を CIDR で絞った範囲
  */
 export function normalizeNsgEgress(index) {
   return allRules(index)
     .filter((r) => r.direction === 'Outbound' || (r.egressUnread && r.direction !== 'Inbound'))
     .map((r) => ({
       ...r,
-      wide: r.destinations.some((d) => WIDE_DESTINATIONS.has(d)) && (r.sourceAsgs.length > 0 || r.cidrs.some((c) => WIDE_SOURCES.has(c))),
+      wide: r.destinations.some((d) => WIDE_DESTINATIONS.has(d)),
+      sourceCidrs: r.sourceAsgs.length > 0 || r.cidrs.length === 0 || r.cidrs.some((c) => WIDE_SOURCES.has(c)) ? undefined : r.cidrs,
       outside: r.destinations.length > 0 && r.destinations.every((d) => d === INTERNET),
       unread: r.egressUnread || !r.attached,
     }));

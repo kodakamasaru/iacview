@@ -63,7 +63,8 @@ function accountsByEmail(values, index, from) {
 function networkNamed(value, index) {
   if (typeof value !== 'string') return undefined;
   const name = value.split('/').at(-1);
-  return resourcesOfType(index, NETWORK).find((n) => n.values.name === name)?.address;
+  const project = value.match(/\/projects\/([^/]+)\//)?.[1];
+  return resourcesOfType(index, NETWORK).find((n) => n.values.name === name && (!project || !n.values.project || n.values.project === project))?.address;
 }
 
 function ruleOf(r, index) {

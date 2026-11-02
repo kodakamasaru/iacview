@@ -3,6 +3,7 @@
 //
 // クラウドの形（<クラウド名>/cloud.mjs を参照）:
 //   owns(type)                      この種類を解釈するか
+//   detached                        クラウドのアカウントとリージョンの外にある SaaS か（任意）
 //   reads(type)                     抽出器が読む種類か。読まない種類は未対応として件数を残す
 //   isNode(r) role(r) variant(r) networkOnly(r) offPath(r) displayName(r) service(type) factValues(r)
 //   structural                      ノードでなくても、置き場所を決めるのに残す種類
@@ -15,13 +16,15 @@
 //   settings(r, { index, ctx, sources, prefix }) { summary, settings, attrs? }
 import { awsCloud } from './aws/cloud.mjs';
 import { azureCloud } from './azure/cloud.mjs';
+import { datadogCloud } from './datadog/cloud.mjs';
 import { gcpCloud } from './gcp/cloud.mjs';
+import { isToolType } from './iac/tools.mjs';
 
-export const CLOUDS = Object.freeze([awsCloud, gcpCloud, azureCloud]);
+export const CLOUDS = Object.freeze([awsCloud, gcpCloud, azureCloud, datadogCloud]);
 
-// どのクラウドの種類でもないリソース。図には出さず、未対応として件数を残す
+// どのクラウドの種類でもないリソース。図には出さず、未対応として件数を残す。クラウドの実体を持たない IaC の道具は数えない
 export const NO_CLOUD = Object.freeze({
-  reads: () => false,
+  reads: isToolType,
   isNode: () => false,
   role: () => undefined,
   variant: () => undefined,
