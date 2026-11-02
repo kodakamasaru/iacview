@@ -3,14 +3,30 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "terraform plan から視点を切り替えられる構成図を生成するプロトタイプ",
+  "description": "IaC（terraform plan の JSON など）から、視点を切り替えられる構成図の HTML を作る CLI",
+  "bin": {
+    "infralens": "model/cli.mjs"
+  },
+  "files": [
+    "model/**/*.mjs",
+    "model/**/*.json",
+    "!model/**/*.test.mjs",
+    "!model/fixtures/**",
+    "dist/index.html",
+    "dist/icons.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "plan": "cd infra && terraform init -input=false && terraform plan -input=false -refresh=false -out=plan.out && terraform show -json plan.out > plan.json",
-    "model": "node model/cli.mjs infra/plan.json infra > viewer/public/model.json",
+    "model": "node model/cli.mjs model infra/plan.json infra > viewer/public/model.json",
     "dev": "vite",
     "build": "vite build",
+    "prepack": "npm run build",
     "preview": "vite preview",
-    "prepare": "git config core.hooksPath .githooks",
+    "prepare": "node scripts/setup-hooks.mjs",
     "lint": "biome lint",
     "check": "npm run lint && npm test && npm run build",
     "test": "node --test 'model/**/*.test.mjs' 'viewer/src/*.test.js' 'scripts/*.test.mjs'",
@@ -19,15 +35,15 @@
     "samples": "node scripts/samples.mjs"
   },
   "dependencies": {
-    "cytoscape": "^3.34.4",
-    "cytoscape-elk": "^2.3.0",
-    "elkjs": "^0.12.0",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",
     "@playwright/test": "^1.64.1",
     "aws-icons": "^3.3.0",
+    "cytoscape": "^3.34.4",
+    "cytoscape-elk": "^2.3.0",
+    "elkjs": "^0.12.0",
     "vite": "^6.4.4"
   }
 }

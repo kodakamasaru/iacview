@@ -1,7 +1,7 @@
 // 抽出（AWS）: 中間形を AWS の実体として解釈し、正本の関係を作る。
 import { cidrRelation, subnetRanges } from '../cidr.mjs';
 import { samePorts } from '../egress.mjs';
-import { allRefsOf, refsOfType, resourcesOfType } from '../plan.mjs';
+import { allRefsOf, publicVariable, refsOfType, requiredRefOfType, resourcesOfType } from '../plan.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { referenceFlows, tableFlows } from '../links.mjs';
 import { CONNECTIONS } from './services.mjs';
@@ -21,7 +21,7 @@ import { prepareAws } from './prepare.mjs';
 // ---------- 置き場所・経路・SG ----------
 
 function placementRelations(index, nodeResources) {
-  const vpcOf = (r) => refsOfType(r.expressions.vpc_id, index, 'aws_vpc')[0];
+  const vpcOf = (r) => requiredRefOfType(r.expressions.vpc_id, index, 'aws_vpc')[0];
   const located = [...nodeResources, ...['aws_security_group', 'aws_subnet', 'aws_internet_gateway'].flatMap((t) => resourcesOfType(index, t))];
   const inVpc = [...new Map(located.map((r) => [r.address, r])).values()]
     .filter((r) => vpcOf(r))
@@ -232,7 +232,7 @@ function providerAccount(plan, providerKey) {
   const provider = plan.configuration?.provider_config?.[providerKey];
   const role = provider?.expressions?.assume_role?.[0]?.role_arn;
   if (!role) return null;
-  const fromVars = (role.references ?? []).filter((r) => r.startsWith('var.')).map((r) => plan.variables?.[r.slice(4)]?.value);
+  const fromVars = (role.references ?? []).filter((r) => r.startsWith('var.')).map((r) => publicVariable(plan, r.slice(4)));
   const arn = [role.constant_value, ...fromVars].find((v) => typeof v === 'string' && ACCOUNT_IN_ARN.test(v));
   return arn ? arn.match(ACCOUNT_IN_ARN)[1] : provider.alias ?? providerKey;
 }

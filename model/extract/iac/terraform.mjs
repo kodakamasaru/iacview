@@ -2,6 +2,10 @@
 import { scanStack } from '../terraform/source.mjs';
 
 const OPENTOFU_REGISTRY = 'registry.opentofu.org/';
+const PLAN_COMMAND = 'terraform show -json plan.out > plan.json';
+
+/** 入力を読めないときのエラー。次に打つコマンドを添える */
+export const inputError = (label, what) => new Error(`${label}: ${what}\n次のコマンド: ${PLAN_COMMAND}`);
 
 /**
  * OpenTofu の plan は terraform_version に OpenTofu の版が入り、形も同じなので、区別できるのはプロバイダの取得元だけ。

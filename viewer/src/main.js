@@ -6,6 +6,7 @@ import { codeBlock, configTree, renderPanel } from './panel.js';
 import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, DEFAULT_LAYERS, CERTAINTY_LEGEND, DIFF_LEGEND, PERMISSION_AXES, PERMISSION_COLUMNS, PERMISSION_MODES } from './views.js';
 import { h } from './dom.js';
 import { iconOf } from './icons.js';
+import { embedded } from './embedded.js';
 import { facetRows, indexMatches, sortedIndex } from './indexTable.js';
 import { UNRESOLVED, axisGroups, permissionGraph, realNodeId, rowsOf, sharedColumns, tableLines } from './permissionTable.js';
 import { createOverlay } from './overlay.js';
@@ -907,14 +908,18 @@ function onKey(evt) {
   if (evt.key === 'Escape') actions.clear();
 }
 
+/** 開発時のモデル。?model=samples/xxx.json で別のモデルを開ける（網羅率の確認用。パスは viewer/public 配下に限る） */
+async function fetchModel() {
+  const requested = new URLSearchParams(location.search).get('model');
+  const modelPath = requested && /^[\w./-]+\.json$/.test(requested) && !requested.includes('..') ? requested : 'model.json';
+  const res = await fetch(`${import.meta.env.BASE_URL}${modelPath}`);
+  if (!res.ok) throw new Error(`model.json 読み込み失敗（HTTP ${res.status}）`);
+  return res.json();
+}
+
 async function main() {
   try {
-    // ?model=samples/xxx.json で別のモデルを開ける（網羅率の確認用。パスは viewer/public 配下に限る）
-    const requested = new URLSearchParams(location.search).get('model');
-    const modelPath = requested && /^[\w./-]+\.json$/.test(requested) && !requested.includes('..') ? requested : 'model.json';
-    const res = await fetch(`${import.meta.env.BASE_URL}${modelPath}`);
-    if (!res.ok) throw new Error(`model.json 読み込み失敗（HTTP ${res.status}）`);
-    model = await res.json();
+    model = embedded('infralens-model') ?? (await fetchModel());
   } catch (err) {
     els.panel.replaceChildren(h('div', { class: 'panel-empty' }, [h('h2', {}, '読み込み失敗'), h('p', {}, err.message), h('p', {}, [h('code', {}, 'npm run model'), ' で生成'])]));
     return;

@@ -369,7 +369,7 @@ test('属性の形: 種類の表が読む属性にそろえる', () => {
 
 test('CLI: テンプレートから model.json を作る', () => {
   const cli = fileURLToPath(new URL('../../../cli.mjs', import.meta.url));
-  const model = JSON.parse(execFileSync('node', [cli, fixture('base.yaml')], { encoding: 'utf8', maxBuffer: 1 << 26 }));
+  const model = JSON.parse(execFileSync('node', [cli, 'model', fixture('base.yaml')], { encoding: 'utf8', maxBuffer: 1 << 26 }));
   assert.equal(model.meta.generatedFrom, 'cloudformation');
   assert.ok(model.nodes.some((n) => n.name === 'style-data'));
   assert.equal(model.findings.length, 5);

@@ -11,3 +11,5 @@ terraform.tfstate.backup
 .terraform.tfstate.lock.info
 viewer/public/samples/
 samples/*.local.json
+infralens.html
+*.tgz

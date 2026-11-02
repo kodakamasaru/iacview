@@ -51,7 +51,21 @@ export function maskLiterals(code, secrets) {
 
 /** sensitive の文字列を、値の途中に入っていても伏せる（識別子の中のアカウント ID など）。短い文字列は無関係な値の一部にも一致するので除く */
 export function maskText(text, secrets) {
-  return secrets.filter((s) => s.length >= MIN_EMBEDDED_SECRET).reduce((acc, s) => acc.replaceAll(s, MASK), text);
+  return secretPatterns(secrets).reduce((acc, pattern) => acc.replace(pattern, MASK), text);
+}
+
+const patterns = new WeakMap();
+
+const SECRETS_PER_PATTERN = 2000;
+
+/** 秘密の一覧を正規表現にする。長い順に並べ、短い値が長い値の途中を先に取らないようにする。巨大な一覧は 1 つの式に入らないので分ける */
+function secretPatterns(secrets) {
+  if (!patterns.has(secrets)) {
+    const usable = secrets.filter((s) => s.length >= MIN_EMBEDDED_SECRET).sort((a, b) => b.length - a.length).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const chunks = Array.from({ length: Math.ceil(usable.length / SECRETS_PER_PATTERN) }, (_, i) => usable.slice(i * SECRETS_PER_PATTERN, (i + 1) * SECRETS_PER_PATTERN));
+    patterns.set(secrets, chunks.map((chunk) => new RegExp(chunk.join('|'), 'g')));
+  }
+  return patterns.get(secrets);
 }
 
 function parsedJson(text) {

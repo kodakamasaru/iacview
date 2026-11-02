@@ -77,7 +77,7 @@ test('バックエンドのチェックポイントの形も読む（手書き�
 
 test('CLI: stack export から model.json ができる', () => {
   const cli = fileURLToPath(new URL('../../../cli.mjs', import.meta.url));
-  const model = JSON.parse(execFileSync('node', [cli, path('pulumi/base/export.json')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+  const model = JSON.parse(execFileSync('node', [cli, 'model', path('pulumi/base/export.json')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
   assert.ok(model.nodes.some((n) => n.id === 'aws_instance.web'));
   assert.ok(model.findings.some((f) => f.rule === 'internet-reachable'));
 });
@@ -127,6 +127,16 @@ test('秘密の値は伏せ、平文を中間形に入れない', () => {
   const secret = { '4dabf18193072939515e22adb298388d': '1b47061264138c4ac30d75fd1eb44270', plaintext: '"hunter2-secret"' };
   const shown = recordsToPlan([{ urn: 'urn:pulumi:d::p::aws:rds/instance:Instance::d', type: 'aws:rds/instance:Instance', custom: true, inputs: { password: secret }, outputs: { password: secret } }], { generatedFrom: 'test' });
   assert.equal(JSON.stringify(shown).includes('hunter2'), false);
+});
+
+test('--show-secrets の平文が秘密でない属性にも書かれていたら伏せ、平文を値として残さない', () => {
+  const secret = (plaintext) => ({ '4dabf18193072939515e22adb298388d': '1b47061264138c4ac30d75fd1eb44270', plaintext });
+  const outputs = { name: 'f', description: 'url canary-plain-text canary-inner-json', environment: { variables: { A: secret('"canary-plain-text"'), B: secret('{"p":"canary-inner-json"}') } } };
+  const doc = { deployment: { resources: [{ urn: 'urn:pulumi:d::p::aws:lambda/function:Function::f', id: 'f', type: 'aws:lambda/function:Function', custom: true, inputs: {}, outputs }] } };
+  const { plan, sources } = pulumi.read({ doc });
+  const text = JSON.stringify(extractFacts(plan, sources));
+  assert.equal(text.includes('canary'), false);
+  assert.equal(text.includes('url ********'), true);
 });
 
 test('プロバイダの認証情報は、preview の config からも入れない', () => {

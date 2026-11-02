@@ -1,5 +1,5 @@
 // 入口（Pulumi）: 値を Terraform の形にする。
-//   秘密      → 伏せた値の印 SENSITIVE。平文は中間形に入れない
+//   秘密      → 伏せた値の印 SENSITIVE。平文は値として中間形に入れない（伏せる文字列の一覧にだけ渡す）
 //   未確定    → UNKNOWN。values から除き、after_unknown と同じ形の木にする
 //   属性      → snake_case。ブロックは配列、map のキーはそのまま
 import { SENSITIVE } from '../../plan.mjs';
@@ -37,6 +37,17 @@ export function plainValue(value) {
   if (!isObject(value)) return value;
   if (SIGNATURE in value || ASSET_SIGNATURE in value) return fromMarker(value);
   return Object.fromEntries(Object.entries(value).filter(([k]) => !k.startsWith('__')).map(([k, v]) => [k, plainValue(v)]));
+}
+
+/**
+ * --show-secrets の出力に入る秘密の平文。値としては中間形に入れないが、秘密でない属性に同じ文字列が書かれていたら伏せるので、一覧だけ渡す
+ * plaintext は JSON で書かれている
+ */
+export function secretPlaintexts(value) {
+  if (Array.isArray(value)) return value.flatMap(secretPlaintexts);
+  if (!isObject(value)) return [];
+  if (value[SIGNATURE] === SIG_SECRET && typeof value.plaintext === 'string') return [value.plaintext.replace(/^"(.*)"$/s, (_, inner) => JSON.parse(`"${inner}"`))];
+  return Object.values(value).flatMap(secretPlaintexts);
 }
 
 /** Pulumi のプロパティを Terraform の属性にする。plainValue の後に使う */
