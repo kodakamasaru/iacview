@@ -57,6 +57,17 @@ export function principalsOf(principal) {
   return arr(principal?.Service).concat(principal === '*' || arr(principal?.AWS).includes('*') ? ['*'] : []);
 }
 
+/** 文の Principal が指す、サービス以外の相手（アカウント、ユーザー、ID プロバイダ）。信頼の相手として読む */
+function trusteesOf(principal) {
+  return [...arr(principal?.AWS), ...arr(principal?.Federated)].filter((p) => p !== '*');
+}
+
+/** ポリシードキュメントの ID プロバイダ。ARN が未確定なら、条件のキーの発行元で呼ぶ */
+function documentTrustees(value) {
+  const issuers = blocksOf(value?.condition).flatMap((c) => String(c.variable ?? '').match(/^[a-z0-9.-]+\.[a-z]+(?=:)/) ?? []);
+  return blocksOf(value?.principals).flatMap((p) => (p.type === 'Federated' && !arr(p.identifiers).some((id) => id != null) ? issuers : []));
+}
+
 /** ARN が指すリソース。同じ名前が複数のスタックにあれば、ポリシーと同じスタックのものにする */
 function targetsOfArn(arn, ctx, source) {
   const found = resourcesForArn(arn, ctx.candidates);
@@ -85,6 +96,7 @@ function fromJson(doc, ctx, source) {
         wildcard: resources.includes('*'),
         patterned: resources.some(isPattern),
         principals: principalsOf(st.Principal),
+        trustees: trusteesOf(st.Principal),
         unread: st.NotPrincipal != null,
         targetsUnread: st.NotResource != null || resources.length < written.length,
         sourceArns: [...new Set(sourceArnsOf(st.Condition).flatMap((a) => targetsOfArn(a, ctx, source)))],
@@ -153,6 +165,7 @@ function fromDocumentStatement({ value, mask, cfg }, ctx, doc) {
     wildcard: resources.includes('*'),
     patterned: resources.some(isPattern),
     principals: effectUnread ? [] : blocksOf(value?.principals).flatMap((p) => arr(p.identifiers).filter((id) => id != null)),
+    trustees: documentTrustees(value),
     unread: effectUnread || unreadAt('principals') || unreadAt('not_principals') || list('not_principals').length > 0,
     targetsUnread: unreadAt('resources') || unreadAt('not_resources') || list('not_resources').length > 0 || (!withReferences && written.length < resources.length),
     sourceArns: [

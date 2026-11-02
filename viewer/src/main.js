@@ -2,11 +2,12 @@ import cytoscape from 'cytoscape';
 import elk from 'cytoscape-elk';
 import { findingCounts, projectView, visibleOwner, orderByOrigin, rangeOf, selectableOn, withinRange } from './graph.js';
 import { cyStyle, readTokens, legendSwatch, layerSwatch, diffSwatch } from './cyStyle.js';
-import { renderPanel } from './panel.js';
-import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, DEFAULT_LAYERS, CERTAINTY_LEGEND, DIFF_LEGEND } from './views.js';
+import { codeBlock, configTree, renderPanel } from './panel.js';
+import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, DEFAULT_LAYERS, CERTAINTY_LEGEND, DIFF_LEGEND, PERMISSION_AXES, PERMISSION_COLUMNS, PERMISSION_MODES } from './views.js';
 import { h } from './dom.js';
 import { iconOf } from './icons.js';
 import { facetRows, indexMatches, sortedIndex } from './indexTable.js';
+import { UNRESOLVED, axisGroups, permissionGraph, realNodeId, rowsOf, sharedColumns, tableLines } from './permissionTable.js';
 import { createOverlay } from './overlay.js';
 import { gridLayout } from './gridLayout.js';
 import { fitViewport, centerViewport } from './viewport.js';
@@ -37,7 +38,7 @@ let pendingFit = null;
 let panelWidth = 0;
 
 function layoutOptions(viewName, elements) {
-  if (VIEWS[viewName].layout.kind === 'list') return { name: 'preset', fit: false, animate: false };
+  if (!showsGraph()) return { name: 'preset', fit: false, animate: false };
   if (VIEWS[viewName].layout.kind === 'grid') {
     const positions = gridLayout(elements);
     return { name: 'preset', fit: false, animate: false, positions: (node) => positions[node.id()] };
@@ -77,7 +78,9 @@ function parseHash() {
   const node = params.get('node');
   const resource = params.get('resource');
   const layers = params.has('layers') ? params.get('layers').split(',').filter((l) => LAYER_NAMES.includes(l)) : [...DEFAULT_LAYERS];
-  return { view, indexFilters: JSON.parse(params.get('filter') ?? '{}'), indexQuery: params.get('q') ?? '', selection: node ? { type: 'node', id: node } : resource ? { type: 'resource', address: resource } : null, layers, diff: params.get('diff') !== '0' };
+  const mode = params.get('mode');
+  const axis = params.get('axis');
+  return { view, permissionAxis: PERMISSION_AXES.some((a) => a.key === axis) ? axis : PERMISSION_AXES[0].key, permissionItem: params.get('item'), permissionMode: PERMISSION_MODES.some((m) => m.key === mode) ? mode : PERMISSION_MODES[0].key, indexFilters: JSON.parse(params.get('filter') ?? '{}'), indexQuery: params.get('q') ?? '', selection: node ? { type: 'node', id: node } : resource ? { type: 'resource', address: resource } : null, layers, diff: params.get('diff') !== '0' };
 }
 
 function writeHash(state) {
@@ -88,6 +91,11 @@ function writeHash(state) {
   const filters = Object.fromEntries(Object.entries(state.indexFilters).filter(([, list]) => list.length));
   if (state.view === 'index' && Object.keys(filters).length) params.set('filter', JSON.stringify(filters));
   if (state.view === 'index' && state.indexQuery) params.set('q', state.indexQuery);
+  if (state.view === 'permission') {
+    params.set('mode', state.permissionMode);
+    params.set('axis', state.permissionAxis);
+    if (state.permissionItem) params.set('item', state.permissionItem);
+  }
   if (hasDiff() && !state.diff) params.set('diff', '0');
   history.replaceState(null, '', `#${params}`);
 }
@@ -98,6 +106,9 @@ let state = {
   flowRoots: [],
   indexSort: 'kind',
   indexOpenFacets: [],
+  permissionQuery: '',
+  permissionGroups: {},
+  permissionPolicy: null,
 };
 
 // ---------- DOM ----------
@@ -113,6 +124,12 @@ const els = {
   indexTable: document.getElementById('index-table'),
   indexQuery: document.getElementById('index-query'),
   indexCount: document.getElementById('index-count'),
+  perm: document.getElementById('perm'),
+  permQuery: document.getElementById('perm-query'),
+  permAxes: document.getElementById('perm-axes'),
+  permList: document.getElementById('perm-list'),
+  permHead: document.getElementById('perm-head'),
+  permBody: document.getElementById('perm-body'),
   panel: document.getElementById('panel'),
   emptyNote: document.getElementById('empty-note'),
   search: document.getElementById('search'),
@@ -136,6 +153,30 @@ let renderedFocus = null;
 
 function serviceFrames() {
   return [...new Set(Object.values(model.views.unified?.parents ?? {}).filter((p) => p.startsWith('svc:')))];
+}
+
+/** 権限の視点を、軸の一覧と表で見ているか */
+function permissionPage() {
+  return state.view === 'permission' && Boolean(model.views.permission.table?.rows.length);
+}
+
+/** 図を出すか。索引と権限の表では出さない */
+function showsGraph() {
+  if (state.view === 'index') return false;
+  return !permissionPage() || state.permissionMode === 'graph';
+}
+
+/** 今の軸で見ている項目。選んでいなければ null */
+function permissionItem() {
+  const items = axisGroups(model, state.permissionAxis, '').flatMap((g) => g.items);
+  return items.find((item) => item.key === state.permissionItem)?.key ?? null;
+}
+
+const permissionRows = () => (permissionItem() === null ? [] : rowsOf(model, state.permissionAxis, permissionItem()));
+
+/** そのノードを見られる軸。無ければ今の軸のまま */
+function axisOfNode(id) {
+  return PERMISSION_AXES.find(({ key }) => axisGroups(model, key, '').some((g) => g.items.some((item) => item.key === id)))?.key ?? state.permissionAxis;
 }
 
 function detailLevel() {
@@ -185,7 +226,17 @@ const actions = {
     setState({ flowRoots: state.flowRoots.length ? [] : selectableOn(model, 'flow', state.selection?.id ?? state.selection?.address) });
   },
   toggleProblems: () => setState({ selection: state.selection?.type === 'problems' ? null : { type: 'problems' } }),
-  switchView: (view) => setState({ view, flowRoots: [], selection: ['node', 'resource', 'problems'].includes(state.selection?.type) ? state.selection : null }),
+  // 表の名前を押すと、その軸に移る
+  togglePermissionPolicy: (key) => setState({ permissionPolicy: state.permissionPolicy === key ? null : key }),
+  showPermission: (permissionAxis, permissionItem) => {
+    const group = axisGroups(model, permissionAxis, '').find((g) => g.items.some((item) => item.key === permissionItem))?.group;
+    setState({ permissionAxis, permissionItem, permissionGroups: { ...state.permissionGroups, [`${permissionAxis}|${group}`]: true } });
+  },
+  setPermissionAxis: (permissionAxis) => setState({ permissionAxis, permissionItem: null }),
+  setPermissionGroup: (group, open) => setState({ permissionGroups: { ...state.permissionGroups, [`${state.permissionAxis}|${group}`]: open } }),
+  setPermissionMode: (permissionMode) => setState({ permissionMode }),
+  queryPermission: (permissionQuery) => setState({ permissionQuery }),
+  switchView: (view) => setState({ view, flowRoots: [], ...(view === 'permission' && focusId() && model.views.permission.table ? { permissionAxis: axisOfNode(focusId()), permissionItem: focusId() } : {}), selection: ['node', 'resource', 'problems'].includes(state.selection?.type) ? state.selection : null }),
   // 枠の開閉。開いたときは、その枠を選んで中が見える大きさまで寄る（1 つのサービスだけ中を見る操作）
   toggleCollapse: (id) => {
     const current = state.collapsed[state.view];
@@ -258,11 +309,12 @@ function findingCount() {
 
 function renderChrome() {
   els.body.dataset.view = state.view;
-  const empty = model.views[state.view].empty;
+  const empty = model.views[state.view].empty ?? (permissionPage() && showsGraph() && permissionItem() === null ? NOT_SELECTED : undefined);
   els.emptyNote.hidden = !empty;
   els.emptyNote.textContent = empty ?? '';
   renderTabs();
   renderIndex();
+  renderPermission();
   renderSearchList();
   const legendItem = (item) => h('li', {}, [legendSwatch(item.kind, tokens), item.text]);
   const byView = state.view === 'unified' ? layerToggles() : [];
@@ -271,7 +323,7 @@ function renderChrome() {
   const unreadItem = unread.length ? [h('li', { class: 'legend-alert', title: unread.join('\n') }, `未読のモジュール ${unread.length} 件`)] : [];
   const unsupported = Object.entries(model.meta?.unsupported ?? {});
   const unsupportedCount = unsupported.reduce((sum, [, count]) => sum + count, 0);
-  const unsupportedItem = unsupported.length ? [h('li', { class: 'legend-alert', title: unsupported.map(([type, count]) => `${type} ${count} 件`).join('\n') }, `未対応のリソース ${unsupportedCount} 件`)] : [];
+  const unsupportedItem = unsupported.length ? [h('li', { class: 'legend-alert', title: unsupported.map(([type, count]) => `${type} ${count} 件`).join('\n') }, `図の対象外 ${unsupportedCount} 件`)] : [];
   els.legend.replaceChildren(...diffLegend(), ...byView, ...CERTAINTY_LEGEND.map(legendItem), ...unreadItem, ...unsupportedItem);
 }
 
@@ -301,16 +353,20 @@ function facetBlock({ key, label, values }) {
 
 const INDEX_COLUMNS = Object.freeze([{ key: 'kind', label: '種類' }, { key: 'name', label: '名前' }, { key: 'place', label: null }]);
 
+function findingMarks(ids) {
+  const { errors, warnings } = findingCounts(ids, model.findings);
+  return [errors ? h('span', { class: 'finding-error' }, `✕ ${errors}`) : null, warnings ? h('span', { class: 'finding-warning' }, `▲ ${warnings}`) : null];
+}
+
 /** 表の 1 行。押すと今の視点のまま詳細を開く */
 function indexRow(node, placeOf) {
-  const { errors, warnings } = findingCounts([node.id], model.findings);
   const icon = iconOf(node);
   const open = () => actions.selectNode(node.id);
   return h('tr', { class: 'index-row', 'aria-selected': String(focusId() === node.id), 'data-diff': diffOn() ? node.diff : null, onClick: open }, [
     h('td', { class: 'index-kind' }, [icon ? h('img', { src: icon, alt: '', width: 20, height: 20 }) : null, h('span', {}, node.kind)]),
     h('td', { class: 'index-name', title: node.fullName ?? node.name }, h('button', { type: 'button', onClick: (evt) => { evt.stopPropagation(); open(); } }, node.name)),
     h('td', { class: 'index-place', title: placeOf(node.id) }, placeOf(node.id)),
-    h('td', { class: 'index-finding' }, [errors ? h('span', { class: 'finding-error' }, `✕ ${errors}`) : null, warnings ? h('span', { class: 'finding-warning' }, `▲ ${warnings}`) : null]),
+    h('td', { class: 'index-finding' }, findingMarks([node.id])),
   ]);
 }
 
@@ -340,6 +396,128 @@ function renderIndex() {
   els.indexTable.replaceChildren(ids.length ? indexTable(ids) : h('p', { class: 'index-empty' }, '該当なし'));
   els.indexFacets.scrollTop = facetTop;
   els.indexTable.scrollTop = tableTop;
+}
+
+// ---------- 権限 ----------
+
+const NOT_SELECTED = '未選択';
+
+const nodeNamed = (id) => model.nodes.find((n) => n.id === id);
+
+/** 表の中の名前。押すとその軸で見る */
+function permissionRef(axis, id, { kind = true } = {}) {
+  const node = nodeNamed(id);
+  const icon = node && iconOf(node);
+  return h('button', { type: 'button', class: 'perm-ref', title: node?.fullName ?? node?.name ?? id, onClick: () => actions.showPermission(axis, id) }, [
+    icon ? h('img', { src: icon, alt: '', width: 16, height: 16 }) : null,
+    h('span', {}, [h('span', { class: 'perm-name' }, node?.name ?? id), kind && node && !node.name.includes(node.kind) ? h('span', { class: 'perm-kind' }, node.kind) : null]),
+  ]);
+}
+
+function sourceRef(source) {
+  if (source.id) return permissionRef('source', source.id);
+  return h('button', { type: 'button', class: 'perm-ref', onClick: () => actions.showPermission('source', source.name) }, [source.icon ? h('img', { src: iconOf(source), alt: '', width: 16, height: 16 }) : null, h('span', {}, [h('span', { class: 'perm-name' }, source.name), h('span', { class: 'perm-kind' }, source.kind)])]);
+}
+
+const PERMISSION_VALUES = Object.freeze({
+  source: (line) => (line.sources.length ? line.sources.map(sourceRef) : h('span', { class: 'perm-none' }, UNRESOLVED)),
+  role: (line) => (line.role ? permissionRef('role', line.role, { kind: false }) : null),
+  target: (line) => (line.targets.length ? line.targets.map((id) => permissionRef('target', id)) : h('span', { class: 'perm-none' }, line.targetLabel)),
+  operation: (line) => line.operations.map((label) => h('span', { class: 'perm-operation' }, label)),
+  policy: (line) => line.policies.map((policy) => h('button', { type: 'button', class: 'perm-policy', 'aria-expanded': String(state.permissionPolicy === policyKey(policy)), onClick: () => actions.togglePermissionPolicy(policyKey(policy)) }, policy.name)),
+});
+
+const policyKey = (policy) => policy.address ?? policy.name;
+
+/** 値が未確定の項目があるか。あれば、書かれたコードも出す */
+const hasPending = (entries) => entries.some((e) => e.pending || (e.children && hasPending(e.children)));
+
+/** ポリシーの中身。解釈せず、書かれたとおりに出す。定義済みのものは入力に中身が無いので、公式の定義を指す */
+function policyBody(policy) {
+  if (!policy.address) return h('p', { class: 'perm-policy-note' }, policy.url ? h('a', { href: policy.url, target: '_blank', rel: 'noreferrer' }, '公式の定義') : UNRESOLVED);
+  const address = policy.document ?? policy.address;
+  const config = model.configs[address]?.config ?? [];
+  return [config.length ? configTree(config) : null, !config.length || hasPending(config) ? codeBlock(model, address) : null];
+}
+
+function permissionCell(key, line) {
+  const operation = key === 'operation' ? { class: line.inferred ? 'perm-inferred' : null, title: line.actions.join('\n') || null } : {};
+  return h('td', operation, PERMISSION_VALUES[key](line));
+}
+
+/** 表。選んだ軸の列と、全行で同じ列は繰り返さない。全リソースの許可が混ざる操作対象の列は残す */
+function permissionDetail(axis, key) {
+  const edgeDiff = new Map(model.views.permission.edges.map((e) => [e.id, e.diff]));
+  const lines = tableLines(permissionRows(), axis, key, (id) => edgeDiff.get(id));
+  if (lines.length === 0) return [h('p', { class: 'perm-empty' }, 'なし')];
+  const shared = sharedColumns(lines, axis);
+  const hidden = (column) => shared.includes(column) || (column === axis && (axis !== 'target' || lines.every((l) => l.targets.every((id) => id === key))));
+  const columns = PERMISSION_COLUMNS.filter((c) => !hidden(c.key));
+  // 同じポリシーが何行にあっても、中身は 1 か所だけに開く
+  const openedLine = shared.includes('policy') ? null : lines.find((l) => l.policies.some((p) => policyKey(p) === state.permissionPolicy));
+  const openedPolicy = lines[0].policies.concat(openedLine?.policies ?? []).find((p) => policyKey(p) === state.permissionPolicy);
+  const common = PERMISSION_COLUMNS.filter((c) => shared.includes(c.key) && PERMISSION_VALUES[c.key](lines[0])?.length !== 0 && PERMISSION_VALUES[c.key](lines[0])).map((c) => h('div', { class: 'perm-common-row' }, [h('span', { class: 'perm-common-label' }, c.label), h('div', { class: 'perm-common-value' }, PERMISSION_VALUES[c.key](lines[0]))]));
+  return [
+    common.length ? h('div', { class: 'perm-common' }, common) : null,
+    shared.includes('policy') && openedPolicy ? h('div', { class: 'perm-policy-open' }, policyBody(openedPolicy)) : null,
+    h('table', { class: 'perm-table' }, [
+      h('thead', {}, h('tr', {}, columns.map((c) => h('th', {}, c.label)))),
+      h('tbody', {}, lines.flatMap((line) => {
+        const opened = line === openedLine ? openedPolicy : null;
+        return [
+          h('tr', { 'data-diff': diffOn() ? line.diff : null }, columns.map((c) => permissionCell(c.key, line))),
+          opened ? h('tr', { class: 'perm-policy-row' }, h('td', { colspan: columns.length }, policyBody(opened))) : null,
+        ];
+      })),
+    ]),
+  ];
+}
+
+function permissionGroup({ group, items }, selected, searching) {
+  const item = (entry) => {
+    const node = entry.id ? nodeNamed(entry.id) : null;
+    const icon = iconOf(node ?? entry);
+    return h('button', { type: 'button', class: 'perm-item', 'aria-current': entry.key === selected ? 'true' : null, title: node?.fullName ?? entry.name, onClick: () => actions.showPermission(state.permissionAxis, entry.key) }, [icon ? h('img', { src: icon, alt: '', width: 18, height: 18 }) : null, h('span', { class: 'perm-item-name' }, entry.name), h('span', { class: 'perm-count' }, String(entry.count))]);
+  };
+  if (group === null) return items.map(item);
+  // 最初は選んでいる項目の塊だけ開く。一度開いた塊は、ほかを選んでも閉じない
+  const open = searching || (state.permissionGroups[`${state.permissionAxis}|${group}`] ?? items.some((entry) => entry.key === selected));
+  return h('section', { class: 'perm-group' }, [
+    h('button', { type: 'button', class: 'perm-group-head', 'aria-expanded': String(open), onClick: () => actions.setPermissionGroup(group, !open) }, [h('span', { class: 'perm-caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'), h('span', { class: 'perm-item-name' }, group), h('span', { class: 'perm-count' }, String(items.length))]),
+    open ? items.map(item) : null,
+  ]);
+}
+
+function permissionHead(axis, key) {
+  const node = key === null ? null : nodeNamed(key);
+  const icon = node ? iconOf(node) : null;
+  return [
+    icon ? h('img', { src: icon, alt: '', width: 28, height: 28 }) : null,
+    h('div', { class: 'perm-title' }, key === null ? null : [h('span', { class: 'perm-kind' }, node?.kind ?? PERMISSION_AXES.find((a) => a.key === axis).label), h('h2', {}, node?.name ?? key)]),
+    node ? h('span', { class: 'index-finding' }, findingMarks([key])) : null,
+    h('div', { class: 'perm-modes', role: 'group', 'aria-label': '見せ方' }, PERMISSION_MODES.map((m) => h('button', { type: 'button', class: 'detail-step', 'aria-pressed': String(state.permissionMode === m.key), onClick: () => actions.setPermissionMode(m.key) }, m.label))),
+  ];
+}
+
+function renderPermission() {
+  const shown = permissionPage();
+  els.perm.hidden = !shown;
+  els.body.dataset.perm = shown ? state.permissionMode : '';
+  if (!shown) return;
+  const axis = state.permissionAxis;
+  const key = permissionItem();
+  if (els.permQuery.value !== state.permissionQuery) els.permQuery.value = state.permissionQuery;
+  const [listTop, bodyTop] = [els.permList.scrollTop, els.permBody.scrollTop];
+  const sameItem = els.permHead.dataset.item === `${axis}|${key}`;
+  const searching = Boolean(state.permissionQuery.trim());
+  els.permAxes.replaceChildren(...PERMISSION_AXES.map((a) => h('button', { type: 'button', role: 'tab', class: 'perm-axis', 'aria-selected': String(a.key === axis), onClick: () => actions.setPermissionAxis(a.key) }, a.label)));
+  els.permList.replaceChildren(...axisGroups(model, axis, state.permissionQuery).flatMap((g) => permissionGroup(g, key, searching)));
+  els.permHead.dataset.item = `${axis}|${key}`;
+  els.permHead.replaceChildren(...permissionHead(axis, key).filter(Boolean));
+  const detail = key === null ? [h('p', { class: 'perm-empty' }, NOT_SELECTED)] : permissionDetail(axis, key).filter(Boolean);
+  els.permBody.replaceChildren(...(state.permissionMode === 'table' ? detail : []));
+  els.permList.scrollTop = sameItem ? listTop : els.permList.scrollTop;
+  els.permBody.scrollTop = sameItem ? bodyTop : 0;
 }
 
 // ---------- 検索 ----------
@@ -424,13 +602,14 @@ function layerToggles() {
 // ---------- graph ----------
 
 function graphKey() {
-  return `${state.view}|${[...state.collapsed[state.view]].sort().join(',')}|${diffOn() ? 'diff' : ''}|${state.flowRoots.join()}`;
+  return `${state.view}${showsGraph() ? '' : ':list'}|${[...state.collapsed[state.view]].sort().join(',')}|${diffOn() ? 'diff' : ''}|${state.flowRoots.join()}|${showsGraph() && permissionPage() ? `${state.permissionAxis}:${permissionItem()}` : ''}`;
 }
 
 async function renderGraph() {
   const key = graphKey();
   if (key === renderedGraphKey) return;
-  const viewChanged = renderedGraphKey?.split('|')[0] !== state.view;
+  const viewChanged = renderedGraphKey?.split('|')[0] !== key.split('|')[0];
+  const subjectChanged = renderedGraphKey?.split('|')[4] !== key.split('|')[4];
   const rangeChanged = renderedRange !== state.flowRoots.join();
   renderedRange = state.flowRoots.join();
   renderedGraphKey = key;
@@ -440,12 +619,14 @@ async function renderGraph() {
     els.canvas.classList.add('is-switching');
     await new Promise((r) => setTimeout(r, SWITCH_FADE_MS));
   }
+  // 権限の図は一覧の分だけ狭い
+  cy.resize();
   const elements = viewElements();
   renderedFocus = focusId();
   cy.batch(() => {
     cy.elements().remove();
     cy.add(elements);
-    cy.style(cyStyle(tokens, state.view, { diff: diffOn() }));
+    cy.style(cyStyle(tokens, state.view, { diff: diffOn(), labelEnd: permissionPage() && state.permissionAxis === 'target' ? 'source' : 'target' }));
   });
   // 外向きの経路（サブネット → NAT → インターネットの出入口）は、インターネットから入ってくる流れと逆向きの循環を作って
   // 配置を崩すので、レイアウトの計算からは外す（線の表示は残す）
@@ -454,7 +635,7 @@ async function renderGraph() {
   const done = layout.promiseOn('layoutstop');
   layout.run();
   await done;
-  if (viewChanged || rangeChanged) fitTo(cy.elements(), { animate: false });
+  if (viewChanged || rangeChanged || subjectChanged) fitTo(cy.elements(), { animate: false });
   if (rangeChanged && state.flowRoots.length) readRange();
   if (rangeChanged && state.flowRoots.length === 0 && viewportBeforeRange) cy.viewport(viewportBeforeRange);
   overlay.build();
@@ -471,7 +652,12 @@ function readRange() {
 
 /** 今の視点の要素。処理フローは「範囲だけ表示」のとき、その上流と下流だけ */
 function viewElements() {
-  if (state.view === 'index') return [];
+  if (!showsGraph()) return [];
+  if (permissionPage()) {
+    if (permissionItem() === null) return [];
+    const { view, nodes } = permissionGraph(model, permissionRows(), state.permissionAxis, permissionItem());
+    return projectView({ ...model, nodes: [...model.nodes, ...nodes], views: { ...model.views, permission: view } }, 'permission', state.collapsed.permission, projectOptions());
+  }
   const projected = projectView(model, state.view, state.collapsed[state.view], projectOptions());
   if (state.view === 'deploy') return orderByOrigin(projected);
   if (state.view !== 'flow') return projected;
@@ -587,7 +773,10 @@ function initCy() {
   });
   cy.on('tapend', () => setTimeout(() => (drag = null)));
   const notDragged = (fn) => (evt) => !drag?.moved && fn(evt);
-  cy.on('tap', 'node', notDragged((evt) => actions.selectNode(evt.target.id())));
+  cy.on('tap', 'node', notDragged((evt) => {
+    const id = realNodeId(evt.target.id());
+    if (model.nodes.some((n) => n.id === id)) actions.selectNode(id);
+  }));
   cy.on('tap', 'edge', (evt) => actions.selectEdge(evt.target.data('edgeIds')));
   cy.on('tap', (evt) => evt.target === cy && actions.clear());
   cy.on('dbltap', 'node', (evt) => {
@@ -699,7 +888,7 @@ function onKey(evt) {
   }
   if (evt.key === '/') {
     evt.preventDefault();
-    (state.view === 'index' ? els.indexQuery : els.search).focus();
+    (permissionPage() ? els.permQuery : state.view === 'index' ? els.indexQuery : els.search).focus();
     return;
   }
   // Shift + 1〜3 は統合ビューのレイヤー切り替え（evt.code で数字キーを見る。Shift で記号になるため）
@@ -744,6 +933,7 @@ async function main() {
   els.zoomOut.addEventListener('click', () => zoomBy(1 / ZOOM_STEP));
   els.zoomFit.addEventListener('click', () => fitTo(cy.elements()));
   els.indexQuery.addEventListener('input', () => actions.queryIndex(els.indexQuery.value));
+  els.permQuery.addEventListener('input', () => actions.queryPermission(els.permQuery.value));
   els.search.addEventListener('change', onSearch);
   els.search.addEventListener('input', () => els.search.setCustomValidity(''));
   window.addEventListener('hashchange', () => {
@@ -752,7 +942,7 @@ async function main() {
     const current = selectedId(state.selection);
     const next = selectedId(fromHash.selection);
     const layersChanged = fromHash.layers.join() !== state.layers.join();
-    if (fromHash.view !== state.view || next !== current || layersChanged || fromHash.diff !== state.diff || JSON.stringify(fromHash.indexFilters) !== JSON.stringify(state.indexFilters) || fromHash.indexQuery !== state.indexQuery) setState({ ...fromHash });
+    if (fromHash.view !== state.view || next !== current || layersChanged || fromHash.diff !== state.diff || JSON.stringify(fromHash.indexFilters) !== JSON.stringify(state.indexFilters) || fromHash.indexQuery !== state.indexQuery || fromHash.permissionMode !== state.permissionMode || fromHash.permissionAxis !== state.permissionAxis || fromHash.permissionItem !== state.permissionItem) setState({ ...fromHash });
   });
   await render();
 }

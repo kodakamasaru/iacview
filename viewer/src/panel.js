@@ -12,7 +12,7 @@ function nameOf(model, id) {
   return model.nodes.find((n) => n.id === id)?.name ?? id;
 }
 
-function codeBlock(model, address) {
+export function codeBlock(model, address) {
   const src = model.sources[model.sourceAliases?.[address] ?? address];
   if (!src) return h('p', { class: 'address' }, `${address}（ソースなし）`);
   return h('div', {}, [
@@ -109,7 +109,7 @@ function configSize(entries) {
 }
 
 /** plan の値の木（抽出器の configOf）。未確定の値は参照先を出す */
-function configTree(entries) {
+export function configTree(entries) {
   return h('dl', { class: 'config' }, entries.flatMap((e) =>
     e.children
       ? [h('dt', { class: 'config-block' }, e.key), h('dd', { class: 'config-block' }, configTree(e.children))]

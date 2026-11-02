@@ -287,7 +287,7 @@
       "summary": "trust: ecs-tasks",
       "settings": [
         {
-          "label": "信頼するサービス",
+          "label": "信頼する相手",
           "value": "ecs-tasks.amazonaws.com",
           "items": [
             "ecs-tasks.amazonaws.com"
@@ -335,7 +335,7 @@
       "summary": "trust: ecs-tasks",
       "settings": [
         {
-          "label": "信頼するサービス",
+          "label": "信頼する相手",
           "value": "ecs-tasks.amazonaws.com",
           "items": [
             "ecs-tasks.amazonaws.com"
@@ -383,7 +383,7 @@
       "summary": "trust: lambda",
       "settings": [
         {
-          "label": "信頼するサービス",
+          "label": "信頼する相手",
           "value": "lambda.amazonaws.com",
           "items": [
             "lambda.amazonaws.com"
@@ -3945,7 +3945,30 @@
       "kind": "iam_policy_document"
     }
   },
-  "findings": [],
+  "findings": [
+    {
+      "rule": "egress-blocked",
+      "severity": "warning",
+      "target": "aws_lb.public",
+      "message": "アウトバウンド未許可（photo-share-api、tcp/8080）",
+      "evidence": [
+        {
+          "address": "aws_vpc_security_group_ingress_rule.api_from_alb"
+        }
+      ]
+    },
+    {
+      "rule": "egress-blocked",
+      "severity": "warning",
+      "target": "aws_ecs_service.api",
+      "message": "アウトバウンド未許可（photo-share-db、tcp/5432）",
+      "evidence": [
+        {
+          "address": "aws_vpc_security_group_ingress_rule.db_from_api"
+        }
+      ]
+    }
+  ],
   "views": {
     "index": {
       "nodes": [
@@ -4421,12 +4444,18 @@
         {
           "key": "finding",
           "label": "問題",
-          "order": [],
+          "order": [
+            "警告"
+          ],
           "values": {
-            "aws_lb.public": [],
+            "aws_lb.public": [
+              "警告"
+            ],
             "aws_sqs_queue.uploaded": [],
             "aws_sqs_queue.uploaded_dlq": [],
-            "aws_ecs_service.api": [],
+            "aws_ecs_service.api": [
+              "警告"
+            ],
             "aws_ecs_task_definition.api": [],
             "aws_lambda_function.thumbnail": [],
             "aws_dynamodb_table.photos": [],
@@ -4941,7 +4970,288 @@
           "id": "resource-policy:aws_s3_bucket.uploads->aws_sqs_queue.uploaded",
           "label": "sqs:SendMessage"
         }
-      ]
+      ],
+      "table": {
+        "rows": [
+          {
+            "id": "allow:aws_iam_role.api_exec->aws_secretsmanager_secret.db",
+            "role": "aws_iam_role.api_exec",
+            "sources": [
+              {
+                "id": "aws_ecs_service.api",
+                "kind": "ECS Service"
+              }
+            ],
+            "target": "aws_secretsmanager_secret.db",
+            "targetKind": "Secrets Manager",
+            "operations": [
+              "読み取り"
+            ],
+            "policies": [
+              {
+                "name": "api_exec",
+                "address": "aws_iam_role_policy.api_exec",
+                "document": "data.aws_iam_policy_document.api_exec"
+              }
+            ],
+            "operationsInferred": true,
+            "serviceOperation": false,
+            "actions": [
+              "secretsmanager:GetSecretValue"
+            ],
+            "basis": "resolved"
+          },
+          {
+            "id": "allow:aws_iam_role.api_task->aws_s3_bucket.uploads",
+            "role": "aws_iam_role.api_task",
+            "sources": [
+              {
+                "id": "aws_ecs_service.api",
+                "kind": "ECS Service"
+              }
+            ],
+            "target": "aws_s3_bucket.uploads",
+            "targetKind": "S3",
+            "operations": [
+              "書き込み"
+            ],
+            "policies": [
+              {
+                "name": "api_task",
+                "address": "aws_iam_role_policy.api_task",
+                "document": "data.aws_iam_policy_document.api_task"
+              }
+            ],
+            "operationsInferred": true,
+            "serviceOperation": false,
+            "actions": [
+              "s3:PutObject"
+            ],
+            "basis": "resolved"
+          },
+          {
+            "id": "allow:aws_iam_role.api_task->aws_dynamodb_table.photos",
+            "role": "aws_iam_role.api_task",
+            "sources": [
+              {
+                "id": "aws_ecs_service.api",
+                "kind": "ECS Service"
+              }
+            ],
+            "target": "aws_dynamodb_table.photos",
+            "targetKind": "DynamoDB",
+            "operations": [
+              "読み取り"
+            ],
+            "policies": [
+              {
+                "name": "api_task",
+                "address": "aws_iam_role_policy.api_task",
+                "document": "data.aws_iam_policy_document.api_task"
+              }
+            ],
+            "operationsInferred": true,
+            "serviceOperation": false,
+            "actions": [
+              "dynamodb:GetItem",
+              "dynamodb:Query"
+            ],
+            "basis": "resolved"
+          },
+          {
+            "id": "allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails",
+            "role": "aws_iam_role.api_task",
+            "sources": [
+              {
+                "id": "aws_ecs_service.api",
+                "kind": "ECS Service"
+              }
+            ],
+            "target": "aws_s3_bucket.thumbnails",
+            "targetKind": "S3",
+            "operations": [
+              "読み取り"
+            ],
+            "policies": [
+              {
+                "name": "api_task",
+                "address": "aws_iam_role_policy.api_task",
+                "document": "data.aws_iam_policy_document.api_task"
+              }
+            ],
+            "operationsInferred": true,
+            "serviceOperation": false,
+            "actions": [
+              "s3:GetObject"
+            ],
+            "basis": "resolved"
+          },
+          {
+            "id": "allow:aws_iam_role.thumbnail->aws_sqs_queue.uploaded",
+            "role": "aws_iam_role.thumbnail",
+            "sources": [
+              {
+                "id": "aws_lambda_function.thumbnail",
+                "kind": "Lambda"
+              }
+            ],
+            "target": "aws_sqs_queue.uploaded",
+            "targetKind": "SQS",
+            "operations": [
+              "書き込み",
+              "読み取り"
+            ],
+            "policies": [
+              {
+                "name": "thumbnail",
+                "address": "aws_iam_role_policy.thumbnail",
+                "document": "data.aws_iam_policy_document.thumbnail"
+              }
+            ],
+            "operationsInferred": true,
+            "serviceOperation": false,
+            "actions": [
+              "sqs:DeleteMessage",
+              "sqs:GetQueueAttributes",
+              "sqs:ReceiveMessage"
+            ],
+            "basis": "resolved"
+          },
+          {
+            "id": "allow:aws_iam_role.thumbnail->aws_s3_bucket.uploads",
+            "role": "aws_iam_role.thumbnail",
+            "sources": [
+              {
+                "id": "aws_lambda_function.thumbnail",
+                "kind": "Lambda"
+              }
+            ],
+            "target": "aws_s3_bucket.uploads",
+            "targetKind": "S3",
+            "operations": [
+              "読み取り"
+            ],
+            "policies": [
+              {
+                "name": "thumbnail",
+                "address": "aws_iam_role_policy.thumbnail",
+                "document": "data.aws_iam_policy_document.thumbnail"
+              }
+            ],
+            "operationsInferred": true,
+            "serviceOperation": false,
+            "actions": [
+              "s3:GetObject"
+            ],
+            "basis": "resolved"
+          },
+          {
+            "id": "allow:aws_iam_role.thumbnail->aws_s3_bucket.thumbnails",
+            "role": "aws_iam_role.thumbnail",
+            "sources": [
+              {
+                "id": "aws_lambda_function.thumbnail",
+                "kind": "Lambda"
+              }
+            ],
+            "target": "aws_s3_bucket.thumbnails",
+            "targetKind": "S3",
+            "operations": [
+              "書き込み"
+            ],
+            "policies": [
+              {
+                "name": "thumbnail",
+                "address": "aws_iam_role_policy.thumbnail",
+                "document": "data.aws_iam_policy_document.thumbnail"
+              }
+            ],
+            "operationsInferred": true,
+            "serviceOperation": false,
+            "actions": [
+              "s3:PutObject"
+            ],
+            "basis": "resolved"
+          },
+          {
+            "id": "allow:aws_iam_role.thumbnail->aws_dynamodb_table.photos",
+            "role": "aws_iam_role.thumbnail",
+            "sources": [
+              {
+                "id": "aws_lambda_function.thumbnail",
+                "kind": "Lambda"
+              }
+            ],
+            "target": "aws_dynamodb_table.photos",
+            "targetKind": "DynamoDB",
+            "operations": [
+              "書き込み"
+            ],
+            "policies": [
+              {
+                "name": "thumbnail",
+                "address": "aws_iam_role_policy.thumbnail",
+                "document": "data.aws_iam_policy_document.thumbnail"
+              }
+            ],
+            "operationsInferred": true,
+            "serviceOperation": false,
+            "actions": [
+              "dynamodb:PutItem",
+              "dynamodb:UpdateItem"
+            ],
+            "basis": "resolved"
+          },
+          {
+            "id": "resource-policy:aws_s3_bucket.uploads->aws_sqs_queue.uploaded",
+            "role": null,
+            "sources": [
+              {
+                "id": "aws_s3_bucket.uploads",
+                "kind": "S3"
+              }
+            ],
+            "target": "aws_sqs_queue.uploaded",
+            "targetKind": "SQS",
+            "operations": [
+              "書き込み"
+            ],
+            "policies": [
+              {
+                "name": "uploaded",
+                "address": "aws_sqs_queue_policy.uploaded",
+                "document": "data.aws_iam_policy_document.uploaded_queue"
+              }
+            ],
+            "operationsInferred": true,
+            "serviceOperation": false,
+            "actions": [
+              "sqs:SendMessage"
+            ],
+            "basis": "resolved"
+          }
+        ],
+        "scopes": {},
+        "resources": [
+          "aws_db_instance.main",
+          "aws_dynamodb_table.photos",
+          "aws_ecs_service.api",
+          "aws_ecs_task_definition.api",
+          "aws_iam_role.api_exec",
+          "aws_iam_role.api_task",
+          "aws_iam_role.thumbnail",
+          "aws_internet_gateway.main",
+          "aws_lambda_function.thumbnail",
+          "aws_lb.public",
+          "aws_nat_gateway.main",
+          "aws_s3_bucket.thumbnails",
+          "aws_s3_bucket.uploads",
+          "aws_secretsmanager_secret.db",
+          "aws_sqs_queue.uploaded",
+          "aws_sqs_queue.uploaded_dlq",
+          "aws_vpc.main"
+        ]
+      }
     },
     "data": {
       "nodes": [

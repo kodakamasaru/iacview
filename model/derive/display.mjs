@@ -24,8 +24,23 @@ export function mainDisplay(types, fallback = CLOUD_DISPLAYS[0]) {
 /** 種類の属するクラウドの名前 */
 export const cloudOf = (type) => displayOf(type).name;
 
+/** アドレスの中の、クラウドの持つ種類名 */
+const typeInAddress = (address) => address?.split('.').find((part) => CLOUD_DISPLAYS.some((c) => c.owns(part)));
+
+/** 定義済みのポリシーの公式の定義。根拠のアドレスのクラウドの表から引く */
+export function policyUrlOf(name, address) {
+  const type = typeInAddress(address);
+  return type ? displayOf(type).policyUrl?.(name) : undefined;
+}
+
+/** 定義済みのポリシーの用途。根拠のアドレスのクラウドの表から引く */
+export function managedPurposesOf(name, address) {
+  const type = typeInAddress(address);
+  return (type ? displayOf(type).managedPurposes?.(name) : undefined) ?? [];
+}
+
 /** 権限の主体の呼び方とアイコン。名前の形で読めるクラウドの表から引く */
-const principalOf = (name) => CLOUD_DISPLAYS.toReversed().map((c) => c.principal(name)).find(Boolean);
+export const principalOf = (name) => CLOUD_DISPLAYS.toReversed().map((c) => c.principal(name)).find(Boolean);
 
 export const principalKind = (name) => principalOf(name).kind;
 
@@ -34,6 +49,9 @@ const actionsOf = (action) => CLOUD_DISPLAYS.find((c) => c.actions?.owns(action)
 
 /** 全リソースへの許可でも図に出さない、基本の実行権限か */
 export const isBaselineAction = (action) => actionsOf(action)?.isBaseline(action) ?? false;
+
+/** 基本の実行権限の用途。読めなければ null */
+export const baselinePurpose = (action) => actionsOf(action)?.baselinePurpose?.(action) ?? null;
 
 /** 操作の線の読み方。読めなければ null */
 export const actionKind = (action) => actionsOf(action)?.kindOf(action) ?? null;

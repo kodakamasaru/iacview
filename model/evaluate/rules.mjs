@@ -77,4 +77,16 @@ export const patternPermission = Object.freeze({ id: 'pattern-permission', sever
 /** 範囲の読めない権限（中身の分からない定義済みの権限など）。既定では動かさない */
 export const unknownPermission = Object.freeze({ id: 'unknown-permission', severity: 'off', check: (f) => permissionFindings(f, 'unknown', '範囲不明の権限') });
 
-export const DEFAULT_RULES = Object.freeze([internetReachable, entryBypass, broadPermission, patternPermission, unknownPermission]);
+/** 受信は許可されているのに、送信の許可が無くて届かない組。実体と設定の食い違い */
+export const egressBlocked = Object.freeze({
+  id: 'egress-blocked',
+  severity: 'warning',
+  check: (f) =>
+    f.relations('egress-blocked').map((r) => ({
+      target: r.from,
+      message: `アウトバウンド未許可（${f.resource(r.to)?.displayName ?? r.to}、${portText(r.detail.ports)}）`,
+      evidence: r.evidence,
+    })),
+});
+
+export const DEFAULT_RULES = Object.freeze([internetReachable, entryBypass, egressBlocked, broadPermission, patternPermission, unknownPermission]);

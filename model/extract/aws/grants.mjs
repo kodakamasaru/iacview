@@ -37,6 +37,28 @@ const MANAGED_SCOPE = Object.freeze({
   AmazonEventBridgeFullAccess: { service: 'events', access: 'all' },
 });
 
+// サービス自身を動かすための AWS 管理ポリシー。中身は plan に無いが、用途は名前で決まっている（呼び方は表示器の表）
+const SERVICE_MANAGED = new Set([
+  'AWSBackupServiceRolePolicyForBackup',
+  'AWSBackupServiceRolePolicyForRestores',
+  'AWSBackupServiceRolePolicyForS3Backup',
+  'AWSBackupServiceRolePolicyForS3Restore',
+  'AWSCodeDeployRoleForECS',
+  'AWSGlueServiceRole',
+  'AWSLambdaBasicExecutionRole',
+  'AWSLambdaENIManagementAccess',
+  'AWSLambdaVPCAccessExecutionRole',
+  'AWSXRayDaemonWriteAccess',
+  'AmazonEBSCSIDriverPolicy',
+  'AmazonECSInfrastructureRolePolicyForLoadBalancers',
+  'AmazonECSTaskExecutionRolePolicy',
+  'AmazonEKSClusterPolicy',
+  'AmazonEKSWorkerNodePolicy',
+  'AmazonEKS_CNI_Policy',
+  'AmazonSSMManagedInstanceCore',
+  'CloudWatchAgentServerPolicy',
+]);
+
 // 基本の実行権限だけの AWS 管理ポリシー（ログ出力・ENI の作成・ECR からの取得など）。データには触れないことが分かっている
 const BASE_MANAGED = new Set([
   'AWSLambdaBasicExecutionRole',
@@ -73,9 +95,29 @@ function managedDetail(name) {
     scope: { targets: level, actions: level },
     actions: [],
     services: table ? [table.service] : [],
-    access: table?.access,
+    access: table?.access ?? (SERVICE_MANAGED.has(name) ? 'service' : undefined),
+    builtin: true,
     known: Object.hasOwn(MANAGED_SCOPE, name) || BASE_MANAGED.has(name),
   };
+}
+
+// 操作の種類。操作名の動詞から決める手順で、読めない動詞は unknown にする
+const OPERATION_OF_VERB = Object.freeze([
+  ['permission', /^(Pass|Assume|Attach|Detach)|Polic(y|ies)$|Permissions?$|Grants?$/],
+  ['read', /^(Get|Describe|List|Query|Scan|Search|Select|Read|Receive|Lookup|Head|Check|BatchGet|BatchCheck|ESHttpGet|ESHttpHead|Decrypt|Download)/],
+  ['invoke', /^(Invoke|Start|Stop|Run|Execute|Submit|Generate|Encrypt|connect)/],
+  ['write', /^(Put|Update|Delete|Create|Modify|Send|Publish|Upload|Initiate|Complete|Abort|Set|Add|Remove|Register|Deregister|Associate|Disassociate|Admin|Tag|Untag|Batch|ESHttp|Write)/],
+]);
+
+function operationOf(action) {
+  if (isAllActions(action)) return 'all';
+  const verb = action.split(':').pop();
+  return OPERATION_OF_VERB.find(([, pattern]) => pattern.test(verb))?.[0] ?? 'unknown';
+}
+
+/** 操作ごとの種類。動詞から決めるので推定（grant の basis とは別の確度） */
+export function operationsOf(actions) {
+  return { operations: Object.fromEntries(actions.map((a) => [a, operationOf(a)])), operationsBasis: 'inferred' };
 }
 
 /** 中身が読めないポリシー。名前が AWS 管理ポリシーと同じでも、範囲は言えない */
@@ -85,5 +127,5 @@ const opaqueDetail = () => ({ scope: { targets: 'unknown', actions: 'unknown' },
 export function grantDetail({ target, actions, patterned, managed, customer, targetsUnread }) {
   if (customer) return opaqueDetail();
   if (managed) return managedDetail(managed);
-  return { scope: { targets: scopeOfTargets(target, patterned, targetsUnread), actions: scopeOfActions(actions) }, actions, services: [...new Set(actions.map(serviceOf))] };
+  return { scope: { targets: scopeOfTargets(target, patterned, targetsUnread), actions: scopeOfActions(actions) }, actions, services: [...new Set(actions.map(serviceOf))], ...operationsOf(actions) };
 }

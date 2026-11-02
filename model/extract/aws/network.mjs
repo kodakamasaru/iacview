@@ -1,6 +1,7 @@
 // 抽出（NW）: plan から「どこに置かれ、どの SG を持ち、どんなルールと経路があるか」を事実として読む。
 // 図のどこに描くか（サブネット層・IGW を入口にするか など）は derive/network.mjs が決める。
 import { blocksOf, refsOf, refsOfType, constOf, resourcesOfType, allRefsOf, exprAt, unreadText, valueAt } from '../plan.mjs';
+import { protocolName } from '../protocol.mjs';
 import { CATALOG, isGenericNode } from './catalog.mjs';
 
 function placementOf(resource) {
@@ -111,7 +112,7 @@ export function subnetTables(index) {
 }
 
 function portsOf(protocol, from, to) {
-  return { protocol, from, to };
+  return { protocol: protocolName(protocol), from, to };
 }
 
 /**
@@ -134,33 +135,60 @@ function unreadSource(values, unknown, cidrAttrs, prefixAttr) {
   return unknown === true || [...cidrAttrs, prefixAttr].some((attr) => isUnknown(unknown?.[attr])) || [values?.[prefixAttr]].flat().some(Boolean);
 }
 
+/** ルールの属性が指す SG。参照が無ければ、ID の値を plan の SG に突き合わせる */
+function sgsAt(rule, attr, index) {
+  const refs = refsOfType(rule.expressions[attr], index, 'aws_security_group');
+  if (refs.length) return refs;
+  const value = rule.values[attr];
+  return typeof value === 'string' ? resourcesOfType(index, 'aws_security_group').filter((sg) => sg.values.id === value).map((sg) => sg.address) : [];
+}
+
+/** 送信のルールの宛先が読めないか。SG を指すのに plan の中の SG に解決できない。受信の送信元は exposure の判定に関わるので変えない */
+const unreadDestination = (rule, attr, index, direction) => direction === 'egress' && usesSgSource(rule, attr) && sgsAt(rule, attr, index).length === 0;
+
+/** self の値。未確定なら、自分の SG も宛先かもしれない */
+const selfOf = (values, unknown) => ({ self: values?.self === true, selfUnread: isUnknown(unknown?.self) });
+
+/** ルールの付け先の SG */
+const targetOf = (r, index) => sgsAt(r, 'security_group_id', index)[0];
+
 /**
  * SG ルールを { key, target SG, source SG | cidr, ポート, unread } の形にそろえる（key はルールごとに一意）。
- * unread は、読めない送信元があるルール。cidrs に無くても全開放かもしれない
+ * unread は、読めない相手があるルール。cidrs に無くても全開放かもしれない。
+ * direction が egress なら、source は送信先を指す。self は自分の SG を相手にするルールで、自分の SG は sourceSgs に入る
  */
-export function normalizeSgRules(index) {
-  const ingressRules = resourcesOfType(index, 'aws_vpc_security_group_ingress_rule').map((r) => ({
+export function normalizeSgRules(index, direction = 'ingress') {
+  return allSgRules(index, direction).filter((r) => r.target);
+}
+
+/** 付け先の読めない送信のルールがあるか。どの SG のものか分からないので、どの SG も閉じているとは言えない */
+export const hasUnplacedEgress = (index) => allSgRules(index, 'egress').some((r) => !r.target);
+
+function allSgRules(index, direction) {
+  const withSelf = (rule) => ({ ...rule, sourceSgs: rule.self ? [...new Set([...rule.sourceSgs, rule.target])] : rule.sourceSgs });
+  const ingressRules = resourcesOfType(index, `aws_vpc_security_group_${direction}_rule`).map((r) => ({
     address: r.address,
-    target: refsOfType(r.expressions.security_group_id, index, 'aws_security_group')[0],
-    sourceSgs: usesSgSource(r, 'referenced_security_group_id') ? refsOfType(r.expressions.referenced_security_group_id, index, 'aws_security_group') : [],
+    target: targetOf(r, index),
+    sourceSgs: usesSgSource(r, 'referenced_security_group_id') ? sgsAt(r, 'referenced_security_group_id', index) : [],
     // for_each の each.value で書かれていると configuration に定数が無いので、plan の値を読む
     cidrs: [...cidrsAt(r, 'cidr_ipv4'), ...cidrsAt(r, 'cidr_ipv6')],
     key: r.address,
     ports: portsOf(r.values.ip_protocol, r.values.from_port, r.values.to_port),
-    unread: unreadSource(r.values, r.unknown, ['cidr_ipv4', 'cidr_ipv6'], 'prefix_list_id'),
+    unread: unreadSource(r.values, r.unknown, ['cidr_ipv4', 'cidr_ipv6'], 'prefix_list_id') || unreadDestination(r, 'referenced_security_group_id', index, direction),
   }));
   const legacyRules = resourcesOfType(index, 'aws_security_group_rule')
-    .filter((r) => r.values.type !== 'egress')
+    .filter((r) => (r.values.type === 'egress') === (direction === 'egress'))
     .map((r) => ({
       address: r.address,
-      target: refsOfType(r.expressions.security_group_id, index, 'aws_security_group')[0],
-      sourceSgs: usesSgSource(r, 'source_security_group_id') ? refsOfType(r.expressions.source_security_group_id, index, 'aws_security_group') : [],
+      target: targetOf(r, index),
+      sourceSgs: usesSgSource(r, 'source_security_group_id') ? sgsAt(r, 'source_security_group_id', index) : [],
+      ...selfOf(r.values, r.unknown),
       cidrs: [...cidrsAt(r, 'cidr_blocks'), ...cidrsAt(r, 'ipv6_cidr_blocks')],
       key: r.address,
       ports: portsOf(r.values.protocol, r.values.from_port, r.values.to_port),
-      unread: unreadSource(r.values, r.unknown, ['cidr_blocks', 'ipv6_cidr_blocks'], 'prefix_list_ids'),
+      unread: unreadSource(r.values, r.unknown, ['cidr_blocks', 'ipv6_cidr_blocks'], 'prefix_list_ids') || unreadDestination(r, 'source_security_group_id', index, direction) || (direction === 'egress' && isUnknown(r.unknown?.self)),
     }));
-  return [...ingressRules, ...legacyRules, ...inlineRules(index)].filter((r) => r.target);
+  return [...ingressRules, ...legacyRules, ...inlineRules(index, direction)].map(withSelf);
 }
 
 const SG_RULES = ['aws_vpc_security_group_ingress_rule', 'aws_security_group_rule'];
@@ -173,25 +201,26 @@ export function unreadSgs(index) {
 }
 
 /**
- * aws_security_group の中に書く ingress ブロック。plan の値に1件ずつ入るが、参照する SG の ID は unknown なので、
- * 「SG を参照しているエントリ」には ingress 全体が参照している SG を当てる。
- * ingress を書いていないときも plan では未確定になるので、書いたものが丸ごと未確定のときだけ読めないルールにする
+ * aws_security_group の中に書く ingress / egress ブロック。plan の値に1件ずつ入るが、参照する SG の ID は unknown なので、
+ * 「SG を参照しているエントリ」にはブロック全体が参照している SG を当てる。
+ * ブロックを書いていないときも plan では未確定になるので、書いたものが丸ごと未確定のときだけ読めないルールにする
  */
-function inlineRules(index) {
+function inlineRules(index, direction) {
   return resourcesOfType(index, 'aws_security_group').flatMap((sg) => {
-    if (sg.unknown.ingress === true && sg.expressions.ingress !== undefined) return [{ address: sg.address, target: sg.address, sourceSgs: [], cidrs: [], key: `${sg.address}#unread`, ports: portsOf(), unread: true }];
-    const entries = Array.isArray(sg.values.ingress) ? sg.values.ingress : [];
-    const referenced = allRefsOf(sg.expressions.ingress, index).filter((a) => index.get(a).type === 'aws_security_group' && a !== sg.address);
+    if (sg.unknown[direction] === true && sg.expressions[direction] !== undefined) return [{ address: sg.address, target: sg.address, sourceSgs: [], cidrs: [], key: `${sg.address}#unread`, ports: portsOf(), unread: true }];
+    const entries = Array.isArray(sg.values[direction]) ? sg.values[direction] : [];
+    const referenced = allRefsOf(sg.expressions[direction], index).filter((a) => index.get(a).type === 'aws_security_group' && a !== sg.address);
     return entries.map((entry, i) => {
-      const usesSg = sg.unknown.ingress?.[i]?.security_groups === true || (entry?.security_groups ?? []).length > 0;
+      const usesSg = sg.unknown[direction]?.[i]?.security_groups === true || (entry?.security_groups ?? []).length > 0;
       return {
         address: sg.address,
         target: sg.address,
         sourceSgs: usesSg ? referenced : [],
+        ...selfOf(entry, sg.unknown[direction]?.[i]),
         cidrs: [...(entry?.cidr_blocks ?? []), ...(entry?.ipv6_cidr_blocks ?? [])].filter((c) => typeof c === 'string'),
         key: `${sg.address}#${i}`,
         ports: portsOf(entry?.protocol, entry?.from_port, entry?.to_port),
-        unread: unreadSource(entry, sg.unknown.ingress?.[i], ['cidr_blocks', 'ipv6_cidr_blocks'], 'prefix_list_ids'),
+        unread: unreadSource(entry, sg.unknown[direction]?.[i], ['cidr_blocks', 'ipv6_cidr_blocks'], 'prefix_list_ids') || (direction === 'egress' && selfOf(entry, sg.unknown[direction]?.[i]).selfUnread),
       };
     });
   });
