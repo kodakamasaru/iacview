@@ -297,9 +297,23 @@ const ATTACHED_RULES = Object.freeze([
   ['aws_api_gateway_base_path_mapping', 'api_id', 'aws_api_gateway_rest_api'],
 ]);
 
-/** 付け先の読めないルールがある種類のリソース。どれに付いたか分からないので、どれも決まらない */
+// 文字列で書いた付け先と比べる、リソースの名前の属性
+const OWN_NAMES = Object.freeze(['name', 'bucket', 'function_name']);
+
+/** 書いた名前が読めないリソース。文字列で書いた付け先は、このリソースかもしれない */
+const nameUnread = (r) => OWN_NAMES.some((attr) => r.expressions[attr] !== undefined && valueAt(r, attr) === UNKNOWN);
+
+/**
+ * 付け先の読めないルールがある種類のリソース。どれに付いたか分からないので、どれも決まらない。
+ * 付け先の文字列に合うリソースが無ければ、名前の読めないリソースだけが決まらない
+ */
 function ownerlessTargets(index) {
-  return ATTACHED_RULES.filter(([type, attr]) => resourcesOfType(index, type).some((rule) => unreadText(rule, attr, index))).flatMap(([, , owner]) => resourcesOfType(index, owner).map((r) => r.address));
+  return ATTACHED_RULES.flatMap(([type, attr, owner]) => {
+    const rules = resourcesOfType(index, type);
+    const owners = resourcesOfType(index, owner);
+    if (rules.some((rule) => unreadText(rule, attr, index))) return owners.map((r) => r.address);
+    return rules.some((rule) => typeof rule.values[attr] === 'string' && !refsOfType(rule.expressions[attr], index, owner).length) ? owners.filter(nameUnread).map((r) => r.address) : [];
+  });
 }
 
 /**
