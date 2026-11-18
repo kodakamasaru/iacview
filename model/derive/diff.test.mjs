@@ -162,3 +162,96 @@ test('差分を切ったときの各視点は、後の時点だけから作っ�
   const truth = deriveModel(after, [finding]);
   for (const name of Object.keys(truth.views)) assert.deepEqual(shapeOf(shown.views[name]), shapeOf(truth.views[name]), name);
 });
+
+// ---------- NW の置き場所と、どこからでもの許可 ----------
+
+const DB = 'aws_db_instance.main';
+
+/** db の SG に、どこからでもの tcp/5432 の許可を足す。exposure は抽出器の結論の代わり */
+function withOpenDb(facts, exposure) {
+  const allow = facts.relations.find((r) => r.type === 'firewall-allow' && r.from.startsWith('cidr:0.0.0.0/0'));
+  const rule = 'aws_vpc_security_group_ingress_rule.db_debug';
+  const open = { ...allow, id: `firewall-allow:cidr:0.0.0.0/0->aws_security_group.db@${rule}`, to: 'aws_security_group.db', detail: { ...allow.detail, rule, ports: { protocol: 'tcp', from: 5432, to: 5432 } }, evidence: [{ address: rule }] };
+  return { ...facts, resources: facts.resources.map((r) => (r.id === DB ? { ...r, exposure } : r)), relations: [...facts.relations, open] };
+}
+
+const edgesTo = (model, id) => model.views.network.edges.filter((e) => e.target === id).map((e) => `${e.source} ${e.label}`);
+
+test('どこからでもの許可は、抽出器が届かないと決めた相手にはインターネットからの線にせず、ネットワークの中からの注記にする', () => {
+  const closed = deriveModel(withOpenDb(infraFacts(), 'private'));
+  assert.deepEqual(edgesTo(closed, DB).filter((e) => /internet/.test(e)), []);
+  // 注記には、どこからでもの許可だったことが分かるよう CIDR を残す
+  assert.match(closed.nodes.find((n) => n.id === DB).settings.find((s) => s.label === 'インバウンド')?.value ?? '', /0\.0\.0\.0\/0 tcp\/5432/);
+  // 届くか決まらないものは、インターネットからの線のまま残す
+  const unknown = deriveModel(withOpenDb(infraFacts(), 'unknown'));
+  assert.ok(edgesTo(unknown, DB).some((e) => e.startsWith('internet ') && e.endsWith('tcp/5432')), edgesTo(unknown, DB).join());
+});
+
+test('差分の配置は、後の時点にも残るリソースは後の時点の置き場所を使う（前の置き場所を混ぜない）', () => {
+  const before = infraFacts();
+  const moved = { ...before, relations: before.relations.map((r) => (r.type === 'in-subnet' && r.from === DB ? { ...r, id: r.id.replace('db_', 'public_'), to: r.to.replace('db_', 'public_') } : r)) };
+  const diff = deriveDiffModel(before, moved);
+  const after = deriveModel(moved);
+  assert.match(after.views.network.parents[DB], /^tier:/);
+  assert.equal(diff.views.network.parents[DB], after.views.network.parents[DB]);
+  assert.equal(diff.views.unified.parents[DB], after.views.unified.parents[DB]);
+});
+
+// ---------- レビューの筋書き: 差分で線を落とさない・隠さない ----------
+
+const API = 'aws_ecs_service.api';
+const removedEdges = (model, view) => model.views[view].edges.filter((e) => e.diff === 'removed').map((e) => e.id);
+
+test('後の時点でファイアウォールの所属が外れても、それを根拠にした前の時点の線は削除として出す', () => {
+  const before = infraFacts();
+  const after = { ...before, relations: before.relations.filter((r) => !(r.type === 'in-firewall' && r.from === API)) };
+  const removed = removedEdges(deriveDiffModel(before, after), 'network');
+  assert.ok(removed.includes(`firewall:aws_lb.public->${API}`), removed.join());
+  assert.ok(removed.includes(`firewall:${API}->${DB}`), removed.join());
+});
+
+test('後の時点で経路が外れても（パブリックをやめる）、前の時点の経路の線は削除として出す', () => {
+  const before = infraFacts();
+  const after = { ...before, relations: before.relations.filter((r) => !(r.type === 'route-table' && /public_/.test(r.from))) };
+  const model = deriveDiffModel(before, after);
+  assert.ok(model.views.network.edges.some((e) => e.kind === 'route' && e.diff === 'removed'), removedEdges(model, 'network').join());
+});
+
+test('消した通信許可は、変わらない流れの線に含めず、削除として描く', () => {
+  const before = infraFacts();
+  const after = { ...before, relations: before.relations.filter((r) => r.detail.rule !== CHANGED_RULE) };
+  const allow = deriveDiffModel(before, after).views.unified.edges.find((e) => e.id === `firewall:aws_lb.public->${API}`);
+  assert.equal(allow?.diff, 'removed');
+  assert.equal(allow.coveredBy, undefined);
+});
+
+test('ネットワークの分からない層では、どこからでもの許可を注記にしない（中の目印を出どころにしない）', () => {
+  const facts = withOpenDb(infraFacts(), 'private');
+  const model = deriveModel({ ...facts, relations: facts.relations.filter((r) => r.type !== 'in-network') });
+  const inbound = model.nodes.find((n) => n.id === DB).settings.find((s) => s.label === 'インバウンド')?.value ?? '';
+  assert.doesNotMatch(inbound, /no-network/);
+});
+
+test('経路の関連付けを付け替えても、差分の層は後の時点と同じで、差分を切った見え方も後の時点と一致する', () => {
+  const before = infraFacts();
+  const appTable = before.relations.find((r) => r.type === 'route-table' && /app_/.test(r.from)).to;
+  const cases = {
+    付け替え: (r) => (r.type === 'route-table' && /public_/.test(r.from) ? { ...r, id: `${r.id}#app`, to: appTable } : r),
+    外す: (r) => (r.type === 'route-table' && /public_/.test(r.from) ? null : r),
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const after = { ...before, relations: before.relations.map(change).filter(Boolean) };
+    const diff = deriveDiffModel(before, after);
+    const shown = withoutRemoved(diff);
+    const truth = deriveModel(after);
+    for (const view of ['network', 'unified']) assert.deepEqual(shapeOf(shown.views[view]), shapeOf(truth.views[view]), `${name} ${view}`);
+    assert.ok(diff.views.network.edges.some((e) => e.diff === 'removed'), name);
+  }
+});
+
+test('公開エンドポイントで届くものへのどこからでもの許可は、インターネットからの線のまま（評価器の判定と合わせる）', () => {
+  const facts = withOpenDb(infraFacts(), 'public');
+  const access = { id: `internet-access:internet->${DB}`, type: 'internet-access', from: 'internet', to: DB, basis: 'declared', detail: { via: 'endpoint' }, evidence: [{ address: DB }] };
+  const model = deriveModel({ ...facts, relations: [...facts.relations, access] });
+  assert.ok(edgesTo(model, DB).some((e) => /internet/.test(e) && e.endsWith('tcp/5432')), edgesTo(model, DB).join());
+});

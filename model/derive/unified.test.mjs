@@ -203,6 +203,30 @@ test('データの流れの線が、同じ2点間の権限・ネットワーク�
   assert.ok(edges.filter((x) => x.layer === 'data').every((x) => x.coveredBy === undefined));
 });
 
+test('通信許可の線は、同じ向きの流れが使うポートとちょうど同じときだけ含める。食い違い・許可が広い・逆向きは両方描く', () => {
+  const { nodes, views } = fixture();
+  const ports = { 'sg:fn->db': { protocol: 'tcp', from: 5432, to: 5432 } };
+  const coverage = (flowPorts, { source = 'fn', target = 'db', allowed = ports['sg:fn->db'] } = {}) => {
+    const flow = e('flow', source, target, { id: 'tg', via: ['tg'] });
+    const withFlow = { ...views, data: { ...views.data, nodes: [...views.data.nodes, 'db'], edges: [...views.data.edges, flow] } };
+    const portsOf = (id) => ({ 'sg:fn->db': allowed, tg: flowPorts })[id];
+    const { edges } = buildUnifiedView(withFlow, nodes, REGION, { portsOf });
+    return { allow: edges.find((x) => x.id === 'sg:fn->db'), flow: edges.find((x) => x.id === 'tg') };
+  };
+  const same = coverage({ protocol: 'tcp', from: 5432, to: 5432 });
+  assert.deepEqual(same.allow.coveredBy, ['tg']);
+  assert.ok(same.flow.evidence.some((x) => x.text === 'sg'));
+  assert.equal(coverage({ protocol: 'tcp', from: 3306, to: 3306 }).allow.coveredBy, undefined);
+  assert.equal(coverage({ protocol: 'tcp', from: 5432, to: 5432 }, { allowed: { protocol: 'tcp', from: 0, to: 65535 } }).allow.coveredBy, undefined);
+  assert.equal(coverage({ protocol: 'tcp', from: 5432, to: 5432 }, { source: 'db', target: 'fn' }).allow.coveredBy, undefined);
+  // ポートが分からない流れでは含めない
+  assert.equal(coverage(undefined).allow.coveredBy, undefined);
+  // 流れのほうが広い（許可していないポートも使う）ときも含めない
+  const wider = { ...views, data: { ...views.data, nodes: [...views.data.nodes, 'db'], edges: [...views.data.edges, e('flow', 'fn', 'db', { id: 'tg', via: ['tg', 'tg2'] })] } };
+  const portsOf = (id) => ({ 'sg:fn->db': ports['sg:fn->db'], tg: ports['sg:fn->db'], tg2: { protocol: 'tcp', from: 9090, to: 9090 } })[id];
+  assert.equal(buildUnifiedView(wider, nodes, REGION, { portsOf }).edges.find((x) => x.id === 'sg:fn->db').coveredBy, undefined);
+});
+
 test('全リソース許可は、枠があれば枠へ、1つだけならそのリソースへ線を引く。図に無いサービスと AWS 全体はノードにも線にもしない', () => {
   const { nodes, views } = fixture();
   const broad = (target, label) => e('allow-broad', 'role', target, { label, layer: undefined });

@@ -11,13 +11,36 @@ import { resourcesForValue, resourcesForPattern } from './arn.mjs';
 import { endpointOpen, facesInternet } from './exposure.mjs';
 import { attributeLiterals } from '../terraform/source.mjs';
 
-const flow = (source, target, label, evidence, basis = 'declared') => ({ source, target, label, basis, evidence });
+const flow = (source, target, label, evidence, basis = 'declared', ports = null) => ({ source, target, label, basis, evidence, ...(ports ? { ports } : {}) });
 /** plan では値が未確定で、ソースの文字列から相手を推定した流れ */
 const estimatedFlow = (source, target, label, evidence) => flow(source, target, label, [...evidence, { text: ESTIMATED, address: source }], 'inferred');
 const nodeRefs = (expr, index) => refsOf(expr, index).filter((a) => isNodeResource(index.get(a)));
 const allNodeRefs = (expr, index) => allRefsOf(expr, index).filter((a) => isNodeResource(index.get(a)));
 
 // ---------- ロードバランサー ----------
+
+// ターゲットグループのプロトコルが載る、トランスポートのプロトコル。どちらにも決まらないもの（TCP_UDP、GENEVE）は持たない
+const TRANSPORT_OF = Object.freeze({ HTTP: 'tcp', HTTPS: 'tcp', TCP: 'tcp', TLS: 'tcp', UDP: 'udp' });
+
+/**
+ * ECS のサービスがそのターゲットグループに登録するポート（load_balancer の container_port）。
+ * ターゲットグループの port は登録の既定値で、ECS は container_port で登録するので、こちらが実際の通信のポート
+ */
+function containerPortOf(svc, tg, index) {
+  const blocks = [svc.expressions.load_balancer].flat().filter(Boolean);
+  const values = [svc.values.load_balancer].flat().filter(Boolean);
+  // load_balancer は set なので、plan の値の並びがソースの順と同じとは限らない。
+  // 1 つだけなら対応は決まる。2 つ以上なら、値のターゲットグループの ARN が読めて一致するものだけを使う
+  const tgArn = index.get(tg)?.values?.arn;
+  const value = blocks.length === 1 && values.length === 1 && allRefsOf(blocks[0].target_group_arn, index).includes(tg) ? values[0] : tgArn ? values.find((v) => v.target_group_arn === tgArn) : undefined;
+  return Number.isInteger(value?.container_port) ? value.container_port : null;
+}
+
+/** ロードバランサーが転送に使うポート（通信許可と同じ形）。プロトコルかポートが読めなければ null */
+function forwardPorts(protocol, port) {
+  const transport = TRANSPORT_OF[protocol];
+  return transport && Number.isInteger(port) ? { protocol: transport, from: port, to: port } : null;
+}
 
 /** ALB に紐づくターゲットグループ（リスナーの既定アクションとリスナールールの両方を見る） */
 function targetGroupsOfLb(lb, index) {
@@ -40,7 +63,8 @@ function loadBalancerFlows(index) {
         .filter((a) => tgs.includes(a))
         .map((tg) => {
           const t = index.get(tg).values;
-          return flow(lb.address, svc.address, `${t.protocol ?? ''} :${t.port ?? ''}`.trim(), [{ text: 'ターゲットグループ', address: tg }, { text: 'サービスの load_balancer', address: svc.address }]);
+          const port = containerPortOf(svc, tg, index);
+          return flow(lb.address, svc.address, `${t.protocol ?? ''} :${port ?? t.port ?? ''}`.trim(), [{ text: 'ターゲットグループ', address: tg }, { text: 'サービスの load_balancer', address: svc.address }], 'declared', forwardPorts(t.protocol, port));
         }),
     );
     const toAttachments = resourcesOfType(index, 'aws_lb_target_group_attachment')

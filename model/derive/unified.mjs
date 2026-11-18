@@ -96,21 +96,38 @@ function broadEdges(permission, isKept, targetsOf, parents) {
   return [...merged.values()];
 }
 
+const samePorts = (a, b) => a.protocol === b.protocol && a.from === b.from && a.to === b.to;
+
 /**
  * データの流れの線が、同じ2点間（向きは問わない）の権限・ネットワークの線の根拠（via）をすべて含んでいるなら、
  * その線は同じ事実を別の言い方で描いているだけなので、coveredBy にデータの流れの線の id を付ける。
+ * 通信許可の線は、同じ向きの流れが使うポートと、許可のポートがすべてちょうど同じときも含める（許可と転送で同じ通信を 2 回描かない）。
+ * 許可のほうが広いときと、食い違うときは含めない（両方を描く）。含めた許可の根拠は、流れの線の根拠に足す。
  * ビューアは、データのレイヤーを出しているときは coveredBy の付いた線を描かない（線の数を減らす。根拠はデータの線に残る）
+ * @param {(relationId: string) => object | undefined} portsOf 関係の通信のポート
  */
-function withCoverage(edges) {
+function withCoverage(edges, portsOf = () => undefined) {
   const pairOf = (e) => pairKey(e.source, e.target);
   const dataByPair = Map.groupBy(
     edges.filter((e) => e.layer === 'data'),
     pairOf,
   );
-  return edges.map((e) => {
+  const portsIn = (e) => (e.via ?? []).map(portsOf).filter(Boolean);
+  const sameTraffic = (e, d) => {
+    const [allowed, used] = [portsIn(e), portsIn(d)];
+    const within = (xs, ys) => xs.every((x) => ys.some((y) => samePorts(x, y)));
+    return e.layer === 'network' && d.source === e.source && d.target === e.target && allowed.length > 0 && used.length > 0 && within(allowed, used) && within(used, allowed);
+  };
+  const covered = edges.map((e) => {
     if (e.layer === 'data' || !e.via?.length) return e;
-    const covering = (dataByPair.get(pairOf(e)) ?? []).filter((d) => e.via.every((v) => d.via?.includes(v)));
+    const covering = (dataByPair.get(pairOf(e)) ?? []).filter((d) => e.via.every((v) => d.via?.includes(v)) || sameTraffic(e, d));
     return covering.length ? { ...e, coveredBy: covering.map((d) => d.id) } : e;
+  });
+  // 通信のポートで含めた許可の根拠は、流れの線から辿れるようにする
+  const absorbing = covered.filter((e) => e.coveredBy && e.layer === 'network');
+  return covered.map((d) => {
+    const more = absorbing.filter((e) => e.coveredBy.includes(d.id) && !e.via.every((v) => d.via?.includes(v)));
+    return more.length ? { ...d, evidence: [...d.evidence, ...more.flatMap((e) => e.evidence)] } : d;
   });
 }
 
@@ -156,7 +173,7 @@ function serviceFrames(leaves, placement, byId, connected) {
  * @param {{ network: object, permission: object, data: object }} views 各視点
  * @param {object[]} nodes モデルのノード
  * @param {string} regionId 主リージョンの枠のノード ID
- * @param {{ firewalls?: Record<string, string[]>, roles?: Record<string, string[]>, regionOf?: (id: string) => string }} [facets]
+ * @param {{ firewalls?: Record<string, string[]>, roles?: Record<string, string[]>, regionOf?: (id: string) => string, portsOf?: (relationId: string) => object | undefined }} [facets]
  *   ノードごとのファイアウォールとロールの名前、ノードが属するリージョンの枠
  */
 export function buildUnifiedView(views, nodes, regionId, facets = {}) {
@@ -167,7 +184,7 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
   const iamEdges = permissionEdges(views.permission, isKept);
   const dataEdges = views.data.edges.filter((e) => isKept(e.source) && isKept(e.target)).map((e) => ({ ...e, layer: 'data' }));
   const networkEdges = views.network.edges.filter((e) => isKept(e.source) && isKept(e.target)).map((e) => ({ ...e, layer: 'network' }));
-  const edges = withCoverage([...networkEdges, ...dataEdges, ...iamEdges]);
+  const edges = withCoverage([...networkEdges, ...dataEdges, ...iamEdges], facets.portsOf);
 
   // 線のないリソース（イメージの置き場所 など）も構成図としては「ある」ことを見せたいので、すべて置く
   const baseNodes = [...new Set([...views.network.nodes, ...edges.flatMap((e) => [e.source, e.target]), ...nodes.map((n) => n.id)])].filter(

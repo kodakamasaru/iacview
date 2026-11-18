@@ -43,7 +43,7 @@ function findingMarks(node) {
   ]);
 }
 
-/** 枠の右上の開閉ボタン（開いている枠は −、畳んだ枠は +） */
+/** 枠の開閉ボタン（開いている枠は内側の右上に −、畳んだ枠はアイコンの右横に +） */
 function toggleButton(node, onToggle) {
   const open = node.data('role') === 'group';
   const label = `${node.data('kind')} ${node.data('name')} を${open ? '畳む' : '開く'}`;
@@ -53,7 +53,7 @@ function toggleButton(node, onToggle) {
 /**
  * @param {HTMLElement} host
  * @param {import('cytoscape').Core} cy
- * @param {{ isToggleable?: (id: string) => boolean, onToggle?: (id: string) => void }} [options] 右上に開閉ボタンを出す枠と、押したときの動き
+ * @param {{ isToggleable?: (id: string) => boolean, onToggle?: (id: string) => void }} [options] 開閉ボタンを出す枠と、押したときの動き
  */
 export function createOverlay(host, cy, { isToggleable = () => false, onToggle = () => {} } = {}) {
   const layer = h('div', { class: 'overlay' });
@@ -75,14 +75,15 @@ export function createOverlay(host, cy, { isToggleable = () => false, onToggle =
     });
     marks.forEach(({ node, el }) => {
       const bb = node.renderedBoundingBox({ includeLabels: false, includeOverlays: false, includeUnderlays: false });
-      // アイコンと右上の開閉ボタンに重ならないよう、左上の外側に置く
+      // アイコンと右横の開閉ボタンに重ならないよう、左上の外側に置く
       el.style.transform = `translate(${bb.x1 - MARK_GAP}px, ${bb.y1}px) translate(-100%, -50%)`;
       el.classList.toggle('is-faded', node.hasClass('faded'));
     });
     toggles.forEach(({ node, el, isOpen }) => {
       const bb = node.renderedBoundingBox({ includeLabels: false, includeOverlays: false, includeUnderlays: false });
-      // 開いた枠は内側の右上、畳んだ枠（アイコン）は右上の角にバッジのように重ねる
-      const [x, y] = isOpen ? [bb.x2 - TOGGLE_SIZE - TOGGLE_INSET, bb.y1 + TOGGLE_INSET] : [bb.x2 - TOGGLE_SIZE / 2, bb.y1 - TOGGLE_SIZE / 2];
+      // 開いた枠は内側の右上、畳んだ枠（アイコン）は右横に上端をそろえて置く。
+      // アイコンより上にはみ出すと、上にある枠の見出しの文字に重なる（ボタンの大きさは倍率で変えないので、縮めるほど重なる）
+      const [x, y] = isOpen ? [bb.x2 - TOGGLE_SIZE - TOGGLE_INSET, bb.y1 + TOGGLE_INSET] : [bb.x2 + MARK_GAP, bb.y1];
       const tooSmall = isOpen ? bb.w < TOGGLE_MIN_FRAME.width || bb.h < TOGGLE_MIN_FRAME.height : bb.w < TOGGLE_SIZE;
       el.style.transform = `translate(${x}px, ${y}px)`;
       el.hidden = tooSmall;

@@ -23,22 +23,25 @@ export function findingCounts(ids, findings = []) {
   return { errors: inside.filter((x) => x.severity === 'error').length, warnings: inside.filter((x) => x.severity === 'warning').length };
 }
 
-/** 状態の違う線を1本にまとめたら「変更」とみなす */
+/**
+ * 線をまとめたときの状態。変更なしは数えず、変わったものが 1 種類ならその状態、追加と削除などが混ざれば変更。
+ * （追加と変更なしの線をまとめた線は、追加として見せる。上部の「線」の件数と同じ数え方にする）
+ */
 function mergeDiff(a, b) {
-  return a === b ? a : 'changed';
+  if (a === undefined || a === 'unchanged') return b ?? a;
+  if (b === undefined || b === 'unchanged' || a === b) return a;
+  return 'changed';
 }
 
 /**
  * ノードの差分の状態。開いている枠は中身のほうに印が付くので付けない。
- * 畳んだ枠は中身をまとめる（すべて同じならその状態、混ざっていれば変更）
+ * 畳んだ枠は中身をまとめる（線と同じく、変更なしは数えない）
  */
 function nodeDiff(id, role, view, nodeById) {
   if (role === 'leaf') return nodeById.get(id)?.diff;
   if (role === 'group') return undefined;
   const inside = view.nodes.filter((x) => x !== id && visibleOwner(x, view.parents, new Set([id])) === id);
-  const statuses = [...new Set(inside.map((x) => nodeById.get(x)?.diff).filter(Boolean))];
-  if (statuses.length === 0) return undefined;
-  return statuses.length === 1 ? statuses[0] : 'changed';
+  return inside.map((x) => nodeById.get(x)?.diff).filter(Boolean).reduce(mergeDiff, undefined);
 }
 
 /** 差分モードのラベル: 追加・削除は印を付け、ラベルが変わった線は「前 → 後」 */

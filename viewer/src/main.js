@@ -369,11 +369,13 @@ function diffLegend() {
   return DIFF_LEGEND.map((item) => h('li', {}, [diffSwatch(item.status, tokens), item.text]));
 }
 
-/** 状態ごとの件数 1 組 */
+/** 状態ごとの件数 1 組。0 件の状態は出さず、すべて 0 件なら組ごと出さない */
 function diffCounts(label, counts) {
+  const shown = DIFF_LEGEND.filter((item) => item.mark && counts[item.status] > 0);
+  if (shown.length === 0) return null;
   return h('span', { class: 'diff-counts' }, [
     label,
-    ...DIFF_LEGEND.filter((item) => item.mark && item.status in counts).map((item) => h('span', { class: 'diff-count', style: { color: `var(--diff-${item.status})` } }, `${item.mark}${counts[item.status]}`)),
+    ...shown.map((item) => h('span', { class: 'diff-count', style: { color: `var(--diff-${item.status})` } }, `${item.mark}${counts[item.status]}`)),
   ]);
 }
 
@@ -384,7 +386,7 @@ function renderDiffBar() {
   const { nodes, edges, findings } = model.meta.diff;
   els.diffBar.replaceChildren(
     h('button', { type: 'button', class: 'layer-toggle', style: { '--layer-color': 'var(--diff-changed)' }, 'aria-pressed': String(state.diff), title: 'D', onClick: actions.toggleDiff }, ['差分']),
-    ...(state.diff ? [diffCounts('リソース', nodes), diffCounts('線', edges), ...(findings ? [diffCounts('問題', findings)] : [])] : []),
+    ...(state.diff ? [diffCounts('リソース', nodes), diffCounts('線', edges), findings ? diffCounts('問題', findings) : null].filter(Boolean) : []),
   );
 }
 

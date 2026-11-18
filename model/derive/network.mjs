@@ -67,7 +67,11 @@ function gatewayOfNetwork(f) {
   return new Map(f.resourcesOfRole('internet-gateway').map((gateway) => [networkOf(f, gateway.id), gateway.id]));
 }
 
-function firewallEdges(f, inView, entryOf, groups) {
+/**
+ * @param {(target: string) => { source: string, inside: boolean }} everywhereOf どこからでも（0.0.0.0/0 など）の許可が、図のどこから来る通信か。
+ *   inside はネットワークの中からとして扱うとき（注記になる。どこからでもの許可だったことが分かるよう、ラベルに CIDR を残す）
+ */
+function firewallEdges(f, inView, everywhereOf, groups) {
   const membership = [...inView].flatMap((id) => (f.resource(id) ? f.out('in-firewall', id) : []));
   const members = Map.groupBy(membership, (m) => m.to);
   const membersOf = (firewall) => members.get(firewall) ?? [];
@@ -79,17 +83,19 @@ function firewallEdges(f, inView, entryOf, groups) {
     const evidence = allows[0].evidence.map((ev) => ({ text: `通信許可 ${portLabel(ports)}`, address: ev.address }));
     return membersOf(allows[0].to).flatMap((targetMember) => {
       const target = targetMember.from;
-      // どこからでもの許可は、実際の経路どおりインターネットの出入口から入ってくる線にする
-      const internet = entryOf(target) ?? INTERNET_ID;
       const sources = allows.flatMap((allow) => {
         const via = [allow, targetMember];
         if (allow.detail.cidr === undefined) return membersOf(allow.from).map((m) => ({ source: m.from, via: [...via, m] }));
         const cidr = allow.detail.cidr;
-        return (isEverywhere(cidr) ? [internet] : cidrSources(cidr, groups, f)).map((source) => ({ source, via }));
+        if (isEverywhere(cidr)) {
+          const { source, inside } = everywhereOf(target);
+          return [{ source, via, label: inside ? `${cidr} ${portLabel(ports)}` : portLabel(ports) }];
+        }
+        return cidrSources(cidr, groups, f).map((source) => ({ source, via }));
       });
       return sources
         .filter(({ source }) => source !== target)
-        .map(({ source, via }) => edge({ source, target, kind: 'firewall', labels: [portLabel(ports)], basis: pathBasis(via), via: via.map((r) => r.id), evidence }));
+        .map(({ source, via, label }) => edge({ source, target, kind: 'firewall', labels: [label ?? portLabel(ports)], basis: pathBasis(via), via: via.map((r) => r.id), evidence }));
     });
   });
 }
@@ -164,7 +170,20 @@ export function buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId) {
     const group = groupById.get(placedIn.get(target));
     return group?.isPublic ? gateways.get(group.net) : undefined;
   };
-  const allEdges = mergeEdges([...firewallEdges(f, inView, entryOf, groups), ...routeEdges(f, groupOfSubnet, groupById)]);
+  // どこからでもの許可は、実際の経路どおりインターネットの出入口から入ってくる線にする。
+  // ただし、抽出器がファイアウォールを通って届く経路（ネットワーク・公開エンドポイント）は無いと決めたもの（exposure が決まっている）は、
+  // ネットワークの中からの許可として扱う（線にせず注記になる）。届くか決まらないもの（unknown）と、決めていない種類は線のまま残す
+  const THROUGH_FIREWALL = new Set(['network', 'endpoint']);
+  const reachedByNetwork = new Set(f.relations('internet-access').filter((r) => THROUGH_FIREWALL.has(r.detail.via)).map((r) => r.to));
+  const decided = (target) => ['public', 'private'].includes(f.resource(target)?.exposure);
+  const knownNetwork = (net) => (net && net !== NO_NETWORK ? net : undefined);
+  const networkOfTarget = (target) =>
+    knownNetwork(groupById.get(placedIn.get(target))?.net) ?? networkOf(f, target) ?? f.out('in-firewall', target).map((m) => networkOf(f, m.to)).find(Boolean);
+  const everywhereOf = (target) => {
+    const inside = !reachedByNetwork.has(target) && decided(target) ? networkOfTarget(target) : undefined;
+    return inside ? { source: inside, inside: true } : { source: entryOf(target) ?? INTERNET_ID, inside: false };
+  };
+  const allEdges = mergeEdges([...firewallEdges(f, inView, everywhereOf, groups), ...routeEdges(f, groupOfSubnet, groupById)]);
   // 「ネットワーク全体から許可」のように、枠（ネットワーク・サブネット層）から自分の中のリソースへの線は図にすると読めないので、
   // 線にはせずリソースの注記（受け付ける通信）にする
   const isAncestor = (a, b) => {

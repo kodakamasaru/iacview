@@ -81,6 +81,25 @@ test('NW 視点: SG ルールが リソース同士の通信として出る', ()
   assert.ok(edges.includes('tier:aws_vpc.main:nat -> aws_nat_gateway.main'));
 });
 
+test('ALB の転送は使うポートを持ち、同じポートの SG の許可の線を含める（根拠は転送の線に残す）', () => {
+  const unified = model.views.unified.edges.filter((e) => e.source === 'aws_lb.public' && e.target === 'aws_ecs_service.api');
+  const flow = unified.find((e) => e.layer === 'data');
+  const allow = unified.find((e) => e.layer === 'network');
+  assert.equal(flow.label, 'HTTP :8080');
+  assert.deepEqual(allow.coveredBy, [flow.id]);
+  assert.ok(flow.evidence.some((x) => x.address === 'aws_vpc_security_group_ingress_rule.api_from_alb'));
+});
+
+test('ECS への転送のポートは、ターゲットグループの port ではなく、サービスが登録する container_port', () => {
+  const edited = structuredClone(plan);
+  const tg = (m) => m.resources.find((r) => r.type === 'aws_lb_target_group');
+  tg(edited.planned_values.root_module).values.port = 3000;
+  for (const r of edited.resource_changes ?? []) if (r.type === 'aws_lb_target_group' && r.change.after) r.change.after.port = 3000;
+  const m = buildModel(edited, scanSourceDir(new URL('../infra/', import.meta.url).pathname));
+  const flow = m.views.unified.edges.find((e) => e.layer === 'data' && e.source === 'aws_lb.public' && e.target === 'aws_ecs_service.api');
+  assert.equal(flow.label, 'HTTP :8080');
+});
+
 test('NW 視点: リソースは経路の行き先でまとめたサブネット層に入る', () => {
   const { parents } = model.views.network;
   assert.equal(parents['aws_ecs_service.api'], 'tier:aws_vpc.main:nat');

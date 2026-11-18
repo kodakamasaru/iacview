@@ -38,14 +38,20 @@ export function diffFacts(before, after) {
   };
 }
 
+// 置き場所（層）を決める関係。後の時点にも残るリソースとサブネットは、後の時点の置き場所と経路の関連付けだけで配置する
+// （前のものも混ぜると、2 つの層にまたがったり、どちらの時点にも無い層ができる）。
+// それを根拠にした前の時点の線は合わせた正本に作られないが、diffView が前の時点の線で足す。ファイアウォールの所属は層を決めないので混ぜたままにする
+const PLACEMENT = new Set(['in-network', 'in-subnet', 'route-table']);
+
 /** 前と後の事実をすべて持つ正本（同じ id は後の事実を使う） */
 function unionFacts(before, after) {
   const resourceIds = new Set(after.resources.map((r) => r.id));
   const relationIds = new Set(after.relations.map((r) => r.id));
+  const beforeOnly = (r) => !relationIds.has(r.id) && !(PLACEMENT.has(r.type) && resourceIds.has(r.from));
   return {
     ...after,
     resources: [...after.resources, ...before.resources.filter((r) => !resourceIds.has(r.id))],
-    relations: [...after.relations, ...before.relations.filter((r) => !relationIds.has(r.id))],
+    relations: [...after.relations, ...before.relations.filter(beforeOnly)],
     sources: { ...before.sources, ...after.sources },
   };
 }
@@ -95,6 +101,18 @@ function mergedTable(after, before) {
   return { ...(after ?? before), rows: [...(after?.rows ?? []), ...removed], scopes: { ...before?.scopes, ...after?.scopes } };
 }
 
+/** 状態の違う線どうしはまとめない（消した許可や足した許可が、変わらない流れの線に隠れないように） */
+function withSameStatusCoverage(edges) {
+  const statusOf = new Map(edges.map((e) => [e.id, e.diff]));
+  return edges.map((e) => {
+    if (!e.coveredBy) return e;
+    const coveredBy = e.coveredBy.filter((id) => statusOf.get(id) === e.diff);
+    if (coveredBy.length) return { ...e, coveredBy };
+    const { coveredBy: _dropped, ...rest } = e;
+    return rest;
+  });
+}
+
 function diffView(union, after, before) {
   const afterEdges = new Map((after?.edges ?? []).map((e) => [e.id, e]));
   const beforeEdges = new Map((before?.edges ?? []).map((e) => [e.id, e]));
@@ -102,10 +120,17 @@ function diffView(union, after, before) {
   const nodeIds = new Set([...afterNodes, ...(before?.nodes ?? [])]);
   // リソースは残っていても、線が無くなってこの視点から消えるノードがある
   const removedNodes = union.nodes.filter((id) => nodeIds.has(id) && !afterNodes.has(id));
-  const edges = union.edges
-    .filter((e) => afterEdges.has(e.id) || beforeEdges.has(e.id))
+  const nodes = union.nodes.filter((id) => nodeIds.has(id));
+  const unionIds = new Set(union.edges.map((e) => e.id));
+  // 合わせた正本では置き場所が変わり、線の id がずれることがある。前か後にだけある線は、両端が図にあればその時点の線を使う
+  const shownNodes = new Set(nodes);
+  const missed = [...new Set([...afterEdges.keys(), ...beforeEdges.keys()])]
+    .filter((id) => !unionIds.has(id))
+    .map((id) => afterEdges.get(id) ?? beforeEdges.get(id))
+    .filter((e) => shownNodes.has(e.source) && shownNodes.has(e.target));
+  const annotated = [...union.edges.filter((e) => afterEdges.has(e.id) || beforeEdges.has(e.id)), ...missed]
     .map((e) => withBefore(annotate(afterEdges.get(e.id), beforeEdges.get(e.id), edgeSignature), beforeEdges.get(e.id)));
-  const shown = { ...union, nodes: union.nodes.filter((id) => nodeIds.has(id)), edges, ...(removedNodes.length ? { removedNodes } : {}) };
+  const shown = { ...union, nodes, edges: withSameStatusCoverage(annotated), ...(removedNodes.length ? { removedNodes } : {}) };
   if (union.facets) shown.facets = mergedFacets(after, before, removedNodes);
   if (union.table) shown.table = mergedTable(after?.table, before?.table);
   return shown;
