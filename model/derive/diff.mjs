@@ -70,11 +70,25 @@ function withBefore(edge, beforeEdge) {
 function diffView(union, after, before) {
   const afterEdges = new Map((after?.edges ?? []).map((e) => [e.id, e]));
   const beforeEdges = new Map((before?.edges ?? []).map((e) => [e.id, e]));
-  const nodeIds = new Set([...(after?.nodes ?? []), ...(before?.nodes ?? [])]);
+  const afterNodes = new Set(after?.nodes ?? []);
+  const nodeIds = new Set([...afterNodes, ...(before?.nodes ?? [])]);
+  // リソースは残っていても、線が無くなってこの視点から消えるノードがある
+  const removedNodes = union.nodes.filter((id) => nodeIds.has(id) && !afterNodes.has(id));
   const edges = union.edges
     .filter((e) => afterEdges.has(e.id) || beforeEdges.has(e.id))
     .map((e) => withBefore(annotate(afterEdges.get(e.id), beforeEdges.get(e.id), edgeSignature), beforeEdges.get(e.id)));
-  return { ...union, nodes: union.nodes.filter((id) => nodeIds.has(id)), edges };
+  return { ...union, nodes: union.nodes.filter((id) => nodeIds.has(id)), edges, ...(removedNodes.length ? { removedNodes } : {}) };
+}
+
+const DIFF_LABELS = Object.freeze({ [DIFF_STATUS.added]: '追加', [DIFF_STATUS.removed]: '削除', [DIFF_STATUS.changed]: '変更' });
+
+/** 索引の絞り込みに差分の状態を足す。変わったものが無ければ足さない */
+function withDiffFacet(view, nodeById) {
+  const statuses = new Map(view.nodes.map((id) => [id, nodeById.get(id)?.diff]));
+  const order = Object.keys(DIFF_LABELS).filter((s) => [...statuses.values()].includes(s)).map((s) => DIFF_LABELS[s]);
+  if (order.length === 0) return view;
+  const values = Object.fromEntries([...statuses].map(([id, s]) => [id, DIFF_LABELS[s] ? [DIFF_LABELS[s]] : []]));
+  return { ...view, facets: [{ key: 'diff', label: '差分', order, values }, ...view.facets] };
 }
 
 /** 状態ごとの件数（変更なしは数えない）。同じ線が複数の視点に出るので id で数える */
@@ -99,10 +113,13 @@ export function deriveDiffModel(before, after) {
     Object.entries(unionModel.views).map(([name, view]) => [name, diffView(view, afterModel.views[name], beforeModel.views[name])]),
   );
   const edges = Object.values(views).flatMap((v) => v.edges);
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  // ノードは索引のものだけ数える（サービスの枠はリソースではないので数えない）
+  const resources = views.index.nodes.map((id) => nodeById.get(id)).filter(Boolean);
   return {
     ...afterModel,
-    meta: { ...afterModel.meta, diff: { edges: countByStatus(edges), nodes: countByStatus(nodes) } },
+    meta: { ...afterModel.meta, diff: { edges: countByStatus(edges), nodes: countByStatus(resources) } },
     nodes,
-    views,
+    views: { ...views, index: withDiffFacet(views.index, nodeById) },
   };
 }

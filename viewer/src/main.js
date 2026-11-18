@@ -3,12 +3,13 @@ import elk from 'cytoscape-elk';
 import { findingCounts, projectView, visibleOwner, orderByOrigin, rangeOf, selectableOn, withinRange } from './graph.js';
 import { cyStyle, readTokens, legendSwatch, layerSwatch, diffSwatch } from './cyStyle.js';
 import { codeBlock, configTree, renderPanel } from './panel.js';
+import { withoutRemoved } from './diff.js';
 import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, DEFAULT_LAYERS, CERTAINTY_LEGEND, DIFF_LEGEND, PERMISSION_AXES, PERMISSION_COLUMNS, PERMISSION_MODES } from './views.js';
 import { h } from './dom.js';
 import { iconOf } from './icons.js';
 import { embedded } from './embedded.js';
 import { facetRows, indexMatches, sortedIndex } from './indexTable.js';
-import { UNRESOLVED, axisGroups, permissionGraph, realNodeId, rowsOf, sharedColumns, tableLines } from './permissionTable.js';
+import { UNRESOLVED, axisGroups, itemDiff, mergedDiff, permissionGraph, realNodeId, rowsOf, sharedColumns, tableLines } from './permissionTable.js';
 import { createOverlay } from './overlay.js';
 import { gridLayout } from './gridLayout.js';
 import { fitViewport, centerViewport } from './viewport.js';
@@ -117,6 +118,7 @@ let state = {
 const els = {
   body: document.body,
   tabs: document.querySelector('.views'),
+  diffBar: document.getElementById('diff-bar'),
   legend: document.getElementById('legend'),
   findingCount: document.getElementById('finding-count'),
   canvas: document.getElementById('cy'),
@@ -143,6 +145,9 @@ const els = {
 let pendingFocus = null;
 
 let model = null;
+// 読み込んだモデル。差分を切ったときは、ここから削除したものを除いて見せる
+let loadedModel = null;
+let afterModel = null;
 let tokens = null;
 let cy = null;
 let overlay = null;
@@ -199,6 +204,12 @@ function hasDiff() {
 /** 差分モードで見ているか（色を「追加・削除・変更」に使い、ラベルに印を付ける） */
 function diffOn() {
   return hasDiff() && state.diff;
+}
+
+function applyDiffMode() {
+  if (!hasDiff()) return;
+  afterModel ??= withoutRemoved(loadedModel);
+  model = state.diff ? loadedModel : afterModel;
 }
 
 function projectOptions() {
@@ -263,13 +274,15 @@ const actions = {
     const next = level === 'service' ? new Set([...current, ...frames]) : new Set([...current].filter((g) => !frames.includes(g)));
     setState({ collapsed: { ...state.collapsed, unified: next } });
   },
-  toggleDiff: () => hasDiff() && setState({ diff: !state.diff }),
+  // 削除したものは後の時点に無いので、選んでいたら解除する
+  toggleDiff: () => hasDiff() && setState({ diff: !state.diff, selection: state.diff && nodeNamed(focusId())?.diff === 'removed' ? null : state.selection }),
   toggleLayer: (layer) =>
     setState({ layers: state.layers.includes(layer) ? state.layers.filter((l) => l !== layer) : LAYER_NAMES.filter((l) => l === layer || state.layers.includes(l)) }),
 };
 
 function setState(patch) {
   state = { ...state, ...patch };
+  applyDiffMode();
   render();
 }
 
@@ -314,6 +327,7 @@ function renderChrome() {
   els.emptyNote.hidden = !empty;
   els.emptyNote.textContent = empty ?? '';
   renderTabs();
+  renderDiffBar();
   renderIndex();
   renderPermission();
   renderSearchList();
@@ -446,10 +460,15 @@ function permissionCell(key, line) {
   return h('td', operation, PERMISSION_VALUES[key](line));
 }
 
+/** 権限の線の id から差分の状態を引く */
+function permissionEdgeDiff() {
+  const edgeDiff = new Map(model.views.permission.edges.map((e) => [e.id, e.diff]));
+  return (id) => edgeDiff.get(id);
+}
+
 /** 表。選んだ軸の列と、全行で同じ列は繰り返さない。全リソースの許可が混ざる操作対象の列は残す */
 function permissionDetail(axis, key) {
-  const edgeDiff = new Map(model.views.permission.edges.map((e) => [e.id, e.diff]));
-  const lines = tableLines(permissionRows(), axis, key, (id) => edgeDiff.get(id));
+  const lines = tableLines(permissionRows(), axis, key, permissionEdgeDiff());
   if (lines.length === 0) return [h('p', { class: 'perm-empty' }, 'なし')];
   const shared = sharedColumns(lines, axis);
   const hidden = (column) => shared.includes(column) || (column === axis && (axis !== 'target' || lines.every((l) => l.targets.every((id) => id === key))));
@@ -474,17 +493,30 @@ function permissionDetail(axis, key) {
   ];
 }
 
+/** 変わった項目の印 */
+function diffMark(status) {
+  const item = DIFF_LEGEND.find((x) => x.status === status);
+  return item?.mark ? h('span', { class: 'perm-diff', style: { color: `var(--diff-${status})` } }, item.mark) : null;
+}
+
 function permissionGroup({ group, items }, selected, searching) {
+  const edgeDiff = permissionEdgeDiff();
+  // リソース自体の追加・削除を先に見る（既存の許可を使うだけのリソースは、線の状態が変わらない）
+  const statusOf = (entry) => {
+    if (!diffOn()) return undefined;
+    const own = nodeNamed(entry.id)?.diff;
+    return own === 'added' || own === 'removed' ? own : itemDiff(model, state.permissionAxis, entry.key, edgeDiff);
+  };
   const item = (entry) => {
     const node = entry.id ? nodeNamed(entry.id) : null;
     const icon = iconOf(node ?? entry);
-    return h('button', { type: 'button', class: 'perm-item', 'aria-current': entry.key === selected ? 'true' : null, title: node?.fullName ?? entry.name, onClick: () => actions.showPermission(state.permissionAxis, entry.key) }, [icon ? h('img', { src: icon, alt: '', width: 18, height: 18 }) : null, h('span', { class: 'perm-item-name' }, entry.name), h('span', { class: 'perm-count' }, String(entry.count))]);
+    return h('button', { type: 'button', class: 'perm-item', 'aria-current': entry.key === selected ? 'true' : null, title: node?.fullName ?? entry.name, onClick: () => actions.showPermission(state.permissionAxis, entry.key) }, [icon ? h('img', { src: icon, alt: '', width: 18, height: 18 }) : null, h('span', { class: 'perm-item-name' }, entry.name), diffMark(statusOf(entry)), h('span', { class: 'perm-count' }, String(entry.count))]);
   };
   if (group === null) return items.map(item);
   // 最初は選んでいる項目の塊だけ開く。一度開いた塊は、ほかを選んでも閉じない
   const open = searching || (state.permissionGroups[`${state.permissionAxis}|${group}`] ?? items.some((entry) => entry.key === selected));
   return h('section', { class: 'perm-group' }, [
-    h('button', { type: 'button', class: 'perm-group-head', 'aria-expanded': String(open), onClick: () => actions.setPermissionGroup(group, !open) }, [h('span', { class: 'perm-caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'), h('span', { class: 'perm-item-name' }, group), h('span', { class: 'perm-count' }, String(items.length))]),
+    h('button', { type: 'button', class: 'perm-group-head', 'aria-expanded': String(open), onClick: () => actions.setPermissionGroup(group, !open) }, [h('span', { class: 'perm-caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'), h('span', { class: 'perm-item-name' }, group), diffMark(mergedDiff(items.map(statusOf))), h('span', { class: 'perm-count' }, String(items.length))]),
     open ? items.map(item) : null,
   ]);
 }
@@ -561,24 +593,29 @@ function detailToggle() {
 }
 
 /** 統合ビューでは凡例がレイヤーの切り替えボタンを兼ねる（Shift + 1〜3 でも切り替え） */
-/** 差分モードの切り替えボタンと、状態ごとの件数（差分のモデルのときだけ） */
+/** 差分の線の色の凡例。図のときだけ */
 function diffLegend() {
-  if (!hasDiff()) return [];
-  const counts = model.meta.diff.edges;
-  const toggle = h('li', {}, [
-    h(
-      'button',
-      { type: 'button', class: 'layer-toggle', style: { '--layer-color': 'var(--diff-changed)' }, 'aria-pressed': String(state.diff), title: 'D', onClick: actions.toggleDiff },
-      ['差分'],
-    ),
+  if (!diffOn() || !showsGraph()) return [];
+  return DIFF_LEGEND.map((item) => h('li', {}, [diffSwatch(item.status, tokens), item.text]));
+}
+
+/** 状態ごとの件数 1 組 */
+function diffCounts(label, counts) {
+  return h('span', { class: 'diff-counts' }, [
+    label,
+    ...DIFF_LEGEND.filter((item) => item.mark).map((item) => h('span', { class: 'diff-count', style: { color: `var(--diff-${item.status})` } }, `${item.mark}${counts[item.status]}`)),
   ]);
-  if (!state.diff) return [toggle];
-  return [
-    toggle,
-    ...DIFF_LEGEND.map((item) =>
-      h('li', {}, [diffSwatch(item.status, tokens), item.text, item.status in counts ? h('span', { class: 'layer-note' }, `${counts[item.status]} 本`) : null]),
-    ),
-  ];
+}
+
+/** 差分の切り替えと件数。すべての視点に効くので、視点のタブの外に置く（差分のモデルのときだけ） */
+function renderDiffBar() {
+  els.diffBar.hidden = !hasDiff();
+  if (!hasDiff()) return;
+  const { nodes, edges } = model.meta.diff;
+  els.diffBar.replaceChildren(
+    h('button', { type: 'button', class: 'layer-toggle', style: { '--layer-color': 'var(--diff-changed)' }, 'aria-pressed': String(state.diff), title: 'D', onClick: actions.toggleDiff }, ['差分']),
+    ...(state.diff ? [diffCounts('リソース', nodes), diffCounts('線', edges)] : []),
+  );
 }
 
 function layerToggles() {
@@ -919,7 +956,9 @@ async function fetchModel() {
 
 async function main() {
   try {
-    model = embedded('infralens-model') ?? (await fetchModel());
+    loadedModel = embedded('infralens-model') ?? (await fetchModel());
+    model = loadedModel;
+    applyDiffMode();
   } catch (err) {
     els.panel.replaceChildren(h('div', { class: 'panel-empty' }, [h('h2', {}, '読み込み失敗'), h('p', {}, err.message), h('p', {}, [h('code', {}, 'npm run model'), ' で生成'])]));
     return;

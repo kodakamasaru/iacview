@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { axisGroups, permissionGraph, realNodeId, rowsOf, sharedColumns, tableLines } from './permissionTable.js';
+import { axisGroups, itemDiff, mergedDiff, permissionGraph, realNodeId, rowsOf, sharedColumns, tableLines } from './permissionTable.js';
 
 const row = (id, role, target, operations, source = 'fn', extra = {}) => ({ id, role, sources: [{ id: source, kind: 'Function' }], target, targetKind: 'Table', operations, actions: ['db:Get'], basis: 'resolved', ...extra });
 const model = {
@@ -163,4 +163,14 @@ test('除く対象の項目でも行は隠さない。バケットと中身の�
 
 test('条件付きの行は、呼び方を保つ', () => {
   assert.equal(tableLines([row('w', 'r', 't', ['読み取り'], 'fn', { qualifier: '条件付き' })], 'role', 'r')[0].qualifier, '条件付き');
+});
+
+test('項目の差分の状態: 変わった行だけを見て、種類が混ざれば変更', () => {
+  const rows = [row('p', 'r', 't', ['read']), row('q', 'r', 'u', ['read'])];
+  const diffModel = { ...model, views: { ...model.views, permission: { ...model.views.permission, table: { ...model.views.permission.table, rows } } } };
+  const statuses = (map) => (id) => map[id];
+  assert.equal(itemDiff(diffModel, 'role', 'r', statuses({ p: 'unchanged', q: 'unchanged' })), undefined);
+  assert.equal(itemDiff(diffModel, 'role', 'r', statuses({ p: 'unchanged', q: 'added' })), 'added');
+  assert.equal(itemDiff(diffModel, 'role', 'r', statuses({ p: 'removed', q: 'added' })), 'changed');
+  assert.equal(mergedDiff([undefined, 'added']), 'added');
 });

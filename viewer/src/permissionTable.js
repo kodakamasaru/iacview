@@ -65,9 +65,14 @@ export function rowsOf(model, axis, key) {
 }
 
 /** まとめた行の差分の状態。全部が同じならその状態、混ざれば変更 */
-function mergedDiff(statuses) {
+export function mergedDiff(statuses) {
   const unique = [...new Set(statuses.filter(Boolean))];
   return unique.length > 1 ? 'changed' : unique[0];
+}
+
+/** 項目の差分の状態。変わった行が無ければ undefined */
+export function itemDiff(model, axis, key, diffOf) {
+  return mergedDiff(rowsOf(model, axis, key).map((r) => diffOf(r.id)).filter((s) => s !== 'unchanged'));
 }
 
 /** 表の行: 同じロールで同じ許可内容の相手をまとめる。用途の分かるポリシーは操作対象を持たず、許可内容だけの行になる */

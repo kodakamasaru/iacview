@@ -88,6 +88,19 @@ test('差分の件数を meta に持つ。同じ正本どうしなら、すべ�
   assert.ok(model.meta.diff.edges.removed > 0 && model.meta.diff.edges.added > 0 && model.meta.diff.edges.changed > 0);
 });
 
+test('件数はリソースだけを数え、索引に差分の絞り込みが付く。変わっていなければ付かない', () => {
+  const before = infraFacts();
+  const model = deriveDiffModel(before, changed(before));
+  const facet = model.views.index.facets[0];
+  assert.equal(facet.key, 'diff');
+  assert.deepEqual(facet.values[AUDIT], ['追加']);
+  assert.deepEqual(facet.values[DLQ], ['削除']);
+  assert.deepEqual(facet.values['aws_lb.public'], []);
+  const added = model.views.index.nodes.filter((id) => facet.values[id]?.includes('追加'));
+  assert.equal(model.meta.diff.nodes.added, added.length);
+  assert.ok(!deriveDiffModel(before, before).views.index.facets.some((f) => f.key === 'diff'));
+});
+
 test('前と後の事実を混ぜてしかできない線（どちらの時点にも無い線）は出さない', () => {
   const before = infraFacts();
   const after = changed(before);
