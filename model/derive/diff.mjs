@@ -67,6 +67,31 @@ function withBefore(edge, beforeEdge) {
   return changedKeys.length ? { ...edge, before: Object.fromEntries(changedKeys.map((k) => [k, beforeEdge[k]])) } : edge;
 }
 
+/**
+ * 索引の絞り込み。後の時点の値を使い、前にだけあるノードには前の値を使う。
+ * 値の並びは後の時点の並びのあとに、前にだけある値を足す
+ */
+function mergedFacets(after, before, beforeOnly) {
+  const beforeByKey = new Map((before?.facets ?? []).map((f) => [f.key, f]));
+  const keys = [...new Set([...(after?.facets ?? []), ...(before?.facets ?? [])].map((f) => f.key))];
+  return keys.map((key) => {
+    const a = after?.facets?.find((f) => f.key === key);
+    const b = beforeByKey.get(key);
+    const values = { ...Object.fromEntries(beforeOnly.filter((id) => b?.values[id]).map((id) => [id, b.values[id]])), ...(a?.values ?? {}) };
+    return { ...(a ?? b), values, order: [...new Set([...(a?.order ?? []), ...(b?.order ?? [])])] };
+  });
+}
+
+/**
+ * 権限の表。後の時点の行を使い、前にだけある行は削除として足す（前と後を合わせた正本から作ると、消した許可の中身が混ざる）。
+ * 対象を読めない許可が届く先（resources）は後の時点のもの
+ */
+function mergedTable(after, before) {
+  const afterIds = new Set((after?.rows ?? []).map((r) => r.id));
+  const removed = (before?.rows ?? []).filter((r) => !afterIds.has(r.id)).map((r) => ({ ...r, diff: DIFF_STATUS.removed }));
+  return { ...(after ?? before), rows: [...(after?.rows ?? []), ...removed], scopes: { ...before?.scopes, ...after?.scopes } };
+}
+
 function diffView(union, after, before) {
   const afterEdges = new Map((after?.edges ?? []).map((e) => [e.id, e]));
   const beforeEdges = new Map((before?.edges ?? []).map((e) => [e.id, e]));
@@ -77,7 +102,10 @@ function diffView(union, after, before) {
   const edges = union.edges
     .filter((e) => afterEdges.has(e.id) || beforeEdges.has(e.id))
     .map((e) => withBefore(annotate(afterEdges.get(e.id), beforeEdges.get(e.id), edgeSignature), beforeEdges.get(e.id)));
-  return { ...union, nodes: union.nodes.filter((id) => nodeIds.has(id)), edges, ...(removedNodes.length ? { removedNodes } : {}) };
+  const shown = { ...union, nodes: union.nodes.filter((id) => nodeIds.has(id)), edges, ...(removedNodes.length ? { removedNodes } : {}) };
+  if (union.facets) shown.facets = mergedFacets(after, before, removedNodes);
+  if (union.table) shown.table = mergedTable(after?.table, before?.table);
+  return shown;
 }
 
 const DIFF_LABELS = Object.freeze({ [DIFF_STATUS.added]: '追加', [DIFF_STATUS.removed]: '削除', [DIFF_STATUS.changed]: '変更' });
@@ -100,13 +128,16 @@ function countByStatus(items) {
 // 指摘には id が無いので、規則・対象・文言の組で突き合わせる
 const findingKey = (x) => JSON.stringify([x.rule, x.target, x.message]);
 
+// 未評価は問題の件数に入れない（問題の一覧の見出しと同じ数え方）
+const isEvaluated = (x) => x.severity !== 'unevaluated';
+
 /** 後の時点の指摘に、前にもあったか（新規 / 継続）を付ける。前にだけあった指摘は解消として別に返す */
 function diffFindings(findings, beforeFindings) {
   const beforeKeys = new Set(beforeFindings.map(findingKey));
   const afterKeys = new Set(findings.map(findingKey));
   return {
     findings: findings.map((x) => ({ ...x, diff: beforeKeys.has(findingKey(x)) ? DIFF_STATUS.unchanged : DIFF_STATUS.added })),
-    resolved: beforeFindings.filter((x) => !afterKeys.has(findingKey(x))),
+    resolved: beforeFindings.filter((x) => isEvaluated(x) && !afterKeys.has(findingKey(x))),
   };
 }
 
@@ -114,12 +145,12 @@ function diffFindings(findings, beforeFindings) {
  * 2つの時点の正本から、差分の状態（diff）を付けたモデルを作る
  * @param {object} before 前の時点の正本
  * @param {object} after 後の時点の正本
- * @param {object[]} [findings] 後の時点の正本の指摘（評価は任意）。後の時点のモデルに渡す
+ * @param {object[]} [findings] 後の時点の正本の指摘。評価していなければ渡さない（問題の件数を出さず、未評価と問題なしを区別する）
  * @param {object[]} [beforeFindings] 前の時点の正本の指摘。後の時点の指摘と比べて、新規と解消を分ける
  */
-export function deriveDiffModel(before, after, findings = [], beforeFindings = []) {
-  const compared = diffFindings(findings, beforeFindings);
-  const [beforeModel, afterModel, unionModel] = [deriveModel(before), deriveModel(after, compared.findings), deriveModel(unionFacts(before, after))];
+export function deriveDiffModel(before, after, findings, beforeFindings = []) {
+  const compared = diffFindings(findings ?? [], beforeFindings);
+  const [beforeModel, afterModel, unionModel] = [deriveModel(before), deriveModel(after, compared.findings), deriveModel(unionFacts(before, after), compared.findings)];
   const afterNodes = new Map(afterModel.nodes.map((n) => [n.id, n]));
   const beforeNodes = new Map(beforeModel.nodes.map((n) => [n.id, n]));
   const nodes = unionModel.nodes
@@ -139,8 +170,7 @@ export function deriveDiffModel(before, after, findings = [], beforeFindings = [
       diff: {
         edges: countByStatus(edges),
         nodes: countByStatus(resources),
-        findings: { added: compared.findings.filter((x) => x.diff === DIFF_STATUS.added).length, removed: compared.resolved.length },
-        resolvedFindings: compared.resolved,
+        ...(findings ? { findings: { added: compared.findings.filter((x) => isEvaluated(x) && x.diff === DIFF_STATUS.added).length, removed: compared.resolved.length }, resolvedFindings: compared.resolved } : {}),
       },
     },
     nodes,

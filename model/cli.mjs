@@ -64,13 +64,14 @@ async function readInput(input, dir) {
   }
 }
 
-async function extract(input, dir, stacks) {
+/** label は標準エラーの警告の頭（前の時点の読み取りなど） */
+async function extract(input, dir, stacks, label = '') {
   const { plan, sources, ...scanned } = stacks.length ? mergeStacks(readStacks(stacks)) : await readInput(input, dir);
   const facts = extractFacts(plan, sources, scanned);
   const unsupported = Object.entries(facts.meta.unsupported).map(([type, count]) => `${type} ${count} 件`);
-  if (unsupported.length) console.error(`infralens: 未対応のリソース（${unsupported.join('、')}）`);
-  if (facts.meta.unreadReferences) console.error(`infralens: 読めない参照 ${facts.meta.unreadReferences} 件（要ソースのディレクトリ）`);
-  if (facts.meta.unreadModules.length) console.error(`infralens: 未読のモジュール（${facts.meta.unreadModules.join('、')}）`);
+  if (unsupported.length) console.error(`infralens: ${label}未対応のリソース（${unsupported.join('、')}）`);
+  if (facts.meta.unreadReferences) console.error(`infralens: ${label}読めない参照 ${facts.meta.unreadReferences} 件（要ソースのディレクトリ）`);
+  if (facts.meta.unreadModules.length) console.error(`infralens: ${label}未読のモジュール（${facts.meta.unreadModules.join('、')}）`);
   return facts;
 }
 
@@ -92,11 +93,12 @@ async function readBefore(spec) {
   const [, path, dir] = spec.match(/^([^:]+)(?::(.+))?$/) ?? [];
   if (!path) throw new Error(`--before の形式: ${spec}`);
   if (path === '-') throw new Error('--before に標準入力は不可');
-  return extract(path, dir, []);
+  return extract(path, dir, [], '前の時点の');
 }
 
 /** 後の時点のモデル。--before があれば、その時点との差分を付ける（指摘は後の時点のもの） */
 async function modelOf([input, dir], { config, stack, before }) {
+  if (before && stack.length) throw new Error('--before と --stack は併用不可');
   const facts = await extract(input, dir, stack);
   if (!before) return toModel(facts, config);
   const beforeFacts = await readBefore(before);
@@ -154,6 +156,7 @@ async function main() {
   if (values.version) return console.log(readJson(PACKAGE).version);
   const [first, ...rest] = positionals;
   if (!Object.hasOwn(COMMANDS, first ?? '')) return first || values.stack.length ? writeHtml(positionals, values) : usageError();
+  if (values.before && first !== 'model') throw new Error(`--before は HTML と model だけ（${first} では不可）`);
   const output = await COMMANDS[first](rest, values);
   if (!output) return usageError();
   process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);

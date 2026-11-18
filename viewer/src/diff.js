@@ -9,7 +9,7 @@ function afterView(view, removedResources) {
     edges: view.edges.filter((e) => !removedEdges.has(e.id)),
   };
   if (view.facets) keep.facets = view.facets.filter((f) => f.key !== 'diff');
-  if (view.table) keep.table = { ...view.table, rows: view.table.rows.filter((r) => !removedEdges.has(r.id)).map((r) => ({ ...r, sources: r.sources.filter((s) => !removedResources.has(s.id)) })) };
+  if (view.table) keep.table = { ...view.table, rows: view.table.rows.filter((r) => r.diff !== 'removed' && !removedEdges.has(r.id)).map((r) => ({ ...r, sources: r.sources.filter((s) => !removedResources.has(s.id)) })) };
   return keep;
 }
 

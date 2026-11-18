@@ -275,15 +275,26 @@ const actions = {
     setState({ collapsed: { ...state.collapsed, unified: next } });
   },
   // 削除したものは後の時点に無いので、選んでいたら解除する
-  toggleDiff: () => hasDiff() && setState({ diff: !state.diff, selection: state.diff && nodeNamed(focusId())?.diff === 'removed' ? null : state.selection }),
+  toggleDiff: () => hasDiff() && setState({ diff: !state.diff }),
   toggleLayer: (layer) =>
     setState({ layers: state.layers.includes(layer) ? state.layers.filter((l) => l !== layer) : LAYER_NAMES.filter((l) => l === layer || state.layers.includes(l)) }),
 };
 
 function setState(patch) {
-  state = { ...state, ...patch };
+  state = withoutDiffLeftovers({ ...state, ...patch });
   applyDiffMode();
   render();
+}
+
+/** 差分を見ていないときは、削除したものの選択と、差分の絞り込みを残さない（URL から開いたときも） */
+function withoutDiffLeftovers(next) {
+  if (!hasDiff() || next.diff) return next;
+  const removedNode = (id) => loadedModel.nodes.find((n) => n.id === id)?.diff === 'removed';
+  const removedEdges = new Set(Object.values(loadedModel.views).flatMap((v) => v.edges.filter((e) => e.diff === 'removed').map((e) => e.id)));
+  const { selection } = next;
+  const stale = (selection?.type === 'node' && removedNode(selection.id)) || (selection?.type === 'edge' && selection.ids.every((id) => removedEdges.has(id)));
+  const { diff: _diff, ...filters } = next.indexFilters;
+  return { ...next, selection: stale ? null : selection, indexFilters: filters };
 }
 
 function renderTabs() {
@@ -462,7 +473,9 @@ function permissionCell(key, line) {
 
 /** 権限の線の id から差分の状態を引く */
 function permissionEdgeDiff() {
-  const edgeDiff = new Map(model.views.permission.edges.map((e) => [e.id, e.diff]));
+  // 線の無い行（用途だけの行など）は、行に付いた状態を使う
+  const rowDiff = (model.views.permission.table?.rows ?? []).filter((r) => r.diff).map((r) => [r.id, r.diff]);
+  const edgeDiff = new Map([...rowDiff, ...model.views.permission.edges.map((e) => [e.id, e.diff])]);
   return (id) => edgeDiff.get(id);
 }
 
@@ -967,7 +980,7 @@ async function main() {
   }
   // 統合ビューで「どの線にもつながらないもの」をまとめた枠は、最初は畳んでおく
   // 最初はサービス単位（サービスの枠をすべて畳む）で見せる
-  state = { ...state, collapsed: { ...state.collapsed, unified: new Set([...(model.views.unified?.collapsed ?? []), ...serviceFrames()]) } };
+  state = withoutDiffLeftovers({ ...state, collapsed: { ...state.collapsed, unified: new Set([...(model.views.unified?.collapsed ?? []), ...serviceFrames()]) } });
   await document.fonts.ready;
   tokens = readTokens();
   panelWidth = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--panel-width')) || 0;

@@ -7,6 +7,7 @@ import { extractFacts } from '../extract/facts.mjs';
 import { scanStack } from '../extract/terraform/source.mjs';
 import { deriveModel } from './model.mjs';
 import { deriveDiffModel, diffFacts } from './diff.mjs';
+import { withoutRemoved } from '../../viewer/src/diff.js';
 
 const ROOT = new URL('../..', import.meta.url).pathname;
 
@@ -122,4 +123,43 @@ test('指摘は規則・対象・文言で前と突き合わせ、新規と継�
   assert.deepEqual(model.findings.map((x) => [x.rule, x.diff]), [['broad-permission', 'unchanged'], ['entry-bypass', 'added']]);
   assert.deepEqual(model.meta.diff.resolvedFindings, [gone]);
   assert.deepEqual(model.meta.diff.findings, { added: 1, removed: 1 });
+});
+
+// ---------- 差分を切ったときの見え方（viewer/src/diff.js）が、後の時点だけのモデルと同じ ----------
+
+const SECOND_POLICY = 'aws_iam_role_policy.api_task_extra';
+
+/** 前の時点に、同じロールから同じバケットへの許可を別のポリシーでもう 1 つ足す（後の時点では消える） */
+function withSecondPolicy(facts) {
+  const first = facts.relations.find((r) => r.type === 'grant' && r.from === 'aws_iam_role.api_task' && r.to === 'aws_s3_bucket.uploads');
+  const extra = { ...first, id: first.id.replace(/@.*/, `@${SECOND_POLICY}`), detail: { ...first.detail, actions: ['s3:DeleteObject'], operations: { 's3:DeleteObject': 'write' } }, evidence: [{ text: 'インラインポリシー', address: SECOND_POLICY }] };
+  return { ...facts, relations: [...facts.relations, extra] };
+}
+
+const sorted = (list) => [...list].sort();
+
+/** 見え方を比べる形。差分の印と、視点に出ていない id の値は除く */
+function shapeOf(view) {
+  const nodes = new Set(view.nodes);
+  const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'diff' || k === 'before' ? undefined : v)));
+  return {
+    nodes: sorted(view.nodes),
+    parents: Object.fromEntries(Object.entries(view.parents).filter(([id]) => nodes.has(id)).sort()),
+    edges: strip(view.edges).sort((a, b) => a.id.localeCompare(b.id)),
+    ...(view.table ? { table: { ...strip(view.table), rows: strip(view.table.rows).sort((a, b) => a.id.localeCompare(b.id)) } } : {}),
+    ...(view.facets ? { facets: view.facets.filter((f) => f.key !== 'diff').map((f) => {
+      const values = Object.fromEntries(Object.entries(f.values).filter(([id]) => nodes.has(id)).sort());
+      const used = new Set(Object.values(values).flat());
+      return { key: f.key, label: f.label, order: f.order.filter((label) => used.has(label)), values };
+    }) } : {}),
+  };
+}
+
+test('差分を切ったときの各視点は、後の時点だけから作ったモデルと同じ（許可が 2 つのポリシーにあり片方を消した場合も）', () => {
+  const before = withSecondPolicy(infraFacts());
+  const after = changed(infraFacts());
+  const finding = { rule: 'broad-permission', severity: 'warning', target: 'aws_iam_role.api_task', message: '無制限の権限', evidence: [] };
+  const shown = withoutRemoved(deriveDiffModel(before, after, [finding], []));
+  const truth = deriveModel(after, [finding]);
+  for (const name of Object.keys(truth.views)) assert.deepEqual(shapeOf(shown.views[name]), shapeOf(truth.views[name]), name);
 });
