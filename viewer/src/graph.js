@@ -10,7 +10,7 @@ export function visibleOwner(id, parents, collapsed) {
   return outermost ?? id;
 }
 
-export function childCounts(parents) {
+function childCounts(parents) {
   return Object.values(parents).reduce((acc, p) => ({ ...acc, [p]: (acc[p] ?? 0) + 1 }), {});
 }
 
@@ -148,7 +148,7 @@ function withCaption(el) {
 }
 
 /** 選択中のノードについて、その視点でつながっているエッジ */
-export function connectionsOf(model, viewName, id) {
+function connectionsOf(model, viewName, id) {
   const { edges } = model.views[viewName];
   return {
     incoming: edges.filter((e) => e.target === id),

@@ -2,7 +2,7 @@
 //   カスタムリソース  → リソース。get で読んだもの（external）はデータソース
 //   コンポーネント、pulumi:pulumi:Stack → モジュール相当。ノードにせず、子だけを残す
 //   プロバイダ        → provider_config。リージョンとアカウントを読む
-import { SENSITIVE } from '../../plan.mjs';
+import { SENSITIVE } from '../../sensitive.mjs';
 import { toPlan } from '../intermediate.mjs';
 import { expressionsOf, constantExpressions } from './expressions.mjs';
 import { translationOf, translationOfPackage } from './translate.mjs';

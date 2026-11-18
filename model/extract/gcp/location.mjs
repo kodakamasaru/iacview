@@ -5,7 +5,7 @@
 //   グローバル   : VPC、IAM など。どのリージョンの枠にも入れず、global の枠に置く
 import { rowOf } from './catalog.mjs';
 
-export const GLOBAL_REGION = 'global';
+const GLOBAL_REGION = 'global';
 
 const REGION = /^[a-z]+-[a-z]+\d+$/;
 const ZONE = /^([a-z]+-[a-z]+\d+)-[a-z]$/;

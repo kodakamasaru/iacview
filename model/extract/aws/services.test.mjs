@@ -123,6 +123,13 @@ test('別のリソースで sensitive の文字列は、ノードの属性でも
   const secret = '123456789012';
   const planned = [resource('aws_ssm_parameter.account', 'aws_ssm_parameter', { value: secret }, { sensitive_values: { value: true } }), resource('aws_glue_catalog_database.lake', 'aws_glue_catalog_database', { name: 'lake', catalog_id: secret }, { sensitive_values: {} })];
   const planWithSecret = { configuration: { root_module: { resources: planned.map(({ address, type, name, mode }) => ({ address, type, name, mode, expressions: {} })) } }, planned_values: { root_module: { resources: planned } } };
-  const glue = extractFacts(planWithSecret).resources.find((r) => r.id === 'aws_glue_catalog_database.lake');
-  assert.ok(!JSON.stringify(glue.attrs).includes(secret));
+  const glue = extractFacts(planWithSecret).configs['aws_glue_catalog_database.lake'];
+  assert.ok(!JSON.stringify(glue).includes(secret));
+});
+
+test('区切りの多いリージョンの名前も読む', () => {
+  const planWithRegion = { configuration: { root_module: { resources: [{ address: 'aws_sqs_queue.q', type: 'aws_sqs_queue', name: 'q', mode: 'managed', expressions: {} }] } }, planned_values: { root_module: { resources: [{ address: 'aws_sqs_queue.q', type: 'aws_sqs_queue', name: 'q', mode: 'managed', values: { name: 'q', region: 'us-gov-west-1' } }] } } };
+  const facts = extractFacts(planWithRegion);
+  assert.equal(facts.resources[0].region, 'us-gov-west-1');
+  assert.equal(facts.meta.region, 'us-gov-west-1');
 });

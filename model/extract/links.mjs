@@ -3,11 +3,6 @@
 import { allRefsOf, refsOf } from './plan.mjs';
 import { relation } from './relation.mjs';
 
-/** 式のどこかで指している、指定の種類のリソース */
-export function referencedOfType(resource, index, types) {
-  return allRefsOf(resource.expressions, index).filter((a) => types.includes(index.get(a).type));
-}
-
 /**
  * 設定で直接参照しているノードへの線。向きは参照元 → 参照先で、ラベルは「参照」
  * @param {object[]} nodes 線を引く元のリソース

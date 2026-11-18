@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { extractFacts, FACTS_SCHEMA } from './extract/facts.mjs';
+import { extractFacts } from './extract/facts.mjs';
+import { FACTS_SCHEMA } from './schema.mjs';
 import { deriveModel } from './derive/model.mjs';
 import { scanStack } from './extract/terraform/source.mjs';
 

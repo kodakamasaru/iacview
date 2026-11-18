@@ -145,7 +145,7 @@ const VM = 'azurerm_linux_virtual_machine.a';
 test('手書き: NSG が 1 つも無い VM は全ポートが届く', () => {
   const f = manual(base);
   assert.equal(resource(VM, f).exposure, 'public');
-  assert.deepEqual(relationsOf('internet-access', f)[0].detail.ports, [{ protocol: '-1', from: 0, to: 65535 }]);
+  assert.deepEqual(relationsOf('internet-access', f)[0].detail.ports, [{ protocol: 'all', from: 0, to: 65535 }]);
   assert.equal(evaluate(f)[0].message, 'インターネットから到達（全ポート）');
 });
 

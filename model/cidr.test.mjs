@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cidrRelation, subnetRanges } from './cidr.mjs';
+import { cidrRelation } from './cidr.mjs';
+import { subnetRanges } from './extract/subnet-ranges.mjs';
 
 test('CIDR と範囲の重なりを 4 つに分ける', () => {
   assert.equal(cidrRelation('10.0.0.0/8', ['10.0.1.0/24', '10.2.0.0/16']), 'covers');

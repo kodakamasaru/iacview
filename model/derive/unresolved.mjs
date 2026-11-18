@@ -1,9 +1,10 @@
 // 参照しているが、依存の線にならなかった相手（IaC で参照しているのに、その相手への個別の許可が見つからない）。
 // 図に線として足すと増えすぎるので、参照元のノードの詳細に理由付きで残す。
 // 理由は正本の事実から決める（全リソース許可・範囲の分からない定義済みの権限・ファイアウォール許可なし・許可なし など）。
+import { pairKey } from './edges.mjs';
 import { broadGrants, unknownPresets } from './grants.mjs';
 
-export const UNRESOLVED_TEXT = Object.freeze({
+const UNRESOLVED_TEXT = Object.freeze({
   network: '通信許可なし',
   broad: '全リソース許可',
   preset: '定義済みの権限',
@@ -32,13 +33,12 @@ function reasonOf(f, compute, target, grantsOf) {
  * @returns {Map<string, Array<{ target: string, reason: string, text: string, detail?: string }>>} 参照元 → 相手と理由
  */
 export function unresolvedReferences(f, nodeIds, dependencyEdges) {
-  const pairOf = (a, b) => [a, b].sort().join('|');
-  const drawn = new Set(dependencyEdges.map((e) => pairOf(e.source, e.target)));
+  const drawn = new Set(dependencyEdges.map((e) => pairKey(e.source, e.target)));
   const grants = Map.groupBy(broadGrants(f), (g) => g.role);
   const grantsOf = (role) => grants.get(role) ?? [];
   const rows = f
     .relations('references')
-    .filter((r) => nodeIds.has(r.to) && !drawn.has(pairOf(r.from, r.to)))
+    .filter((r) => nodeIds.has(r.to) && !drawn.has(pairKey(r.from, r.to)))
     .map((r) => {
       const { reason, detail } = reasonOf(f, r.from, r.to, grantsOf);
       return { compute: r.from, target: r.to, reason, text: UNRESOLVED_TEXT[reason], ...(detail ? { detail } : {}) };

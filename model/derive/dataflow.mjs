@@ -9,20 +9,19 @@
 //   向きは、リクエストかメッセージの進む向き。読み取りも書き込みも呼ぶ側 → 相手（読み書きは action のラベルで分かる）。
 //   キュー・ストリームからのメッセージの受け取りだけは、メッセージの進む向き（キュー → 受け取る側）。
 // 組み合わせた線の確度は、組み合わせた事実のうち不確かなほうに合わせ、根拠にした正本の関係を via に残す。
-import { INTERNET_ID, edge, mergeEdges, actionLabel, weakerBasis } from '../common.mjs';
+import { actionLabel } from '../facts/labels.mjs';
+import { ANY_TARGET, INTERNET_ID } from '../schema.mjs';
+import { edge, joinedBasis, mergeEdges, pairKey } from './edges.mjs';
 import { directGrants } from './grants.mjs';
 import { actionKind } from './display.mjs';
+import { isRegionId } from './ids.mjs';
 
-/** 権限の操作を、データの読み取りと書き込みに分ける（どちらも無ければ線にしない） */
-export function classifyActions(actions) {
-  const kinds = actions.map((action) => ({ action, kind: actionKind(action) }));
+/** 権限の操作を、データの読み取りと書き込みに分ける（どちらも無ければ線にしない）。holderType は権限の持ち主の種類 */
+export function classifyActions(actions, holderType) {
+  const kinds = actions.map((action) => ({ action, kind: actionKind(action, holderType) }));
   const reads = kinds.filter(({ kind }) => ['all', 'consume', 'read'].includes(kind));
   const writes = kinds.filter(({ kind }) => ['all', 'write'].includes(kind));
   return { reads: reads.map(({ action }) => action), writes: writes.map(({ action }) => action) };
-}
-
-function pairKey(a, b) {
-  return [a, b].sort().join('|');
 }
 
 /** コンピュートごとの「参照している相手」（相手 → 正本の references の関係） */
@@ -47,19 +46,13 @@ function wildcardToKnown(p, known, f) {
   });
 }
 
-/** 組み合わせた事実の確度（不確かなほう）と、推定が混じっていればその規則 */
-function combined(relations) {
-  const basis = relations.map((r) => r.basis).reduce(weakerBasis);
-  return { basis, rule: basis === 'inferred' ? relations.find((r) => r.basis === 'inferred').rule : null };
-}
-
 /**
  * 呼ぶ側 → 相手の線を1本（メタデータの取得だけなら線にしない）。メッセージの受け取りは、相手 → 呼ぶ側の線に分ける
  * @param {{ source: string, target: string }} common 呼ぶ側が source の線の共通部分
  */
-function dependency(common, actions) {
+function dependency(common, actions, holderType) {
   const unique = [...new Set(actions)];
-  const consume = unique.filter((a) => actionKind(a) === 'consume');
+  const consume = unique.filter((a) => actionKind(a, holderType) === 'consume');
   const request = unique.filter((a) => !consume.includes(a));
   const line = (source, target, as) => (as.length ? [edge({ ...common, source, target, labels: [actionLabel(as)], actions: as })] : []);
   return [...line(common.source, common.target, request), ...line(common.target, common.source, consume)];
@@ -77,18 +70,19 @@ function permissionDependencies(f, nodeIds, known, explicitPairs) {
         compute: b.from,
         as: b.detail.as,
         facts: [b, allow],
+        holderType: f.resource(allow.from)?.type,
       })),
     )
-    .flatMap((p) => (p.target === 'any:*' ? wildcardToKnown(p, known, f) : [p]))
+    .flatMap((p) => (p.target === ANY_TARGET ? wildcardToKnown(p, known, f) : [p]))
     .filter((p) => nodeIds.has(p.target) && knows(known, p.compute, p.target))
     .filter((p) => p.compute !== p.target && !explicitPairs.has(pairKey(p.compute, p.target)))
     .flatMap((p) => {
-      const { reads, writes } = classifyActions(p.actions);
+      const { reads, writes } = classifyActions(p.actions, p.holderType);
       const reference = known.get(p.compute).targets.get(p.target);
       const facts = [...p.facts, reference];
       const evidence = [{ text: '参照', address: known.get(p.compute).evidence }, ...p.evidence.map((ev) => ({ ...ev, text: `${p.as}: ${ev.text}` }))];
-      const common = { kind: 'flow', ...combined(facts), via: facts.map((r) => r.id), evidence };
-      return dependency({ ...common, source: p.compute, target: p.target }, [...writes, ...reads]);
+      const common = { kind: 'flow', ...joinedBasis(facts), via: facts.map((r) => r.id), evidence };
+      return dependency({ ...common, source: p.compute, target: p.target }, [...writes, ...reads], p.holderType);
     });
 }
 
@@ -107,12 +101,13 @@ function resourcePolicyDependencies(f, nodeIds, known, explicitPairs) {
     .filter((c) => c.compute !== c.target && !explicitPairs.has(pairKey(c.compute, c.target)))
     .flatMap(({ compute, target, facts }) => {
       const policy = facts.at(-1);
-      const { reads, writes } = classifyActions(policy.detail.actions);
+      const holderType = f.resource(policy.to)?.type;
+      const { reads, writes } = classifyActions(policy.detail.actions, holderType);
       const reference = known.get(compute).targets.get(target);
       const all = [...facts, reference];
       const evidence = [{ text: '参照', address: known.get(compute).evidence }, ...policy.evidence];
-      const common = { kind: 'flow', ...combined(all), via: all.map((r) => r.id), evidence };
-      return dependency({ ...common, source: compute, target }, [...writes, ...reads]);
+      const common = { kind: 'flow', ...joinedBasis(all), via: all.map((r) => r.id), evidence };
+      return dependency({ ...common, source: compute, target }, [...writes, ...reads], holderType);
     });
 }
 
@@ -123,7 +118,7 @@ function networkDependencies(networkEdges, known, explicitPairs) {
     .map((e) =>
       edge({
         kind: 'flow',
-        ...combined([known.get(e.source).targets.get(e.target), e]),
+        ...joinedBasis([known.get(e.source).targets.get(e.target), e]),
         via: [known.get(e.source).targets.get(e.target).id, ...e.via],
         source: e.source,
         target: e.target,
@@ -153,5 +148,25 @@ export function buildDataView(f, nodeIds, networkEdges) {
     nodes: [...new Set(edges.flatMap((e) => [e.source, e.target]))].filter((id) => id === INTERNET_ID || nodeIds.has(id)),
     parents: {},
     edges: edges.filter((e) => (e.source === INTERNET_ID || nodeIds.has(e.source)) && nodeIds.has(e.target)),
+  };
+}
+
+/**
+ * 依存の視点の枠。ネットワーク内のリソースはネットワークの枠に、それ以外のリソースは Region の枠に入れる
+ * @param {object} view buildDataView() の視点
+ * @param {{ parents: Record<string, string> }} network NW 視点
+ */
+export function framedDataView(f, view, network, regionIdOf, primaryRegionId, nodeIds) {
+  const networkOf = (id) => {
+    for (let cur = network.parents[id]; cur; cur = network.parents[cur]) if (f.roleOf(cur) === 'network') return cur;
+    return null;
+  };
+  const entries = view.nodes.filter((id) => nodeIds.has(id)).map((id) => [id, networkOf(id) ?? regionIdOf(id)]);
+  const vpcs = [...new Set(entries.map(([, p]) => p).filter((p) => !isRegionId(p)))];
+  const regions = entries.map(([, p]) => p).filter(isRegionId);
+  return {
+    ...view,
+    nodes: [...new Set([primaryRegionId, ...regions, ...vpcs.map(regionIdOf), ...vpcs, ...view.nodes])],
+    parents: Object.fromEntries([...entries, ...vpcs.map((v) => [v, regionIdOf(v)])]),
   };
 }

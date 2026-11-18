@@ -6,11 +6,11 @@
 //   その他      : IAM で誰でも（allUsers）に付けた権限
 // 良し悪しは決めない（evaluate/ が決める）。どれかが読めなければ unknown にする。
 import { exprAt, refsOf, resourcesOfType, UNKNOWN } from '../plan.mjs';
-import { weakerBasis } from '../../common.mjs';
 import { datasetPublicAccess, datasetsUnread, datasetUnreadAccess, shapesOf } from './iam.mjs';
 import { FORWARDING_RULES, listensExternally } from './loadbalancer.mjs';
 import { hasFirewallPolicy, ruleApplies } from './network.mjs';
 import { anyUnknown, readAt } from './values.mjs';
+import { ALL_PROTOCOLS, weakerBasis } from '../../schema.mjs';
 
 const IPV4_ALL = '0.0.0.0/0';
 const IPV6_ALL = '::/0';
@@ -34,7 +34,7 @@ function externalAddresses(r, index) {
 }
 
 const covers = (deny, allow) => {
-  if (deny.protocol === 'all') return true;
+  if (deny.protocol === ALL_PROTOCOLS) return true;
   return deny.protocol === allow.protocol && deny.from <= allow.from && allow.to <= deny.to;
 };
 

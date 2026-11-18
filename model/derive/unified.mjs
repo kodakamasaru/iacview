@@ -5,14 +5,14 @@
 //   - 権限   : ロールはノードにせず、「ロールを使う側 → 許可された相手」の線に畳む（ロールとポリシーは根拠に残す）
 // タブを切り替えても配置が変わらないので、同じリソースを探し直さなくてよい。
 
-import { strongerBasis, weakerBasis } from '../common.mjs';
+import { ANY_TARGET, INTERNET_ID, strongerBasis, weakerBasis } from '../schema.mjs';
+import { pairKey } from './edges.mjs';
+import { isRegionId, isScopeId, isServiceFrameId, scopeService, serviceFrameId } from './ids.mjs';
 
 // ノードにしない種類（権限の主体や定義済みの権限。権限の線の根拠として詳細パネルに出す）
 const NOT_A_RESOURCE = new Set(['preset', 'principal', 'wildcard']);
 
-const isResource = (n) => n && n.role !== 'identity' && n.role !== 'delivery' && n.category !== 'operations' && !NOT_A_RESOURCE.has(n.type) && !n.id.startsWith('any:');
-// 全リソース許可の行き先（サービス全体 / 全体）。使われたものだけを置く
-const isScope = (id) => id.startsWith('all:');
+const isResource = (n) => n && n.role !== 'identity' && n.role !== 'delivery' && n.category !== 'operations' && !NOT_A_RESOURCE.has(n.type) && n.id !== ANY_TARGET;
 
 /** 「コンピュート → ロール」と「ロール → 相手」をつないで「コンピュート → 相手」にする */
 function permissionEdges(permission, isKept) {
@@ -102,7 +102,7 @@ function broadEdges(permission, isKept, targetsOf, parents) {
  * ビューアは、データのレイヤーを出しているときは coveredBy の付いた線を描かない（線の数を減らす。根拠はデータの線に残る）
  */
 function withCoverage(edges) {
-  const pairOf = (e) => [e.source, e.target].sort().join('|');
+  const pairOf = (e) => pairKey(e.source, e.target);
   const dataByPair = Map.groupBy(
     edges.filter((e) => e.layer === 'data'),
     pairOf,
@@ -140,7 +140,7 @@ function flowComponents(dataEdges, isMember) {
  * 置き場所ごとに、同じ種類が2つ以上あれば種類の枠にまとめる。中身がすべてどの線にもつながらない枠は、最初は畳んでおく
  */
 function serviceFrames(leaves, placement, byId, connected) {
-  const frameOf = (id) => `svc:${placement[id]}:${byId.get(id).type}`;
+  const frameOf = (id) => serviceFrameId(placement[id], byId.get(id).type);
   const byFrame = leaves.reduce((acc, id) => acc.set(frameOf(id), [...(acc.get(frameOf(id)) ?? []), id]), new Map());
   const kept = [...byFrame.entries()].filter(([, members]) => members.length > 1);
   const extraNodes = kept.map(([frame, members]) => {
@@ -162,7 +162,7 @@ function serviceFrames(leaves, placement, byId, connected) {
 export function buildUnifiedView(views, nodes, regionId, facets = {}) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const groups = new Set(Object.values(views.network.parents));
-  const isKept = (id) => id === 'internet' || groups.has(id) || isResource(byId.get(id));
+  const isKept = (id) => id === INTERNET_ID || groups.has(id) || isResource(byId.get(id));
 
   const iamEdges = permissionEdges(views.permission, isKept);
   const dataEdges = views.data.edges.filter((e) => isKept(e.source) && isKept(e.target)).map((e) => ({ ...e, layer: 'data' }));
@@ -171,11 +171,11 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
 
   // 線のないリソース（イメージの置き場所 など）も構成図としては「ある」ことを見せたいので、すべて置く
   const baseNodes = [...new Set([...views.network.nodes, ...edges.flatMap((e) => [e.source, e.target]), ...nodes.map((n) => n.id)])].filter(
-    (id) => isKept(id) && !isScope(id),
+    (id) => isKept(id) && !isScopeId(id),
   );
   const regionOf = facets.regionOf ?? (() => regionId);
-  const isRegion = (id) => id === regionId || id.startsWith('region:');
-  const outsideVpc = baseNodes.filter((id) => !(id in views.network.parents) && !isRegion(id) && id !== 'internet' && !groups.has(id));
+  const isRegion = (id) => id === regionId || isRegionId(id);
+  const outsideVpc = baseNodes.filter((id) => !(id in views.network.parents) && !isRegion(id) && id !== INTERNET_ID && !groups.has(id));
   const placement = { ...views.network.parents, ...Object.fromEntries(outsideVpc.map((id) => [id, regionOf(id)])) };
   const withRegion = [...new Set([...baseNodes, ...outsideVpc.map(regionOf)])];
 
@@ -197,10 +197,10 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
   // 全リソース許可の線。行き先のリソースは、種類の枠があれば枠にまとめる
   const parents = { ...placement, ...service.parents };
   const targetsOf = (scope) => {
-    const name = scope.slice('all:'.length);
+    const name = scopeService(scope);
     const members = name === '*' ? [] : leaves.filter((id) => facets.services?.[id] === name);
     if (members.length === 0) return [scope];
-    return [...new Set(members.map((id) => (parents[id]?.startsWith('svc:') ? parents[id] : id)))];
+    return [...new Set(members.map((id) => (parents[id] && isServiceFrameId(parents[id]) ? parents[id] : id)))];
   };
   const broad = broadEdges(views.permission, isKept, targetsOf, parents);
   // extraNodes（サービスの枠）は model.nodes に足す。nodes の順番が並び順（ELK に入力順を尊重させる）
@@ -209,8 +209,9 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
   return {
     nodes: [...ordered.filter((id) => !isRegion(id) || inFrames.has(id) || ordered.every((other) => isRegion(other))), ...service.extraNodes.map((n) => n.id)],
     parents,
-    edges: [...edges, ...broad.filter((e) => !isScope(e.target))],
+    edges: [...edges, ...broad.filter((e) => !isScopeId(e.target))],
     collapsed: service.collapsed,
+    serviceFrames: service.extraNodes.map((n) => n.id),
     extraNodes: service.extraNodes,
   };
 }

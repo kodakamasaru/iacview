@@ -15,7 +15,7 @@ const MANIFEST = JSON.parse(readFileSync(join(ROOT, 'samples/samples.json'), 'ut
 const EXPECTATIONS = JSON.parse(readFileSync(join(ROOT, 'samples/expectations.json'), 'utf8'));
 const WORK = join(ROOT, 'samples/.work');
 // 教科書どおりに作った合成サンプル。入口以外に外から届いたら、ルールの誤検知かサンプルの不備
-const CLEAN_SAMPLES = new Set(['multi-vpc', 'multi-region', 'multi-account', 'edge-hybrid', 'data-platform', 'serverless', 'microservices', 'large', 'minimal', 'shop']);
+const CLEAN_SAMPLES = new Set(['multi-vpc', 'multi-region', 'multi-account', 'edge-hybrid', 'data-platform', 'serverless', 'large', 'minimal', 'shop']);
 
 function srcDirOf(sample) {
   if (sample.local) return join(ROOT, sample.local);

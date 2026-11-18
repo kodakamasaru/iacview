@@ -5,6 +5,7 @@
 //   クラウドの設定でない : IaC の動作オプション（force_destroy など）は出さない
 // 値は indexPlan が画面用に残した shown で、sensitive を '(sensitive)' と書いたもの。別の属性に同じ文字列が書かれていても漏れないよう、secrets でも伏せる。
 import { shownOf } from './plan.mjs';
+import { escapeRegExp } from './values.mjs';
 
 // クラウドの設定ではないもの: IaC の動作オプション、plan の都合の値、同じ内容の別表現
 const HIDDEN_KEYS = new Set(['tags_all', 'revoke_rules_on_delete', 'apply_immediately', 'timeouts', 'triggers', 'filename', 'source_code_hash', 'json', 'minified_json']);
@@ -28,7 +29,7 @@ const patterns = new WeakMap();
 function secretPattern(secrets) {
   if (!patterns.has(secrets)) {
     const usable = secrets.filter((s) => s.length >= MIN_EMBEDDED_SECRET).sort((a, b) => b.length - a.length);
-    const words = usable.filter((s) => s.length <= LONG_SECRET).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const words = usable.filter((s) => s.length <= LONG_SECRET).map(escapeRegExp);
     patterns.set(secrets, { long: usable.filter((s) => s.length > LONG_SECRET), pattern: words.length ? new RegExp(`(?<![\\w-])(?:${words.join('|')})(?![\\w-])`, 'g') : null });
   }
   return patterns.get(secrets);

@@ -2,12 +2,10 @@
 // ルールは { id, severity, check(f) } の形で、check は { target, message, evidence } の配列を返す。
 // 図の形（枠や線）には触れないので、プロジェクトごとのルールに差し替えられる。
 // IaC もクラウドも知らない。種類名やファイアウォール・ロールなどの固有の概念は読まず、抽出器が解決した事実だけを読む。
-import { actionLabel } from '../common.mjs';
+import { actionLabel, portLabel } from '../facts/labels.mjs';
+import { endpointValue } from '../schema.mjs';
 
-function portText({ protocol, from, to }) {
-  if (protocol === '-1' || protocol === 'all') return '全ポート';
-  return from === to ? `${protocol}/${from}` : `${protocol}/${from}-${to}`;
-}
+const portText = (ports) => portLabel(ports, '全ポート');
 
 const ACCESS_TEXT = Object.freeze({ policy: '公開ポリシー', acl: '公開 ACL', endpoint: '公開エンドポイント' });
 
@@ -54,7 +52,7 @@ export const entryBypass = Object.freeze({
   },
 });
 
-const grantLabel = (grant) => (grant.detail.actions.length ? actionLabel(grant.detail.actions) : grant.to.slice(grant.to.indexOf(':') + 1));
+const grantLabel = (grant) => (grant.detail.actions.length ? actionLabel(grant.detail.actions) : endpointValue(grant.to));
 
 /** 対象か操作の範囲が level の権限を、権限を使う主体ごとに 1 件にする。使う側が分からなければ権限の持ち主に付ける */
 function permissionFindings(f, level, title) {

@@ -2,7 +2,7 @@
 // propertyDependencies はトップの属性ごとにしか分からないので、ネストしたブロックの中のどこで使っているかは
 // 値に書かれた ID や ARN で決める。値が未確定なら未確定の葉に付ける。
 // dependencies は属性が分からない（dependsOn も入る）ので使わない。
-import { SENSITIVE } from '../../plan.mjs';
+import { SENSITIVE } from '../../sensitive.mjs';
 import { UNKNOWN } from './values.mjs';
 
 const MIN_MENTION_LENGTH = 6;

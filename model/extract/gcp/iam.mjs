@@ -4,6 +4,7 @@ import { allRefsOf, blocksOf, refsOf, resourcesOfType, sameStack, UNKNOWN, unrea
 import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { displayName, isNodeResource, isSupportedType, rowOf } from './catalog.mjs';
 import { anyUnknown, inProject, matchesEmail, projectOfPath } from './values.mjs';
+import { ANY_TARGET, PRESET, PRINCIPAL } from '../../schema.mjs';
 
 const IAM_TYPE = /^(.+)_iam_(member|binding|policy)$/;
 // 組織の階層に付ける権限。対象は個別のリソースではなく、その下のすべて
@@ -15,7 +16,7 @@ const OWNER_TYPES = Object.freeze({ google_cloud_run_service: RUN_TYPES, google_
 const NOT_OWNER_ATTRS = new Set(['member', 'members', 'role', 'policy_data', 'condition', 'project', 'location', 'region', 'zone']);
 const CUSTOM_ROLE_TYPES = ['google_project_iam_custom_role', 'google_organization_iam_custom_role'];
 
-export const PUBLIC_MEMBERS = new Set(['allUsers', 'allAuthenticatedUsers']);
+const PUBLIC_MEMBERS = new Set(['allUsers', 'allAuthenticatedUsers']);
 const isPublicMember = (member) => PUBLIC_MEMBERS.has(member);
 
 const serviceAccounts = (expr, index) => allRefsOf(expr, index).filter((a) => index.get(a).type === 'google_service_account');
@@ -188,11 +189,11 @@ const policyOf = (role, custom) => (custom ? { policy: { name: custom.values.tit
 function hierarchyGrant({ role, conditional }, custom) {
   if (custom) {
     const actions = actionsOf(custom);
-    return { to: 'any:*', detail: { scope: { targets: conditional ? 'unknown' : 'all', actions: actions.length ? 'listed' : 'unknown' }, actions, services: [...new Set(actions.map(permissionService))], ...operationsOfGrant(actions, true), ...policyOf(role, custom) } };
+    return { to: ANY_TARGET, detail: { scope: { targets: conditional ? 'unknown' : 'all', actions: actions.length ? 'listed' : 'unknown' }, actions, services: [...new Set(actions.map(permissionService))], ...operationsOfGrant(actions, true), ...policyOf(role, custom) } };
   }
   const level = WIDE_ROLES.has(role) && !conditional ? 'all' : 'unknown';
   const basic = BASIC_SCOPE[role];
-  return { to: `preset:${role ?? '未確定'}`, detail: { scope: { targets: level, actions: level }, actions: [], services: basic ? [basic.service] : [], access: basic?.access, operation: roleOperation(role), operationsBasis: 'inferred', ...policyOf(role), known: Boolean(basic) } };
+  return { to: PRESET.of(role ?? '未確定'), detail: { scope: { targets: level, actions: level }, actions: [], services: basic ? [basic.service] : [], access: basic?.access, operation: roleOperation(role), operationsBasis: 'inferred', ...policyOf(role), known: Boolean(basic) } };
 }
 
 /** 個別の対象に付けたロール */
@@ -203,7 +204,7 @@ function resourceGrant(target, { role, conditional }, custom) {
 }
 
 /** 対象が plan の中に見つからないロール。権限があることだけを残す */
-const outsideGrant = ({ role }) => ({ to: `preset:${role ?? '未確定'}`, detail: { scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], operation: roleOperation(role), operationsBasis: 'inferred', ...policyOf(role), known: false } });
+const outsideGrant = ({ role }) => ({ to: PRESET.of(role ?? '未確定'), detail: { scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], operation: roleOperation(role), operationsBasis: 'inferred', ...policyOf(role), known: false } });
 
 const basisOf = (inferred) => (inferred ? { basis: 'inferred', rule: EXTRACT_RULES.nameWithoutOwner } : { basis: 'resolved' });
 
@@ -211,7 +212,7 @@ const basisOf = (inferred) => (inferred ? { basis: 'inferred', rule: EXTRACT_RUL
 function grantsOf(binding, index) {
   const custom = customRole(binding, index);
   const grants = binding.hierarchy ? [hierarchyGrant(binding, custom)] : binding.owners.length ? binding.owners.map((o) => resourceGrant(o, binding, custom)) : [outsideGrant(binding)];
-  const principals = [...binding.members.accounts, ...binding.members.others.map((m) => `principal:${m}`)];
+  const principals = [...binding.members.accounts, ...binding.members.others.map((m) => PRINCIPAL.of(m))];
   const evidence = [{ text: binding.role ?? 'IAM', address: binding.address }];
   const conditionally = binding.conditional ? { conditional: true } : {};
   return principals.flatMap((from) => grants.map((g) => relation({ type: 'grant', from, to: g.to, ...basisOf(binding.members.inferred.includes(from)), detail: { ...g.detail, ...conditionally }, evidence, key: binding.address })));
@@ -263,14 +264,14 @@ function datasetUnreadMembers(index) {
   const separate = resourcesOfType(index, 'google_bigquery_dataset_access').filter(written).flatMap((a) => allRefsOf(a.expressions.dataset_id, index).filter((d) => index.get(d).type === 'google_bigquery_dataset').map((target) => ({ address: a.address, target, role: a.values.role, exprs: pick(a.expressions) })));
   return [...inline, ...separate].flatMap((access) => {
     const { accounts, others } = membersOf([], true, access.exprs, index, index.get(access.target));
-    return [...accounts, ...others.map((m) => `principal:${m}`)].map((from) => datasetGrant(from, access, from, false));
+    return [...accounts, ...others.map((m) => PRINCIPAL.of(m))].map((from) => datasetGrant(from, access, from, false));
   });
 }
 
 function datasetGrants(index) {
   const read = datasetAccess(index).filter((a) => !isPublicMember(a.member)).map((a) => {
     const { account, certain } = accountOfMember(a.member.replace(/^user:/, ''), index, index.get(a.target));
-    return datasetGrant(account ?? `principal:${a.member}`, a, a.member, account && !certain);
+    return datasetGrant(account ?? PRINCIPAL.of(a.member), a, a.member, account && !certain);
   });
   return [...read, ...datasetUnreadMembers(index)];
 }

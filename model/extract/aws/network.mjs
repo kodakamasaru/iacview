@@ -2,6 +2,7 @@
 // 図のどこに描くか（サブネット層・IGW を入口にするか など）は derive/network.mjs が決める。
 import { blocksOf, refsOf, refsOfType, constOf, resourcesOfType, allRefsOf, exprAt, unreadText, valueAt } from '../plan.mjs';
 import { protocolName } from '../protocol.mjs';
+import { ALL_PROTOCOLS } from '../../schema.mjs';
 import { CATALOG, isGenericNode } from './catalog.mjs';
 
 function placementOf(resource) {
@@ -111,8 +112,11 @@ export function subnetTables(index) {
   return new Map([...explicit, ...implicit]);
 }
 
+// AWS のすべてのプロトコルの書き方
+const ALL_TRAFFIC = '-1';
+
 function portsOf(protocol, from, to) {
-  return { protocol: protocolName(protocol), from, to };
+  return { protocol: protocol === ALL_TRAFFIC ? ALL_PROTOCOLS : protocolName(protocol), from, to };
 }
 
 /**

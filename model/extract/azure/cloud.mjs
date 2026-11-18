@@ -1,5 +1,5 @@
 // 抽出（Azure）: 中間形を Azure の実体として解釈し、正本の関係を作る。形は clouds.mjs の説明どおり。
-import { subnetRanges } from '../cidr.mjs';
+import { subnetRanges } from '../subnet-ranges.mjs';
 import { denyBlockedPaths } from '../egress.mjs';
 import { resourcesOfType } from '../plan.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
@@ -11,6 +11,7 @@ import { identityBindings, roleGrants, withAzureFacts } from './identity.mjs';
 import { exposureOf } from './exposure.mjs';
 import { wiringFlows } from './wiring.mjs';
 import { settingsOf } from './settings.mjs';
+import { ALL_PROTOCOLS, ANY_TARGET, CIDR } from '../../schema.mjs';
 
 // ノードでなくても、置き場所を決めるのに使うので正本に残す種類
 const STRUCTURAL_TYPES = new Set(['azurerm_subnet', 'azurerm_network_security_group', 'azurerm_application_security_group']);
@@ -33,7 +34,7 @@ function firewallRelations(index) {
       const common = { type: 'firewall-allow', to, evidence: [{ address: rule.address }], key: rule.key };
       return [
         ...rule.sourceAsgs.map((asg) => relation({ ...common, from: asg, detail: { rule: rule.key, ports: rule.ports } })),
-        ...rule.cidrs.map((cidr) => relation({ ...common, from: `cidr:${cidr}`, detail: { rule: rule.key, ports: rule.ports, cidr } })),
+        ...rule.cidrs.map((cidr) => relation({ ...common, from: CIDR.of(cidr), detail: { rule: rule.key, ports: rule.ports, cidr } })),
       ];
     }),
   );
@@ -48,12 +49,12 @@ function firewallWithEgress(index, nodes) {
 
 /** 宛先は CIDR か ASG。送信元を ASG で絞った規則は、その実体だけに効く */
 function egressRelations(index) {
-  const unread = (nsg, address, key) => relation({ type: 'firewall-egress', from: nsg, to: 'any:*', detail: { rule: key, ports: { protocol: 'all' }, unread: true }, evidence: [{ address }], key });
+  const unread = (nsg, address, key) => relation({ type: 'firewall-egress', from: nsg, to: ANY_TARGET, detail: { rule: key, ports: { protocol: ALL_PROTOCOLS }, unread: true }, evidence: [{ address }], key });
   const rules = normalizeNsgEgress(index).flatMap((rule) => {
     const common = { type: 'firewall-egress', from: rule.nsg, evidence: [{ address: rule.address }] };
     const detail = { rule: rule.key, access: rule.access === 'Deny' ? 'deny' : 'allow', priority: rule.priority, ...(rule.sourceAsgs.length ? { sources: rule.sourceAsgs } : {}), ...(rule.sourceCidrs ? { sourceCidrs: rule.sourceCidrs } : {}) };
     const read = rule.ports.flatMap((ports, n) => [
-      ...rule.destinations.map((cidr) => relation({ ...common, to: `cidr:${cidr}`, detail: { ...detail, ports, cidr, wide: rule.wide, ...(rule.outside ? { outside: true } : {}) }, key: `${rule.key}:${n}` })),
+      ...rule.destinations.map((cidr) => relation({ ...common, to: CIDR.of(cidr), detail: { ...detail, ports, cidr, wide: rule.wide, ...(rule.outside ? { outside: true } : {}) }, key: `${rule.key}:${n}` })),
       ...rule.targetAsgs.map((asg) => relation({ ...common, to: asg, detail: { ...detail, ports, wide: false }, key: `${rule.key}:${n}` })),
     ]);
     return rule.unread ? [...read, unread(rule.nsg, rule.address, rule.key)] : read;
@@ -99,7 +100,7 @@ const variantOf = () => undefined;
 /** 導出で使う値だけを、クラウドによらない名前で残す（名前・CIDR・ゾーン・層のタグ・表示名のタグ） */
 function factValues(v) {
   const zone = v.zone ?? v.zones?.[0];
-  const picked = { name: v.name, cidr: v.address_prefixes?.[0] ?? v.address_space?.[0], zone, tier: v.tags?.Tier, label: v.tags?.Name };
+  const picked = { name: v.name, cidr: v.address_prefixes?.[0] ?? v.address_space?.[0], zone, label: v.tags?.Name };
   return Object.fromEntries(Object.entries(picked).filter(([, x]) => x !== undefined && x !== null));
 }
 
