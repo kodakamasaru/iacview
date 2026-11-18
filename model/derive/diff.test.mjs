@@ -162,3 +162,36 @@ test('差分を切ったときの各視点は、後の時点だけから作っ�
   const truth = deriveModel(after, [finding]);
   for (const name of Object.keys(truth.views)) assert.deepEqual(shapeOf(shown.views[name]), shapeOf(truth.views[name]), name);
 });
+
+// ---------- NW の置き場所と、どこからでもの許可 ----------
+
+const DB = 'aws_db_instance.main';
+
+/** db の SG に、どこからでもの tcp/5432 の許可を足す。exposure は抽出器の結論の代わり */
+function withOpenDb(facts, exposure) {
+  const allow = facts.relations.find((r) => r.type === 'firewall-allow' && r.from.startsWith('cidr:0.0.0.0/0'));
+  const rule = 'aws_vpc_security_group_ingress_rule.db_debug';
+  const open = { ...allow, id: `firewall-allow:cidr:0.0.0.0/0->aws_security_group.db@${rule}`, to: 'aws_security_group.db', detail: { ...allow.detail, rule, ports: { protocol: 'tcp', from: 5432, to: 5432 } }, evidence: [{ address: rule }] };
+  return { ...facts, resources: facts.resources.map((r) => (r.id === DB ? { ...r, exposure } : r)), relations: [...facts.relations, open] };
+}
+
+const edgesTo = (model, id) => model.views.network.edges.filter((e) => e.target === id).map((e) => `${e.source} ${e.label}`);
+
+test('どこからでもの許可は、抽出器が届かないと決めた相手にはインターネットからの線にせず、ネットワークの中からの注記にする', () => {
+  const closed = deriveModel(withOpenDb(infraFacts(), 'private'));
+  assert.deepEqual(edgesTo(closed, DB).filter((e) => /internet/.test(e)), []);
+  assert.match(closed.nodes.find((n) => n.id === DB).settings.find((s) => s.label === 'インバウンド')?.value ?? '', /tcp\/5432/);
+  // 届くか決まらないものは、インターネットからの線のまま残す
+  const unknown = deriveModel(withOpenDb(infraFacts(), 'unknown'));
+  assert.ok(edgesTo(unknown, DB).some((e) => e.startsWith('internet ') && e.endsWith('tcp/5432')), edgesTo(unknown, DB).join());
+});
+
+test('差分の配置は、後の時点にも残るリソースは後の時点の置き場所を使う（前の置き場所を混ぜない）', () => {
+  const before = infraFacts();
+  const moved = { ...before, relations: before.relations.map((r) => (r.type === 'in-subnet' && r.from === DB ? { ...r, id: r.id.replace('db_', 'public_'), to: r.to.replace('db_', 'public_') } : r)) };
+  const diff = deriveDiffModel(before, moved);
+  const after = deriveModel(moved);
+  assert.match(after.views.network.parents[DB], /^tier:/);
+  assert.equal(diff.views.network.parents[DB], after.views.network.parents[DB]);
+  assert.equal(diff.views.unified.parents[DB], after.views.unified.parents[DB]);
+});
