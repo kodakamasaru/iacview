@@ -1,25 +1,22 @@
 // 表示器: 権限をどの線にするか。問題かどうかは決めない（evaluate/ が決める）。
 // 図では、全リソースへの許可を、個々のリソースではなく「サービス全体」への線にする。
-import { actionLabel, weakerBasis } from '../common.mjs';
+import { actionLabel } from '../labels.mjs';
+import { ANY_TARGET, PRESET } from '../schema.mjs';
+import { joinedBasis } from './edges.mjs';
 import { baselinePurpose, isBaselineAction } from './display.mjs';
 
-const isPreset = (grant) => grant.to.startsWith('preset:');
+const isPreset = (grant) => PRESET.matches(grant.to);
 
 /** 図に出さない基本の実行権限の用途 */
 export function baselinePurposes(f, role) {
-  const grants = f.out('grant', role).filter((r) => r.to === 'any:*' && r.detail.actions.some((a) => baselinePurpose(a)));
-  return { purposes: [...new Set(grants.flatMap((r) => r.detail.actions.flatMap((a) => baselinePurpose(a) ?? [])))], via: grants.map((r) => r.id) };
+  const type = f.resource(role)?.type;
+  const grants = f.out('grant', role).filter((r) => r.to === ANY_TARGET && r.detail.actions.some((a) => baselinePurpose(a, type)));
+  return { purposes: [...new Set(grants.flatMap((r) => r.detail.actions.flatMap((a) => baselinePurpose(a, type) ?? [])))], via: grants.map((r) => r.id) };
 }
 
 /** 図に出す、対象か全リソースへの許可。対象の読めない許可は、全リソースと言えないので線にしない */
 export function directGrants(f) {
-  return f.relations('grant').filter((r) => !isPreset(r) && r.detail.scope?.targets !== 'unknown' && (r.to !== 'any:*' || r.detail.actions.some((a) => !isBaselineAction(a))));
-}
-
-/** 組み合わせた正本の関係の確度（不確かなほう）と、推定が混じっていればその規則 */
-function basisOf(relations) {
-  const basis = relations.map((r) => r.basis).reduce(weakerBasis);
-  return basis === 'inferred' ? { basis, rule: relations.find((r) => r.basis === 'inferred').rule } : { basis };
+  return f.relations('grant').filter((r) => !isPreset(r) && r.detail.scope?.targets !== 'unknown' && (r.to !== ANY_TARGET || r.detail.actions.some((a) => !isBaselineAction(a, f.resource(r.from)?.type))));
 }
 
 function scopeLabel({ service, access }) {
@@ -30,9 +27,9 @@ function scopeLabel({ service, access }) {
 }
 
 /** 許可の関係を、ロール × サービスにまとめる（操作も * なら、すべてのサービス） */
-function groupedGrants(relations) {
+function groupedGrants(f, relations) {
   const entries = relations.flatMap((r) =>
-    r.detail.actions.filter((a) => !isBaselineAction(a)).map((action) => ({ role: r.from, service: action === '*' ? '*' : action.split(':')[0], action, relation: r })),
+    r.detail.actions.filter((a) => !isBaselineAction(a, f.resource(r.from)?.type)).map((action) => ({ role: r.from, service: action === '*' ? '*' : action.split(':')[0], action, relation: r })),
   );
   const groups = Map.groupBy(entries, (e) => `${e.role}|${e.service}`);
   return [...groups.values()].map((group) => {
@@ -45,7 +42,7 @@ function groupedGrants(relations) {
       access: 'all',
       label: service === '*' ? scopeLabel({ service, access: 'all' }) : actionLabel(actions),
       actions,
-      ...basisOf(members),
+      ...joinedBasis(members),
       via: members.map((r) => r.id),
       evidence: members.flatMap((r) => r.evidence),
     };
@@ -59,7 +56,7 @@ function presetGrants(f) {
     .filter((r) => isPreset(r) && r.detail.services.length)
     .map((r) => {
       const scope = { service: r.detail.services[0], access: r.detail.access };
-      return { role: r.from, service: scope.service, access: scope.access, label: `${scopeLabel(scope)}（${r.to.slice('preset:'.length)}）`, actions: [], ...basisOf([r]), via: [r.id], evidence: r.evidence };
+      return { role: r.from, service: scope.service, access: scope.access, label: `${scopeLabel(scope)}（${PRESET.valueOf(r.to)}）`, actions: [], ...joinedBasis([r]), via: [r.id], evidence: r.evidence };
     });
 }
 
@@ -70,15 +67,11 @@ function presetGrants(f) {
  *   service: サービス名。'*' はすべてのサービス
  */
 export function broadGrants(f) {
-  return [...groupedGrants(directGrants(f).filter((r) => r.to === 'any:*')), ...presetGrants(f)];
+  return [...groupedGrants(f, directGrants(f).filter((r) => r.to === ANY_TARGET)), ...presetGrants(f)];
 }
 
 /** 中身の分からない定義済みの権限の名前 */
 export function unknownPresets(f, role) {
-  return f.out('grant', role).filter((r) => isPreset(r) && !r.detail.known).map((r) => r.to.slice('preset:'.length));
+  return f.out('grant', role).filter((r) => isPreset(r) && !r.detail.known).map((r) => PRESET.valueOf(r.to));
 }
 
-/** 全リソース許可の行き先のノード ID（サービス全体 / 全体） */
-export function scopeNodeId(service) {
-  return `all:${service}`;
-}

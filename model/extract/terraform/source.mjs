@@ -264,7 +264,7 @@ export function maskExpressions(code, paths) {
   return outermost(found).toSorted((a, b) => b[0] - a[0]).reduce((text, [start, end]) => `${text.slice(0, start)} ${MASKED}${text[start - 1] === '{' ? ' ' : ''}${text.slice(end)}`, bare);
 }
 
-export function refsInText(text) {
+function refsInText(text) {
   return [...new Set([...text.matchAll(REF_PATTERN)].map((m) => m[1]))];
 }
 
@@ -316,53 +316,6 @@ export function parseDynamics(text, prefix = '') {
       }
       if (Object.keys(dynamics).length === 0) return [];
       return [[`${prefix}${mode === 'data' ? `data.${type}.${name}` : `${type}.${name}`}`, dynamics]];
-    }),
-  );
-}
-
-const DYNAMIC_FOR_EACH = /^\s*for_each\s*=\s*(.+?)\s*\?\s*(.+?)\s*:\s*(.+?)\s*$/;
-const KEY_COMPARE = /^each\.key\s*(==|!=)\s*"([^"]+)"$/;
-const KEY_CONTAINS = /^contains\(\[([^\]]*)\],\s*each\.key\)$/;
-const EMPTY_COLLECTION = /^(\[\s*\]|\{\s*\})$/;
-
-/** 条件式を { keys, when } にする（自分のキーが keys に含まれるかが when と一致するときに真）。読み取れなければ null */
-function keyCondition(condition) {
-  const compare = condition.match(KEY_COMPARE);
-  if (compare) return { keys: [compare[2]], when: compare[1] === '==' };
-  const contains = condition.match(KEY_CONTAINS);
-  return contains ? { keys: [...contains[1].matchAll(STRING_LITERAL)].map((m) => m[1]), when: true } : null;
-}
-
-/** dynamic の for_each = <条件> ? [...] : [] から、ブロックが展開されるインスタンスの条件を読む */
-function dynamicGuard(line) {
-  const m = line.match(DYNAMIC_FOR_EACH);
-  const condition = m ? keyCondition(m[1]) : null;
-  if (!condition) return null;
-  const [thenEmpty, elseEmpty] = [EMPTY_COLLECTION.test(m[2]), EMPTY_COLLECTION.test(m[3])];
-  if (thenEmpty === elseEmpty) return null;
-  return thenEmpty ? { ...condition, when: !condition.when } : condition;
-}
-
-/**
- * dynamic ブロックが、一部の for_each のインスタンスでしか展開されないときの条件。
- *   dynamic "load_balancer" { for_each = each.key == "gateway" ? [1] : [] ... }
- * @returns {Record<string, Record<string, { keys: string[], when: boolean }>>} ブロックのアドレス → dynamic の名前 → 条件
- */
-export function parseDynamicGuards(text, prefix = '') {
-  const lines = text.split('\n');
-  return Object.fromEntries(
-    lines.flatMap((line, start) => {
-      const m = line.match(BLOCK_START);
-      if (!m) return [];
-      const [, mode, type, name] = m;
-      const end = blockEnd(lines, start);
-      const guards = {};
-      for (let i = start + 1; i < end; i += 1) {
-        const d = lines[i].match(DYNAMIC_START);
-        const guard = d ? lines.slice(i + 1, blockEnd(lines, i)).map(dynamicGuard).find(Boolean) : null;
-        if (guard) guards[d[1]] = guard;
-      }
-      return Object.keys(guards).length ? [[`${prefix}${mode === 'data' ? `data.${type}.${name}` : `${type}.${name}`}`, guards]] : [];
     }),
   );
 }
@@ -457,15 +410,9 @@ function keyedEntries(lines, map, extract) {
   return entries;
 }
 
-const MERGED_FOR_EACH = /^\s*(for_each)\s*=\s*merge\(\s*$/;
-const BARE_MAP = /^\s*()\{\s*$/;
-
-/** ブロック直下の for_each に行を分けて書いた map。merge(...) なら、その中の map すべて */
+/** ブロック直下の for_each に行を分けて書いた map */
 function forEachMaps(lines, start) {
-  const end = blockEnd(lines, start);
-  const map = childBlocks(lines, start, end, MAP_ARGUMENT).find((c) => c.name === 'for_each');
-  if (map) return [map];
-  return childBlocks(lines, start, end, MERGED_FOR_EACH).flatMap((merged) => childBlocks(lines, merged.start, merged.end, BARE_MAP));
+  return childBlocks(lines, start, blockEnd(lines, start), MAP_ARGUMENT).filter((c) => c.name === 'for_each');
 }
 
 /**
@@ -497,6 +444,23 @@ export const parseLocalMapLiterals = (text) => parseLocalMaps(text, literalsInTe
 /** parseModuleMapArgs と同じ形で、キーごとの文字列リテラル */
 export const parseModuleMapLiterals = (text) => parseModuleMapArgs(text, literalsInText);
 
+/**
+ * resource ブロックごとに読み、結果のあるものだけをアドレスで引ける形にする
+ * @param {(code: string) => object} read ブロックのコードから読んだもの。空ならブロックごと除く
+ */
+function perBlock(text, prefix, read) {
+  const lines = text.split('\n');
+  return Object.fromEntries(
+    lines.flatMap((line, start) => {
+      const m = line.match(BLOCK_START);
+      if (!m) return [];
+      const [, mode, type, name] = m;
+      const found = read(lines.slice(start, blockEnd(lines, start) + 1).join('\n'));
+      return Object.keys(found).length ? [[`${prefix}${mode === 'data' ? `data.${type}.${name}` : `${type}.${name}`}`, found]] : [];
+    }),
+  );
+}
+
 const INDEX_TEMPLATE = /\b((?:data\.)?[a-z][a-z0-9_]*\.[\w-]+)\["([^"\n]*\$\{each\.key\}[^"\n]*)"\]/g;
 
 /**
@@ -504,18 +468,7 @@ const INDEX_TEMPLATE = /\b((?:data\.)?[a-z][a-z0-9_]*\.[\w-]+)\["([^"\n]*\$\{eac
  * @returns {Record<string, Record<string, string[]>>} ブロックのアドレス → 参照先のブロック → 添字のテンプレート
  */
 export function parseIndexTemplates(text, prefix = '') {
-  const lines = text.split('\n');
-  return Object.fromEntries(
-    lines.flatMap((line, start) => {
-      const m = line.match(BLOCK_START);
-      if (!m) return [];
-      const [, mode, type, name] = m;
-      const code = lines.slice(start, blockEnd(lines, start) + 1).join('\n');
-      const templates = [...code.matchAll(INDEX_TEMPLATE)].reduce((acc, [, block, template]) => ({ ...acc, [block]: [...new Set([...(acc[block] ?? []), template])] }), {});
-      if (Object.keys(templates).length === 0) return [];
-      return [[`${prefix}${mode === 'data' ? `data.${type}.${name}` : `${type}.${name}`}`, templates]];
-    }),
-  );
+  return perBlock(text, prefix, (code) => [...code.matchAll(INDEX_TEMPLATE)].reduce((acc, [, block, template]) => ({ ...acc, [block]: [...new Set([...(acc[block] ?? []), template])] }), {}));
 }
 
 const INDIRECT_INDEX = /\b((?:data\.)?[a-z][a-z0-9_]*\.[\w-]+)\[\s*local\.([\w-]+)\[each\.key\][^\]\n]*\]/g;
@@ -525,18 +478,7 @@ const INDIRECT_INDEX = /\b((?:data\.)?[a-z][a-z0-9_]*\.[\w-]+)\[\s*local\.([\w-]
  * @returns {Record<string, Record<string, string[]>>} ブロックのアドレス → 参照先のブロック → local の名前
  */
 export function parseIndirectIndexes(text, prefix = '') {
-  const lines = text.split('\n');
-  return Object.fromEntries(
-    lines.flatMap((line, start) => {
-      const m = line.match(BLOCK_START);
-      if (!m) return [];
-      const [, mode, type, name] = m;
-      const code = lines.slice(start, blockEnd(lines, start) + 1).join('\n');
-      const found = [...code.matchAll(INDIRECT_INDEX)].reduce((acc, [, block, local]) => ({ ...acc, [block]: [...new Set([...(acc[block] ?? []), local])] }), {});
-      if (Object.keys(found).length === 0) return [];
-      return [[`${prefix}${mode === 'data' ? `data.${type}.${name}` : `${type}.${name}`}`, found]];
-    }),
-  );
+  return perBlock(text, prefix, (code) => [...code.matchAll(INDIRECT_INDEX)].reduce((acc, [, block, local]) => ({ ...acc, [block]: [...new Set([...(acc[block] ?? []), local])] }), {}));
 }
 
 const LOCAL_USE = /\blocal\.([\w-]+)(?:\[\s*(each\.key|"[^"\n]*")\s*\])?/g;
@@ -547,18 +489,10 @@ const LOCAL_USE = /\blocal\.([\w-]+)(?:\[\s*(each\.key|"[^"\n]*")\s*\])?/g;
  * @returns {Record<string, Record<string, string[]>>} ブロックのアドレス → local の名前 → キー（each.key はそのままの文字列）
  */
 export function parseLocalLookups(text, prefix = '') {
-  const lines = text.split('\n');
-  return Object.fromEntries(
-    lines.flatMap((line, start) => {
-      const m = line.match(BLOCK_START);
-      if (!m) return [];
-      const [, mode, type, name] = m;
-      const code = lines.slice(start, blockEnd(lines, start) + 1).join('\n');
-      const uses = Map.groupBy(code.matchAll(LOCAL_USE), ([, local]) => local);
-      const keyed = [...uses].filter(([, found]) => found.every(([, , key]) => key)).map(([local, found]) => [local, [...new Set(found.map(([, , key]) => key.replaceAll('"', '')))]]);
-      return keyed.length ? [[`${prefix}${mode === 'data' ? `data.${type}.${name}` : `${type}.${name}`}`, Object.fromEntries(keyed)]] : [];
-    }),
-  );
+  return perBlock(text, prefix, (code) => {
+    const uses = Map.groupBy(code.matchAll(LOCAL_USE), ([, local]) => local);
+    return Object.fromEntries([...uses].filter(([, found]) => found.every(([, , key]) => key)).map(([local, found]) => [local, [...new Set(found.map(([, , key]) => key.replaceAll('"', '')))]]));
+  });
 }
 
 /** locals { a = ..., b = ... } の各値に出てくる参照 */
@@ -581,6 +515,13 @@ export function parseLocals(text) {
     }
   });
   return result;
+}
+
+/** locals { a = ..., b = ... } の各値のコード（= の右側）。文字列・ヒアドキュメントの中の括弧は数えない */
+export function parseLocalTexts(text) {
+  const code = stripComments(text);
+  const locals = bodyItems(code, [0, code.length]).filter((item) => item.block && item.name === 'locals' && item.labels.length === 0);
+  return Object.fromEntries(locals.flatMap((block) => bodyItems(code, block.range).filter((item) => !item.block).map((item) => [item.name, code.slice(...item.range).trim()])));
 }
 
 const isJsonSyntax = (f) => f.endsWith('.tf.json');
@@ -635,7 +576,7 @@ function moduleDirs(stackDir) {
 }
 
 /**
- * @returns {{ sources: Record<string, object>, locals: Record<string, Record<string, string[]>>, dynamics: Record<string, object>, unreadModules: string[] }}
+ * @returns {{ sources: Record<string, object>, locals: Record<string, Record<string, string[]>>, localTexts: Record<string, Record<string, string>>, dynamics: Record<string, object>, unreadModules: string[] }}
  *   locals のキーはモジュールのアドレス（ルートは ""）。dynamics のキーはブロックのアドレス
  */
 export function scanStack(stackDir) {
@@ -648,10 +589,10 @@ export function scanStack(stackDir) {
       const sourcesOf = (f, text) => (isJsonSyntax(f) ? withJsonLines(scanSource(label(f), text, prefix), join(dir, f), prefix) : scanSource(label(f), text, prefix));
       const sources = files.reduce((s, { f, text }) => ({ ...s, ...sourcesOf(f, text) }), {});
       const locals = files.reduce((l, { text }) => ({ ...l, ...parseLocals(text) }), {});
+      const localTexts = files.reduce((l, { text }) => ({ ...l, ...parseLocalTexts(text) }), {});
       const localMaps = files.reduce((l, { text }) => ({ ...l, ...parseLocalMaps(text) }), {});
       const localMapLiterals = files.reduce((l, { text }) => ({ ...l, ...parseLocalMapLiterals(text) }), {});
       const dynamics = files.reduce((d, { text }) => ({ ...d, ...parseDynamics(text, prefix) }), {});
-      const dynamicGuards = files.reduce((d, { text }) => ({ ...d, ...parseDynamicGuards(text, prefix) }), {});
       const indexTemplates = files.reduce((t, { text }) => ({ ...t, ...parseIndexTemplates(text, prefix) }), {});
       const indirectIndexes = files.reduce((t, { text }) => ({ ...t, ...parseIndirectIndexes(text, prefix) }), {});
       const localLookups = files.reduce((t, { text }) => ({ ...t, ...parseLocalLookups(text, prefix) }), {});
@@ -662,10 +603,10 @@ export function scanStack(stackDir) {
       return {
         sources: { ...acc.sources, ...sources },
         locals: { ...acc.locals, [modulePath]: locals },
+        localTexts: { ...acc.localTexts, [modulePath]: localTexts },
         localMaps: { ...acc.localMaps, [modulePath]: localMaps },
         localMapLiterals: { ...acc.localMapLiterals, [modulePath]: localMapLiterals },
         dynamics: { ...acc.dynamics, ...dynamics },
-        dynamicGuards: { ...acc.dynamicGuards, ...dynamicGuards },
         indexTemplates: { ...acc.indexTemplates, ...indexTemplates },
         indirectIndexes: { ...acc.indirectIndexes, ...indirectIndexes },
         localLookups: { ...acc.localLookups, ...localLookups },
@@ -674,7 +615,7 @@ export function scanStack(stackDir) {
         moduleMapLiterals: { ...acc.moduleMapLiterals, ...byChildModule(parseModuleMapLiterals) },
       };
     },
-    { sources: {}, locals: {}, localMaps: {}, localMapLiterals: {}, dynamics: {}, dynamicGuards: {}, indexTemplates: {}, indirectIndexes: {}, localLookups: {}, inlineForEach: {}, moduleMapArgs: {}, moduleMapLiterals: {} },
+    { sources: {}, locals: {}, localTexts: {}, localMaps: {}, localMapLiterals: {}, dynamics: {}, indexTemplates: {}, indirectIndexes: {}, localLookups: {}, inlineForEach: {}, moduleMapArgs: {}, moduleMapLiterals: {} },
   );
   return { ...scanned, unreadModules: unread };
 }

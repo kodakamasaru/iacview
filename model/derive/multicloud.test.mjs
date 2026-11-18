@@ -23,7 +23,7 @@ test('実 plan の混在: 経路の事実の無いネットワークのサブネ
   assert.ok(of('azurerm_virtual_network').length > 0);
   of('google_compute_network').forEach((n) => assert.deepEqual([n.type, n.kind, n.icon], ['subnet', 'Subnet', null], n.id));
   of('azurerm_virtual_network').forEach((n) => assert.deepEqual([n.type, n.kind, n.icon], ['subnet', 'Subnet', 'azure-subnet'], n.id));
-  assert.deepEqual(of('aws_vpc').map((n) => [n.kind, n.icon]).sort(), [['Private subnet', 'aws-private-subnet'], ['Public subnet', 'aws-public-subnet']]);
+  assert.deepEqual([...new Set(of('aws_vpc').map((n) => `${n.kind} ${n.icon}`))].sort(), ['Private subnet aws-private-subnet', 'Public subnet aws-public-subnet']);
 });
 
 test('実 plan の混在: アカウントの枠は、中のリソースのクラウドで呼び方とアイコンを決める', () => {
@@ -61,10 +61,12 @@ test('実 plan: ::/0 の許可はインターネットからの線になり、CI
   assert.ok(mixed.views.network.edges.some((e) => e.kind === 'firewall' && e.source === 'internet' && e.target.endsWith('google_compute_instance.ipv6_only')));
 });
 
-test('手書きの正本: 主体の呼び方は名前の形で決まり、表に無い形はサービスにしない', () => {
-  assert.equal(principalKindOf('user:alice@example.com'), 'ユーザー');
-  assert.equal(principalKindOf('group:admins@example.com'), 'グループ');
-  assert.equal(principalKindOf('serviceAccount:a@p.iam.gserviceaccount.com'), 'サービスアカウント');
+test('手書きの正本: 主体の呼び方は持ち主のクラウドの表で決まり、表に無い形はサービスにしない', () => {
+  const gcp = 'google_storage_bucket';
+  assert.equal(principalKindOf('user:alice@example.com', gcp), 'ユーザー');
+  assert.equal(principalKindOf('group:admins@example.com', gcp), 'グループ');
+  assert.equal(principalKindOf('serviceAccount:a@p.iam.gserviceaccount.com', gcp), 'サービスアカウント');
+  assert.equal(principalKindOf('user:alice@example.com', 'random_id'), '主体');
   assert.equal(principalKindOf('s3.amazonaws.com'), 'サービス');
   assert.equal(principalKindOf('arn:aws:iam::111111111111:user/alice'), 'ユーザー');
   assert.equal(principalKindOf('arn:aws:iam::111111111111:root'), 'アカウント');
@@ -78,7 +80,7 @@ const rel = (type, from, to, extra = {}) => ({ id: `${type}:${from}->${to}`, typ
 
 function networkFacts(extraRelations = []) {
   return {
-    meta: { region: 'r1', prefix: '' },
+    meta: { region: 'r1' },
     resources: [
       resource('vpc-a', 'aws_vpc', { role: 'network' }),
       resource('vpc-b', 'aws_vpc', { role: 'network' }),
@@ -108,8 +110,9 @@ test('手書きの正本: 経路の事実はネットワークごとに見る（
   assert.equal(kindOf('vpc-b'), 'Subnet');
 });
 
-function principalKindOf(name) {
-  const facts = { meta: { region: 'r', prefix: '' }, resources: [resource('role', 'aws_iam_role')], relations: [rel('resource-policy', `principal:${name}`, 'role', { detail: { actions: ['x:Y'] } })] };
+/** 主体の呼び方は、許可を書いたリソースのクラウドの表で読む */
+function principalKindOf(name, holderType = 'aws_iam_role') {
+  const facts = { meta: { region: 'r' }, resources: [resource('role', holderType)], relations: [rel('resource-policy', `principal:${name}`, 'role', { detail: { actions: ['x:Y'] }, evidence: [{ address: 'role' }] })] };
   return deriveModel(facts).nodes.find((n) => n.type === 'principal').kind;
 }
 
@@ -127,7 +130,7 @@ test('手書きの正本: 通信許可の線の確度は根拠の関係から決
 
 test('手書きの正本: 経路の線も、推定の関係を通れば推定になる', () => {
   const route = rel('route', 'rt', 'igw', { basis: 'inferred', detail: { cidr: '0.0.0.0/0', via: 'rt' } });
-  const model = deriveModel(networkFacts([route, rel('in-subnet', 'nat', 'sn-a')]));
+  const model = deriveModel(networkFacts([route, rel('route', 'rt-private', 'nat', { detail: { cidr: '0.0.0.0/0', via: 'rt-private' } }), rel('in-subnet', 'nat', 'sn-a')]));
   const line = model.views.network.edges.find((e) => e.kind === 'route' && e.source === 'nat');
   assert.deepEqual([line.basis, line.inferred], ['inferred', true]);
 });

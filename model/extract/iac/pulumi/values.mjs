@@ -2,7 +2,7 @@
 //   秘密      → 伏せた値の印 SENSITIVE。平文は値として中間形に入れない（伏せる文字列の一覧にだけ渡す）
 //   未確定    → UNKNOWN。values から除き、after_unknown と同じ形の木にする
 //   属性      → snake_case。ブロックは配列、map のキーはそのまま
-import { SENSITIVE } from '../../plan.mjs';
+import { SENSITIVE } from '../../sensitive.mjs';
 
 const SIGNATURE = '4dabf18193072939515e22adb298388d';
 const SIG_SECRET = '1b47061264138c4ac30d75fd1eb44270';

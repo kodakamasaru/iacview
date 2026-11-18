@@ -1,11 +1,12 @@
 // for_each のインスタンスが、別の for_each リソースのどのインスタンスを指すかの解決
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allRefsOf, indexPlan as readPlan, refsOf, sensitiveStrings, UNKNOWN, valueAt } from './plan.mjs';
+import { allRefsOf, indexPlan as readPlan, refsOf, UNKNOWN, valueAt } from './plan.mjs';
+import { sensitiveStrings } from './sensitive.mjs';
 import { explicitFlows } from './aws/wiring.mjs';
 import { awsCloud } from './aws/cloud.mjs';
 import { withKeyNameBasis } from './facts.mjs';
-import { parseDynamicGuards, parseIndexTemplates, parseIndirectIndexes, parseInlineForEach, parseLocalLookups, parseLocalMapLiterals, parseLocalMaps, parseModuleMapLiterals } from './terraform/source.mjs';
+import { parseIndexTemplates, parseIndirectIndexes, parseInlineForEach, parseLocalLookups, parseLocalMapLiterals, parseLocalMaps, parseModuleMapLiterals } from './terraform/source.mjs';
 
 const refs = (...r) => ({ references: r });
 const cfg = (address, type, expressions = {}, extra = {}) => ({ address, type, name: address.split('.').at(-1), mode: 'managed', expressions, ...extra });
@@ -210,24 +211,6 @@ test('for_each = { k = 参照 } の each.value は、そのキーに書かれた
   assert.deepEqual(targetsOf(plan, 'two', { inlineForEach: parseInlineForEach(code) }), ['aws_lambda_function.b']);
 });
 
-test('for_each = merge({ ... }, ...) も、キーごとの参照を読む', () => {
-  const code = `resource "aws_vpc_security_group_ingress_rule" "db" {
-  for_each = merge(
-    {
-      app = aws_security_group.app.id
-    },
-    {
-      batch = aws_security_group.batch.id
-    },
-    var.extra != null ? { extra = var.extra } : {}
-  )
-}
-`;
-  assert.deepEqual(parseInlineForEach(code), {
-    'aws_vpc_security_group_ingress_rule.db': { app: ['aws_security_group.app'], batch: ['aws_security_group.batch'] },
-  });
-});
-
 test('dynamic の中の for_each = merge(...) は、ブロックのキーとして読まない', () => {
   const code = 'resource "aws_lb" "x" {\n  dynamic "a" {\n    for_each = merge(\n      {\n        k = aws_s3_bucket.b.id\n      }\n    )\n  }\n}\n';
   assert.deepEqual(parseInlineForEach(code), {});
@@ -297,45 +280,29 @@ function dynamicPlan() {
   };
 }
 
-const serviceWith = (forEach) => `resource "aws_ecs_service" "svc" {
-  dynamic "load_balancer" {
-    for_each = ${forEach}
-    content {
-      target_group_arn = aws_lb_target_group.tg.arn
-    }
-  }
-}
-`;
-
-function dynamicTargets(forEach, key) {
-  const code = serviceWith(forEach);
-  const index = indexPlan(dynamicPlan(), {
-    dynamics: { 'aws_ecs_service.svc': { load_balancer: ['aws_lb_target_group.tg'] } },
-    dynamicGuards: parseDynamicGuards(code),
+/** load_balancer の値を、インスタンスごとに plan に書く */
+function dynamicTargets(blocks, key) {
+  const plan = dynamicPlan();
+  const instances = plan.planned_values.root_module.resources.filter((r) => r.type === 'aws_ecs_service');
+  instances.forEach((r) => {
+    r.values = { ...r.values, load_balancer: blocks };
   });
+  const index = indexPlan(plan, { dynamics: { 'aws_ecs_service.svc': { load_balancer: ['aws_lb_target_group.tg'] } } });
   return allRefsOf(index.get(`aws_ecs_service.svc["${key}"]`).expressions.load_balancer, index);
 }
 
 const TG = ['aws_lb_target_group.tg'];
 
-test('dynamic の for_each が each.key == "x" なら、そのキーのインスタンスだけが参照を持つ', () => {
-  assert.deepEqual(dynamicTargets('each.key == "gateway" ? [1] : []', 'gateway'), TG);
-  assert.deepEqual(dynamicTargets('each.key == "gateway" ? [1] : []', 'users'), []);
+test('dynamic のブロックが plan で空のインスタンスは、参照を持たない', () => {
+  assert.deepEqual(dynamicTargets([], 'users'), []);
 });
 
-test('dynamic の for_each の空の側が逆でも、条件を読み取る', () => {
-  assert.deepEqual(dynamicTargets('each.key == "gateway" ? [] : [1]', 'gateway'), []);
-  assert.deepEqual(dynamicTargets('each.key != "gateway" ? [1] : []', 'gateway'), []);
-  assert.deepEqual(dynamicTargets('each.key != "gateway" ? [1] : []', 'users'), TG);
+test('dynamic のブロックが plan にあるインスタンスは、参照を持つ', () => {
+  assert.deepEqual(dynamicTargets([{ target_group_arn: 'arn' }], 'gateway'), TG);
 });
 
-test('dynamic の for_each が contains([...], each.key) なら、並んだキーのインスタンスだけが参照を持つ', () => {
-  assert.deepEqual(dynamicTargets('contains(["gateway", "orders"], each.key) ? [1] : []', 'orders'), TG);
-  assert.deepEqual(dynamicTargets('contains(["gateway", "orders"], each.key) ? [1] : []', 'users'), []);
-});
-
-test('読み取れない条件の dynamic は、全インスタンスが参照を持つままにする', () => {
-  assert.deepEqual(dynamicTargets('var.enabled ? [1] : []', 'users'), TG);
+test('dynamic のブロックの値が plan に無ければ、参照を持つままにする', () => {
+  assert.deepEqual(dynamicTargets(undefined, 'users'), TG);
 });
 
 function moduleOutputPlan(subnetRefs) {

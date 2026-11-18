@@ -174,3 +174,11 @@ test('項目の差分の状態: 変わった行だけを見て、種類が混ざ
   assert.equal(itemDiff(diffModel, 'role', 'r', statuses({ p: 'removed', q: 'added' })), 'changed');
   assert.equal(mergedDiff([undefined, 'added']), 'added');
 });
+
+test('権限の持ち主が操作者のときは、枠を自分の親にしない', () => {
+  const rows = [row('g', 'u', 't', ['読み取り'], 'u')];
+  const owner = { ...model, views: { permission: { ...model.views.permission, edges: [{ id: 'g', kind: 'allow', source: 'u', target: 't' }], table: { rows, scopes: {} } } } };
+  const { view } = permissionGraph(owner, rows, 'role', 'u');
+  assert.equal(view.parents.u, undefined);
+  assert.ok(view.nodes.includes('u'));
+});

@@ -4,7 +4,7 @@
 import { basename, dirname, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { maskText } from '../../config.mjs';
-import { sensitiveStrings } from '../../plan.mjs';
+import { sensitiveStrings } from '../../sensitive.mjs';
 import { toPlan } from '../intermediate.mjs';
 import { arr, defined, toResource } from './attributes.mjs';
 import { conditionValue, deployedExpr, evaluate, Expr, knownExpr, NO_VALUE, plain, secretly, summarize, UNKNOWN_TEXT, unknownExpr } from './intrinsics.mjs';

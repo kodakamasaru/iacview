@@ -1,5 +1,4 @@
-// 抽出（アドレス範囲）: ルールの CIDR と、実体が置かれたサブネットの範囲を比べる。
-//   実体の IP は plan で決まらないことが多いので、比べる単位はサブネットの範囲
+// アドレス範囲の比較。クラウドによらない計算で、抽出器と表示器の両方が使う。
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/;
 
 /** @returns {{ first: number, last: number } | null} 読めない値（IPv6、サービスタグなど）は null */
@@ -25,13 +24,4 @@ export function cidrRelation(cidr, ranges) {
   if (!outer || inner.length === 0 || inner.some((r) => !r)) return 'unknown';
   if (inner.every((r) => outer.first <= r.first && r.last <= outer.last)) return 'covers';
   return inner.every((r) => r.last < outer.first || outer.last < r.first) ? 'apart' : 'partial';
-}
-
-/** 実体ごとの、置かれたサブネットの範囲。cidrsOf はサブネットの範囲を返す。読めないサブネットは null の範囲にして、全体を unknown にする */
-export function subnetRanges(relations, cidrsOf) {
-  const placed = Map.groupBy(relations.filter((r) => r.type === 'in-subnet'), (r) => r.from);
-  return (node) => (placed.get(node) ?? []).flatMap((r) => {
-    const cidrs = cidrsOf(r.to);
-    return cidrs.length ? cidrs : [null];
-  });
 }

@@ -149,8 +149,7 @@ function shapeOf(view) {
     ...(view.table ? { table: { ...strip(view.table), rows: strip(view.table.rows).sort((a, b) => a.id.localeCompare(b.id)) } } : {}),
     ...(view.facets ? { facets: view.facets.filter((f) => f.key !== 'diff').map((f) => {
       const values = Object.fromEntries(Object.entries(f.values).filter(([id]) => nodes.has(id)).sort());
-      const used = new Set(Object.values(values).flat());
-      return { key: f.key, label: f.label, order: f.order.filter((label) => used.has(label)), values };
+      return { key: f.key, label: f.label, order: f.order, values };
     }) } : {}),
   };
 }

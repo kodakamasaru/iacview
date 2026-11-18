@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { toAddress, allRefsOf, indexPlan } from './extract/plan.mjs';
-import { commonPrefix, compactActions, mergeEdges, edge } from './common.mjs';
+import { commonPrefix, mergeEdges, edge } from './derive/edges.mjs';
+import { compactActions } from './labels.mjs';
 import { classifyActions } from './derive/dataflow.mjs';
 import { scanSource } from './extract/terraform/source.mjs';
 import { buildModel } from './model.mjs';
@@ -42,12 +43,12 @@ test('compactActions はサービスごとに action をまとめる', () => {
 });
 
 test('classifyActions は動詞で読み取りと書き込みを分ける', () => {
-  assert.deepEqual(classifyActions(['s3:GetObject', 's3:PutObject', 'sts:AssumeRole']), { reads: ['s3:GetObject'], writes: ['s3:PutObject'] });
+  assert.deepEqual(classifyActions(['s3:GetObject', 's3:PutObject', 'sts:AssumeRole'], 'aws_iam_role'), { reads: ['s3:GetObject'], writes: ['s3:PutObject'] });
 });
 
 test('classifyActions: メタデータの取得はデータの流れにせず、SQS の削除・可視性延長は受信側として扱う', () => {
-  assert.deepEqual(classifyActions(['sqs:GetQueueAttributes', 's3:ListBucket', 's3:GetBucketLocation']), { reads: [], writes: [] });
-  assert.deepEqual(classifyActions(['sqs:ReceiveMessage', 'sqs:DeleteMessage', 'sqs:SendMessage']), { reads: ['sqs:ReceiveMessage', 'sqs:DeleteMessage'], writes: ['sqs:SendMessage'] });
+  assert.deepEqual(classifyActions(['sqs:GetQueueAttributes', 's3:ListBucket', 's3:GetBucketLocation'], 'aws_iam_role'), { reads: [], writes: [] });
+  assert.deepEqual(classifyActions(['sqs:ReceiveMessage', 'sqs:DeleteMessage', 'sqs:SendMessage'], 'aws_iam_role'), { reads: ['sqs:ReceiveMessage', 'sqs:DeleteMessage'], writes: ['sqs:SendMessage'] });
 });
 
 test('mergeEdges は同じ向き・種類のエッジのラベルと根拠を結合し、元の配列を変更しない', () => {
@@ -77,14 +78,14 @@ test('NW 視点: SG ルールが リソース同士の通信として出る', ()
   assert.ok(edges.includes('aws_internet_gateway.main -> aws_lb.public'));
   assert.ok(edges.includes('aws_lb.public -> aws_ecs_service.api'));
   assert.ok(edges.includes('aws_ecs_service.api -> aws_db_instance.main'));
-  assert.ok(edges.includes('tier:aws_vpc.main:app -> aws_nat_gateway.main'));
+  assert.ok(edges.includes('tier:aws_vpc.main:nat -> aws_nat_gateway.main'));
 });
 
-test('NW 視点: リソースは Tier タグでまとめたサブネット層に入る', () => {
+test('NW 視点: リソースは経路の行き先でまとめたサブネット層に入る', () => {
   const { parents } = model.views.network;
-  assert.equal(parents['aws_ecs_service.api'], 'tier:aws_vpc.main:app');
-  assert.equal(parents['aws_db_instance.main'], 'tier:aws_vpc.main:db');
-  assert.equal(parents['tier:aws_vpc.main:app'], 'aws_vpc.main');
+  assert.equal(parents['aws_ecs_service.api'], 'tier:aws_vpc.main:nat');
+  assert.equal(parents['aws_db_instance.main'], 'tier:aws_vpc.main:none');
+  assert.equal(parents['tier:aws_vpc.main:nat'], 'aws_vpc.main');
 });
 
 test('権限視点: ロールの権限が actions 付きで出る', () => {
@@ -132,9 +133,9 @@ test('NW 視点: 0.0.0.0/0 からの許可は Internet Gateway 経由の線に�
 });
 
 test('NW 視点: IGW へのルートの有無でパブリック / プライベートを判定し、VPC は Region の枠に入る', () => {
-  assert.equal(nodeOf('tier:aws_vpc.main:public').type, 'public-subnet');
-  assert.equal(nodeOf('tier:aws_vpc.main:app').type, 'private-subnet');
-  assert.equal(nodeOf('tier:aws_vpc.main:db').type, 'private-subnet');
+  assert.equal(nodeOf('tier:aws_vpc.main:internet-gateway').type, 'public-subnet');
+  assert.equal(nodeOf('tier:aws_vpc.main:nat').type, 'private-subnet');
+  assert.equal(nodeOf('tier:aws_vpc.main:none').type, 'private-subnet');
   assert.equal(model.views.network.parents['aws_vpc.main'], 'region:ap-northeast-1');
 });
 
@@ -159,7 +160,7 @@ test('主要な設定: 関連リソースの値も集める（ECS ならタス�
   assert.equal(settingOf('aws_ecs_service.api', 'ヘルスチェック'), 'HTTP /healthz → 200（15秒ごと、3回失敗で除外）');
   assert.ok(settingOf('aws_ecs_service.api', '環境変数').startsWith('UPLOAD_BUCKET = aws_s3_bucket.uploads'));
   assert.equal(settingOf('aws_s3_bucket.uploads', 'パブリックアクセス'), 'すべてブロック');
-  assert.equal(settingOf('aws_sqs_queue.uploaded', 'DLQ'), 'uploaded-dlq（5回失敗で移動）');
+  assert.equal(settingOf('aws_sqs_queue.uploaded', 'DLQ'), 'photo-share-uploaded-dlq（5回失敗で移動）');
 });
 
 test('主要な設定: apply まで決まらない値は「未確定」と明示する', () => {

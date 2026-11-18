@@ -41,7 +41,7 @@ function globToRegExp(glob) {
   return new RegExp(`^${escaped}$`);
 }
 
-export function parseArn(arn) {
+function parseArn(arn) {
   const parts = typeof arn === 'string' ? arn.split(':') : [];
   if (parts[0] !== 'arn' || parts.length < 6) return null;
   const resource = parts.slice(5).join(':');
@@ -83,7 +83,7 @@ function namesOf(r) {
 
 /** 文字列の値（環境変数など）が、どのリソースの名前・ARN・URL と一致するか */
 export function resourcesForValue(value, candidates) {
-  if (typeof value !== 'string' || value.length < 3) return [];
+  if (typeof value !== 'string') return [];
   const byArn = value.startsWith('arn:') ? resourcesForArn(value, candidates) : [];
   const byName = candidates
     .filter((r) => namesOf(r).some((n) => n === value || (r.type === 'aws_sqs_queue' && value.endsWith(`/${n}`))))

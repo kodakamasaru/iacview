@@ -1,6 +1,5 @@
 // 抽出（AWS の Deny）: どの許可に Deny が効くかもしれないかを解決する。条件が読めないので、許可は消さず detail.denies に添える
-const ANY = 'any:*';
-const PRESET = 'preset:';
+import { ANY_TARGET, PRESET } from '../../schema.mjs';
 
 const isWild = (action) => /[*?]/.test(action);
 const patternOf = (action) => new RegExp(`^${action.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i');
@@ -20,7 +19,7 @@ function deniesAction({ actions, excludedActions }, action) {
 
 /** 許可に効くかもしれない Deny か */
 export function denyApplies(deny, grant) {
-  const onTarget = deny.to === ANY || grant.to === ANY || grant.to === deny.to || grant.to.startsWith(PRESET);
+  const onTarget = deny.to === ANY_TARGET || grant.to === ANY_TARGET || grant.to === deny.to || PRESET.matches(grant.to);
   if (!onTarget) return false;
   if (deny.unread || (deny.actions.length === 0 && deny.excludedActions.length === 0)) return true;
   return grant.detail.actions.length === 0 || grant.detail.actions.some((action) => deniesAction(deny, action));

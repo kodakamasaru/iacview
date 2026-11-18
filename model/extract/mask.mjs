@@ -2,17 +2,14 @@
 // 語彙は後段が値を比べて分岐する言葉で、plan の値ではない。属性の中に同じ名前のキーがあっても（attrs.role など）値として伏せる。
 //   アドレス : コードの名前で、関係のつなぎ目なので変えない
 //   端点     : any:*、インターネット、全アドレスの CIDR は語彙。cidr:、principal:、external:、preset: は語彙を残して値だけ伏せる
-import { INTERNET_ID } from '../common.mjs';
 import { maskText } from './config.mjs';
+import { ANY_TARGET, CIDR, INTERNET_ID, VALUE_ENDPOINTS, isEverywhere } from '../schema.mjs';
 
 const RESOURCE_VOCABULARY = Object.freeze(['type', 'service', 'role', 'variant', 'exposure']);
 const RELATION_VOCABULARY = Object.freeze(['type', 'basis', 'rule']);
 const DETAIL_VOCABULARY = Object.freeze(['scope', 'services', 'access', 'known', 'rule', 'ports']);
 // via は経路ではアドレス、公開の経路では語彙
 const VIA_WORDS = new Set(['network', 'policy', 'acl', 'endpoint']);
-const WORD_ENDPOINTS = new Set(['any:*', 'cidr:0.0.0.0/0', 'cidr:::/0']);
-const WORD_CIDRS = new Set(['0.0.0.0/0', '::/0']);
-const VALUE_ENDPOINT = /^(cidr|principal|external|preset):(.*)$/s;
 const ACTION = /^(?:\*|[\w-]+:[\w*-]+)$/;
 
 const pick = (object, keys) => Object.fromEntries(keys.filter((k) => object?.[k] !== undefined).map((k) => [k, object[k]]));
@@ -32,15 +29,15 @@ export function maskFacts(facts, secrets, addresses) {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, deep(v)]));
   };
   const endpoint = (id) => {
-    if (id === INTERNET_ID || WORD_ENDPOINTS.has(id)) return id;
-    const [, kind, value] = id.match(VALUE_ENDPOINT) ?? [];
-    return kind ? `${kind}:${maskText(value, secrets)}` : text(id);
+    if (id === INTERNET_ID || id === ANY_TARGET || (CIDR.matches(id) && isEverywhere(CIDR.valueOf(id)))) return id;
+    const kind = VALUE_ENDPOINTS.find((k) => k.matches(id));
+    return kind ? kind.of(maskText(kind.valueOf(id), secrets)) : text(id);
   };
   const detailOf = (r) => ({
     ...deep(r.detail),
     ...pick(r.detail, DETAIL_VOCABULARY),
     ...(VIA_WORDS.has(r.detail?.via) ? { via: r.detail.via } : {}),
-    ...(WORD_CIDRS.has(r.detail?.cidr) ? { cidr: r.detail.cidr } : {}),
+    ...(isEverywhere(r.detail?.cidr) ? { cidr: r.detail.cidr } : {}),
     ...(Array.isArray(r.detail?.actions) ? { actions: r.detail.actions.map((action) => (ACTION.test(action) ? action : text(action))) } : {}),
   });
   return {

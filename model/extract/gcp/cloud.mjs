@@ -6,7 +6,7 @@ import { CONNECTIONS } from './services.mjs';
 import { resourceRegion, primaryRegion, resourceProject, projectAliases } from './location.mjs';
 import { withGcpLiteralRefs } from './literals.mjs';
 import { egressRelations, egressRules, firewallMembers, firewallRelations, firewallRules, hasFirewallPolicy, placementRelations } from './network.mjs';
-import { subnetRanges } from '../cidr.mjs';
+import { subnetRanges } from '../subnet-ranges.mjs';
 import { denyBlockedPaths } from '../egress.mjs';
 import { listenerRelations, loadBalancerFlows } from './loadbalancer.mjs';
 import { iamBindings, permissionRelations, refsUnderKey, runsAsRelations } from './iam.mjs';
@@ -37,10 +37,10 @@ function genericRelations(index, nodes, artifacts) {
   return [...wired, ...referenceFlows(nodes, index, isTarget).filter((r) => !known.has(pairOf(r)))];
 }
 
-/** 導出で使う値だけを、クラウドによらない名前で残す（名前・CIDR・ゾーン・層） */
+/** 導出で使う値だけを、クラウドによらない名前で残す（名前・CIDR・ゾーン） */
 function factValues(r) {
   const v = r.values;
-  const picked = { name: v.name, cidr: v.ip_cidr_range, zone: v.zone, tier: r.type === 'google_compute_subnetwork' ? v.name : undefined };
+  const picked = { name: v.name, cidr: v.ip_cidr_range, zone: v.zone };
   return Object.fromEntries(Object.entries(picked).filter(([, x]) => x !== undefined));
 }
 

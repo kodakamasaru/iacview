@@ -1,6 +1,9 @@
 // 導出（権限視点）: 「誰が（どのロールで）何に対して何をできるか」を、正本の権限の関係から描く
-import { edge, mergeEdges, actionLabel } from '../common.mjs';
-import { broadGrants, scopeNodeId } from './grants.mjs';
+import { actionLabel } from '../labels.mjs';
+import { PRESET } from '../schema.mjs';
+import { edge, mergeEdges } from './edges.mjs';
+import { broadGrants } from './grants.mjs';
+import { scopeNodeId } from './ids.mjs';
 
 const fromRelation = (r) => ({ source: r.from, target: r.to, basis: r.basis, rule: r.rule, via: [r.id], evidence: r.evidence });
 
@@ -13,9 +16,9 @@ export function buildPermissionView(f, nodeIds) {
   // 許可と定義済みの権限は、ロールに付いている順に並べる（正本でも同じ順に並んでいる）
   const permissions = f
     .relations('grant')
-    .filter((r) => nodeIds.has(r.to) || r.to.startsWith('preset:'))
+    .filter((r) => nodeIds.has(r.to) || PRESET.matches(r.to))
     .map((r) => {
-      const preset = r.to.startsWith('preset:');
+      const preset = PRESET.matches(r.to);
       const { actions } = r.detail;
       return edge({
         ...fromRelation(r),

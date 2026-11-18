@@ -427,16 +427,8 @@ function loopPermissionEstimated(resource, bucketForEach) {
   return rolePermissions(index, policyContext(index, sources)).find((p) => p.target === 'aws_s3_bucket.b["x"]').estimated;
 }
 
-test('Resource の for 式は、全インスタンスを回すときだけ対象が確か', () => {
-  assert.equal(loopPermissionEstimated('[for b in aws_s3_bucket.b : b.arn]', 'local.names'), false);
-  assert.equal(loopPermissionEstimated('concat(["x"], [for k, b in aws_s3_bucket.b : b.arn])', 'local.names'), false);
-  assert.equal(loopPermissionEstimated('[for n in local.names : aws_s3_bucket.b[n].arn]', 'local.names'), false);
-  assert.equal(loopPermissionEstimated('[for n in local.names : aws_s3_bucket.b[n].arn]', 'toset(local.names)'), false);
-});
-
-test('Resource の for 式で、一部のインスタンスかもしれないときは推定のまま', () => {
-  assert.equal(loopPermissionEstimated('[for n in local.names : aws_s3_bucket.b[n].arn]', 'local.others'), true);
-  assert.equal(loopPermissionEstimated('[for b in aws_s3_bucket.b : b.arn if b.bucket != "y"]', 'local.names'), true);
+test('Resource の for 式は、推定のまま', () => {
+  assert.equal(loopPermissionEstimated('[for b in aws_s3_bucket.b : b.arn]', 'local.names'), true);
 });
 
 /** 値が未確定のキューポリシーの code から読んだ、リソースベースポリシー */
@@ -599,7 +591,7 @@ test('EventBridge Scheduler のユニバーサルターゲットは、input に�
   assert.ok(edges.includes('aws_scheduler_schedule.scale_in -> aws_ecs_service.s'));
   assert.ok(edges.includes('aws_scheduler_schedule.stop_ec2 -> aws_instance.bastion'));
   // 呼び出す API が分かるようにラベルに入れる
-  assert.match(flows.find((e) => e.source === 'aws_scheduler_schedule.stop_db').labels.join(), /rds:stopDBInstance/);
+  assert.match(flows.find((e) => e.source === 'aws_scheduler_schedule.stop_db').label, /rds:stopDBInstance/);
 });
 
 test('Step Functions の定義に文字列で書いた Lambda の ARN（:$LATEST 付き）をタスクの流れにする', () => {
@@ -853,7 +845,7 @@ test('ロールを使う側: Scheduler の target.role_arn と、データソー
   assert.ok(bindings.includes('aws_scheduler_schedule.s -> aws_iam_role.sched'));
 });
 
-test('Tier タグの無いサブネットは、名前の末尾の AZ（_1a / -c など）を落とした名前でまとめる', () => {
+test('経路の事実が無いサブネットは、名前が似ていてもまとめない', () => {
   const vpcRef = refs('aws_vpc.v.id', 'aws_vpc.v');
   const plan = makePlan({
     root: {
@@ -874,10 +866,10 @@ test('Tier タグの無いサブネットは、名前の末尾の AZ（_1a / -c 
     ],
   });
   const { parents } = buildModel(plan).views.network;
-  // 2つの AZ にまたがる Lambda も、まとめた「private」の枠に入る
-  assert.equal(parents['aws_lambda_function.fn'], 'tier:aws_vpc.v:private');
-  // AZ らしい末尾が無い名前（db）はそのまま
-  assert.equal(parents['tier:aws_vpc.v:db'], 'aws_vpc.v');
+  // 2 つの枠にまたがる Lambda は、VPC の枠に入る
+  assert.equal(parents['aws_lambda_function.fn'], 'aws_vpc.v');
+  assert.equal(parents['tier:aws_vpc.v:aws_subnet.private_1a'], 'aws_vpc.v');
+  assert.equal(parents['tier:aws_vpc.v:aws_subnet.private_1c'], 'aws_vpc.v');
 });
 
 test('NAT インスタンス: network_interface_id へのルートと、NAT インスタンスから IGW へ出ていく線', () => {
@@ -899,9 +891,9 @@ test('NAT インスタンス: network_interface_id へのルートと、NAT イ�
     planned: [
       val('aws_vpc.v', 'aws_vpc', { cidr_block: '10.0.0.0/16' }),
       val('aws_internet_gateway.igw', 'aws_internet_gateway'),
-      val('aws_subnet.pub', 'aws_subnet', { cidr_block: '10.0.1.0/24', tags: { Tier: 'public' } }),
-      val('aws_subnet.priv', 'aws_subnet', { cidr_block: '10.0.2.0/24', tags: { Tier: 'private' } }),
-      val('aws_instance.nat', 'aws_instance', { source_dest_check: false }),
+      val('aws_subnet.pub', 'aws_subnet', { cidr_block: '10.0.1.0/24' }),
+      val('aws_subnet.priv', 'aws_subnet', { cidr_block: '10.0.2.0/24' }),
+      val('aws_instance.nat', 'aws_instance'),
       val('aws_route_table.pub', 'aws_route_table'),
       val('aws_route_table.priv', 'aws_route_table'),
       val('aws_route_table_association.pub', 'aws_route_table_association'),
@@ -909,7 +901,7 @@ test('NAT インスタンス: network_interface_id へのルートと、NAT イ�
     ],
   });
   const edges = edgesOf(buildModel(plan).views.network.edges);
-  assert.ok(edges.includes('tier:aws_vpc.v:private -> aws_instance.nat'));
+  assert.ok(edges.includes('tier:aws_vpc.v:none -> aws_instance.nat'));
   assert.ok(edges.includes('aws_instance.nat -> aws_internet_gateway.igw'));
 });
 
@@ -982,7 +974,7 @@ test('aws_security_group の中の ingress ブロック（inline のルール）
 
 test('CIDR で許可したルールは、その CIDR を含むサブネット層からの通信にする', () => {
   const model = buildModel(sgPlan());
-  const edge = model.views.network.edges.find((e) => e.target === 'aws_db_instance.db' && e.source === 'tier:aws_vpc.v:app');
+  const edge = model.views.network.edges.find((e) => e.target === 'aws_db_instance.db' && e.source === 'tier:aws_vpc.v:aws_subnet.app');
   assert.equal(edge?.label, 'tcp/3306');
 });
 

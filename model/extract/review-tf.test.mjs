@@ -25,13 +25,13 @@ const exposureOf = (facts, id) => facts.resources.find((r) => r.id === id).expos
 
 const role = { type: 'aws_iam_role', name: 'r', values: { name: 'r' } };
 const bucket = { type: 'aws_s3_bucket', name: 'b', values: { bucket: 'data' } };
-const handFacts = (resources, sources = {}) => extractFacts(toPlan({ resources, generatedFrom: 'test' }), sources);
+const handFacts = (resources, sources = {}, scanned = {}) => extractFacts(toPlan({ resources, generatedFrom: 'test' }), sources, scanned);
 
-/** 手書き: 値が未確定の jsonencode のポリシー。参照は bucket だけ */
-function policyFacts(statements) {
+/** 手書き: 値が未確定の jsonencode のポリシー。参照は bucket だけ。localTexts はルートの locals の値のコード */
+function policyFacts(statements, localTexts) {
   const code = ['resource "aws_iam_role_policy" "p" {', '  policy = jsonencode({ Statement = [', ...statements, '  ] })', '}'].join('\n');
   const policy = { type: 'aws_iam_role_policy', name: 'p', unknown: { policy: true }, expressions: { role: reference('aws_iam_role.r'), policy: reference('aws_s3_bucket.b.arn') } };
-  return handFacts([role, bucket, policy], { 'aws_iam_role_policy.p': { file: 'main.tf', line: 1, code } });
+  return handFacts([role, bucket, policy], { 'aws_iam_role_policy.p': { file: 'main.tf', line: 1, code } }, localTexts ? { localTexts: { '': localTexts } } : {});
 }
 
 test('terraform の plan: 未確定の JSON の Action = "*" と Action = var.x の文を残す', () => {
@@ -101,6 +101,67 @@ test('手書き: モジュールの Action = s.actions は、呼び出し側の�
   };
   const facts = extractFacts(plan, { 'module.m.aws_iam_role_policy.p': { file: 'main.tf', line: 1, code }, 'module.m': { file: 'main.tf', line: 1, code: call } });
   assert.deepEqual(grants(facts), ['aws_iam_role.r aws_s3_bucket.b listed/listed']);
+});
+
+/** 手書き: モジュール m のポリシーが、呼び出し側の文の一覧（statements）から作られる。キュー q は for_each のインスタンス "a" を持つ */
+function moduleStatementsFacts(statements, localTexts) {
+  const code = 'resource "aws_iam_role_policy" "p" {\n  policy = jsonencode({ Statement = [for s in var.statements : { Effect = "Allow", Action = s.actions, Resource = s.resources }] })\n}';
+  const call = `module "m" {\n  source = "./m"\n  statements = [\n    ${statements}\n  ]\n}`;
+  const plan = toPlan({ resources: [role], generatedFrom: 'test' });
+  const queue = { address: 'aws_sqs_queue.q["a"]', index: 'a', mode: 'managed', type: 'aws_sqs_queue', name: 'q', values: { name: 'a' } };
+  plan.planned_values.root_module.resources.push(queue);
+  plan.configuration.root_module.resources.push({ address: 'aws_sqs_queue.q', mode: 'managed', type: 'aws_sqs_queue', name: 'q', expressions: {}, for_each_expression: { references: ['local.queues'] } });
+  const policy = { address: 'module.m.aws_iam_role_policy.p', mode: 'managed', type: 'aws_iam_role_policy', name: 'p', values: {} };
+  plan.planned_values.root_module.child_modules = [{ address: 'module.m', resources: [policy] }];
+  plan.resource_changes = [{ address: policy.address, change: { after_unknown: { policy: true } } }];
+  plan.configuration.root_module.module_calls = {
+    m: {
+      expressions: { statements: { references: ['local.consume', 'aws_sqs_queue.q["a"].arn', 'aws_sqs_queue.q["a"]', 'aws_sqs_queue.q'] }, role: reference('aws_iam_role.r') },
+      module: { resources: [{ address: 'aws_iam_role_policy.p', mode: 'managed', type: 'aws_iam_role_policy', name: 'p', expressions: { role: { references: ['var.role'] }, policy: { references: ['var.statements'] } } }], variables: { statements: {}, role: {} } },
+    },
+  };
+  const sources = { 'module.m.aws_iam_role_policy.p': { file: 'main.tf', line: 1, code }, 'module.m': { file: 'main.tf', line: 1, code: call } };
+  return extractFacts(plan, sources, { localTexts });
+}
+
+const grantsWithActions = (facts) => facts.relations.filter((r) => r.type === 'grant').map((r) => `${r.from} ${r.to} ${r.detail.scope.targets}/${r.detail.scope.actions} ${r.detail.actions}`).sort();
+const grantDetails = (facts) => facts.relations.filter((r) => r.type === 'grant').map((r) => [r.to, r.detail.actions, r.detail.operations]);
+
+test('手書き: locals を渡しても、操作名の一覧でない local は読めない項のまま（渡さないより弱めない）', () => {
+  const cases = [
+    ['Action = ["s3:GetObject"], Resource = "${local.bucket_arn}/*"', { bucket_arn: 'aws_s3_bucket.b.arn' }],
+    ['Action = ["s3:GetObject"], Resource = ["${local.bucket_arn}/*"]', { bucket_arn: 'aws_s3_bucket.b.arn' }],
+    ['Action = ["s3:GetObject"], Resource = ["arn:aws:s3:::${local.name}/*"]', { name: '"data"' }],
+    ['Action = local.a != null ? local.a : ["s3:*"], Resource = aws_s3_bucket.b.arn', { a: '["s3:GetObject"]' }],
+    ['Action = local.a, Resource = aws_s3_bucket.b.arn', { a: 'concat(["s3:GetObject"], var.more)' }],
+    ['Action = local.a, Resource = aws_s3_bucket.b.arn', { a: '["s3:GetObject"] == var.x ? ["s3:GetObject"] : ["s3:*"]' }],
+  ];
+  for (const [statement, locals] of cases) {
+    const code = [`{ Effect = "Allow", ${statement} },`];
+    assert.deepEqual(grantsWithActions(policyFacts(code, locals)), grantsWithActions(policyFacts(code)), statement);
+  }
+});
+
+test('手書き: Action = local.x の値が操作名の一覧なら読む', () => {
+  const code = ['{ Effect = "Allow", Action = local.read, Resource = aws_s3_bucket.b.arn },'];
+  assert.deepEqual(grantsWithActions(policyFacts(code, { read: '["s3:GetObject", "s3:ListBucket"]' })), ['aws_iam_role.r aws_s3_bucket.b listed/listed s3:GetObject,s3:ListBucket']);
+});
+
+test('手書き: Resource の添字の文字列（q["a"] の "a"）を、図の外の相手にしない', () => {
+  const facts = moduleStatementsFacts('{ actions = ["sqs:ReceiveMessage"], resources = [aws_sqs_queue.q["a"].arn] },', {});
+  assert.deepEqual(grantDetails(facts), [['aws_sqs_queue.q["a"]', ['sqs:ReceiveMessage'], { 'sqs:ReceiveMessage': 'read' }]]);
+});
+
+test('手書き: 呼び出し側の actions = local.x は、その local の値を読む。値が無ければ読めないまま', () => {
+  const statement = '{ actions = local.consume, resources = [aws_sqs_queue.q["a"].arn] },';
+  const consume = ['sqs:ReceiveMessage', 'sqs:DeleteMessage'];
+  const read = moduleStatementsFacts(statement, { '': { consume: '["sqs:ReceiveMessage", "sqs:DeleteMessage"]' } });
+  assert.deepEqual(grantDetails(read), [['aws_sqs_queue.q["a"]', consume, { 'sqs:ReceiveMessage': 'read', 'sqs:DeleteMessage': 'write' }]]);
+  assert.deepEqual(grants(read), ['aws_iam_role.r aws_sqs_queue.q["a"] listed/listed']);
+  const unread = moduleStatementsFacts(statement, {});
+  assert.deepEqual(grants(unread).filter((g) => g.includes('aws_sqs_queue')), ['aws_iam_role.r aws_sqs_queue.q["a"] listed/unknown']);
+  // 別のモジュールの同じ名前の local は使わない
+  assert.deepEqual(grants(moduleStatementsFacts(statement, { 'module.m': { consume: '["sqs:ReceiveMessage"]' } })).filter((g) => g.includes('aws_sqs_queue')), ['aws_iam_role.r aws_sqs_queue.q["a"] listed/unknown']);
 });
 
 test('terraform の plan: エイリアスに付けた関数 URL の公開を読む。未対応に数えない', () => {

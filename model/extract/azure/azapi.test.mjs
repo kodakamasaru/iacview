@@ -8,6 +8,7 @@ import { toPlan } from '../iac/intermediate.mjs';
 import { summaryOf, weakened } from '../iac/unread-invariant.mjs';
 import { planPositions } from '../iac/plan-positions.mjs';
 
+const configValue = (facts, address, key) => facts.configs[address].config.find((entry) => entry.key === key)?.value;
 const plan = JSON.parse(readFileSync(new URL('../../fixtures/review/fix6-azure/azapi/plan.json', import.meta.url), 'utf8'));
 const facts = extractFacts(plan);
 const resource = (f, id) => f.resources.find((r) => r.id === id);
@@ -44,7 +45,7 @@ test('役割の割り当ては parent_id が範囲で、body の参照が主体�
 });
 
 test('body の秘密の属性は伏せる', () => {
-  assert.equal(resource(facts, 'azapi_resource.sql').attrs.administrator_login_password, '(sensitive)');
+  assert.equal(configValue(facts, 'azapi_resource.sql', 'administrator_login_password'), '(sensitive)');
   assert.ok(!JSON.stringify(facts).includes('Not-a-real-password'));
 });
 
@@ -61,9 +62,10 @@ test('手書き: 古い azapi の body は JSON の文字列', () => {
 
 test('同じ実体は IaC が違っても同じ事実: ARM と azapi のストレージ', () => {
   const doc = { resources: [{ type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-01-01', name: 'azapiopen', location: 'japaneast', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: { allowBlobPublicAccess: true } }] };
-  const fromArm = extractFacts(arm.read({ path: 'main.json', doc }).plan).resources[0];
+  const armFacts = extractFacts(arm.read({ path: 'main.json', doc }).plan);
+  const fromArm = armFacts.resources[0];
   const fromAzapi = resource(facts, 'azapi_resource.open_storage');
-  assert.deepEqual([fromAzapi.type, fromAzapi.exposure, fromAzapi.attrs.account_tier, fromAzapi.attrs.account_replication_type, fromAzapi.attrs.account_kind], [fromArm.type, fromArm.exposure, fromArm.attrs.account_tier, fromArm.attrs.account_replication_type, fromArm.attrs.account_kind]);
+  assert.deepEqual([fromAzapi.type, fromAzapi.exposure, configValue(facts, fromAzapi.id, 'account_tier'), configValue(facts, fromAzapi.id, 'account_replication_type'), configValue(facts, fromAzapi.id, 'account_kind')], [fromArm.type, fromArm.exposure, configValue(armFacts, fromArm.id, 'account_tier'), configValue(armFacts, fromArm.id, 'account_replication_type'), configValue(armFacts, fromArm.id, 'account_kind')]);
 });
 
 // type は azapi の必須の属性で、plan の前に決まる。読めなければ種類が決まらず、未対応の件数に残る

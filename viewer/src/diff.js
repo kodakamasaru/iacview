@@ -8,7 +8,12 @@ function afterView(view, removedResources) {
     parents: Object.fromEntries(Object.entries(view.parents).filter(([id]) => !removedNodes.has(id))),
     edges: view.edges.filter((e) => !removedEdges.has(e.id)),
   };
-  if (view.facets) keep.facets = view.facets.filter((f) => f.key !== 'diff');
+  // 前にだけあった軸と値、削除したノードの値は除く
+  if (view.facets) {
+    keep.facets = view.facets
+      .filter((f) => f.key !== 'diff' && !f.removed)
+      .map(({ removedLabels = [], ...f }) => ({ ...f, order: f.order.filter((label) => !removedLabels.includes(label)), values: Object.fromEntries(Object.entries(f.values).filter(([id]) => !removedNodes.has(id))) }));
+  }
   if (view.table) keep.table = { ...view.table, rows: view.table.rows.filter((r) => r.diff !== 'removed' && !removedEdges.has(r.id)).map((r) => ({ ...r, sources: r.sources.filter((s) => !removedResources.has(s.id)) })) };
   return keep;
 }

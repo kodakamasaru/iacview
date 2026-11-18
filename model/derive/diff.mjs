@@ -8,7 +8,7 @@
 //      （前の事実と後の事実をつないでできてしまった推定の線など）は出さない
 import { deriveModel } from './model.mjs';
 
-export const DIFF_STATUS = Object.freeze({ added: 'added', removed: 'removed', changed: 'changed', unchanged: 'unchanged' });
+const DIFF_STATUS = Object.freeze({ added: 'added', removed: 'removed', changed: 'changed', unchanged: 'unchanged' });
 
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -69,7 +69,8 @@ function withBefore(edge, beforeEdge) {
 
 /**
  * 索引の絞り込み。後の時点の値を使い、前にだけあるノードには前の値を使う。
- * 値の並びは後の時点の並びのあとに、前にだけある値を足す
+ * 値の並びは後の時点の並びのあとに、前にだけある値を足し、それを removedLabels に持つ（差分を切ったときに除く）。
+ * 前にだけある軸は removed を付ける
  */
 function mergedFacets(after, before, beforeOnly) {
   const beforeByKey = new Map((before?.facets ?? []).map((f) => [f.key, f]));
@@ -78,7 +79,9 @@ function mergedFacets(after, before, beforeOnly) {
     const a = after?.facets?.find((f) => f.key === key);
     const b = beforeByKey.get(key);
     const values = { ...Object.fromEntries(beforeOnly.filter((id) => b?.values[id]).map((id) => [id, b.values[id]])), ...(a?.values ?? {}) };
-    return { ...(a ?? b), values, order: [...new Set([...(a?.order ?? []), ...(b?.order ?? [])])] };
+    const afterOrder = a?.order ?? [];
+    const removedLabels = (b?.order ?? []).filter((label) => !afterOrder.includes(label));
+    return { ...(a ?? b), values, order: [...afterOrder, ...removedLabels], ...(removedLabels.length ? { removedLabels } : {}), ...(a ? {} : { removed: true }) };
   });
 }
 
@@ -136,7 +139,8 @@ function diffFindings(findings, beforeFindings) {
   const beforeKeys = new Set(beforeFindings.map(findingKey));
   const afterKeys = new Set(findings.map(findingKey));
   return {
-    findings: findings.map((x) => ({ ...x, diff: beforeKeys.has(findingKey(x)) ? DIFF_STATUS.unchanged : DIFF_STATUS.added })),
+    // 未評価は新規の印を付けない（件数にも入れない）
+    findings: findings.map((x) => ({ ...x, diff: beforeKeys.has(findingKey(x)) || !isEvaluated(x) ? DIFF_STATUS.unchanged : DIFF_STATUS.added })),
     resolved: beforeFindings.filter((x) => isEvaluated(x) && !afterKeys.has(findingKey(x))),
   };
 }
@@ -170,7 +174,7 @@ export function deriveDiffModel(before, after, findings, beforeFindings = []) {
       diff: {
         edges: countByStatus(edges),
         nodes: countByStatus(resources),
-        ...(findings ? { findings: { added: compared.findings.filter((x) => isEvaluated(x) && x.diff === DIFF_STATUS.added).length, removed: compared.resolved.length }, resolvedFindings: compared.resolved } : {}),
+        ...(findings ? { findings: { added: compared.findings.filter((x) => x.diff === DIFF_STATUS.added).length, removed: compared.resolved.length }, resolvedFindings: compared.resolved } : {}),
       },
     },
     nodes,

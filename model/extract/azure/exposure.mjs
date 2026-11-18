@@ -5,11 +5,11 @@
 import { allRefsOf, blocksOf, referencing, refsOfType, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
 import { blockNsgLevels, nicNsgLevels, nicsOf, normalizeNsgRules, subnetsOf, unreadNsgs } from './network.mjs';
 import { pointsAt } from './resource-id.mjs';
+import { ALL_PROTOCOLS, isAllPorts, isEverywhere } from '../../schema.mjs';
 
 const PUBLIC_IP = 'azurerm_public_ip';
 const PUBLIC_IP_PREFIX = 'azurerm_public_ip_prefix';
-const EVERYWHERE_CIDRS = new Set(['0.0.0.0/0', '::/0']);
-const ALL_PORTS = Object.freeze({ protocol: '-1', from: 0, to: 65535 });
+const ALL_PORTS = Object.freeze({ protocol: ALL_PROTOCOLS, from: 0, to: 65535 });
 
 function anyOf(values) {
   if (values.some((v) => v === true)) return true;
@@ -70,10 +70,10 @@ function blockAddress(r, i) {
 
 function nsgContext(index) {
   const rules = normalizeNsgRules(index);
-  return { rules, unread: unreadNsgs(index), openIn: (nsgs) => rules.filter((rule) => nsgs.includes(rule.nsg) && rule.cidrs.some((c) => EVERYWHERE_CIDRS.has(c))) };
+  return { rules, unread: unreadNsgs(index), openIn: (nsgs) => rules.filter((rule) => nsgs.includes(rule.nsg) && rule.cidrs.some(isEverywhere)) };
 }
 
-const overlaps = (a, b) => a.from <= b.to && b.from <= a.to && (a.protocol === '-1' || b.protocol === '-1' || a.protocol === b.protocol);
+const overlaps = (a, b) => a.from <= b.to && b.from <= a.to && (isAllPorts(a) || isAllPorts(b) || a.protocol === b.protocol);
 
 /**
  * NSG で開いているポート。NSG の無い段は全部通し、読めた段が閉じていれば、読めない段があっても届かない。
@@ -260,7 +260,7 @@ function clusterAccess(r) {
   if (privateCluster === null) return closed('unknown');
   if (privateCluster) return closed();
   const ranges = r.values.api_server_access_profile?.[0]?.authorized_ip_ranges ?? [];
-  return !ranges.length || ranges.some((c) => EVERYWHERE_CIDRS.has(c)) ? opened(r, 'endpoint', '公開 API サーバー', { basis: 'resolved' }) : closed();
+  return !ranges.length || ranges.some(isEverywhere) ? opened(r, 'endpoint', '公開 API サーバー', { basis: 'resolved' }) : closed();
 }
 
 function containerAppAccess(r, index) {

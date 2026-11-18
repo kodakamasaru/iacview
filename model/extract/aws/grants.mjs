@@ -1,3 +1,4 @@
+import { ANY_TARGET } from '../../schema.mjs';
 // 抽出（権限）: AWS の権限の書き方を読み、対象と操作の範囲（all / pattern / listed / unknown）を事実にする。
 // * の書き方をそのまま範囲に変換するだけで、サービスの意味は解釈せず、絞り込まない。良し悪しは evaluate/ が決める。
 
@@ -81,7 +82,7 @@ function scopeOfActions(actions) {
 
 function scopeOfTargets(target, patterned, targetsUnread) {
   if (targetsUnread) return 'unknown';
-  if (target === 'any:*') return 'all';
+  if (target === ANY_TARGET) return 'all';
   return patterned ? 'pattern' : 'listed';
 }
 
@@ -105,7 +106,7 @@ function managedDetail(name) {
 const OPERATION_OF_VERB = Object.freeze([
   ['permission', /^(Pass|Assume|Attach|Detach)|Polic(y|ies)$|Permissions?$|Grants?$/],
   ['read', /^(Get|Describe|List|Query|Scan|Search|Select|Read|Receive|Lookup|Head|Check|BatchGet|BatchCheck|ESHttpGet|ESHttpHead|Decrypt|Download)/],
-  ['invoke', /^(Invoke|Start|Stop|Run|Execute|Submit|Generate|Encrypt|connect)/],
+  ['invoke', /^(Invoke|Start|Stop|Run|Execute|Submit|Generate|Encrypt|Use(?=[A-Z])|connect)/],
   ['write', /^(Put|Update|Delete|Create|Modify|Send|Publish|Upload|Initiate|Complete|Abort|Set|Add|Remove|Register|Deregister|Associate|Disassociate|Admin|Tag|Untag|Batch|ESHttp|Write)/],
 ]);
 

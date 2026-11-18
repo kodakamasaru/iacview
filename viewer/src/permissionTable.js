@@ -126,6 +126,8 @@ export function permissionGraph(model, rows, axis, key) {
   /** 枠の中に置く。すでに別の枠にあれば、写しを置く */
   const member = (source, role) => {
     const id = sourceNode(source);
+    // 権限の持ち主が操作者のときは、枠そのものが操作者
+    if (id === role) return;
     if (!parents[id] || parents[id] === role) {
       parents[id] = role;
       return;

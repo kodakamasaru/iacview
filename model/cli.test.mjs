@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ICONS_SLOT, MODEL_SLOT } from './derive/html.mjs';
+import { FACTS_SCHEMA } from './schema.mjs';
 
 const MODEL_DIR = fileURLToPath(new URL('.', import.meta.url));
 const PLAN = {
@@ -82,7 +83,7 @@ test('- で標準入力から読む', () => {
   assert.equal(res.status, 0, res.stderr);
   assert.ok(existsSync(join(cwd, 'stdin.html')));
   assert.ok(JSON.parse(run(['model', '-'], PLAN_TEXT).stdout).nodes);
-  assert.equal(JSON.parse(run(['extract', '-'], PLAN_TEXT).stdout).schema, 'infralens.facts/2');
+  assert.equal(JSON.parse(run(['extract', '-'], PLAN_TEXT).stdout).schema, FACTS_SCHEMA);
 });
 
 test('model はこれまでどおり JSON を標準出力に出し、HTML を作らない', () => {
@@ -140,6 +141,7 @@ test('--before の指摘は後の時点のもので、新規と解消を分け�
 });
 
 test('評価しない diff は、問題の件数を持たない（未評価と問題なしを区別する）', () => {
+  writePlan('admin.json', { admin: true });
   for (const [name, plan] of [['before.facts.json', 'admin.json'], ['after.facts.json', 'plan.json']]) writeFileSync(join(cwd, name), run(['extract', plan]).stdout);
   const res = run(['diff', 'before.facts.json', 'after.facts.json']);
   assert.equal(res.status, 0, res.stderr);

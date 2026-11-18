@@ -133,7 +133,7 @@ test('visibleOwner は一番外側の折りたたまれた祖先を返す', () =
 });
 
 test('projectView は折りたたむとグループの中身を隠し、エッジをグループに付け替える', () => {
-  const tier = 'tier:aws_vpc.main:app';
+  const tier = 'tier:aws_vpc.main:nat';
   const els = projectView(model, 'network', new Set([tier]));
   const nodes = ids(els, 'nodes');
   assert.ok(nodes.includes(tier));

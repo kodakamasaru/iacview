@@ -179,7 +179,7 @@ export const awsDisplay = Object.freeze({
     wildcard: 'aws-iam-permissions',
     'all-scope': 'aws-iam-permissions',
   }),
-  actions: Object.freeze({ ...awsActions, owns: (action) => action === '*' || action.includes(':') }),
+  actions: awsActions,
   shortType,
   principal,
   serviceName: (service) => SERVICE_NAME[service] ?? service,

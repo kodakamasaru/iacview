@@ -1,7 +1,9 @@
 // 抽出（AWS）: 中間形を AWS の実体として解釈し、正本の関係を作る。
-import { cidrRelation, subnetRanges } from '../cidr.mjs';
+import { cidrRelation } from '../../cidr.mjs';
+import { subnetRanges } from '../subnet-ranges.mjs';
 import { samePorts } from '../egress.mjs';
-import { allRefsOf, publicVariable, refsOfType, requiredRefOfType, resourcesOfType } from '../plan.mjs';
+import { requiredRefOfType, resourcesOfType } from '../plan.mjs';
+import { publicVariable } from '../sensitive.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { referenceFlows, tableFlows } from '../links.mjs';
 import { CONNECTIONS } from './services.mjs';
@@ -17,6 +19,7 @@ import { knownTargets } from './references.mjs';
 import { grantDetail, operationsOf } from './grants.mjs';
 import { exposureOf } from './exposure.mjs';
 import { prepareAws } from './prepare.mjs';
+import { ANY_TARGET, CIDR, PRINCIPAL } from '../../schema.mjs';
 
 // ---------- 置き場所・経路・SG ----------
 
@@ -65,7 +68,7 @@ function sgRelations(index) {
     const common = { type: 'firewall-allow', to: rule.target, evidence: [{ address: rule.address }], key: rule.key };
     return [
       ...sourceSgs.map((sg) => relation({ ...common, from: sg, detail: { rule: rule.key, ports: rule.ports } })),
-      ...rule.cidrs.map((cidr) => relation({ ...common, from: `cidr:${cidr}`, detail: { rule: rule.key, ports: rule.ports, cidr } })),
+      ...rule.cidrs.map((cidr) => relation({ ...common, from: CIDR.of(cidr), detail: { rule: rule.key, ports: rule.ports, cidr } })),
     ];
   });
 }
@@ -76,8 +79,8 @@ function egressRelations(rules) {
     const common = { type: 'firewall-egress', from: rule.target, evidence: [{ address: rule.address }], key: rule.key };
     return [
       ...rule.sourceSgs.map((sg) => relation({ ...common, to: sg, detail: { rule: rule.key, ports: rule.ports } })),
-      ...rule.cidrs.map((cidr) => relation({ ...common, to: `cidr:${cidr}`, detail: { rule: rule.key, ports: rule.ports, cidr } })),
-      ...(rule.unread ? [relation({ ...common, to: 'any:*', detail: { rule: rule.key, ports: rule.ports, unread: true } })] : []),
+      ...rule.cidrs.map((cidr) => relation({ ...common, to: CIDR.of(cidr), detail: { rule: rule.key, ports: rule.ports, cidr } })),
+      ...(rule.unread ? [relation({ ...common, to: ANY_TARGET, detail: { rule: rule.key, ports: rule.ports, unread: true } })] : []),
     ];
   });
 }
@@ -147,7 +150,7 @@ function permissionRelations(index, ctx) {
     }),
   );
   const resourcePolicyRelations = resourcePolicies(index, ctx).flatMap((rp) => {
-    const callers = rp.callers.length ? rp.callers : rp.principals.map((pr) => `principal:${pr}`);
+    const callers = rp.callers.length ? rp.callers : rp.principals.map((pr) => PRINCIPAL.of(pr));
     return callers.map((caller) =>
       relation({
         type: 'resource-policy',
@@ -162,7 +165,7 @@ function permissionRelations(index, ctx) {
     );
   });
   const ownDenies = roleDenies(index, ctx).map((d) => relation({ type: 'deny', from: d.role, to: d.target, detail: d.detail, evidence: d.evidence, key: d.evidence[0]?.address }));
-  const onResources = resourceDenies(index, ctx).map((d) => relation({ type: 'deny', from: 'principal:*', to: d.owner, detail: d.detail, evidence: d.evidence, key: d.evidence[0]?.address }));
+  const onResources = resourceDenies(index, ctx).map((d) => relation({ type: 'deny', from: PRINCIPAL.of('*'), to: d.owner, detail: d.detail, evidence: d.evidence, key: d.evidence[0]?.address }));
   return [...assume, ...withDenies(permissions, ownDenies, onResources, groupsOfIdentity(index)), ...resourcePolicyRelations, ...ownDenies, ...onResources];
 }
 
@@ -195,7 +198,7 @@ function dataRelations(index, ctx, sources) {
       to: e.target,
       basis: e.basis,
       rule: e.basis === 'inferred' ? EXTRACT_RULES.targetInSource : null,
-      detail: { label: e.labels.join(', ') },
+      detail: { label: e.label },
       evidence: e.evidence,
       key: e.evidence[0]?.address,
     }),
@@ -209,9 +212,9 @@ function dataRelations(index, ctx, sources) {
 /** 種類の中の区別。図の見せ方が変わるもの */
 const variantOf = (r) => (r.type === 'aws_lb' ? r.values.load_balancer_type ?? 'application' : undefined);
 
-/** 導出で使う値だけを、クラウドによらない名前で残す（名前・CIDR・ゾーン・層のタグ・表示名のタグ） */
+/** 導出で使う値だけを、クラウドによらない名前で残す（名前・CIDR・ゾーン・表示名のタグ） */
 function factValues(v) {
-  const picked = { name: v.name, cidr: v.cidr_block, zone: v.availability_zone, tier: v.tags?.Tier, label: v.tags?.Name };
+  const picked = { name: v.name, cidr: v.cidr_block, zone: v.availability_zone, label: v.tags?.Name };
   return Object.fromEntries(Object.entries(picked).filter(([, x]) => x !== undefined));
 }
 
@@ -245,7 +248,9 @@ function accountAliases(plan) {
   return Object.fromEntries(keys.map((k) => [providerAccount(plan, k), plan.configuration.provider_config[k].alias]).filter(([account, alias]) => account && alias));
 }
 
-const REGION_NAME = /^[a-z]{2}-[a-z]+-\d$/;
+// us-east-1、us-gov-west-1 など
+const REGION_NAME = /^[a-z]{2}(?:-[a-z]+)+-\d+$/;
+const ZONE_NAME = /^[a-z]{2}(?:-[a-z]+)+-\d+[a-z]$/;
 // どのリージョンにも属さないサービス。呼び出すエンドポイントの都合で us-east-1 の provider を使っていても、そこに「ある」わけではない
 const GLOBAL_TYPES = new Set(['aws_iam_role', 'aws_iam_policy', 'aws_cloudfront_distribution', 'aws_route53_zone', 'aws_globalaccelerator_accelerator']);
 const isGlobal = (r) => GLOBAL_TYPES.has(r.type) || isGlobalType(r.type) || (r.type === 'aws_wafv2_web_acl' && r.values.scope === 'CLOUDFRONT');
@@ -267,7 +272,7 @@ function regionOf(plan, index) {
   if (fromProvider) return fromProvider;
   const values = [...index.values()].map((r) => r.values);
   const fromAttr = values.map((v) => v.region).find((r) => typeof r === 'string' && REGION_NAME.test(r));
-  const fromAz = values.map((v) => v.availability_zone).find((az) => typeof az === 'string' && /^[a-z]{2}-[a-z]+-\d[a-z]$/.test(az));
+  const fromAz = values.map((v) => v.availability_zone).find((az) => typeof az === 'string' && ZONE_NAME.test(az));
   return fromAttr ?? (fromAz ? fromAz.slice(0, -1) : 'リージョン不明');
 }
 
@@ -300,9 +305,9 @@ export const awsCloud = Object.freeze({
     ...genericRelations(index, nodes),
   ],
   exposure: ({ index, ctx, nodes, relations }) => exposureOf(nodes, index, relations, resourcePolicies(index, ctx)),
-  settings(r, { index, ctx, sources, prefix }) {
-    const extra = r.type === 'aws_iam_role' ? { trustedBy: trustedBy(r, index, ctx) } : {};
-    const external = r.type === 'aws_iam_role' ? externalTargets(r, index, ctx) : [];
-    return { ...settingsOf(r, { index, sources, prefix, external, ...extra }), attrs: extra };
+  settings(r, { index, ctx, sources }) {
+    if (r.type !== 'aws_iam_role') return settingsOf(r, { index, sources, external: [] });
+    const trusted = trustedBy(r, index, ctx);
+    return { ...settingsOf(r, { index, sources, external: externalTargets(r, index, ctx), trustedBy: trusted }), trustedBy: trusted };
   },
 });

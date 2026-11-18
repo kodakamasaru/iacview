@@ -5,7 +5,11 @@ import { withoutRemoved } from './diff.js';
 const model = {
   nodes: [{ id: 'a', diff: 'unchanged' }, { id: 'b', diff: 'removed' }, { id: 'frame', diff: 'unchanged' }],
   views: {
-    index: { nodes: ['a', 'b'], parents: {}, edges: [], removedNodes: ['b'], facets: [{ key: 'diff', label: '差分' }, { key: 'kind', label: '種類' }] },
+    index: { nodes: ['a', 'b'], parents: {}, edges: [], removedNodes: ['b'], facets: [
+      { key: 'diff', label: '差分', order: ['削除'], values: { a: [], b: ['削除'] } },
+      { key: 'kind', label: '種類', order: ['Queue', 'Topic'], removedLabels: ['Topic'], values: { a: ['Queue'], b: ['Topic'] } },
+      { key: 'region', label: 'リージョン', order: ['us-east-1'], removed: true, values: { b: ['us-east-1'] } },
+    ] },
     flow: { nodes: ['frame', 'a', 'b'], parents: { a: 'frame', b: 'frame' }, edges: [{ id: 'keep', diff: 'added' }, { id: 'gone', diff: 'removed' }], removedNodes: ['b'] },
     permission: {
       nodes: ['a'],
@@ -35,8 +39,8 @@ test('権限の表から、削除した行と削除した操作者を除く', ()
   assert.deepEqual(rows[0].sources, [{ id: 'a' }, { name: 'github' }]);
 });
 
-test('索引の差分の絞り込みを除く。名前の解決に使うので model.nodes は残す', () => {
+test('索引から、差分の絞り込みと、前にだけあった軸・値・削除したノードの値を除く。名前の解決に使うので model.nodes は残す', () => {
   const shown = withoutRemoved(model);
-  assert.deepEqual(shown.views.index.facets.map((f) => f.key), ['kind']);
+  assert.deepEqual(shown.views.index.facets, [{ key: 'kind', label: '種類', order: ['Queue'], values: { a: ['Queue'] } }]);
   assert.equal(shown.nodes.length, model.nodes.length);
 });
