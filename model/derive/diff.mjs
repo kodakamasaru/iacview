@@ -67,14 +67,59 @@ function withBefore(edge, beforeEdge) {
   return changedKeys.length ? { ...edge, before: Object.fromEntries(changedKeys.map((k) => [k, beforeEdge[k]])) } : edge;
 }
 
+/**
+ * 索引の絞り込み。後の時点の値を使い、前にだけあるノードには前の値を使う。
+ * 値の並びは後の時点の並びのあとに、前にだけある値を足し、それを removedLabels に持つ（差分を切ったときに除く）。
+ * 前にだけある軸は removed を付ける
+ */
+function mergedFacets(after, before, beforeOnly) {
+  const beforeByKey = new Map((before?.facets ?? []).map((f) => [f.key, f]));
+  const keys = [...new Set([...(after?.facets ?? []), ...(before?.facets ?? [])].map((f) => f.key))];
+  return keys.map((key) => {
+    const a = after?.facets?.find((f) => f.key === key);
+    const b = beforeByKey.get(key);
+    const values = { ...Object.fromEntries(beforeOnly.filter((id) => b?.values[id]).map((id) => [id, b.values[id]])), ...(a?.values ?? {}) };
+    const afterOrder = a?.order ?? [];
+    const removedLabels = (b?.order ?? []).filter((label) => !afterOrder.includes(label));
+    return { ...(a ?? b), values, order: [...afterOrder, ...removedLabels], ...(removedLabels.length ? { removedLabels } : {}), ...(a ? {} : { removed: true }) };
+  });
+}
+
+/**
+ * 権限の表。後の時点の行を使い、前にだけある行は削除として足す（前と後を合わせた正本から作ると、消した許可の中身が混ざる）。
+ * 対象を読めない許可が届く先（resources）は後の時点のもの
+ */
+function mergedTable(after, before) {
+  const afterIds = new Set((after?.rows ?? []).map((r) => r.id));
+  const removed = (before?.rows ?? []).filter((r) => !afterIds.has(r.id)).map((r) => ({ ...r, diff: DIFF_STATUS.removed }));
+  return { ...(after ?? before), rows: [...(after?.rows ?? []), ...removed], scopes: { ...before?.scopes, ...after?.scopes } };
+}
+
 function diffView(union, after, before) {
   const afterEdges = new Map((after?.edges ?? []).map((e) => [e.id, e]));
   const beforeEdges = new Map((before?.edges ?? []).map((e) => [e.id, e]));
-  const nodeIds = new Set([...(after?.nodes ?? []), ...(before?.nodes ?? [])]);
+  const afterNodes = new Set(after?.nodes ?? []);
+  const nodeIds = new Set([...afterNodes, ...(before?.nodes ?? [])]);
+  // リソースは残っていても、線が無くなってこの視点から消えるノードがある
+  const removedNodes = union.nodes.filter((id) => nodeIds.has(id) && !afterNodes.has(id));
   const edges = union.edges
     .filter((e) => afterEdges.has(e.id) || beforeEdges.has(e.id))
     .map((e) => withBefore(annotate(afterEdges.get(e.id), beforeEdges.get(e.id), edgeSignature), beforeEdges.get(e.id)));
-  return { ...union, nodes: union.nodes.filter((id) => nodeIds.has(id)), edges };
+  const shown = { ...union, nodes: union.nodes.filter((id) => nodeIds.has(id)), edges, ...(removedNodes.length ? { removedNodes } : {}) };
+  if (union.facets) shown.facets = mergedFacets(after, before, removedNodes);
+  if (union.table) shown.table = mergedTable(after?.table, before?.table);
+  return shown;
+}
+
+const DIFF_LABELS = Object.freeze({ [DIFF_STATUS.added]: '追加', [DIFF_STATUS.removed]: '削除', [DIFF_STATUS.changed]: '変更' });
+
+/** 索引の絞り込みに差分の状態を足す。変わったものが無ければ足さない */
+function withDiffFacet(view, nodeById) {
+  const statuses = new Map(view.nodes.map((id) => [id, nodeById.get(id)?.diff]));
+  const order = Object.keys(DIFF_LABELS).filter((s) => [...statuses.values()].includes(s)).map((s) => DIFF_LABELS[s]);
+  if (order.length === 0) return view;
+  const values = Object.fromEntries([...statuses].map(([id, s]) => [id, DIFF_LABELS[s] ? [DIFF_LABELS[s]] : []]));
+  return { ...view, facets: [{ key: 'diff', label: '差分', order, values }, ...view.facets] };
 }
 
 /** 状態ごとの件数（変更なしは数えない）。同じ線が複数の視点に出るので id で数える */
@@ -83,13 +128,33 @@ function countByStatus(items) {
   return Object.fromEntries([DIFF_STATUS.added, DIFF_STATUS.removed, DIFF_STATUS.changed].map((s) => [s, unique.filter((d) => d === s).length]));
 }
 
+// 指摘には id が無いので、規則・対象・文言の組で突き合わせる
+const findingKey = (x) => JSON.stringify([x.rule, x.target, x.message]);
+
+// 未評価は問題の件数に入れない（問題の一覧の見出しと同じ数え方）
+const isEvaluated = (x) => x.severity !== 'unevaluated';
+
+/** 後の時点の指摘に、前にもあったか（新規 / 継続）を付ける。前にだけあった指摘は解消として別に返す */
+function diffFindings(findings, beforeFindings) {
+  const beforeKeys = new Set(beforeFindings.map(findingKey));
+  const afterKeys = new Set(findings.map(findingKey));
+  return {
+    // 未評価は新規の印を付けない（件数にも入れない）
+    findings: findings.map((x) => ({ ...x, diff: beforeKeys.has(findingKey(x)) || !isEvaluated(x) ? DIFF_STATUS.unchanged : DIFF_STATUS.added })),
+    resolved: beforeFindings.filter((x) => isEvaluated(x) && !afterKeys.has(findingKey(x))),
+  };
+}
+
 /**
  * 2つの時点の正本から、差分の状態（diff）を付けたモデルを作る
  * @param {object} before 前の時点の正本
  * @param {object} after 後の時点の正本
+ * @param {object[]} [findings] 後の時点の正本の指摘。評価していなければ渡さない（問題の件数を出さず、未評価と問題なしを区別する）
+ * @param {object[]} [beforeFindings] 前の時点の正本の指摘。後の時点の指摘と比べて、新規と解消を分ける
  */
-export function deriveDiffModel(before, after) {
-  const [beforeModel, afterModel, unionModel] = [deriveModel(before), deriveModel(after), deriveModel(unionFacts(before, after))];
+export function deriveDiffModel(before, after, findings, beforeFindings = []) {
+  const compared = diffFindings(findings ?? [], beforeFindings);
+  const [beforeModel, afterModel, unionModel] = [deriveModel(before), deriveModel(after, compared.findings), deriveModel(unionFacts(before, after), compared.findings)];
   const afterNodes = new Map(afterModel.nodes.map((n) => [n.id, n]));
   const beforeNodes = new Map(beforeModel.nodes.map((n) => [n.id, n]));
   const nodes = unionModel.nodes
@@ -99,10 +164,20 @@ export function deriveDiffModel(before, after) {
     Object.entries(unionModel.views).map(([name, view]) => [name, diffView(view, afterModel.views[name], beforeModel.views[name])]),
   );
   const edges = Object.values(views).flatMap((v) => v.edges);
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  // ノードは索引のものだけ数える（サービスの枠はリソースではないので数えない）
+  const resources = views.index.nodes.map((id) => nodeById.get(id)).filter(Boolean);
   return {
     ...afterModel,
-    meta: { ...afterModel.meta, diff: { edges: countByStatus(edges), nodes: countByStatus(nodes) } },
+    meta: {
+      ...afterModel.meta,
+      diff: {
+        edges: countByStatus(edges),
+        nodes: countByStatus(resources),
+        ...(findings ? { findings: { added: compared.findings.filter((x) => x.diff === DIFF_STATUS.added).length, removed: compared.resolved.length }, resolvedFindings: compared.resolved } : {}),
+      },
+    },
     nodes,
-    views,
+    views: { ...views, index: withDiffFacet(views.index, nodeById) },
   };
 }

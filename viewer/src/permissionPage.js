@@ -3,8 +3,8 @@ import { codeBlock, configTree } from './panel.js';
 import { h } from './dom.js';
 import { findingMarks } from './findingMarks.js';
 import { iconOf } from './icons.js';
-import { UNRESOLVED, axisGroups, rowsOf, sharedColumns, tableLines } from './permissionTable.js';
-import { PERMISSION_AXES, PERMISSION_COLUMNS, PERMISSION_MODES } from './views.js';
+import { UNRESOLVED, axisGroups, itemDiff, mergedDiff, rowsOf, sharedColumns, tableLines } from './permissionTable.js';
+import { DIFF_LEGEND, PERMISSION_AXES, PERMISSION_COLUMNS, PERMISSION_MODES } from './views.js';
 
 export const NOT_SELECTED = '未選択';
 
@@ -74,10 +74,22 @@ export function createPermissionPage(ctx) {
     return h('td', operation, PERMISSION_VALUES[key](line));
   }
 
+  /** 権限の線の id から差分の状態を引く。線の無い行（用途だけの行など）は、行に付いた状態を使う */
+  function permissionEdgeDiff() {
+    const rowDiff = (ctx.model.views.permission.table?.rows ?? []).filter((r) => r.diff).map((r) => [r.id, r.diff]);
+    const edgeDiff = new Map([...rowDiff, ...ctx.model.views.permission.edges.map((e) => [e.id, e.diff])]);
+    return (id) => edgeDiff.get(id);
+  }
+
+  /** 変わった項目の印 */
+  function diffMark(status) {
+    const item = DIFF_LEGEND.find((x) => x.status === status);
+    return item?.mark ? h('span', { class: 'perm-diff', style: { color: `var(--diff-${status})` } }, item.mark) : null;
+  }
+
   /** 表。選んだ軸の列と、全行で同じ列は繰り返さない。全リソースの許可が混ざる操作対象の列は残す */
   function permissionDetail(axis, key) {
-    const edgeDiff = new Map(ctx.model.views.permission.edges.map((e) => [e.id, e.diff]));
-    const lines = tableLines(permissionRows(ctx.model, ctx.state), axis, key, (id) => edgeDiff.get(id));
+    const lines = tableLines(permissionRows(ctx.model, ctx.state), axis, key, permissionEdgeDiff());
     if (lines.length === 0) return [h('p', { class: 'perm-empty' }, 'なし')];
     const shared = sharedColumns(lines, axis);
     const hidden = (column) => shared.includes(column) || (column === axis && (axis !== 'target' || lines.every((l) => l.targets.every((id) => id === key))));
@@ -103,16 +115,23 @@ export function createPermissionPage(ctx) {
   }
 
   function permissionGroup({ group, items }, selected, searching) {
+    const edgeDiff = permissionEdgeDiff();
+    // リソース自体の追加・削除を先に見る（既存の許可を使うだけのリソースは、線の状態が変わらない）
+    const statusOf = (entry) => {
+      if (!ctx.diffOn()) return undefined;
+      const own = nodeNamed(entry.id)?.diff;
+      return own === 'added' || own === 'removed' ? own : itemDiff(ctx.model, ctx.state.permissionAxis, entry.key, edgeDiff);
+    };
     const item = (entry) => {
       const node = entry.id ? nodeNamed(entry.id) : null;
       const icon = iconOf(node ?? entry);
-      return h('button', { type: 'button', class: 'perm-item', 'aria-current': entry.key === selected ? 'true' : null, title: node?.fullName ?? entry.name, onClick: () => ctx.actions.showPermission(ctx.state.permissionAxis, entry.key) }, [icon ? h('img', { src: icon, alt: '', width: 18, height: 18 }) : null, h('span', { class: 'perm-item-name' }, entry.name), h('span', { class: 'perm-count' }, String(entry.count))]);
+      return h('button', { type: 'button', class: 'perm-item', 'aria-current': entry.key === selected ? 'true' : null, title: node?.fullName ?? entry.name, onClick: () => ctx.actions.showPermission(ctx.state.permissionAxis, entry.key) }, [icon ? h('img', { src: icon, alt: '', width: 18, height: 18 }) : null, h('span', { class: 'perm-item-name' }, entry.name), diffMark(statusOf(entry)), h('span', { class: 'perm-count' }, String(entry.count))]);
     };
     if (group === null) return items.map(item);
     // 最初は選んでいる項目の塊だけ開く。一度開いた塊は、ほかを選んでも閉じない
     const open = searching || (ctx.state.permissionGroups[`${ctx.state.permissionAxis}|${group}`] ?? items.some((entry) => entry.key === selected));
     return h('section', { class: 'perm-group' }, [
-      h('button', { type: 'button', class: 'perm-group-head', 'aria-expanded': String(open), onClick: () => ctx.actions.setPermissionGroup(group, !open) }, [h('span', { class: 'perm-caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'), h('span', { class: 'perm-item-name' }, group), h('span', { class: 'perm-count' }, String(items.length))]),
+      h('button', { type: 'button', class: 'perm-group-head', 'aria-expanded': String(open), onClick: () => ctx.actions.setPermissionGroup(group, !open) }, [h('span', { class: 'perm-caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'), h('span', { class: 'perm-item-name' }, group), diffMark(mergedDiff(items.map(statusOf))), h('span', { class: 'perm-count' }, String(items.length))]),
       open ? items.map(item) : null,
     ]);
   }

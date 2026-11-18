@@ -7,6 +7,7 @@
 //   infralens evaluate <facts.json>                      > findings.json  正本を評価して指摘を出す
 //   infralens derive <facts.json>                        > model.json   正本を評価して、モデルを作る（plan は読まない）
 //   infralens diff <before.facts.json> <after.facts.json> > model.json   2つの時点の差分を付けたモデルを作る
+//   --before <入力> を付けると、HTML と model はその入力との差分になる（main の plan と PR の plan など）。指摘は新規と解消を分ける
 // ソースのディレクトリを渡すと、コード片と locals（モジュールの中も含む）を読んで参照の解決に使う。
 // 評価の設定は --config <path>。無ければカレントディレクトリの infralens.json を読む（evaluate/config.mjs）。
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -21,8 +22,8 @@ import { renderHtml } from './derive/html.mjs';
 import { inputError, mergeStacks, readStack } from './extract/iac/load.mjs';
 
 const USAGE = `usage:
-  infralens <input|-> [dir] [-o path] [--force] [--stack <name>=<file>[:<dir>]] [--config path]
-  infralens model <input|-> [dir] [--stack <name>=<file>[:<dir>]] [--config path]
+  infralens <input|-> [dir] [-o path] [--force] [--stack <name>=<file>[:<dir>]] [--before <input>[:<dir>]] [--config path]
+  infralens model <input|-> [dir] [--stack <name>=<file>[:<dir>]] [--before <input>[:<dir>]] [--config path]
   infralens extract <input|-> [dir] [--stack <name>=<file>[:<dir>]]
   infralens evaluate <facts.json> [--config path]
   infralens derive <facts.json> [--config path]
@@ -64,13 +65,14 @@ async function readInput(input, dir) {
   }
 }
 
-async function extract(input, dir, stacks) {
+/** label は標準エラーの警告の頭（前の時点の読み取りなど） */
+async function extract(input, dir, stacks, label = '') {
   const { plan, sources, ...scanned } = stacks.length ? mergeStacks(readStacks(stacks)) : await readInput(input, dir);
   const facts = extractFacts(plan, sources, scanned);
   const unsupported = Object.entries(facts.meta.unsupported).map(([type, count]) => `${type} ${count} 件`);
-  if (unsupported.length) console.error(`infralens: 未対応のリソース（${unsupported.join('、')}）`);
-  if (facts.meta.unreadReferences) console.error(`infralens: 読めない参照 ${facts.meta.unreadReferences} 件（要ソースのディレクトリ）`);
-  if (facts.meta.unreadModules.length) console.error(`infralens: 未読のモジュール（${facts.meta.unreadModules.join('、')}）`);
+  if (unsupported.length) console.error(`infralens: ${label}未対応のリソース（${unsupported.join('、')}）`);
+  if (facts.meta.unreadReferences) console.error(`infralens: ${label}読めない参照 ${facts.meta.unreadReferences} 件（要ソースのディレクトリ）`);
+  if (facts.meta.unreadModules.length) console.error(`infralens: ${label}未読のモジュール（${facts.meta.unreadModules.join('、')}）`);
   return facts;
 }
 
@@ -87,6 +89,24 @@ function readConfig(path) {
 
 const toModel = (facts, configPath) => deriveModel(facts, evaluate(facts, readConfig(configPath)));
 
+/** 前の時点の入力。<ファイル>[:<ディレクトリ>] */
+async function readBefore(spec) {
+  const [, path, dir] = spec.match(/^([^:]+)(?::(.+))?$/) ?? [];
+  if (!path) throw new Error(`--before の形式: ${spec}`);
+  if (path === '-') throw new Error('--before に標準入力は不可');
+  return extract(path, dir, [], '前の時点の');
+}
+
+/** 後の時点のモデル。--before があれば、その時点との差分を付ける（指摘は後の時点のもの） */
+async function modelOf([input, dir], { config, stack, before }) {
+  if (before && stack.length) throw new Error('--before と --stack は併用不可');
+  const facts = await extract(input, dir, stack);
+  if (!before) return toModel(facts, config);
+  const beforeFacts = await readBefore(before);
+  const settings = readConfig(config);
+  return deriveDiffModel(beforeFacts, facts, evaluate(facts, settings), evaluate(beforeFacts, settings));
+}
+
 function readViewer() {
   if (!existsSync(VIEWER)) throw new Error('dist/index.html なし（npm run build）');
   return { template: readFileSync(VIEWER, 'utf8'), icons: readJson(ICONS) };
@@ -101,14 +121,14 @@ function writeNew(path, text, force) {
   }
 }
 
-async function writeHtml([input, dir], { config, stack, output = DEFAULT_OUTPUT, force }) {
+async function writeHtml([input, dir], { config, stack, before, output = DEFAULT_OUTPUT, force }) {
   const { template, icons } = readViewer();
-  writeNew(output, renderHtml(template, toModel(await extract(input, dir, stack), config), icons), force);
+  writeNew(output, renderHtml(template, await modelOf([input, dir], { config, stack, before }), icons), force);
   console.log(resolve(output));
 }
 
 const COMMANDS = Object.freeze({
-  model: async ([input, dir], { config, stack }) => (input || stack.length) && toModel(await extract(input, dir, stack), config),
+  model: async ([input, dir], options) => (input || options.stack.length) && modelOf([input, dir], options),
   extract: async ([input, dir], { stack }) => (input || stack.length) && extract(input, dir, stack),
   evaluate: ([factsPath], { config }) => factsPath && evaluate(readFacts(factsPath), readConfig(config)),
   derive: ([factsPath], { config }) => factsPath && toModel(readFacts(factsPath), config),
@@ -118,6 +138,7 @@ const COMMANDS = Object.freeze({
 const OPTIONS = Object.freeze({
   config: { type: 'string' },
   stack: { type: 'string', multiple: true, default: [] },
+  before: { type: 'string' },
   output: { type: 'string', short: 'o' },
   force: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
@@ -136,6 +157,7 @@ async function main() {
   if (values.version) return console.log(readJson(PACKAGE).version);
   const [first, ...rest] = positionals;
   if (!Object.hasOwn(COMMANDS, first ?? '')) return first || values.stack.length ? writeHtml(positionals, values) : usageError();
+  if (values.before && first !== 'model') throw new Error(`--before は HTML と model だけ（${first} では不可）`);
   const output = await COMMANDS[first](rest, values);
   if (!output) return usageError();
   process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);

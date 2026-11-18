@@ -3,6 +3,7 @@ import elk from 'cytoscape-elk';
 import { projectView, visibleOwner, orderByOrigin, rangeOf, selectableOn, withinRange } from './graph.js';
 import { cyStyle, readTokens, legendSwatch, layerSwatch, diffSwatch } from './cyStyle.js';
 import { renderPanel } from './panel.js';
+import { withoutRemoved } from './diff.js';
 import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, CERTAINTY_LEGEND, DIFF_LEGEND } from './views.js';
 import { h } from './dom.js';
 import { embedded } from './embedded.js';
@@ -86,6 +87,7 @@ let state = {
 const els = {
   body: document.body,
   tabs: document.querySelector('.views'),
+  diffBar: document.getElementById('diff-bar'),
   legend: document.getElementById('legend'),
   findingCount: document.getElementById('finding-count'),
   canvas: document.getElementById('cy'),
@@ -112,6 +114,9 @@ const els = {
 let pendingFocus = null;
 
 let model = null;
+// 読み込んだモデル。差分を切ったときは、ここから削除したものを除いて見せる
+let loadedModel = null;
+let afterModel = null;
 let tokens = null;
 let cy = null;
 let overlay = null;
@@ -153,6 +158,23 @@ function hasDiff() {
 /** 差分モードで見ているか（色を「追加・削除・変更」に使い、ラベルに印を付ける） */
 function diffOn() {
   return hasDiff() && state.diff;
+}
+
+function applyDiffMode() {
+  if (!hasDiff()) return;
+  afterModel ??= withoutRemoved(loadedModel);
+  model = state.diff ? loadedModel : afterModel;
+}
+
+/** 差分を見ていないときは、削除したものの選択と、差分の絞り込みを残さない（URL から開いたときも） */
+function withoutDiffLeftovers(next) {
+  if (!hasDiff() || next.diff) return next;
+  const removedNode = (id) => loadedModel.nodes.find((n) => n.id === id)?.diff === 'removed';
+  const removedEdges = new Set(Object.values(loadedModel.views).flatMap((v) => v.edges.filter((e) => e.diff === 'removed').map((e) => e.id)));
+  const { selection } = next;
+  const stale = (selection?.type === 'node' && removedNode(selection.id)) || (selection?.type === 'edge' && selection.ids.every((id) => removedEdges.has(id)));
+  const { diff: _diff, ...filters } = next.indexFilters;
+  return { ...next, selection: stale ? null : selection, indexFilters: filters };
 }
 
 function projectOptions() {
@@ -240,7 +262,8 @@ const indexPage = createIndexPage(pageContext);
 const permissionView = createPermissionPage(pageContext);
 
 function setState(patch) {
-  state = { ...state, ...patch };
+  state = withoutDiffLeftovers({ ...state, ...patch });
+  applyDiffMode();
   render();
 }
 
@@ -285,6 +308,7 @@ function renderChrome() {
   els.emptyNote.hidden = !empty;
   els.emptyNote.textContent = empty ?? '';
   renderTabs();
+  renderDiffBar();
   indexPage.render();
   permissionView.render();
   renderSearchList();
@@ -339,24 +363,29 @@ function detailToggle() {
 }
 
 /** 統合ビューでは凡例がレイヤーの切り替えボタンを兼ねる（Shift + 1〜3 でも切り替え） */
-/** 差分モードの切り替えボタンと、状態ごとの件数（差分のモデルのときだけ） */
+/** 差分の線の色の凡例。図のときだけ */
 function diffLegend() {
-  if (!hasDiff()) return [];
-  const counts = model.meta.diff.edges;
-  const toggle = h('li', {}, [
-    h(
-      'button',
-      { type: 'button', class: 'layer-toggle', style: { '--layer-color': 'var(--diff-changed)' }, 'aria-pressed': String(state.diff), title: 'D', onClick: actions.toggleDiff },
-      ['差分'],
-    ),
+  if (!diffOn() || !showsGraph()) return [];
+  return DIFF_LEGEND.map((item) => h('li', {}, [diffSwatch(item.status, tokens), item.text]));
+}
+
+/** 状態ごとの件数 1 組 */
+function diffCounts(label, counts) {
+  return h('span', { class: 'diff-counts' }, [
+    label,
+    ...DIFF_LEGEND.filter((item) => item.mark && item.status in counts).map((item) => h('span', { class: 'diff-count', style: { color: `var(--diff-${item.status})` } }, `${item.mark}${counts[item.status]}`)),
   ]);
-  if (!state.diff) return [toggle];
-  return [
-    toggle,
-    ...DIFF_LEGEND.map((item) =>
-      h('li', {}, [diffSwatch(item.status, tokens), item.text, item.status in counts ? h('span', { class: 'layer-note' }, `${counts[item.status]} 本`) : null]),
-    ),
-  ];
+}
+
+/** 差分の切り替えと件数。すべての視点に効くので、視点のタブの外に置く（差分のモデルのときだけ） */
+function renderDiffBar() {
+  els.diffBar.hidden = !hasDiff();
+  if (!hasDiff()) return;
+  const { nodes, edges, findings } = model.meta.diff;
+  els.diffBar.replaceChildren(
+    h('button', { type: 'button', class: 'layer-toggle', style: { '--layer-color': 'var(--diff-changed)' }, 'aria-pressed': String(state.diff), title: 'D', onClick: actions.toggleDiff }, ['差分']),
+    ...(state.diff ? [diffCounts('リソース', nodes), diffCounts('線', edges), ...(findings ? [diffCounts('問題', findings)] : [])] : []),
+  );
 }
 
 function layerToggles() {
@@ -699,14 +728,16 @@ async function fetchModel() {
 
 async function main() {
   try {
-    model = embedded('infralens-model') ?? (await fetchModel());
+    loadedModel = embedded('infralens-model') ?? (await fetchModel());
+    model = loadedModel;
   } catch (err) {
     els.panel.replaceChildren(h('div', { class: 'panel-empty' }, [h('h2', {}, '読み込み失敗'), h('p', {}, err.message), h('p', {}, [h('code', {}, 'npm run model'), ' で生成'])]));
     return;
   }
   // 統合ビューで「どの線にもつながらないもの」をまとめた枠は、最初は畳んでおく
   // 最初はサービス単位（サービスの枠をすべて畳む）で見せる
-  state = { ...state, collapsed: { ...state.collapsed, unified: new Set([...(model.views.unified?.collapsed ?? []), ...serviceFrames()]) } };
+  state = withoutDiffLeftovers({ ...state, collapsed: { ...state.collapsed, unified: new Set([...(model.views.unified?.collapsed ?? []), ...serviceFrames()]) } });
+  applyDiffMode();
   await document.fonts.ready;
   tokens = readTokens();
   panelWidth = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--panel-width')) || 0;

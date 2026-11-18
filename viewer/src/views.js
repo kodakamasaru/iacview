@@ -71,8 +71,8 @@ export const CERTAINTY_LEGEND = Object.freeze([
 
 // 差分モードの凡例（2つの時点を比べたモデルのとき）。色は --diff-*
 export const DIFF_LEGEND = Object.freeze([
-  { status: 'added', text: '+ 追加' },
-  { status: 'removed', text: '− 削除' },
-  { status: 'changed', text: '変更（前 → 後）' },
+  { status: 'added', mark: '+', text: '+ 追加' },
+  { status: 'removed', mark: '−', text: '− 削除' },
+  { status: 'changed', mark: '~', text: '変更（前 → 後）' },
   { status: 'unchanged', text: '変更なし' },
 ]);

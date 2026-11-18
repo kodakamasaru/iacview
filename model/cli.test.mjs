@@ -94,6 +94,67 @@ test('model はこれまでどおり JSON を標準出力に出し、HTML を作
   assert.ok(!existsSync(join(cwd, 'infralens.html')));
 });
 
+/** PLAN に手を加えた plan を書く。admin は全権限のロール（指摘が 1 件出る） */
+function writePlan(name, { old = false, admin = false } = {}) {
+  const plan = structuredClone(PLAN);
+  const add = (address, type, values, expressions = {}) => {
+    const entry = { address, type, name: address.split('.')[1], mode: 'managed' };
+    plan.configuration.root_module.resources.push({ ...entry, expressions });
+    plan.planned_values.root_module.resources.push({ ...entry, values });
+  };
+  if (old) add('aws_s3_bucket.old', 'aws_s3_bucket', { bucket: 'old' });
+  if (admin) {
+    add('aws_iam_role.admin', 'aws_iam_role', { name: 'admin', assume_role_policy: JSON.stringify({ Statement: [{ Effect: 'Allow', Principal: { Service: 'lambda.amazonaws.com' }, Action: 'sts:AssumeRole' }] }) });
+    add('aws_iam_role_policy.admin', 'aws_iam_role_policy', { role: 'admin', policy: JSON.stringify({ Statement: [{ Effect: 'Allow', Action: '*', Resource: '*' }] }) }, { role: { references: ['aws_iam_role.admin.id', 'aws_iam_role.admin'] } });
+  }
+  writeFileSync(join(cwd, name), JSON.stringify(plan));
+}
+
+const modelJson = (args) => {
+  const res = run(['model', ...args]);
+  assert.equal(res.status, 0, res.stderr);
+  return JSON.parse(res.stdout);
+};
+const withoutDiff = (findings) => findings.map(({ diff: _diff, ...x }) => x);
+
+test('--before を付けると、その入力との差分になる。HTML も作る', () => {
+  writePlan('old.json', { old: true });
+  const model = modelJson(['plan.json', '--before', 'old.json']);
+  assert.deepEqual(model.meta.diff.nodes, { added: 0, removed: 1, changed: 0 });
+  assert.equal(model.nodes.find((n) => n.id === 'aws_s3_bucket.old')?.diff, 'removed');
+  clean('diff.html');
+  assert.equal(run(['plan.json', '--before', 'old.json', '-o', 'diff.html']).status, 0);
+  assert.ok(readFileSync(join(cwd, 'diff.html'), 'utf8').includes('"removed"'));
+});
+
+test('--before の指摘は後の時点のもので、新規と解消を分ける', () => {
+  writePlan('admin.json', { admin: true });
+  const added = modelJson(['admin.json', '--before', 'plan.json']);
+  assert.ok(added.findings.length > 0);
+  assert.deepEqual(withoutDiff(added.findings), modelJson(['admin.json']).findings);
+  assert.deepEqual(added.findings.map((x) => [x.rule, x.target, x.diff]), [['broad-permission', 'aws_iam_role.admin', 'added']]);
+  assert.deepEqual(added.meta.diff.findings, { added: 1, removed: 0 });
+  const resolved = modelJson(['plan.json', '--before', 'admin.json']);
+  assert.deepEqual(resolved.findings, []);
+  assert.deepEqual(resolved.meta.diff.resolvedFindings.map((x) => x.target), ['aws_iam_role.admin']);
+  assert.deepEqual(resolved.meta.diff.findings, { added: 0, removed: 1 });
+});
+
+test('評価しない diff は、問題の件数を持たない（未評価と問題なしを区別する）', () => {
+  writePlan('admin.json', { admin: true });
+  for (const [name, plan] of [['before.facts.json', 'admin.json'], ['after.facts.json', 'plan.json']]) writeFileSync(join(cwd, name), run(['extract', plan]).stdout);
+  const res = run(['diff', 'before.facts.json', 'after.facts.json']);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(JSON.parse(res.stdout).meta.diff.findings, undefined);
+});
+
+test('--before の誤った使い方は、理由を出して止める', () => {
+  assert.match(run(['model', 'plan.json', '--before', '-']).stderr, /標準入力は不可/);
+  assert.match(run(['model', 'plan.json', '--before', 'nothing.json']).stderr, /nothing\.json/);
+  assert.match(run(['model', '--stack', 'a=plan.json', '--before', 'plan.json']).stderr, /--stack は併用不可/);
+  assert.match(run(['extract', 'plan.json', '--before', 'plan.json']).stderr, /HTML と model だけ/);
+});
+
 test('BOM 付きの UTF-8 と、PowerShell の UTF-16 の plan を読む', () => {
   writeFileSync(join(cwd, 'bom.json'), `﻿${PLAN_TEXT}`);
   writeFileSync(join(cwd, 'utf16.json'), Buffer.from(`﻿${PLAN_TEXT}`, 'utf16le'));
