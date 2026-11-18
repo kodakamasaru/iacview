@@ -675,6 +675,8 @@ async function renderGraph() {
   await done;
   if (viewChanged || rangeChanged || subjectChanged) fitTo(cy.elements(), { animate: false });
   if (rangeChanged && state.flowRoots.length) readRange();
+  // 倍率と位置は視点ごとのものなので、視点が変わったら持ち越さない
+  if (viewChanged) viewportBeforeRange = null;
   if (rangeChanged && state.flowRoots.length === 0 && viewportBeforeRange) cy.viewport(viewportBeforeRange);
   overlay.build();
   applySelection();
@@ -986,7 +988,7 @@ async function main() {
     const current = selectedId(state.selection);
     const next = selectedId(fromHash.selection);
     const layersChanged = fromHash.layers.join() !== state.layers.join();
-    if (fromHash.view !== state.view || next !== current || layersChanged || fromHash.diff !== state.diff || JSON.stringify(fromHash.indexFilters) !== JSON.stringify(state.indexFilters) || fromHash.indexQuery !== state.indexQuery || fromHash.permissionMode !== state.permissionMode || fromHash.permissionAxis !== state.permissionAxis || fromHash.permissionItem !== state.permissionItem) setState({ ...fromHash });
+    if (fromHash.view !== state.view || next !== current || layersChanged || fromHash.diff !== state.diff || JSON.stringify(fromHash.indexFilters) !== JSON.stringify(state.indexFilters) || fromHash.indexQuery !== state.indexQuery || fromHash.permissionMode !== state.permissionMode || fromHash.permissionAxis !== state.permissionAxis || fromHash.permissionItem !== state.permissionItem) setState({ ...fromHash, flowRoots: fromHash.view === state.view ? state.flowRoots : [] });
   });
   await render();
 }
