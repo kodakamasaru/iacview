@@ -101,9 +101,10 @@ function countByStatus(items) {
  * 2つの時点の正本から、差分の状態（diff）を付けたモデルを作る
  * @param {object} before 前の時点の正本
  * @param {object} after 後の時点の正本
+ * @param {object[]} [findings] 後の時点の正本の指摘（評価は任意）。そのまま後の時点のモデルに渡す
  */
-export function deriveDiffModel(before, after) {
-  const [beforeModel, afterModel, unionModel] = [deriveModel(before), deriveModel(after), deriveModel(unionFacts(before, after))];
+export function deriveDiffModel(before, after, findings = []) {
+  const [beforeModel, afterModel, unionModel] = [deriveModel(before), deriveModel(after, findings), deriveModel(unionFacts(before, after))];
   const afterNodes = new Map(afterModel.nodes.map((n) => [n.id, n]));
   const beforeNodes = new Map(beforeModel.nodes.map((n) => [n.id, n]));
   const nodes = unionModel.nodes

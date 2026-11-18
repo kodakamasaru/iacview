@@ -10,13 +10,14 @@ npx infralens plan.json        # infralens.html を出す
 出した HTML はサーバーなしで、ダブルクリックで開けます。実行時も表示時もネットワークには出ません。
 
 ```
-infralens <input|-> [dir] [-o path] [--force] [--stack <name>=<file>[:<dir>]] [--config path]
+infralens <input|-> [dir] [-o path] [--force] [--stack <name>=<file>[:<dir>]] [--before <input>[:<dir>]] [--config path]
 ```
 
 - 入力は plan の JSON のほか、CloudFormation、ARM、Pulumi、Terragrunt を中身から判別する
 - `-` で標準入力から読む
 - `tf-dir` は任意。`locals` や `dynamic` の式は plan に入らないので、渡さないときは plan の値に書かれた ID や ARN から線を引く。値が未確定で決められない線は破線の推定にするか、読めなかった件数を標準エラーに出す。正確な図には plan を取ったディレクトリを渡す。渡すとコード片が HTML に入る
 - 既存のファイルは上書きしない。上書きは `--force`
+- `--before` に前の時点の入力（main の plan など）を渡すと、追加・削除・変更を色分けした差分の図になる。問題の指摘は後の時点のもの
 
 ## 渡す前に
 

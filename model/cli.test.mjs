@@ -93,6 +93,24 @@ test('model はこれまでどおり JSON を標準出力に出し、HTML を作
   assert.ok(!existsSync(join(cwd, 'infralens.html')));
 });
 
+test('--before を付けると、その入力との差分になり、指摘は後の時点のものを持つ', () => {
+  const old = structuredClone(PLAN);
+  const bucket = (name) => ({ address: `aws_s3_bucket.${name}`, type: 'aws_s3_bucket', name, mode: 'managed' });
+  old.configuration.root_module.resources.push({ ...bucket('old'), expressions: {} });
+  old.planned_values.root_module.resources.push({ ...bucket('old'), values: { bucket: 'old' } });
+  writeFileSync(join(cwd, 'old.json'), JSON.stringify(old));
+  const res = run(['model', 'plan.json', '--before', 'old.json']);
+  assert.equal(res.status, 0, res.stderr);
+  const model = JSON.parse(res.stdout);
+  assert.deepEqual(model.meta.diff.nodes, { added: 0, removed: 1, changed: 0 });
+  assert.equal(model.nodes.find((n) => n.id === 'aws_s3_bucket.old')?.diff, 'removed');
+  assert.deepEqual(model.findings, JSON.parse(run(['model', 'plan.json']).stdout).findings);
+  clean('diff.html');
+  assert.equal(run(['plan.json', '--before', 'old.json', '-o', 'diff.html']).status, 0);
+  assert.ok(readFileSync(join(cwd, 'diff.html'), 'utf8').includes('"removed"'));
+  assert.match(run(['model', 'plan.json', '--before', '-']).stderr, /標準入力は不可/);
+});
+
 test('BOM 付きの UTF-8 と、PowerShell の UTF-16 の plan を読む', () => {
   writeFileSync(join(cwd, 'bom.json'), `﻿${PLAN_TEXT}`);
   writeFileSync(join(cwd, 'utf16.json'), Buffer.from(`﻿${PLAN_TEXT}`, 'utf16le'));
