@@ -180,7 +180,8 @@ const edgesTo = (model, id) => model.views.network.edges.filter((e) => e.target 
 test('どこからでもの許可は、抽出器が届かないと決めた相手にはインターネットからの線にせず、ネットワークの中からの注記にする', () => {
   const closed = deriveModel(withOpenDb(infraFacts(), 'private'));
   assert.deepEqual(edgesTo(closed, DB).filter((e) => /internet/.test(e)), []);
-  assert.match(closed.nodes.find((n) => n.id === DB).settings.find((s) => s.label === 'インバウンド')?.value ?? '', /tcp\/5432/);
+  // 注記には、どこからでもの許可だったことが分かるよう CIDR を残す
+  assert.match(closed.nodes.find((n) => n.id === DB).settings.find((s) => s.label === 'インバウンド')?.value ?? '', /0\.0\.0\.0\/0 tcp\/5432/);
   // 届くか決まらないものは、インターネットからの線のまま残す
   const unknown = deriveModel(withOpenDb(infraFacts(), 'unknown'));
   assert.ok(edgesTo(unknown, DB).some((e) => e.startsWith('internet ') && e.endsWith('tcp/5432')), edgesTo(unknown, DB).join());
@@ -194,4 +195,39 @@ test('差分の配置は、後の時点にも残るリソースは後の時点�
   assert.match(after.views.network.parents[DB], /^tier:/);
   assert.equal(diff.views.network.parents[DB], after.views.network.parents[DB]);
   assert.equal(diff.views.unified.parents[DB], after.views.unified.parents[DB]);
+});
+
+// ---------- レビューの筋書き: 差分で線を落とさない・隠さない ----------
+
+const API = 'aws_ecs_service.api';
+const removedEdges = (model, view) => model.views[view].edges.filter((e) => e.diff === 'removed').map((e) => e.id);
+
+test('後の時点でファイアウォールの所属が外れても、それを根拠にした前の時点の線は削除として出す', () => {
+  const before = infraFacts();
+  const after = { ...before, relations: before.relations.filter((r) => !(r.type === 'in-firewall' && r.from === API)) };
+  const removed = removedEdges(deriveDiffModel(before, after), 'network');
+  assert.ok(removed.includes(`firewall:aws_lb.public->${API}`), removed.join());
+  assert.ok(removed.includes(`firewall:${API}->${DB}`), removed.join());
+});
+
+test('後の時点で経路が外れても（パブリックをやめる）、前の時点の経路の線は削除として出す', () => {
+  const before = infraFacts();
+  const after = { ...before, relations: before.relations.filter((r) => !(r.type === 'route-table' && /public_/.test(r.from))) };
+  const model = deriveDiffModel(before, after);
+  assert.ok(model.views.network.edges.some((e) => e.kind === 'route' && e.diff === 'removed'), removedEdges(model, 'network').join());
+});
+
+test('消した通信許可は、変わらない流れの線に含めず、削除として描く', () => {
+  const before = infraFacts();
+  const after = { ...before, relations: before.relations.filter((r) => r.detail.rule !== CHANGED_RULE) };
+  const allow = deriveDiffModel(before, after).views.unified.edges.find((e) => e.id === `firewall:aws_lb.public->${API}`);
+  assert.equal(allow?.diff, 'removed');
+  assert.equal(allow.coveredBy, undefined);
+});
+
+test('ネットワークの分からない層では、どこからでもの許可を注記にしない（中の目印を出どころにしない）', () => {
+  const facts = withOpenDb(infraFacts(), 'private');
+  const model = deriveModel({ ...facts, relations: facts.relations.filter((r) => r.type !== 'in-network') });
+  const inbound = model.nodes.find((n) => n.id === DB).settings.find((s) => s.label === 'インバウンド')?.value ?? '';
+  assert.doesNotMatch(inbound, /no-network/);
 });

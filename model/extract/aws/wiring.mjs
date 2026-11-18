@@ -22,6 +22,17 @@ const allNodeRefs = (expr, index) => allRefsOf(expr, index).filter((a) => isNode
 // ターゲットグループのプロトコルが載る、トランスポートのプロトコル。どちらにも決まらないもの（TCP_UDP、GENEVE）は持たない
 const TRANSPORT_OF = Object.freeze({ HTTP: 'tcp', HTTPS: 'tcp', TCP: 'tcp', TLS: 'tcp', UDP: 'udp' });
 
+/**
+ * ECS のサービスがそのターゲットグループに登録するポート（load_balancer の container_port）。
+ * ターゲットグループの port は登録の既定値で、ECS は container_port で登録するので、こちらが実際の通信のポート
+ */
+function containerPortOf(svc, tg, index) {
+  const blocks = [svc.expressions.load_balancer].flat().filter(Boolean);
+  const at = blocks.findIndex((block) => allRefsOf(block.target_group_arn, index).includes(tg));
+  const port = at < 0 ? undefined : [svc.values.load_balancer].flat()[at]?.container_port;
+  return Number.isInteger(port) ? port : null;
+}
+
 /** ロードバランサーが転送に使うポート（通信許可と同じ形）。プロトコルかポートが読めなければ null */
 function forwardPorts(protocol, port) {
   const transport = TRANSPORT_OF[protocol];
@@ -49,7 +60,8 @@ function loadBalancerFlows(index) {
         .filter((a) => tgs.includes(a))
         .map((tg) => {
           const t = index.get(tg).values;
-          return flow(lb.address, svc.address, `${t.protocol ?? ''} :${t.port ?? ''}`.trim(), [{ text: 'ターゲットグループ', address: tg }, { text: 'サービスの load_balancer', address: svc.address }], 'declared', forwardPorts(t.protocol, t.port));
+          const port = containerPortOf(svc, tg, index);
+          return flow(lb.address, svc.address, `${t.protocol ?? ''} :${port ?? t.port ?? ''}`.trim(), [{ text: 'ターゲットグループ', address: tg }, { text: 'サービスの load_balancer', address: svc.address }], 'declared', forwardPorts(t.protocol, port));
         }),
     );
     const toAttachments = resourcesOfType(index, 'aws_lb_target_group_attachment')

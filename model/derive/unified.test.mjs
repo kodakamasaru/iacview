@@ -221,6 +221,10 @@ test('通信許可の線は、同じ向きの流れが使うポートとちょ�
   assert.equal(coverage({ protocol: 'tcp', from: 5432, to: 5432 }, { source: 'db', target: 'fn' }).allow.coveredBy, undefined);
   // ポートが分からない流れでは含めない
   assert.equal(coverage(undefined).allow.coveredBy, undefined);
+  // 流れのほうが広い（許可していないポートも使う）ときも含めない
+  const wider = { ...views, data: { ...views.data, nodes: [...views.data.nodes, 'db'], edges: [...views.data.edges, e('flow', 'fn', 'db', { id: 'tg', via: ['tg', 'tg2'] })] } };
+  const portsOf = (id) => ({ 'sg:fn->db': ports['sg:fn->db'], tg: ports['sg:fn->db'], tg2: { protocol: 'tcp', from: 9090, to: 9090 } })[id];
+  assert.equal(buildUnifiedView(wider, nodes, REGION, { portsOf }).edges.find((x) => x.id === 'sg:fn->db').coveredBy, undefined);
 });
 
 test('全リソース許可は、枠があれば枠へ、1つだけならそのリソースへ線を引く。図に無いサービスと AWS 全体はノードにも線にもしない', () => {
