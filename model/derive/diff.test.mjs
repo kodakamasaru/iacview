@@ -231,3 +231,27 @@ test('ネットワークの分からない層では、どこからでもの許�
   const inbound = model.nodes.find((n) => n.id === DB).settings.find((s) => s.label === 'インバウンド')?.value ?? '';
   assert.doesNotMatch(inbound, /no-network/);
 });
+
+test('経路の関連付けを付け替えても、差分の層は後の時点と同じで、差分を切った見え方も後の時点と一致する', () => {
+  const before = infraFacts();
+  const appTable = before.relations.find((r) => r.type === 'route-table' && /app_/.test(r.from)).to;
+  const cases = {
+    付け替え: (r) => (r.type === 'route-table' && /public_/.test(r.from) ? { ...r, id: `${r.id}#app`, to: appTable } : r),
+    外す: (r) => (r.type === 'route-table' && /public_/.test(r.from) ? null : r),
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const after = { ...before, relations: before.relations.map(change).filter(Boolean) };
+    const diff = deriveDiffModel(before, after);
+    const shown = withoutRemoved(diff);
+    const truth = deriveModel(after);
+    for (const view of ['network', 'unified']) assert.deepEqual(shapeOf(shown.views[view]), shapeOf(truth.views[view]), `${name} ${view}`);
+    assert.ok(diff.views.network.edges.some((e) => e.diff === 'removed'), name);
+  }
+});
+
+test('公開エンドポイントで届くものへのどこからでもの許可は、インターネットからの線のまま（評価器の判定と合わせる）', () => {
+  const facts = withOpenDb(infraFacts(), 'public');
+  const access = { id: `internet-access:internet->${DB}`, type: 'internet-access', from: 'internet', to: DB, basis: 'declared', detail: { via: 'endpoint' }, evidence: [{ address: DB }] };
+  const model = deriveModel({ ...facts, relations: [...facts.relations, access] });
+  assert.ok(edgesTo(model, DB).some((e) => /internet/.test(e) && e.endsWith('tcp/5432')), edgesTo(model, DB).join());
+});

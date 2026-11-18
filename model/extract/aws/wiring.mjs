@@ -28,9 +28,12 @@ const TRANSPORT_OF = Object.freeze({ HTTP: 'tcp', HTTPS: 'tcp', TCP: 'tcp', TLS:
  */
 function containerPortOf(svc, tg, index) {
   const blocks = [svc.expressions.load_balancer].flat().filter(Boolean);
-  const at = blocks.findIndex((block) => allRefsOf(block.target_group_arn, index).includes(tg));
-  const port = at < 0 ? undefined : [svc.values.load_balancer].flat()[at]?.container_port;
-  return Number.isInteger(port) ? port : null;
+  const values = [svc.values.load_balancer].flat().filter(Boolean);
+  // load_balancer は set なので、plan の値の並びがソースの順と同じとは限らない。
+  // 1 つだけなら対応は決まる。2 つ以上なら、値のターゲットグループの ARN が読めて一致するものだけを使う
+  const tgArn = index.get(tg)?.values?.arn;
+  const value = blocks.length === 1 && values.length === 1 && allRefsOf(blocks[0].target_group_arn, index).includes(tg) ? values[0] : tgArn ? values.find((v) => v.target_group_arn === tgArn) : undefined;
+  return Number.isInteger(value?.container_port) ? value.container_port : null;
 }
 
 /** ロードバランサーが転送に使うポート（通信許可と同じ形）。プロトコルかポートが読めなければ null */

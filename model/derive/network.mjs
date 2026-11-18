@@ -171,9 +171,10 @@ export function buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId) {
     return group?.isPublic ? gateways.get(group.net) : undefined;
   };
   // どこからでもの許可は、実際の経路どおりインターネットの出入口から入ってくる線にする。
-  // ただし、抽出器がネットワークの経路では届かないと決めたもの（届く経路の事実が無く、exposure が決まっている）は、
+  // ただし、抽出器がファイアウォールを通って届く経路（ネットワーク・公開エンドポイント）は無いと決めたもの（exposure が決まっている）は、
   // ネットワークの中からの許可として扱う（線にせず注記になる）。届くか決まらないもの（unknown）と、決めていない種類は線のまま残す
-  const reachedByNetwork = new Set(f.relations('internet-access').filter((r) => r.detail.via === 'network').map((r) => r.to));
+  const THROUGH_FIREWALL = new Set(['network', 'endpoint']);
+  const reachedByNetwork = new Set(f.relations('internet-access').filter((r) => THROUGH_FIREWALL.has(r.detail.via)).map((r) => r.to));
   const decided = (target) => ['public', 'private'].includes(f.resource(target)?.exposure);
   const knownNetwork = (net) => (net && net !== NO_NETWORK ? net : undefined);
   const networkOfTarget = (target) =>
