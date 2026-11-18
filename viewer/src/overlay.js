@@ -81,8 +81,9 @@ export function createOverlay(host, cy, { isToggleable = () => false, onToggle =
     });
     toggles.forEach(({ node, el, isOpen }) => {
       const bb = node.renderedBoundingBox({ includeLabels: false, includeOverlays: false, includeUnderlays: false });
-      // 開いた枠は内側の右上、畳んだ枠（アイコン）は右上の角にバッジのように重ねる
-      const [x, y] = isOpen ? [bb.x2 - TOGGLE_SIZE - TOGGLE_INSET, bb.y1 + TOGGLE_INSET] : [bb.x2 - TOGGLE_SIZE / 2, bb.y1 - TOGGLE_SIZE / 2];
+      // 開いた枠は内側の右上、畳んだ枠（アイコン）は右横に上端をそろえて置く。
+      // アイコンより上にはみ出すと、上にある枠の見出しの文字に重なる（ボタンの大きさは倍率で変えないので、縮めるほど重なる）
+      const [x, y] = isOpen ? [bb.x2 - TOGGLE_SIZE - TOGGLE_INSET, bb.y1 + TOGGLE_INSET] : [bb.x2 + MARK_GAP, bb.y1];
       const tooSmall = isOpen ? bb.w < TOGGLE_MIN_FRAME.width || bb.h < TOGGLE_MIN_FRAME.height : bb.w < TOGGLE_SIZE;
       el.style.transform = `translate(${x}px, ${y}px)`;
       el.hidden = tooSmall;

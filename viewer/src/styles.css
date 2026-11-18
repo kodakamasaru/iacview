@@ -32,7 +32,7 @@
   /* 差分（2つの時点の比較）。差分モードでは線の色をこれに使う */
   --diff-added: oklch(58% 0.16 150);
   --diff-removed: oklch(56% 0.21 27);
-  --diff-changed: oklch(70% 0.16 70);
+  --diff-changed: oklch(56% 0.17 240);
   --diff-unchanged: oklch(80% 0.01 260);
   --accent: var(--view-network);
 

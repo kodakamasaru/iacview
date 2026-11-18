@@ -38,14 +38,18 @@ export function diffFacts(before, after) {
   };
 }
 
+// 置き場所と経路の関係。後の時点にも残るリソースは、後の時点の置き場所だけで配置する（前の置き場所も混ぜると、2 つの層にまたがって置き場所が決まらない）
+const PLACEMENT = new Set(['in-network', 'in-subnet', 'in-firewall', 'route-table']);
+
 /** 前と後の事実をすべて持つ正本（同じ id は後の事実を使う） */
 function unionFacts(before, after) {
   const resourceIds = new Set(after.resources.map((r) => r.id));
   const relationIds = new Set(after.relations.map((r) => r.id));
+  const beforeOnly = (r) => !relationIds.has(r.id) && !(PLACEMENT.has(r.type) && resourceIds.has(r.from));
   return {
     ...after,
     resources: [...after.resources, ...before.resources.filter((r) => !resourceIds.has(r.id))],
-    relations: [...after.relations, ...before.relations.filter((r) => !relationIds.has(r.id))],
+    relations: [...after.relations, ...before.relations.filter(beforeOnly)],
     sources: { ...before.sources, ...after.sources },
   };
 }

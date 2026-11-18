@@ -255,8 +255,17 @@ test('差分モードで、開いている枠には印を付けない。畳ん�
   };
   const classOf = (els, id) => els.find((e) => e.group === 'nodes' && e.data.id === id).classes;
   assert.doesNotMatch(classOf(projectView(framed, 'unified', new Set(), { diff: true }), 'svc'), /diff-/);
-  // 中身: queue = 削除、table = 変更なし → 畳んだ枠は「変更」
-  assert.match(classOf(projectView(framed, 'unified', new Set(['svc']), { diff: true }), 'svc'), /diff-changed/);
+  // 中身: queue = 削除、table = 変更なし → 変更なしは数えないので「削除」
+  assert.match(classOf(projectView(framed, 'unified', new Set(['svc']), { diff: true }), 'svc'), /diff-removed/);
+  // 中身: queue = 削除、topic = 追加 → 混ざるので「変更」
+  const mixed = { ...framed, views: { unified: { ...framed.views.unified, parents: { queue: 'svc', topic: 'svc' } } } };
+  assert.match(classOf(projectView(mixed, 'unified', new Set(['svc']), { diff: true }), 'svc'), /diff-changed/);
+});
+
+test('追加と変更なしの線をまとめた線は、追加として見せる（上部の線の件数と同じく、変更なしは数えない）', () => {
+  const m = diffModel();
+  const twin = { ...m, views: { unified: { ...m.views.unified, edges: [...m.views.unified.edges, { id: 'p2', source: 'fn', target: 'topic', label: 'sns:Publish', kind: 'flow', layer: 'data', diff: 'unchanged' }] } } };
+  assert.match(byIds(edgeEls(projectView(twin, 'unified', new Set(), { diff: true })), 'p', 'p2').classes, /diff-added/);
 });
 
 test('データの流れの線に含まれる線（coveredBy）には covered を付ける。まとめた線は、全部が含まれるときだけ', () => {
