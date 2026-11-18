@@ -583,6 +583,25 @@ export function parseLocals(text) {
   return result;
 }
 
+/** locals { a = ..., b = ... } の各値のコード（= の右側。複数行の値は閉じるまで） */
+export function parseLocalTexts(text) {
+  const lines = stripComments(text).split('\n');
+  const result = {};
+  lines.forEach((line, start) => {
+    if (!LOCALS_START.test(line)) return;
+    const end = blockEnd(lines, start);
+    let depth = 0;
+    let current = null;
+    for (let i = start + 1; i < end; i += 1) {
+      const entry = depth === 0 ? lines[i].match(LOCAL_ENTRY) : null;
+      if (entry) current = entry[1];
+      if (current) result[current] = entry ? lines[i].replace(LOCAL_ENTRY, '').trim() : `${result[current]}\n${lines[i]}`;
+      depth += bracketDelta(lines[i]);
+    }
+  });
+  return result;
+}
+
 const isJsonSyntax = (f) => f.endsWith('.tf.json');
 
 function tfFiles(dir) {
@@ -635,7 +654,7 @@ function moduleDirs(stackDir) {
 }
 
 /**
- * @returns {{ sources: Record<string, object>, locals: Record<string, Record<string, string[]>>, dynamics: Record<string, object>, unreadModules: string[] }}
+ * @returns {{ sources: Record<string, object>, locals: Record<string, Record<string, string[]>>, localTexts: Record<string, Record<string, string>>, dynamics: Record<string, object>, unreadModules: string[] }}
  *   locals のキーはモジュールのアドレス（ルートは ""）。dynamics のキーはブロックのアドレス
  */
 export function scanStack(stackDir) {
@@ -648,6 +667,7 @@ export function scanStack(stackDir) {
       const sourcesOf = (f, text) => (isJsonSyntax(f) ? withJsonLines(scanSource(label(f), text, prefix), join(dir, f), prefix) : scanSource(label(f), text, prefix));
       const sources = files.reduce((s, { f, text }) => ({ ...s, ...sourcesOf(f, text) }), {});
       const locals = files.reduce((l, { text }) => ({ ...l, ...parseLocals(text) }), {});
+      const localTexts = files.reduce((l, { text }) => ({ ...l, ...parseLocalTexts(text) }), {});
       const localMaps = files.reduce((l, { text }) => ({ ...l, ...parseLocalMaps(text) }), {});
       const localMapLiterals = files.reduce((l, { text }) => ({ ...l, ...parseLocalMapLiterals(text) }), {});
       const dynamics = files.reduce((d, { text }) => ({ ...d, ...parseDynamics(text, prefix) }), {});
@@ -662,6 +682,7 @@ export function scanStack(stackDir) {
       return {
         sources: { ...acc.sources, ...sources },
         locals: { ...acc.locals, [modulePath]: locals },
+        localTexts: { ...acc.localTexts, [modulePath]: localTexts },
         localMaps: { ...acc.localMaps, [modulePath]: localMaps },
         localMapLiterals: { ...acc.localMapLiterals, [modulePath]: localMapLiterals },
         dynamics: { ...acc.dynamics, ...dynamics },
@@ -674,7 +695,7 @@ export function scanStack(stackDir) {
         moduleMapLiterals: { ...acc.moduleMapLiterals, ...byChildModule(parseModuleMapLiterals) },
       };
     },
-    { sources: {}, locals: {}, localMaps: {}, localMapLiterals: {}, dynamics: {}, dynamicGuards: {}, indexTemplates: {}, indirectIndexes: {}, localLookups: {}, inlineForEach: {}, moduleMapArgs: {}, moduleMapLiterals: {} },
+    { sources: {}, locals: {}, localTexts: {}, localMaps: {}, localMapLiterals: {}, dynamics: {}, dynamicGuards: {}, indexTemplates: {}, indirectIndexes: {}, localLookups: {}, inlineForEach: {}, moduleMapArgs: {}, moduleMapLiterals: {} },
   );
   return { ...scanned, unreadModules: unread };
 }

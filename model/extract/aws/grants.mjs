@@ -105,7 +105,7 @@ function managedDetail(name) {
 const OPERATION_OF_VERB = Object.freeze([
   ['permission', /^(Pass|Assume|Attach|Detach)|Polic(y|ies)$|Permissions?$|Grants?$/],
   ['read', /^(Get|Describe|List|Query|Scan|Search|Select|Read|Receive|Lookup|Head|Check|BatchGet|BatchCheck|ESHttpGet|ESHttpHead|Decrypt|Download)/],
-  ['invoke', /^(Invoke|Start|Stop|Run|Execute|Submit|Generate|Encrypt|connect)/],
+  ['invoke', /^(Invoke|Start|Stop|Run|Execute|Submit|Generate|Encrypt|Use|connect)/],
   ['write', /^(Put|Update|Delete|Create|Modify|Send|Publish|Upload|Initiate|Complete|Abort|Set|Add|Remove|Register|Deregister|Associate|Disassociate|Admin|Tag|Untag|Batch|ESHttp|Write)/],
 ]);
 
