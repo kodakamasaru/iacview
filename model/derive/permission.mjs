@@ -1,5 +1,5 @@
 // 導出（権限視点）: 「誰が（どのロールで）何に対して何をできるか」を、正本の権限の関係から描く
-import { actionLabel } from '../facts/labels.mjs';
+import { actionLabel } from '../labels.mjs';
 import { PRESET } from '../schema.mjs';
 import { edge, mergeEdges } from './edges.mjs';
 import { broadGrants } from './grants.mjs';

@@ -112,11 +112,11 @@ export function subnetTables(index) {
   return new Map([...explicit, ...implicit]);
 }
 
-// AWS のすべてのプロトコルの書き方
+// AWS のすべてのプロトコルの書き方（CloudFormation の YAML では数値の -1 になる）
 const ALL_TRAFFIC = '-1';
 
 function portsOf(protocol, from, to) {
-  return { protocol: protocol === ALL_TRAFFIC ? ALL_PROTOCOLS : protocolName(protocol), from, to };
+  return { protocol: String(protocol) === ALL_TRAFFIC ? ALL_PROTOCOLS : protocolName(protocol), from, to };
 }
 
 /**

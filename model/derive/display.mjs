@@ -27,7 +27,7 @@ const NO_CLOUD_DISPLAY = Object.freeze({
 const ownerOf = (type) => CLOUD_DISPLAYS.find((c) => c.owns(type));
 
 /** 種類のクラウドの表。どのクラウドでもなければ中立の表 */
-export const displayOf = (type) => (type ? ownerOf(type) : undefined) ?? NO_CLOUD_DISPLAY;
+const displayOf = (type) => (type ? ownerOf(type) : undefined) ?? NO_CLOUD_DISPLAY;
 
 /** 種類の一覧の中で最も多いクラウド。枠は中のリソースの種類を渡す。種類が無ければ fallback */
 export function mainDisplay(types, fallback = NO_CLOUD_DISPLAY) {

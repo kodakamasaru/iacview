@@ -1,5 +1,5 @@
 // 導出（権限の表）: 権限の線を「アクセス元 → 権限 → アクセス先 → 操作」の行にする。判定はしない。
-import { actionLabel } from '../facts/labels.mjs';
+import { actionLabel } from '../labels.mjs';
 import { ANY_TARGET, EXTERNAL, PRESET, PRINCIPAL } from '../schema.mjs';
 import { isBaselineAction, principalOf } from './display.mjs';
 import { isScopeId, scopeNodeId } from './ids.mjs';

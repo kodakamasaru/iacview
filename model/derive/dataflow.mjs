@@ -9,7 +9,7 @@
 //   向きは、リクエストかメッセージの進む向き。読み取りも書き込みも呼ぶ側 → 相手（読み書きは action のラベルで分かる）。
 //   キュー・ストリームからのメッセージの受け取りだけは、メッセージの進む向き（キュー → 受け取る側）。
 // 組み合わせた線の確度は、組み合わせた事実のうち不確かなほうに合わせ、根拠にした正本の関係を via に残す。
-import { actionLabel } from '../facts/labels.mjs';
+import { actionLabel } from '../labels.mjs';
 import { ANY_TARGET, INTERNET_ID } from '../schema.mjs';
 import { edge, joinedBasis, mergeEdges, pairKey } from './edges.mjs';
 import { directGrants } from './grants.mjs';

@@ -1,5 +1,5 @@
-// 正本の値の呼び方（評価器の文言と表示器の線の両方が使う）
-import { isAllPorts } from '../schema.mjs';
+// 正本の値の呼び方。評価器の文言と表示器の線の両方が使うので、層をまたぐ置き場所に置く
+import { isAllPorts } from './schema.mjs';
 
 const MAX_LABEL_ACTIONS = 3;
 

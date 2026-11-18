@@ -1,6 +1,6 @@
 // 表示器: 権限をどの線にするか。問題かどうかは決めない（evaluate/ が決める）。
 // 図では、全リソースへの許可を、個々のリソースではなく「サービス全体」への線にする。
-import { actionLabel } from '../facts/labels.mjs';
+import { actionLabel } from '../labels.mjs';
 import { ANY_TARGET, PRESET } from '../schema.mjs';
 import { joinedBasis } from './edges.mjs';
 import { baselinePurpose, isBaselineAction } from './display.mjs';

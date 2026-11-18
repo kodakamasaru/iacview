@@ -2,7 +2,7 @@
 // ルールは { id, severity, check(f) } の形で、check は { target, message, evidence } の配列を返す。
 // 図の形（枠や線）には触れないので、プロジェクトごとのルールに差し替えられる。
 // IaC もクラウドも知らない。種類名やファイアウォール・ロールなどの固有の概念は読まず、抽出器が解決した事実だけを読む。
-import { actionLabel, portLabel } from '../facts/labels.mjs';
+import { actionLabel, portLabel } from '../labels.mjs';
 import { endpointValue } from '../schema.mjs';
 
 const portText = (ports) => portLabel(ports, '全ポート');

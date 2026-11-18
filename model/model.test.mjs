@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { toAddress, allRefsOf, indexPlan } from './extract/plan.mjs';
 import { commonPrefix, mergeEdges, edge } from './derive/edges.mjs';
-import { compactActions } from './facts/labels.mjs';
+import { compactActions } from './labels.mjs';
 import { classifyActions } from './derive/dataflow.mjs';
 import { scanSource } from './extract/terraform/source.mjs';
 import { buildModel } from './model.mjs';

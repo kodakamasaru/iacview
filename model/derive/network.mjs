@@ -3,7 +3,7 @@
 //   - 通信   : ファイアウォールの規則の「参照元ファイアウォール → 対象ファイアウォール」を、それぞれのファイアウォールを持つリソース同士の矢印にする
 //   - 経路   : ルートテーブルの route を「サブネット層 → インターネットの出入口 / NAT」の矢印にする
 import { cidrRelation } from '../cidr.mjs';
-import { portLabel } from '../facts/labels.mjs';
+import { portLabel } from '../labels.mjs';
 import { publicSubnets } from '../facts/subnets.mjs';
 import { CIDR, INTERNET_ID, isEverywhere } from '../schema.mjs';
 import { edge, joinedBasis, mergeEdges } from './edges.mjs';

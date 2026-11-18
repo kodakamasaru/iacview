@@ -1,5 +1,5 @@
 // 表示器: モデルのノードを作る。リソース、枠、線の端点だけのもの。
-import { portLabel } from '../facts/labels.mjs';
+import { portLabel } from '../labels.mjs';
 import { ANY_TARGET, CIDR, INTERNET_ID, PRESET, PRINCIPAL, isEverywhere } from '../schema.mjs';
 import { principalOf, resourceDisplay } from './display.mjs';
 import { accountId, isScopeId, scopeService } from './ids.mjs';
