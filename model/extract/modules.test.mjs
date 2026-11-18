@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { moduleCalls, scanStack } from './terraform/source.mjs';
+import { moduleCalls, parseLocalTexts, scanStack } from './terraform/source.mjs';
 
 /** ファイルの木を一時ディレクトリに作って、fn に渡す */
 function withStack(files, fn) {
@@ -20,6 +20,37 @@ function withStack(files, fn) {
 }
 
 const LAMBDA = 'resource "aws_lambda_function" "this" {\n  dynamic "environment" {\n    for_each = [1]\n    content {\n      variables = var.env\n    }\n  }\n}\n';
+
+test('parseLocalTexts は locals の各値のコードを、複数行の値も閉じるまで読む。コメントは除く', () => {
+  const text = 'locals {\n  consume = ["sqs:ReceiveMessage", "sqs:DeleteMessage"] # 受信\n  names = [\n    "a",\n    "b",\n  ]\n  n = 1\n}\n';
+  const texts = parseLocalTexts(text);
+  assert.equal(texts.consume.trim(), '["sqs:ReceiveMessage", "sqs:DeleteMessage"]');
+  assert.deepEqual(texts.names.replace(/\s+/g, ''), '["a","b",]');
+  assert.equal(texts.n, '1');
+});
+
+test('parseLocalTexts は文字列・ヒアドキュメントの中の括弧と = を数えず、閉じ括弧が値と同じ行でも切り詰めない', () => {
+  const text = [
+    'locals {',
+    '  a = 1',
+    '  re = "arn:aws:s3:::x/["',
+    '  doc = <<EOT',
+    'FOO = ${var.secret} {',
+    'EOT',
+    '  b = [',
+    '    "x", var.y] }',
+    'resource "aws_s3_bucket" "b" {',
+    '  bucket = "b"',
+    '}',
+    'locals { one = ["s3:GetObject"] }',
+  ].join('\n');
+  const texts = parseLocalTexts(text);
+  assert.deepEqual(Object.keys(texts).sort(), ['a', 'b', 'doc', 'one', 're']);
+  assert.equal(texts.re, '"arn:aws:s3:::x/["');
+  assert.ok(texts.doc.includes('FOO = ${var.secret}'));
+  assert.equal(texts.b.replace(/\s+/g, ''), '["x",var.y]');
+  assert.equal(texts.one, '["s3:GetObject"]');
+});
 
 test('moduleCalls は module ブロックの source だけを読む', () => {
   const text = 'terraform {\n  required_providers {\n    aws = {\n      source = "hashicorp/aws"\n    }\n  }\n}\nmodule "a" {\n  source = "./a"\n}\n';

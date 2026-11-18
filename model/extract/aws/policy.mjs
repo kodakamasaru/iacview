@@ -29,9 +29,19 @@ const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
 
 const POLICY_DOCUMENT = 'aws_iam_policy_document';
 
-/** @param {string[]} [secrets] sensitive の文字列。書かれた値をそのまま正本に残すときに伏せる */
-export function policyContext(index, sources = {}, secrets = []) {
-  return { index, sources, secrets, candidates: [...index.values()].filter(isNodeResource) };
+/**
+ * @param {string[]} [secrets] sensitive の文字列。書かれた値をそのまま正本に残すときに伏せる
+ * @param {Record<string, Record<string, string>>} [localTexts] locals の値のコード。キーはモジュールのアドレス（ルートは ""）
+ */
+export function policyContext(index, sources = {}, secrets = [], localTexts = {}) {
+  return { index, sources, secrets, localTexts, candidates: [...index.values()].filter(isNodeResource) };
+}
+
+const LOCAL_WORD = /^local\.([\w-]+)$/;
+
+/** prefix のモジュールの local.x の値のコード。無ければ undefined。モジュールのインスタンスのキーは locals に関係ない */
+function localTextOf(ctx, prefix, name) {
+  return ctx.localTexts[prefix.slice(0, -1).replace(REF_INDEX, '')]?.[name];
 }
 
 function parseJson(text) {
@@ -279,6 +289,10 @@ const ACTION_LITERAL = /"([a-z0-9-]+:[A-Za-z0-9*]+)"/g;
 // Action の値のうち読める形。"*"、"s3:Get*"、それらだけのリスト。式（var.x、concat(...)、補間）は読めない
 const ACTION_TEXT = '"(?:\\*|[a-z0-9-]+:[A-Za-z0-9*]+)"';
 const ACTION_VALUE = new RegExp(`^(?:${ACTION_TEXT}|\\[\\s*(?:${ACTION_TEXT}\\s*,?\\s*)*\\])`);
+// 値の全体が、操作名の文字列か、その一覧（local の値を読むとき）
+const ACTIONS_ONLY = new RegExp(`${ACTION_VALUE.source}$`);
+/** local の値のコードが操作名の一覧だけなら、そのコード。違えば null */
+const actionsOnly = (text) => (text !== undefined && ACTIONS_ONLY.test(text.trim()) ? text.trim() : null);
 const DENY_EFFECT = /\bEffect"?\s*[=:]\s*"Deny"/;
 const TEXT_REF = /\b(module\.[\w-]+\.[\w-]+|(?:data\.)?[a-z][a-z0-9_]*\.[\w-]+(?:\[(?:"[^"]*"|\d+)\])?)/g;
 
@@ -346,15 +360,20 @@ function resourceValue(block) {
  * @returns {{ named: string[], external: string[] }}
  */
 function writtenTargets(target, prefix, resolved, ctx, source) {
-  const texts = [...target.matchAll(TEXT_STRING)].filter((m) => !WHOLE_INTERPOLATION.test(m[0])).map((m) => m[0].slice(1, -1)).filter((text) => text !== '*');
+  const texts = [...target.replace(REF_INDEX, '').matchAll(TEXT_STRING)].filter((m) => !WHOLE_INTERPOLATION.test(m[0])).map((m) => m[0].slice(1, -1)).filter((text) => text !== '*');
   const named = texts.filter((text) => !text.includes('${')).map((text) => [text, targetsOfArn(text, ctx, source)]);
   const matched = new Set(named.filter(([, found]) => found.length).map(([text]) => text));
   return { named: named.flatMap(([, found]) => found), external: [...new Set(texts.filter((text) => !matched.has(text) && !matchTextRefs(text, prefix, resolved).length))] };
 }
 
-/** 文の先頭の Action の値に書かれた操作。読めない値なら空 */
-function actionsOfSegment(seg) {
-  const value = NOT_ACTION.test(seg) ? null : seg.replace(/^[^=:]*[=:]\s*/, '').match(ACTION_VALUE);
+// 値が local.x だけの式（後ろは式の終わり）。条件式や比較の一部は当たらない
+const LOCAL_VALUE = /^local\.([\w-]+)\s*(?:[,}\]\n]|$)/;
+
+/** 文の先頭の Action の値に書かれた操作。値が local.x そのものなら、その local の値を読む。読めない値なら空 */
+function actionsOfSegment(seg, localText = () => undefined) {
+  const written = seg.replace(/^[^=:]*[=:]\s*/, '');
+  const local = written.match(LOCAL_VALUE);
+  const value = NOT_ACTION.test(seg) ? null : (local ? (actionsOnly(localText(local[1])) ?? '') : written).match(ACTION_VALUE);
   return value ? [...new Set([...value[0].matchAll(/"([^"]+)"/g)].map((m) => m[1]))] : [];
 }
 
@@ -434,7 +453,10 @@ function termsRead(text, prefix, ctx, known) {
     const call = ctx.sources[prefix.slice(0, -1)]?.code;
     return Boolean(name && call !== undefined) && termsRead(attributeText(stripComments(call), name), parentPrefix(prefix.slice(0, -1)), ctx, known);
   };
-  return wordsOf(text).every((word) => POLICY_SYNTAX.test(word) || known(word, prefix) || argumentRead(word));
+  // local.x は、値が操作名の一覧のときだけ読める（Action の値として読んでいる）。
+  // ほかの値（ARN の参照、文の一覧など）は、相手との突き合わせで値に置き換えていないので読めない項のまま
+  const localRead = (word) => actionsOnly(localTextOf(ctx, prefix, word.match(LOCAL_WORD)?.[1])) !== null;
+  return wordsOf(text).every((word) => POLICY_SYNTAX.test(word) || known(word, prefix) || argumentRead(word) || localRead(word));
 }
 
 /** リソースの属性は何を指すか分かる。モジュールの出力は、plan の中のリソースまでたどれたものだけ */
@@ -456,7 +478,7 @@ function fromWrittenStatements(owner, attr, ctx, code) {
     ...vars.map((v) => ({ text: attributeText(callCode, v), prefix: parentPrefix(owner.modulePath) })),
   ];
   // Deny の文に打ち消されるかもしれないので、Deny のあるコードではどの対象も確かとは言わない
-  const statements = texts.map(({ text, prefix: p }) => statementSegments(text).map(({ seg, block }) => ({ actions: actionsOfSegment(seg), seg, block, p, denies: text.includes('"Deny"') })));
+  const statements = texts.map(({ text, prefix: p }) => statementSegments(text).map(({ seg, block }) => ({ actions: actionsOfSegment(seg, (name) => localTextOf(ctx, p, name)), seg, block, p, denies: text.includes('"Deny"') })));
   // 呼び出し側の文の一覧を読めたら、モジュールの中の Action = s.actions はその要素を指す式なので、読めない文にしない
   const fromCaller = statements.slice(1).flat();
   const segmented = [...statements[0].filter((st) => !fromCaller.length || st.actions.length || NOT_ACTION.test(st.seg)), ...fromCaller];

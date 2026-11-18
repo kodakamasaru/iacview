@@ -150,7 +150,7 @@ function primaryRegions(nodeResources, plan, index) {
 /**
  * @param {object} plan 中間形（iac/intermediate.mjs の形）
  * @param {Record<string, object>} [rawSources] コード片（キーはブロックのアドレス）
- * @param {{ locals?: object, dynamics?: object, moduleMapArgs?: object, localMaps?: object, localMapLiterals?: object, moduleMapLiterals?: object, indexTemplates?: object, indirectIndexes?: object, inlineForEach?: object }} [scanned] scanStack() の残り（参照を辿るのに使う）
+ * @param {{ locals?: object, localTexts?: object, dynamics?: object, moduleMapArgs?: object, localMaps?: object, localMapLiterals?: object, moduleMapLiterals?: object, indexTemplates?: object, indirectIndexes?: object, inlineForEach?: object }} [scanned] scanStack() の残り（参照を辿るのに使う）
  */
 export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const secrets = sensitiveStrings(plan);
@@ -161,7 +161,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const index = CLOUDS.reduce((acc, cloud) => cloud.prepare(acc), indexPlan(plan, { ...scanned, identifierAttrs: CLOUDS.flatMap((cloud) => cloud.identifierAttrs ?? []) }));
   const nodeResources = [...index.values()].filter(isNodeResource);
   const nodeIds = new Set(nodeResources.map((r) => r.address));
-  const ctxs = new Map(CLOUDS.map((cloud) => [cloud, cloud.context(index, rawSources, secrets)]));
+  const ctxs = new Map(CLOUDS.map((cloud) => [cloud, cloud.context(index, rawSources, secrets, scanned.localTexts ?? {})]));
   const nodesOf = (cloud) => nodeResources.filter((r) => cloud.owns(r.type));
 
   const written = withKeyNameBasis(
