@@ -7,7 +7,7 @@
 //   infralens evaluate <facts.json>                      > findings.json  正本を評価して指摘を出す
 //   infralens derive <facts.json>                        > model.json   正本を評価して、モデルを作る（plan は読まない）
 //   infralens diff <before.facts.json> <after.facts.json> > model.json   2つの時点の差分を付けたモデルを作る
-//   --before <入力> を付けると、HTML と model はその入力との差分になる（main の plan と PR の plan など）
+//   --before <入力> を付けると、HTML と model はその入力との差分になる（main の plan と PR の plan など）。指摘は新規と解消を分ける
 // ソースのディレクトリを渡すと、コード片と locals（モジュールの中も含む）を読んで参照の解決に使う。
 // 評価の設定は --config <path>。無ければカレントディレクトリの infralens.json を読む（evaluate/config.mjs）。
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -99,7 +99,9 @@ async function readBefore(spec) {
 async function modelOf([input, dir], { config, stack, before }) {
   const facts = await extract(input, dir, stack);
   if (!before) return toModel(facts, config);
-  return deriveDiffModel(await readBefore(before), facts, evaluate(facts, readConfig(config)));
+  const beforeFacts = await readBefore(before);
+  const settings = readConfig(config);
+  return deriveDiffModel(beforeFacts, facts, evaluate(facts, settings), evaluate(beforeFacts, settings));
 }
 
 function readViewer() {

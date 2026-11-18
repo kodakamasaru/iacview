@@ -603,7 +603,7 @@ function diffLegend() {
 function diffCounts(label, counts) {
   return h('span', { class: 'diff-counts' }, [
     label,
-    ...DIFF_LEGEND.filter((item) => item.mark).map((item) => h('span', { class: 'diff-count', style: { color: `var(--diff-${item.status})` } }, `${item.mark}${counts[item.status]}`)),
+    ...DIFF_LEGEND.filter((item) => item.mark && item.status in counts).map((item) => h('span', { class: 'diff-count', style: { color: `var(--diff-${item.status})` } }, `${item.mark}${counts[item.status]}`)),
   ]);
 }
 
@@ -611,10 +611,10 @@ function diffCounts(label, counts) {
 function renderDiffBar() {
   els.diffBar.hidden = !hasDiff();
   if (!hasDiff()) return;
-  const { nodes, edges } = model.meta.diff;
+  const { nodes, edges, findings } = model.meta.diff;
   els.diffBar.replaceChildren(
     h('button', { type: 'button', class: 'layer-toggle', style: { '--layer-color': 'var(--diff-changed)' }, 'aria-pressed': String(state.diff), title: 'D', onClick: actions.toggleDiff }, ['差分']),
-    ...(state.diff ? [diffCounts('リソース', nodes), diffCounts('線', edges)] : []),
+    ...(state.diff ? [diffCounts('リソース', nodes), diffCounts('線', edges), ...(findings ? [diffCounts('問題', findings)] : [])] : []),
   );
 }
 

@@ -238,8 +238,8 @@ const bySeverity = (a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER
 const problemTitle = (rows) => `問題（${rows.filter((x) => x.severity !== 'unevaluated').length} 件）`;
 
 /** 指摘 1 件（マーク、内容、根拠のコード） */
-function findingRow(finding, onClick, subject) {
-  return h('li', {}, h('button', { type: 'button', class: 'linkish', onClick }, [
+function findingRow(finding, onClick, subject, diff = null) {
+  return h('li', { 'data-diff': diff }, h('button', { type: 'button', class: 'linkish', onClick }, [
     h('span', { class: `dir finding-${finding.severity}` }, SEVERITY_MARK[finding.severity]),
     h('span', {}, [subject ? h('span', { class: 'who' }, subject) : null, h('span', { class: 'what' }, `${finding.message}（${finding.rule}）`)]),
   ]));
@@ -259,10 +259,17 @@ function findingList(model, state, actions, id) {
 }
 
 /** 図全体の指摘の一覧（エディタの「問題」パネルに当たる） */
-function problemList(model, actions) {
-  const rows = (model.findings ?? []).toSorted(bySeverity);
-  if (rows.length === 0) return emptyState();
-  return h('div', {}, section(problemTitle(rows), h('ul', { class: 'conn' }, rows.map((x) => findingRow(x, () => actions.selectNode(x.target), nameOf(model, x.target))))));
+function problemList(model, state, actions) {
+  const diff = Boolean(model.meta?.diff && state.diff);
+  // 差分を見ているときは、新規の指摘を先に出し、前の時点にだけあった指摘を解消として下に出す
+  const rows = (model.findings ?? []).toSorted((a, b) => (diff ? (b.diff === 'added') - (a.diff === 'added') : 0) || bySeverity(a, b));
+  const resolved = diff ? (model.meta.diff.resolvedFindings ?? []).toSorted(bySeverity) : [];
+  if (rows.length === 0 && resolved.length === 0) return emptyState();
+  const row = (status) => (x) => findingRow(x, () => actions.selectNode(x.target), nameOf(model, x.target), status ?? (diff ? x.diff : null));
+  return h('div', {}, [
+    rows.length ? section(problemTitle(rows), h('ul', { class: 'conn' }, rows.map(row()))) : null,
+    resolved.length ? section(`解消（${resolved.length} 件）`, h('ul', { class: 'conn' }, resolved.map(row('removed')))) : null,
+  ]);
 }
 
 /** IaC で参照しているが、個別の許可が見つからない相手（図には線を引かず、理由付きでここに出す） */
@@ -344,6 +351,6 @@ export function renderPanel(model, state, actions) {
   if (state.selection?.type === 'node') return nodeDetail(model, state, actions, state.selection.id);
   if (state.selection?.type === 'edge') return edgeDetail(model, state, actions, state.selection.ids);
   if (state.selection?.type === 'resource') return resourceDetail(model, state, actions, state.selection.address);
-  if (state.selection?.type === 'problems') return problemList(model, actions);
+  if (state.selection?.type === 'problems') return problemList(model, state, actions);
   return emptyState();
 }

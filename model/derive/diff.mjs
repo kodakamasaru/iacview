@@ -97,14 +97,29 @@ function countByStatus(items) {
   return Object.fromEntries([DIFF_STATUS.added, DIFF_STATUS.removed, DIFF_STATUS.changed].map((s) => [s, unique.filter((d) => d === s).length]));
 }
 
+// 指摘には id が無いので、規則・対象・文言の組で突き合わせる
+const findingKey = (x) => JSON.stringify([x.rule, x.target, x.message]);
+
+/** 後の時点の指摘に、前にもあったか（新規 / 継続）を付ける。前にだけあった指摘は解消として別に返す */
+function diffFindings(findings, beforeFindings) {
+  const beforeKeys = new Set(beforeFindings.map(findingKey));
+  const afterKeys = new Set(findings.map(findingKey));
+  return {
+    findings: findings.map((x) => ({ ...x, diff: beforeKeys.has(findingKey(x)) ? DIFF_STATUS.unchanged : DIFF_STATUS.added })),
+    resolved: beforeFindings.filter((x) => !afterKeys.has(findingKey(x))),
+  };
+}
+
 /**
  * 2つの時点の正本から、差分の状態（diff）を付けたモデルを作る
  * @param {object} before 前の時点の正本
  * @param {object} after 後の時点の正本
- * @param {object[]} [findings] 後の時点の正本の指摘（評価は任意）。そのまま後の時点のモデルに渡す
+ * @param {object[]} [findings] 後の時点の正本の指摘（評価は任意）。後の時点のモデルに渡す
+ * @param {object[]} [beforeFindings] 前の時点の正本の指摘。後の時点の指摘と比べて、新規と解消を分ける
  */
-export function deriveDiffModel(before, after, findings = []) {
-  const [beforeModel, afterModel, unionModel] = [deriveModel(before), deriveModel(after, findings), deriveModel(unionFacts(before, after))];
+export function deriveDiffModel(before, after, findings = [], beforeFindings = []) {
+  const compared = diffFindings(findings, beforeFindings);
+  const [beforeModel, afterModel, unionModel] = [deriveModel(before), deriveModel(after, compared.findings), deriveModel(unionFacts(before, after))];
   const afterNodes = new Map(afterModel.nodes.map((n) => [n.id, n]));
   const beforeNodes = new Map(beforeModel.nodes.map((n) => [n.id, n]));
   const nodes = unionModel.nodes
@@ -119,7 +134,15 @@ export function deriveDiffModel(before, after, findings = []) {
   const resources = views.index.nodes.map((id) => nodeById.get(id)).filter(Boolean);
   return {
     ...afterModel,
-    meta: { ...afterModel.meta, diff: { edges: countByStatus(edges), nodes: countByStatus(resources) } },
+    meta: {
+      ...afterModel.meta,
+      diff: {
+        edges: countByStatus(edges),
+        nodes: countByStatus(resources),
+        findings: { added: compared.findings.filter((x) => x.diff === DIFF_STATUS.added).length, removed: compared.resolved.length },
+        resolvedFindings: compared.resolved,
+      },
+    },
     nodes,
     views: { ...views, index: withDiffFacet(views.index, nodeById) },
   };

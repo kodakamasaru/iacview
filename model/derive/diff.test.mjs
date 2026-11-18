@@ -111,3 +111,15 @@ test('前と後の事実を混ぜてしかできない線（どちらの時点�
     v.edges.forEach((e) => assert.ok(known.has(e.id), `${view}: ${e.id} はどちらの時点にも無い`));
   });
 });
+
+test('指摘は規則・対象・文言で前と突き合わせ、新規と継続を付け、前にだけあったものは解消として持つ', () => {
+  const before = infraFacts();
+  const finding = (rule, target) => ({ rule, severity: 'warning', target, message: `${rule}（${target}）`, evidence: [] });
+  const kept = finding('broad-permission', 'aws_iam_role.api_task');
+  const fresh = finding('entry-bypass', 'aws_lb.public');
+  const gone = finding('broad-permission', DLQ);
+  const model = deriveDiffModel(before, changed(before), [kept, fresh], [kept, gone]);
+  assert.deepEqual(model.findings.map((x) => [x.rule, x.diff]), [['broad-permission', 'unchanged'], ['entry-bypass', 'added']]);
+  assert.deepEqual(model.meta.diff.resolvedFindings, [gone]);
+  assert.deepEqual(model.meta.diff.findings, { added: 1, removed: 1 });
+});
