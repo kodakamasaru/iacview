@@ -198,7 +198,7 @@ function dataRelations(index, ctx, sources) {
       to: e.target,
       basis: e.basis,
       rule: e.basis === 'inferred' ? EXTRACT_RULES.targetInSource : null,
-      detail: { label: e.label },
+      detail: { label: e.label, ...(e.ports ? { ports: e.ports } : {}) },
       evidence: e.evidence,
       key: e.evidence[0]?.address,
     }),

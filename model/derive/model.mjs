@@ -110,6 +110,7 @@ export function deriveModel(facts, findings = []) {
 
   // まとめ方（ファイアウォール・ロール）に使う、ノードごとのファイアウォールとロールの名前
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const portsById = new Map(facts.relations.filter((r) => r.detail?.ports).map((r) => [r.id, r.detail.ports]));
   const nameOf = (address) => nodeById.get(address)?.name ?? f.resource(address)?.values?.name ?? address;
   const facets = {
     firewalls: Object.fromEntries([...nodeIds].map((id) => [id, f.out('in-firewall', id).map((r) => nameOf(r.to))]).filter(([, firewalls]) => firewalls.length)),
@@ -117,6 +118,8 @@ export function deriveModel(facts, findings = []) {
     // 全リソース許可の行き先を決めるのに使う、ノードごとのサービス名
     services: Object.fromEntries(nodeResources.filter((r) => r.service).map((r) => [r.id, r.service])),
     regionOf: regionIdOf,
+    // 関係の id → 通信のポート（通信許可と、転送に使うポートが分かる配線）
+    portsOf: (id) => portsById.get(id),
   };
   const { extraNodes, ...builtUnified } = buildUnifiedView(views, nodes.filter((n) => n.type !== 'account'), primaryRegionId, facets);
   const unsupported = Object.entries(facts.meta.unsupported ?? {}).map(([type, count]) => `${type} ${count} 件`).join('、');
