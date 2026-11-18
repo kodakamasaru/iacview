@@ -8,7 +8,7 @@
 //      （前の事実と後の事実をつないでできてしまった推定の線など）は出さない
 import { deriveModel } from './model.mjs';
 
-export const DIFF_STATUS = Object.freeze({ added: 'added', removed: 'removed', changed: 'changed', unchanged: 'unchanged' });
+const DIFF_STATUS = Object.freeze({ added: 'added', removed: 'removed', changed: 'changed', unchanged: 'unchanged' });
 
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 

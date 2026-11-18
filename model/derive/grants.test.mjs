@@ -5,7 +5,8 @@ import { lookup } from '../facts/lookup.mjs';
 import { broadGrants } from './grants.mjs';
 
 const rel = (type, from, to, detail = {}) => ({ id: `${type}:${from}->${to}`, type, from, to, basis: 'resolved', detail, evidence: [{ address: from }] });
-const facts = (relations) => ({ resources: [], relations });
+// 権限の持ち主は AWS のロール（操作の読み方は持ち主のクラウドで決まる）
+const facts = (relations) => ({ resources: [...new Set(relations.map((r) => r.from))].map((id) => ({ id, type: 'aws_iam_role' })), relations });
 const allow = (role, target, actions) => rel('grant', role, target, { scope: { targets: target === 'any:*' ? 'all' : 'listed', actions: 'listed' }, actions, services: [] });
 const preset = (role, name, services, access) => rel('grant', role, `preset:${name}`, { scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services, access, known: services.length > 0 });
 

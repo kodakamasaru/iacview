@@ -266,7 +266,7 @@ const dataNsgRef = { subnet_id: SUBNET_ID, network_security_group_id: reference(
 
 test('手書き: データソースの NSG の規則を読む。規則が値に無ければ unknown', () => {
   const open = withAssociation(dataNsgRef, {}, undefined, [nsg(), dataNsg({ security_rule: [{ ...OPEN_RULE, protocol: '*', destination_port_range: '*' }] })]);
-  assert.deepEqual(accessOf(factsOf(open))[0].detail.ports, [{ protocol: '-1', from: 0, to: 65535 }]);
+  assert.deepEqual(accessOf(factsOf(open))[0].detail.ports, [{ protocol: 'all', from: 0, to: 65535 }]);
   assert.equal(exposure(factsOf(withAssociation(dataNsgRef, {}, undefined, [nsg(), dataNsg({ security_rule: [] })])), VM), 'private');
   assert.equal(exposure(factsOf(withAssociation(dataNsgRef, {}, undefined, [nsg(), dataNsg({})])), VM), 'unknown');
 });

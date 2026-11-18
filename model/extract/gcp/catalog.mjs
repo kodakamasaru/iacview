@@ -1,4 +1,5 @@
 // 図にノードとして出す種類の読み方（GCP）。種類の表は services.mjs、表示名やアイコンは model/derive/gcp/display.mjs。
+import { instanceKey } from '../address.mjs';
 import { CONNECTIONS, LOAD_BALANCER_PARTS, PART_TYPES, READ_TYPES, SERVICE_NODES, serviceOf } from './services.mjs';
 
 export const isSupportedType = (type) => type.startsWith('google_');
@@ -36,8 +37,8 @@ const usable = (value) => typeof value === 'string' && value !== '';
 function fallbackName(resource) {
   const generic = ['this', 'main', 'default'].includes(resource.name);
   const moduleName = resource.modulePath?.split('.').filter((p) => p !== 'module').at(-1);
-  const key = resource.address.match(/\[(?:"([^"]+)"|(\d+))\]$/);
-  return `${generic && moduleName ? moduleName : resource.name}${key ? `[${key[1] ?? key[2]}]` : ''}`;
+  const key = instanceKey(resource.address);
+  return `${generic && moduleName ? moduleName : resource.name}${key === null ? '' : `[${key}]`}`;
 }
 
 export function displayName(resource) {

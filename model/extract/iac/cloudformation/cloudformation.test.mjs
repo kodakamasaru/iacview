@@ -436,3 +436,48 @@ Resources:
   assert.ok(grants.some((r) => r.detail.excludedActions?.includes('iam:*')));
   assert.equal(relations.filter((r) => r.type === 'deny').length, 1);
 });
+
+test('数値で書いた IpProtocol: -1 も、すべてのプロトコルとして読む', () => {
+  const template = `AWSTemplateFormatVersion: '2010-09-09'
+Resources:
+  SgA:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: a
+      VpcId: vpc-1
+      SecurityGroupIngress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+  SgB:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: b
+      VpcId: vpc-1
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId: !Ref SgA
+  A:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: ami-1
+      SecurityGroupIds: [!Ref SgA]
+  B:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: ami-1
+      SecurityGroupIds: [!Ref SgB]
+`;
+  withTemplate(template, (path) => {
+    const facts = factsOf(path);
+    const rules = facts.relations.filter((r) => r.type === 'firewall-allow' || r.type === 'firewall-egress');
+    assert.ok(rules.some((r) => r.detail.ports?.protocol === 'all'));
+    assert.ok(!rules.some((r) => String(r.detail.ports?.protocol) === '-1'));
+    // 送信は全開放なので、受信の許可された相手に届く
+    assert.deepEqual(facts.relations.filter((r) => r.type === 'egress-blocked'), []);
+  });
+});

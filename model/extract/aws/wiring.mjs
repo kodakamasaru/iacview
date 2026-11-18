@@ -2,18 +2,18 @@
 // 向きは、リクエストかメッセージの進む向き。キュー・ストリームを取りに行くもの（poll・source）はメッセージの向き（キュー → 取りに行く側）、
 // 認証情報の取得はリクエストの向き（使う側 → シークレット）。
 // 実際のコードでは、配線は本体ではなく別のリソース（統合、ターゲット、サブスクリプション…）に書かれることが多い。
-import { blocksOf, refsOf, refsOfType, resourcesOfType, allRefsOf, stripIndex } from '../plan.mjs';
+import { blocksOf, refsOf, refsOfType, resourcesOfType, allRefsOf } from '../plan.mjs';
+import { stripIndex } from '../address.mjs';
 import { withManagedTwins } from './twins.mjs';
 import { isNodeResource } from './catalog.mjs';
-import { INTERNET_ID, edge } from '../../common.mjs';
+import { INTERNET_ID } from '../../schema.mjs';
 import { resourcesForValue, resourcesForPattern } from './arn.mjs';
 import { endpointOpen, facesInternet } from './exposure.mjs';
 import { attributeLiterals } from '../terraform/source.mjs';
 
-const flow = (source, target, label, evidence) => edge({ source, target, kind: 'flow', labels: [label], evidence });
+const flow = (source, target, label, evidence, basis = 'declared') => ({ source, target, label, basis, evidence });
 /** plan では値が未確定で、ソースの文字列から相手を推定した流れ */
-const estimatedFlow = (source, target, label, evidence) =>
-  edge({ source, target, kind: 'flow', labels: [label], basis: 'inferred', evidence: [...evidence, { text: ESTIMATED, address: source }] });
+const estimatedFlow = (source, target, label, evidence) => flow(source, target, label, [...evidence, { text: ESTIMATED, address: source }], 'inferred');
 const nodeRefs = (expr, index) => refsOf(expr, index).filter((a) => isNodeResource(index.get(a)));
 const allNodeRefs = (expr, index) => allRefsOf(expr, index).filter((a) => isNodeResource(index.get(a)));
 

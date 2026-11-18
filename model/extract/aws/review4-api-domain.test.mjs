@@ -10,7 +10,7 @@ import { extractFacts } from '../facts.mjs';
 import { readStack } from '../iac/load.mjs';
 import { PLAN_MUTATIONS, planPositions } from '../iac/plan-positions.mjs';
 import { checkAll } from '../iac/unread-invariant.mjs';
-import { INTERNET_ID } from '../../common.mjs';
+import { INTERNET_ID } from '../../schema.mjs';
 
 const plan = JSON.parse(readFileSync(fileURLToPath(new URL('../../fixtures/review/fix4-secret/api/plan.json', import.meta.url)), 'utf8'));
 const facts = extractFacts(plan);

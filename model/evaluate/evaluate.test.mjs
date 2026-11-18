@@ -87,7 +87,7 @@ test('同じ事実なら、種類名と ID の形式が違っても結果は同�
 });
 
 test('ルールは差し替えられる', () => {
-  const rule = { id: 'no-vm', severity: 'warning', check: (f) => f.resourcesOfType('vm-type').map((r) => ({ target: r.id, message: 'VM 禁止', evidence: [] })) };
+  const rule = { id: 'no-vm', severity: 'warning', check: (f) => f.resources().filter((r) => r.type === 'vm-type').map((r) => ({ target: r.id, message: 'VM 禁止', evidence: [] })) };
   assert.deepEqual(summary(evaluate({ resources: [resource('a', 'vm-type')], relations: [] }, {}, [rule])), ['warning no-vm a']);
 });
 

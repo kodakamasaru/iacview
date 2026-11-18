@@ -1,3 +1,4 @@
+import { ANY_TARGET } from '../../schema.mjs';
 // 抽出（権限）: AWS の権限の書き方を読み、対象と操作の範囲（all / pattern / listed / unknown）を事実にする。
 // * の書き方をそのまま範囲に変換するだけで、サービスの意味は解釈せず、絞り込まない。良し悪しは evaluate/ が決める。
 
@@ -81,7 +82,7 @@ function scopeOfActions(actions) {
 
 function scopeOfTargets(target, patterned, targetsUnread) {
   if (targetsUnread) return 'unknown';
-  if (target === 'any:*') return 'all';
+  if (target === ANY_TARGET) return 'all';
   return patterned ? 'pattern' : 'listed';
 }
 

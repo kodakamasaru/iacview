@@ -1,12 +1,14 @@
 // 抽出（ネットワーク、GCP）: 置き場所と、ファイアウォールの読み解き。
 // ファイアウォールはリソースを直接指さず、タグかサービスアカウントで当たる先を決める。
 // どちらも書かれていなければ、ネットワークのすべてのインスタンスが対象になる。
-import { allRefsOf, anyUnknown, blocksOf, exprAt, refsOf, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
+import { allRefsOf, blocksOf, exprAt, refsOf, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
+import { anyUnknown } from '../values.mjs';
 import { protocolName } from '../protocol.mjs';
 import { relation } from '../relation.mjs';
 import { rowOf } from './catalog.mjs';
 import { accountEmailsOf, serviceAccountsOf, shapesOf } from './iam.mjs';
 import { matchesEmail } from './values.mjs';
+import { ALL_PROTOCOLS, ANY_TARGET, CIDR } from '../../schema.mjs';
 
 const NETWORK = 'google_compute_network';
 const SUBNET = 'google_compute_subnetwork';
@@ -44,7 +46,7 @@ export const portRange = (text) => {
 function portsOf(blocks) {
   return blocksOf(blocks).filter(({ protocol }) => typeof protocol === 'string').flatMap(({ protocol, ports }) => {
     const name = protocolName(protocol);
-    if (name === 'all') return [{ protocol: 'all' }];
+    if (name === ALL_PROTOCOLS) return [{ protocol: ALL_PROTOCOLS }];
     if (ports?.length) return ports.map((p) => ({ protocol: name, ...portRange(p) }));
     return [name === 'tcp' || name === 'udp' ? { protocol: name, from: 0, to: 65535 } : { protocol: name, from: -1, to: -1 }];
   });
@@ -115,13 +117,13 @@ export function egressRelations(rules, members) {
   return rules.flatMap((rule) =>
     members.filter((m) => ruleApplies(rule, m) || mayApply(rule, m)).flatMap((m) => {
       const common = { type: 'firewall-egress', from: m.address, evidence: [{ address: rule.address }] };
-      if (!ruleApplies(rule, m)) return [relation({ ...common, to: 'any:*', detail: { rule: rule.address, ports: { protocol: 'all' }, unread: true }, key: rule.address })];
+      if (!ruleApplies(rule, m)) return [relation({ ...common, to: ANY_TARGET, detail: { rule: rule.address, ports: { protocol: ALL_PROTOCOLS }, unread: true }, key: rule.address })];
       const wide = rule.destinationRanges.includes('0.0.0.0/0');
       const rows = [...rule.allow.map((ports) => ({ ports, access: 'allow' })), ...rule.deny.map((ports) => ({ ports, access: 'deny' }))];
       const read = rows.flatMap(({ ports, access }, n) =>
-        rule.destinationRanges.map((cidr) => relation({ ...common, to: `cidr:${cidr}`, detail: { rule: rule.address, ports, access, cidr, wide, priority: rule.priority }, key: `${rule.address}#${n}` })),
+        rule.destinationRanges.map((cidr) => relation({ ...common, to: CIDR.of(cidr), detail: { rule: rule.address, ports, access, cidr, wide, priority: rule.priority }, key: `${rule.address}#${n}` })),
       );
-      return rule.unread || rule.rangesUnread ? [...read, relation({ ...common, to: 'any:*', detail: { rule: rule.address, ports: { protocol: 'all' }, unread: true }, key: rule.address })] : read;
+      return rule.unread || rule.rangesUnread ? [...read, relation({ ...common, to: ANY_TARGET, detail: { rule: rule.address, ports: { protocol: ALL_PROTOCOLS }, unread: true }, key: rule.address })] : read;
     }),
   );
 }
@@ -176,7 +178,7 @@ export function firewallRelations(rules, members) {
       const common = { type: 'firewall-allow', to: rule.address, evidence: [{ address: rule.address }], key: `${rule.address}#${n}` };
       const detail = { rule: `${rule.address}#${n}`, ports };
       return [
-        ...rule.sourceRanges.map((cidr) => relation({ ...common, from: `cidr:${cidr}`, detail: { ...detail, cidr } })),
+        ...rule.sourceRanges.map((cidr) => relation({ ...common, from: CIDR.of(cidr), detail: { ...detail, cidr } })),
         ...rule.sourceTags.map((tag) => relation({ ...common, from: tagGroup(rule, tag), detail })),
         ...rule.sourceAccounts.map((account) => relation({ ...common, from: account, detail })),
       ];

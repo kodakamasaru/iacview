@@ -1,3 +1,4 @@
+import { instanceKey } from '../address.mjs';
 import { CONNECTIONS, PART_TYPES, SERVICE_NODES } from './services.mjs';
 
 // 図にノードとして出すリソースの種類と、種類ごとの読み方（AWS）。ここに無い種類（SG ルールやポリシーなど）は
@@ -100,9 +101,8 @@ const ROLE_OF_TYPE = Object.freeze({
   aws_codepipeline: 'delivery',
 });
 
-/** 送信元/送信先チェックを外した EC2 は NAT として動く。サービスが使うタスク定義は、サービスへ届ける途中の成果物 */
+/** サービスが使うタスク定義は、サービスへ届ける途中の成果物 */
 export function roleOf(resource) {
-  if (resource.type === 'aws_instance' && resource.values.source_dest_check === false) return 'nat';
   if (resource.type === 'aws_ecs_task_definition' && resource.usedByService === true) return 'delivery';
   return ROLE_OF_TYPE[resource.type] ?? SERVICE_NODES[resource.type]?.role;
 }
@@ -212,10 +212,10 @@ const NAME_KEYS = ['name', 'bucket', 'function_name', 'identifier', 'family', 'c
 
 /** モジュールの中のリソースは名前が "this" などになりがちなので、モジュール名を補う */
 function fallbackName(resource) {
-  const generic = ['this', 'main', 'default', 'this_new'].includes(resource.name);
+  const generic = ['this', 'main', 'default'].includes(resource.name);
   const moduleName = resource.modulePath?.split('.').filter((p) => p !== 'module').at(-1);
-  const key = resource.address.match(/\[(?:"([^"]+)"|(\d+))\]$/);
-  const suffix = key ? `[${key[1] ?? key[2]}]` : '';
+  const key = instanceKey(resource.address);
+  const suffix = key === null ? '' : `[${key}]`;
   return `${generic && moduleName ? moduleName : resource.name}${suffix}`;
 }
 

@@ -73,7 +73,7 @@ function valueOf(value, attr) {
 }
 
 /** [{ Key, Value }] → { key: value } */
-export function tagsOf(tags) {
+function tagsOf(tags) {
   if (!Array.isArray(tags)) return tags;
   return Object.fromEntries(tags.filter((t) => isObject(t) && typeof t.Key === 'string').map((t) => [t.Key, t.Value]));
 }

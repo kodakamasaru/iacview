@@ -2,6 +2,7 @@
 // VM は NIC を経由してサブネットと NSG に結び付く。NSG はサブネットと NIC の両方に付けられる。
 import { allRefsOf, exprAt, referencing, refsOfType, resourcesOfType, sameStack, valueAt } from '../plan.mjs';
 import { idPointsAt, pointsAt } from './resource-id.mjs';
+import { ALL_PROTOCOLS, isAllPorts } from '../../schema.mjs';
 
 export const SUBNET = 'azurerm_subnet';
 export const VNET = 'azurerm_virtual_network';
@@ -150,7 +151,7 @@ function portRange(text) {
   return { from, to };
 }
 
-const protocolOf = (protocol) => (protocol === '*' ? '-1' : String(protocol).toLowerCase());
+const protocolOf = (protocol) => (protocol === '*' ? ALL_PROTOCOLS : String(protocol).toLowerCase());
 
 const listed = (one, many) => [one, ...(many ?? [])].filter((x) => typeof x === 'string' && x !== '');
 
@@ -220,7 +221,7 @@ function separateRules(index) {
 
 const allRules = (index) => [...inlineRules(index), ...separateRules(index)];
 
-const covers = (outer, inner) => (outer.protocol === '-1' || outer.protocol === inner.protocol) && outer.from <= inner.from && inner.to <= outer.to;
+const covers = (outer, inner) => (isAllPorts(outer) || outer.protocol === inner.protocol) && outer.from <= inner.from && inner.to <= outer.to;
 
 /** 優先度の高い（番号の小さい）拒否の規則に全部覆われたポートは、許可として数えない */
 function effectivePorts(rule, rules) {
