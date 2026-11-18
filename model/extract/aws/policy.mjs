@@ -287,6 +287,10 @@ const ACTION_LITERAL = /"([a-z0-9-]+:[A-Za-z0-9*]+)"/g;
 // Action の値のうち読める形。"*"、"s3:Get*"、それらだけのリスト。式（var.x、concat(...)、補間）は読めない
 const ACTION_TEXT = '"(?:\\*|[a-z0-9-]+:[A-Za-z0-9*]+)"';
 const ACTION_VALUE = new RegExp(`^(?:${ACTION_TEXT}|\\[\\s*(?:${ACTION_TEXT}\\s*,?\\s*)*\\])`);
+// 値の全体が、操作名の文字列か、その一覧（local の値を読むとき）
+const ACTIONS_ONLY = new RegExp(`${ACTION_VALUE.source}$`);
+/** local の値のコードが操作名の一覧だけなら、そのコード。違えば null */
+const actionsOnly = (text) => (text !== undefined && ACTIONS_ONLY.test(text.trim()) ? text.trim() : null);
 const DENY_EFFECT = /\bEffect"?\s*[=:]\s*"Deny"/;
 const TEXT_REF = /\b(module\.[\w-]+\.[\w-]+|(?:data\.)?[a-z][a-z0-9_]*\.[\w-]+(?:\[(?:"[^"]*"|\d+)\])?)/g;
 
@@ -380,13 +384,14 @@ function writtenTargets(target, prefix, resolved, ctx, source) {
   return { named: named.flatMap(([, found]) => found), external: [...new Set(texts.filter((text) => !matched.has(text) && !matchTextRefs(text, prefix, resolved).length))] };
 }
 
-const LOCAL_VALUE = /^local\.([\w-]+)(?![\w.[-])/;
+// 値が local.x だけの式（後ろは式の終わり）。条件式や比較の一部は当たらない
+const LOCAL_VALUE = /^local\.([\w-]+)\s*(?:[,}\]\n]|$)/;
 
 /** 文の先頭の Action の値に書かれた操作。値が local.x そのものなら、その local の値を読む。読めない値なら空 */
 function actionsOfSegment(seg, localText = () => undefined) {
   const written = seg.replace(/^[^=:]*[=:]\s*/, '');
   const local = written.match(LOCAL_VALUE);
-  const value = NOT_ACTION.test(seg) ? null : (local ? (localText(local[1]) ?? '') : written).match(ACTION_VALUE);
+  const value = NOT_ACTION.test(seg) ? null : (local ? (actionsOnly(localText(local[1])) ?? '') : written).match(ACTION_VALUE);
   return value ? [...new Set([...value[0].matchAll(/"([^"]+)"/g)].map((m) => m[1]))] : [];
 }
 
@@ -466,11 +471,9 @@ function termsRead(text, prefix, ctx, known) {
     const call = ctx.sources[prefix.slice(0, -1)]?.code;
     return Boolean(name && call !== undefined) && termsRead(attributeText(stripComments(call), name), parentPrefix(prefix.slice(0, -1)), ctx, known);
   };
-  // local.x は、その値のコードが読めれば読める。文を持つ値（local.stmts など）は文を読んでいないので読めない項のまま
-  const localRead = (word) => {
-    const value = localTextOf(ctx, prefix, word.match(LOCAL_WORD)?.[1]);
-    return value !== undefined && value.search(ACTION_KEY) < 0 && termsRead(value, prefix, ctx, known);
-  };
+  // local.x は、値が操作名の一覧のときだけ読める（Action の値として読んでいる）。
+  // ほかの値（ARN の参照、文の一覧など）は、相手との突き合わせで値に置き換えていないので読めない項のまま
+  const localRead = (word) => actionsOnly(localTextOf(ctx, prefix, word.match(LOCAL_WORD)?.[1])) !== null;
   return wordsOf(text).every((word) => POLICY_SYNTAX.test(word) || known(word, prefix) || argumentRead(word) || localRead(word));
 }
 

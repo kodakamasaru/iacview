@@ -44,7 +44,7 @@ test('操作の種類は動詞から決め、読めない動詞は unknown に�
   const { operations, operationsBasis } = operationsOf(['s3:GetObject', 's3:PutObject', 'lambda:InvokeFunction', 'iam:PassRole', 's3:*', 's3:Frobnicate']);
   assert.deepEqual(Object.values(operations), ['read', 'write', 'invoke', 'permission', 'all', 'unknown']);
   assert.equal(operationsBasis, 'inferred');
-  assert.equal(operationsOf(['codestar-connections:UseConnection']).operations['codestar-connections:UseConnection'], 'invoke');
+  assert.deepEqual(Object.values(operationsOf(['codestar-connections:UseConnection', 'x:UserDefined']).operations), ['invoke', 'unknown']);
 });
 
 test('サービスを動かすための管理ポリシーは、用途の分かる権限になる', () => {

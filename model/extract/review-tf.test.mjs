@@ -25,13 +25,13 @@ const exposureOf = (facts, id) => facts.resources.find((r) => r.id === id).expos
 
 const role = { type: 'aws_iam_role', name: 'r', values: { name: 'r' } };
 const bucket = { type: 'aws_s3_bucket', name: 'b', values: { bucket: 'data' } };
-const handFacts = (resources, sources = {}) => extractFacts(toPlan({ resources, generatedFrom: 'test' }), sources);
+const handFacts = (resources, sources = {}, scanned = {}) => extractFacts(toPlan({ resources, generatedFrom: 'test' }), sources, scanned);
 
-/** 手書き: 値が未確定の jsonencode のポリシー。参照は bucket だけ */
-function policyFacts(statements) {
+/** 手書き: 値が未確定の jsonencode のポリシー。参照は bucket だけ。localTexts はルートの locals の値のコード */
+function policyFacts(statements, localTexts) {
   const code = ['resource "aws_iam_role_policy" "p" {', '  policy = jsonencode({ Statement = [', ...statements, '  ] })', '}'].join('\n');
   const policy = { type: 'aws_iam_role_policy', name: 'p', unknown: { policy: true }, expressions: { role: reference('aws_iam_role.r'), policy: reference('aws_s3_bucket.b.arn') } };
-  return handFacts([role, bucket, policy], { 'aws_iam_role_policy.p': { file: 'main.tf', line: 1, code } });
+  return handFacts([role, bucket, policy], { 'aws_iam_role_policy.p': { file: 'main.tf', line: 1, code } }, localTexts ? { localTexts: { '': localTexts } } : {});
 }
 
 test('terraform の plan: 未確定の JSON の Action = "*" と Action = var.x の文を残す', () => {
@@ -124,7 +124,28 @@ function moduleStatementsFacts(statements, localTexts) {
   return extractFacts(plan, sources, { localTexts });
 }
 
+const grantsWithActions = (facts) => facts.relations.filter((r) => r.type === 'grant').map((r) => `${r.from} ${r.to} ${r.detail.scope.targets}/${r.detail.scope.actions} ${r.detail.actions}`).sort();
 const grantDetails = (facts) => facts.relations.filter((r) => r.type === 'grant').map((r) => [r.to, r.detail.actions, r.detail.operations]);
+
+test('手書き: locals を渡しても、操作名の一覧でない local は読めない項のまま（渡さないより弱めない）', () => {
+  const cases = [
+    ['Action = ["s3:GetObject"], Resource = "${local.bucket_arn}/*"', { bucket_arn: 'aws_s3_bucket.b.arn' }],
+    ['Action = ["s3:GetObject"], Resource = ["${local.bucket_arn}/*"]', { bucket_arn: 'aws_s3_bucket.b.arn' }],
+    ['Action = ["s3:GetObject"], Resource = ["arn:aws:s3:::${local.name}/*"]', { name: '"data"' }],
+    ['Action = local.a != null ? local.a : ["s3:*"], Resource = aws_s3_bucket.b.arn', { a: '["s3:GetObject"]' }],
+    ['Action = local.a, Resource = aws_s3_bucket.b.arn', { a: 'concat(["s3:GetObject"], var.more)' }],
+    ['Action = local.a, Resource = aws_s3_bucket.b.arn', { a: '["s3:GetObject"] == var.x ? ["s3:GetObject"] : ["s3:*"]' }],
+  ];
+  for (const [statement, locals] of cases) {
+    const code = [`{ Effect = "Allow", ${statement} },`];
+    assert.deepEqual(grantsWithActions(policyFacts(code, locals)), grantsWithActions(policyFacts(code)), statement);
+  }
+});
+
+test('手書き: Action = local.x の値が操作名の一覧なら読む', () => {
+  const code = ['{ Effect = "Allow", Action = local.read, Resource = aws_s3_bucket.b.arn },'];
+  assert.deepEqual(grantsWithActions(policyFacts(code, { read: '["s3:GetObject", "s3:ListBucket"]' })), ['aws_iam_role.r aws_s3_bucket.b listed/listed s3:GetObject,s3:ListBucket']);
+});
 
 test('手書き: Resource の添字の文字列（q["a"] の "a"）を、図の外の相手にしない', () => {
   const facts = moduleStatementsFacts('{ actions = ["sqs:ReceiveMessage"], resources = [aws_sqs_queue.q["a"].arn] },', {});

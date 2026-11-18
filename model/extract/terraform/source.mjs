@@ -583,23 +583,11 @@ export function parseLocals(text) {
   return result;
 }
 
-/** locals { a = ..., b = ... } の各値のコード（= の右側。複数行の値は閉じるまで） */
+/** locals { a = ..., b = ... } の各値のコード（= の右側）。文字列・ヒアドキュメントの中の括弧は数えない */
 export function parseLocalTexts(text) {
-  const lines = stripComments(text).split('\n');
-  const result = {};
-  lines.forEach((line, start) => {
-    if (!LOCALS_START.test(line)) return;
-    const end = blockEnd(lines, start);
-    let depth = 0;
-    let current = null;
-    for (let i = start + 1; i < end; i += 1) {
-      const entry = depth === 0 ? lines[i].match(LOCAL_ENTRY) : null;
-      if (entry) current = entry[1];
-      if (current) result[current] = entry ? lines[i].replace(LOCAL_ENTRY, '').trim() : `${result[current]}\n${lines[i]}`;
-      depth += bracketDelta(lines[i]);
-    }
-  });
-  return result;
+  const code = stripComments(text);
+  const locals = bodyItems(code, [0, code.length]).filter((item) => item.block && item.name === 'locals' && item.labels.length === 0);
+  return Object.fromEntries(locals.flatMap((block) => bodyItems(code, block.range).filter((item) => !item.block).map((item) => [item.name, code.slice(...item.range).trim()])));
 }
 
 const isJsonSyntax = (f) => f.endsWith('.tf.json');

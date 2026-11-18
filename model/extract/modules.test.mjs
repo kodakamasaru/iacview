@@ -29,6 +29,29 @@ test('parseLocalTexts は locals の各値のコードを、複数行の値も�
   assert.equal(texts.n, '1');
 });
 
+test('parseLocalTexts は文字列・ヒアドキュメントの中の括弧と = を数えず、閉じ括弧が値と同じ行でも切り詰めない', () => {
+  const text = [
+    'locals {',
+    '  a = 1',
+    '  re = "arn:aws:s3:::x/["',
+    '  doc = <<EOT',
+    'FOO = ${var.secret} {',
+    'EOT',
+    '  b = [',
+    '    "x", var.y] }',
+    'resource "aws_s3_bucket" "b" {',
+    '  bucket = "b"',
+    '}',
+    'locals { one = ["s3:GetObject"] }',
+  ].join('\n');
+  const texts = parseLocalTexts(text);
+  assert.deepEqual(Object.keys(texts).sort(), ['a', 'b', 'doc', 'one', 're']);
+  assert.equal(texts.re, '"arn:aws:s3:::x/["');
+  assert.ok(texts.doc.includes('FOO = ${var.secret}'));
+  assert.equal(texts.b.replace(/\s+/g, ''), '["x",var.y]');
+  assert.equal(texts.one, '["s3:GetObject"]');
+});
+
 test('moduleCalls は module ブロックの source だけを読む', () => {
   const text = 'terraform {\n  required_providers {\n    aws = {\n      source = "hashicorp/aws"\n    }\n  }\n}\nmodule "a" {\n  source = "./a"\n}\n';
   assert.deepEqual(moduleCalls(text), [{ name: 'a', source: './a' }]);
