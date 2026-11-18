@@ -9,6 +9,10 @@ import { evaluate } from './evaluate/evaluate.mjs';
 import { deriveModel } from './derive/model.mjs';
 import { renderHtml, ICONS_SLOT, MODEL_SLOT } from './derive/html.mjs';
 
+/** 詳細パネルに出す設定の値 */
+const configValue = (facts, address, key) => facts.configs[address].config.find((entry) => entry.key === key)?.value;
+const addressOfType = (facts, type) => facts.resources.find((r) => r.type === type).id;
+
 const TEMPLATE = `<!doctype html><head><title>t</title></head><body>${MODEL_SLOT}${ICONS_SLOT}</body>`;
 
 const cfg = (address, type) => ({ address, type, name: address.split('.').at(-1), mode: 'managed', expressions: {} });
@@ -33,7 +37,7 @@ const assertAbsent = (text, secrets) => secrets.forEach((s) => assert.ok(!text.i
 const SECRET = 'canary-s3cret-value';
 const SSM = (value, sensitive = { value: true }) => val('aws_ssm_parameter.p', 'aws_ssm_parameter', { name: 'p', value }, { sensitive_values: sensitive });
 
-test('sensitive な文字列が別のリソースの主要な属性に入っていても残らない（attrs）', () => {
+test('sensitive な文字列が別のリソースの主要な属性に入っていても残らない（設定の値）', () => {
   const { facts, html } = htmlOf(
     planOf({
       planned: [
@@ -43,7 +47,7 @@ test('sensitive な文字列が別のリソースの主要な属性に入って�
     }),
   );
   assertAbsent(html, [SECRET]);
-  assert.equal(facts.resources.find((r) => r.id === 'aws_lambda_function.f').attrs.description, 'url postgres://u:********@db');
+  assert.equal(configValue(facts, 'aws_lambda_function.f', 'description'), 'url postgres://u:********@db');
 });
 
 test('タグの表示名、要約、関連する値にも残らない', () => {
@@ -170,7 +174,7 @@ test('アドレスはコードの名前で、関係のつなぎ目なので変�
   const bucket = facts.resources.find((r) => r.type === 'aws_s3_bucket');
   assert.equal(bucket.id, `aws_s3_bucket.${SECRET}`);
   assert.ok(facts.configs[bucket.id]);
-  assert.equal(bucket.attrs.description, 'see aws_s3_bucket.********/x');
+  assert.equal(configValue(facts, bucket.id, 'description'), 'see aws_s3_bucket.********/x');
 });
 
 test('1 語として現れたら伏せ、名前の一部は伏せない', () => {
@@ -182,10 +186,10 @@ test('1 語として現れたら伏せ、名前の一部は伏せない', () => 
       ],
     }),
   );
-  const fn = facts.resources.find((r) => r.id === 'aws_lambda_function.f');
-  assert.equal(fn.attrs.function_name, 'shop-prod-api');
-  assert.equal(fn.attrs.description, 'env ********');
-  assert.equal(fn.attrs.handler, 'postgres://u:********@db');
+  const value = (key) => configValue(facts, 'aws_lambda_function.f', key);
+  assert.equal(value('function_name'), 'shop-prod-api');
+  assert.equal(value('description'), 'env ********');
+  assert.equal(value('handler'), 'postgres://u:********@db');
   assert.ok(html.includes('shop-prod-api'));
 });
 
@@ -200,7 +204,7 @@ test('語彙と同じ名前の属性に入った plan の値も伏せる（role�
     }),
   );
   assertAbsent(html, [secret]);
-  assert.equal(facts.resources.find((r) => r.id === 'aws_lambda_function.f').attrs.role, 'arn:aws:iam::111111111111:role/********');
+  assert.equal(configValue(facts, 'aws_lambda_function.f', 'role'), 'arn:aws:iam::111111111111:role/********');
 });
 
 test('sensitive の値が権限の範囲や端点の語彙と同じでも、判定に使う語彙は変わらない', () => {
@@ -311,5 +315,5 @@ test('sensitive の値が種類の名前と重なっても、種類の分類は�
       ],
     }),
   );
-  assert.equal(facts.resources.find((r) => r.type === 'aws_lambda_function').attrs.description, '********');
+  assert.equal(configValue(facts, addressOfType(facts, 'aws_lambda_function'), 'description'), '********');
 });

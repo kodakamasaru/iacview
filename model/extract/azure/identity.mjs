@@ -6,6 +6,7 @@ import { withAzapiResources } from './azapi.mjs';
 import { displayName, isNodeResource, roleOf } from './catalog.mjs';
 import { matchesId, parseResourceId, sameText } from './resource-id.mjs';
 import { SERVICE_NODES } from './services.mjs';
+import { PRESET } from '../../schema.mjs';
 
 const ASSIGNMENT = 'azurerm_role_assignment';
 const ROLE_DEFINITION = 'azurerm_role_definition';
@@ -181,7 +182,7 @@ const policyOf = (role) => (role.address ? { name: role.name, address: role.addr
 /** 定義済みのロールへの権限。図のサービス全体の線に使う services と access も持つ */
 function presetGrant(role, targets) {
   const known = role.level === 'all';
-  return { target: `preset:${role.name}`, scope: { targets: targets ?? (known ? 'all' : 'unknown'), actions: role.level }, actions: [], services: known ? ['*'] : [], access: 'all', operation: operationOfName(role.name), policy: policyOf(role), known };
+  return { target: PRESET.of(role.name), scope: { targets: targets ?? (known ? 'all' : 'unknown'), actions: role.level }, actions: [], services: known ? ['*'] : [], access: 'all', operation: operationOfName(role.name), policy: policyOf(role), known };
 }
 
 function resourceGrant(role, target, targets) {

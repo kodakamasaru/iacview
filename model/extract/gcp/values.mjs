@@ -1,5 +1,6 @@
 // 抽出（値の読み取り、GCP）: 未確定の値を、plan の after_unknown の形に合わせて読む。
-import { anyUnknown, exprAt, UNKNOWN, valueAt } from '../plan.mjs';
+import { exprAt, UNKNOWN, valueAt } from '../plan.mjs';
+import { anyUnknown } from '../values.mjs';
 
 export { anyUnknown };
 

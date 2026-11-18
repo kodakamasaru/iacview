@@ -5,6 +5,7 @@ import { relation } from '../relation.mjs';
 import { isNodeResource } from './catalog.mjs';
 import { portRange } from './network.mjs';
 import { LOAD_BALANCER_PARTS } from './services.mjs';
+import { ALL_PROTOCOLS, CIDR } from '../../schema.mjs';
 
 export const FORWARDING_RULES = ['google_compute_forwarding_rule', 'google_compute_global_forwarding_rule'];
 
@@ -43,9 +44,9 @@ export function loadBalancerFlows(index, roleOf) {
 /** 転送ルールが受けるポート */
 function listenedPorts(r) {
   const protocol = (r.values.ip_protocol ?? 'tcp').toLowerCase();
-  if (r.values.all_ports === true) return [{ protocol: 'all' }];
+  if (r.values.all_ports === true) return [{ protocol: ALL_PROTOCOLS }];
   const written = [r.values.port_range, ...(r.values.ports ?? [])].filter((p) => typeof p === 'string' && p !== '');
-  return written.length ? written.map((p) => ({ protocol, ...portRange(p) })) : [{ protocol: 'all' }];
+  return written.length ? written.map((p) => ({ protocol, ...portRange(p) })) : [{ protocol: ALL_PROTOCOLS }];
 }
 
 /** 外部からの通信を受ける転送ルールか。true / false / null（読めない） */
@@ -65,7 +66,7 @@ export function listenerRelations(index) {
       relation({ type: 'in-firewall', from: r.address, to: r.address, evidence: [{ address: r.address }] }),
       ...listenedPorts(r).map((ports, n) => {
         const rule = `${r.address}#${n}`;
-        return relation({ type: 'firewall-allow', from: 'cidr:0.0.0.0/0', to: r.address, detail: { rule, ports, cidr: '0.0.0.0/0' }, evidence: [{ address: r.address }], key: rule });
+        return relation({ type: 'firewall-allow', from: CIDR.of('0.0.0.0/0'), to: r.address, detail: { rule, ports, cidr: '0.0.0.0/0' }, evidence: [{ address: r.address }], key: rule });
       }),
     ]);
 }

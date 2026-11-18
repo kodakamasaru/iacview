@@ -3,15 +3,15 @@
 //   detail: { access: 'allow' | 'deny', priority, wide, ports, unread, cidr, sources, sourceCidrs, outside }。
 //   wide は宛先がすべて、priority は小さいほど優先、sources は当たる実体をファイアウォールで絞ったもの、sourceCidrs は CIDR で絞ったもの、outside は宛先がネットワークの外だけ。
 //   to がファイアウォールの関係は、そのメンバーへの宛先
-import { cidrRelation } from './cidr.mjs';
+import { cidrRelation } from '../cidr.mjs';
 import { relation } from './relation.mjs';
+import { isAllPorts } from '../schema.mjs';
 
-const isAll = (ports) => ports.protocol === '-1' || ports.protocol === 'all';
 const unknownRange = (ports) => ports.from == null || ports.to == null;
 
 /** 2 つのポートの範囲が重なるかもしれないか。読めない値は重なるとみなす */
-export const samePorts = (a, b) => isAll(a) || isAll(b) || ((a.protocol === b.protocol || a.protocol == null || b.protocol == null) && (unknownRange(a) || unknownRange(b) || (a.from <= b.to && b.from <= a.to)));
-const covers = (outer, inner) => isAll(outer) || (outer.protocol === inner.protocol && outer.from <= inner.from && inner.to <= outer.to);
+export const samePorts = (a, b) => isAllPorts(a) || isAllPorts(b) || ((a.protocol === b.protocol || a.protocol == null || b.protocol == null) && (unknownRange(a) || unknownRange(b) || (a.from <= b.to && b.from <= a.to)));
+const covers = (outer, inner) => isAllPorts(outer) || (outer.protocol === inner.protocol && outer.from <= inner.from && inner.to <= outer.to);
 
 /** 送信元の CIDR の絞り込みと、実体の範囲の重なり。絞っていなければ covers */
 function sourceRelation({ detail }, sourceRanges) {

@@ -12,7 +12,8 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { extractFacts, FACTS_SCHEMA } from './extract/facts.mjs';
+import { extractFacts } from './extract/facts.mjs';
+import { FACTS_SCHEMA } from './schema.mjs';
 import { evaluate } from './evaluate/evaluate.mjs';
 import { deriveModel } from './derive/model.mjs';
 import { deriveDiffModel } from './derive/diff.mjs';

@@ -1,7 +1,7 @@
 // 種類の表: 段・アイコン・配管は表示器が決める
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resourceDisplay, stageOf, withDisplay } from './display.mjs';
+import { resourceDisplay, stageOf, withDisplay, principalOf } from './display.mjs';
 import { CATALOG } from '../extract/aws/catalog.mjs';
 
 test('stageOf は種類の表で段を決め、表に無い種類はカテゴリで決める', () => {
@@ -27,8 +27,9 @@ test('表に無い種類でも落ちず、図に出せる', () => {
   assert.deepEqual(withDisplay({ type: 'acme_instance', category: 'external' }), { type: 'acme_instance', category: 'external', section: 'other', stage: 'support', icon: null, plumbing: false });
 });
 
-test('配管とプリンシパルのアイコンを決める', () => {
+test('配管を決める。主体のアイコンは、関係を書いたリソースのクラウドで決める', () => {
   assert.equal(withDisplay({ type: 'aws_nat_gateway', category: 'network' }).plumbing, true);
-  assert.equal(withDisplay({ type: 'principal', name: 's3.amazonaws.com', category: 'external' }).icon, 'aws-s3');
-  assert.equal(withDisplay({ type: 'principal', name: 'user:alice@example.com', category: 'external' }).icon, 'gcp-iam');
+  assert.equal(principalOf('s3.amazonaws.com', 'aws_s3_bucket_policy').icon, 'aws-s3');
+  assert.equal(principalOf('user:alice@example.com', 'google_storage_bucket_iam_member').icon, 'gcp-iam');
+  assert.equal(principalOf('user:alice@example.com', 'random_id').icon, null);
 });

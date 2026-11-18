@@ -1,15 +1,6 @@
 // リソースの種類ごとに「運用で見たい設定値」を集める（GCP）。表に無い種類は設定の欄を出さない。
-import { UNKNOWN, valueAt } from '../plan.mjs';
-
-const PENDING = '未確定';
-
-function fmt(value) {
-  if (value === UNKNOWN) return { value: PENDING, pending: true };
-  if (value == null || value === '') return null;
-  if (typeof value === 'boolean') return { value: value ? '有効' : '無効' };
-  if (Array.isArray(value)) return value.length ? { value: value.join(', '), items: value } : null;
-  return ['string', 'number'].includes(typeof value) ? { value: String(value) } : null;
-}
+import { valueAt } from '../plan.mjs';
+import { settingRows } from '../settings.mjs';
 
 // 種類 → [項目名, 属性のパス]。先頭の値を一覧の要約にする
 const SETTINGS = Object.freeze({
@@ -46,10 +37,7 @@ const SETTINGS = Object.freeze({
 /** @returns {{ summary: string, settings: Array<{ label: string, value: string, items?: string[], pending?: boolean }> }} */
 export function settingsOf(r) {
   const read = (SETTINGS[r.type] ?? []).map(([label, path]) => ({ label, raw: valueAt(r, path) }));
-  const settings = read.flatMap(({ label, raw }) => {
-    const f = fmt(raw);
-    return f ? [{ label, ...f }] : [];
-  });
+  const settings = settingRows(read.map(({ label, raw }) => [label, raw]));
   // 有効・無効だけでは、何のことか要約にならない
   const summary = read.find(({ raw }) => ['string', 'number'].includes(typeof raw) && raw !== '');
   return { summary: summary ? String(summary.raw) : '', settings };

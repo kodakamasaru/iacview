@@ -1,30 +1,15 @@
 // リソースの種類ごとに「運用で見たい設定値」を集める。
 // 本体の属性だけでなく、関連リソース（タスク定義、リスナー、バケットの暗号化設定など）からも拾う。
 // plan 時点で値が決まらないもの（jsonencode の中で ARN を参照しているコンテナ定義など）は、ソースの HCL から拾う。
-import { blocksOf, refsOf, refsOfType, referencing, valueAt, UNKNOWN, resourcesOfType, stripIndex } from '../plan.mjs';
+import { blocksOf, refsOf, refsOfType, referencing, valueAt, UNKNOWN, resourcesOfType } from '../plan.mjs';
+import { stripIndex } from '../address.mjs';
+import { attributeText } from '../terraform/source.mjs';
+import { PENDING, settingRows } from '../settings.mjs';
 import { withManagedTwins } from './twins.mjs';
 
-const PENDING = '未確定';
+/** @typedef {import('../settings.mjs').Setting} Setting */
 
-/** @typedef {{ label: string, value: string, items?: string[], pending?: boolean }} Setting */
-
-function fmt(value, suffix = '') {
-  if (value === UNKNOWN) return { value: PENDING, pending: true };
-  if (value == null || value === '') return null;
-  if (typeof value === 'boolean') return { value: value ? '有効' : '無効' };
-  if (Array.isArray(value)) return value.length ? { value: value.join(', '), items: value } : null;
-  return { value: `${value}${suffix}` };
-}
-
-/** [label, value, suffix] の配列から、値があるものだけ Setting にする */
-function rows(entries) {
-  return entries
-    .map(([label, value, suffix]) => {
-      const f = fmt(value, suffix);
-      return f ? { label, ...f } : null;
-    })
-    .filter(Boolean);
-}
+const rows = settingRows;
 
 function seconds(sec) {
   if (sec === UNKNOWN || sec == null) return sec;
@@ -38,10 +23,6 @@ function nameOf(index, address) {
   return r?.values.name ?? r?.values.bucket ?? r?.values.tags?.Name ?? r?.name ?? address;
 }
 
-function stripPrefix(name, prefix) {
-  return typeof name === 'string' && prefix && name.startsWith(prefix) ? name.slice(prefix.length) : name;
-}
-
 // ---------- ソースからの補完 ----------
 
 function codeOf(sources, address) {
@@ -50,7 +31,7 @@ function codeOf(sources, address) {
 
 /** コンテナ定義の `{ name = "X", value = aws_xxx.yyy.attr }` を拾う（plan では丸ごと unknown になるため） */
 export function envFromSource(code) {
-  const re = /name\s*=\s*"([A-Z0-9_]+)"\s*,\s*(value|valueFrom)\s*=\s*([\w.\["\]-]+)/g;
+  const re = /name\s*=\s*"([^"]+)"\s*,?\s*(value|valueFrom)\s*=\s*([\w.\["\]-]+)/g;
   return [...code.matchAll(re)].map(([, name, kind, ref]) => ({ name, ref, secret: kind === 'valueFrom' }));
 }
 
@@ -73,7 +54,7 @@ function natGateway(r, ctx) {
   return {
     summary: `${sv.availability_zone ?? ''}${allNat.length === 1 ? '（単一 AZ）' : ''}`,
     settings: rows([
-      ['配置サブネット', stripPrefix(sv.tags?.Name, ctx.prefix)],
+      ['配置サブネット', sv.tags?.Name],
       ['AZ', sv.availability_zone],
       ['接続タイプ', valueAt(r, 'connectivity_type')],
       ['冗長性', allNat.length === 1 ? '単一 AZ' : `${allNat.length} 個`],
@@ -81,7 +62,7 @@ function natGateway(r, ctx) {
   };
 }
 
-function listenerText(l, index, prefix) {
+function listenerText(l, index) {
   const v = l.values;
   const action = blocksOf(v.default_action)[0] ?? {};
   const tg = blocksOf(l.expressions.default_action).flatMap((a) => refsOf(a.target_group_arn, index))[0];
@@ -89,7 +70,7 @@ function listenerText(l, index, prefix) {
     const rd = action.redirect?.[0] ?? {};
     return `${v.protocol}:${v.port} → リダイレクト ${rd.protocol}:${rd.port} (${rd.status_code?.replace('HTTP_', '')})`;
   }
-  return `${v.protocol}:${v.port} → ${tg ? stripPrefix(nameOf(index, tg), prefix) : action.type}`;
+  return `${v.protocol}:${v.port} → ${tg ? nameOf(index, tg) : action.type}`;
 }
 
 function loadBalancer(r, ctx) {
@@ -100,7 +81,7 @@ function loadBalancer(r, ctx) {
     summary: `${scheme} · ${listeners.map((l) => `${l.values.protocol}:${l.values.port}`).join(', ')}`,
     settings: rows([
       ['スキーム', scheme],
-      ...listeners.map((l) => ['リスナー', listenerText(l, ctx.index, ctx.prefix)]),
+      ...listeners.map((l) => ['リスナー', listenerText(l, ctx.index)]),
       ['TLS ポリシー', https?.values.ssl_policy],
       ['アイドルタイムアウト', valueAt(r, 'idle_timeout'), '秒'],
       ['不正なヘッダーを破棄', valueAt(r, 'drop_invalid_header_fields')],
@@ -136,14 +117,13 @@ function ecsService(r, ctx) {
   const memGb = tdv.memory ? Number(tdv.memory) / 1024 : null;
   const arch = tdv.runtime_platform?.[0]?.cpu_architecture;
   const cb = r.values.deployment_circuit_breaker?.[0];
-  const logGroup = firstMatch(code, /awslogs-group\s*=\s*(aws_[\w]+\.[\w]+)/);
   return {
     summary: summaryOf([ecsLaunchLabel(r.values), vcpu != null && memGb != null ? `${vcpu} vCPU / ${memGb} GB` : null, r.values.desired_count != null ? `×${r.values.desired_count}` : null]),
     settings: rows([
       ['起動タイプ', ecsLaunchLabel(r.values) && `${ecsLaunchLabel(r.values)}${r.values.platform_version ? ` (${r.values.platform_version})` : ''}`],
       ['タスク数', valueAt(r, 'desired_count')],
       ['CPU / メモリ', vcpu != null ? `${vcpu} vCPU / ${memGb} GB${arch ? `（${arch}）` : ''}` : null],
-      ['イメージ', firstMatch(code, /image\s*=\s*"([^"]+)"/) ?? UNKNOWN],
+      ['イメージ', firstMatch(code, /(?<![\w-])image\s*=\s*"([^"]+)"/) ?? UNKNOWN],
       ['コンテナポート', firstMatch(code, /containerPort\s*=\s*(\d+)/)],
       ['環境変数', env.filter((e) => !e.secret).map(envText)],
       ['シークレット', env.filter((e) => e.secret).map(envText)],
@@ -152,7 +132,6 @@ function ecsService(r, ctx) {
       ['パブリック IP', r.values.network_configuration?.[0]?.assign_public_ip],
       ['デプロイ失敗時', cb?.enable ? (cb.rollback ? '自動ロールバック' : '停止') : null],
       ['ECS Exec', valueAt(r, 'enable_execute_command')],
-      ['ログ', logGroup ? `CloudWatch Logs（${nameOf(index, logGroup)}）` : null],
     ]),
   };
 }
@@ -161,7 +140,7 @@ function lambdaFunction(r, ctx) {
   const v = r.values;
   const esm = referencing(ctx.index, r.address, 'aws_lambda_event_source_mapping')[0];
   const envPairs = Object.entries(v.environment?.[0]?.variables ?? {}).map(([name, value]) => `${name} = ${value}`);
-  const envFallback = [...codeOf(ctx.sources, r.address).matchAll(/^\s*([A-Z0-9_]+)\s*=/gm)].map((m) => m[1]);
+  const envFallback = [...attributeText(codeOf(ctx.sources, r.address), 'variables').matchAll(/^\s*([\w-]+)\s*=/gm)].map((m) => m[1]).filter((name) => name !== 'variables');
   const arch = v.architectures?.[0];
   return {
     summary: summaryOf([v.runtime ?? (v.package_type === 'Image' ? 'コンテナイメージ' : null), arch ?? 'x86_64', v.memory_size != null && v.timeout != null ? `${v.memory_size}MB / ${v.timeout}秒` : null]),
@@ -172,7 +151,7 @@ function lambdaFunction(r, ctx) {
       ['タイムアウト', valueAt(r, 'timeout'), '秒'],
       ['X-Ray', v.tracing_config?.[0]?.mode === 'Active' ? '有効' : null],
       ['環境変数', envPairs.length ? envPairs : envFallback],
-      ['トリガー', esm ? `SQS（バッチ ${esm.values.batch_size}件 / 最大 ${esm.values.maximum_batching_window_in_seconds ?? 0}秒待ち）` : null],
+      ['トリガー', esm ? [esm.values.batch_size != null && `バッチ ${esm.values.batch_size}件`, `最大 ${esm.values.maximum_batching_window_in_seconds ?? 0}秒待ち`].filter(Boolean).join(' / ') : null],
       ['同時実行の上限', esm?.values.scaling_config?.[0]?.maximum_concurrency],
       ['部分失敗の報告', esm?.values.function_response_types?.includes('ReportBatchItemFailures') ? '有効' : null],
     ]),
@@ -248,8 +227,8 @@ function sqsQueue(r, ctx) {
       ['メッセージ保持', seconds(valueAt(r, 'message_retention_seconds'))],
       ['ロングポーリング', v.receive_wait_time_seconds ? `${v.receive_wait_time_seconds}秒` : '無効'],
       ['暗号化', v.sqs_managed_sse_enabled ? 'SQS マネージド SSE' : v.kms_master_key_id ? 'KMS' : null],
-      ['DLQ', dlq ? `${stripPrefix(nameOf(ctx.index, dlq), ctx.prefix)}${maxReceive ? `（${maxReceive}回失敗で移動）` : ''}` : null],
-      ['用途', isDlqOf ? `${stripPrefix(nameOf(ctx.index, isDlqOf.address), ctx.prefix)} の DLQ` : null],
+      ['DLQ', dlq ? `${nameOf(ctx.index, dlq)}${maxReceive ? `（${maxReceive}回失敗で移動）` : ''}` : null],
+      ['用途', isDlqOf ? `${nameOf(ctx.index, isDlqOf.address)} の DLQ` : null],
     ]),
   };
 }

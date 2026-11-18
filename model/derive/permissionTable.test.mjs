@@ -7,7 +7,7 @@ import { lookup } from '../facts/lookup.mjs';
 const edge = (kind, source, target, extra = {}) => ({ id: `${kind}:${source}->${target}`, kind, source, target, label: '', actions: [], via: [], evidence: [], basis: 'resolved', ...extra });
 const kinds = { fn: 'Function', api: 'API', role: 'Role', db: 'Table', 'all:db': '全リソース', 'preset:Full': '管理ポリシー' };
 const relations = { read: { detail: { operations: { 'db:Get': 'read', 'db:Put': 'write' } } }, full: { detail: { access: 'all' } } };
-const options = { kindOf: (id) => kinds[id] ?? id, relationOf: (id) => relations[id], trustedBy: () => [], serviceOf: () => 'db', baselineOf: () => ({ purposes: [], via: [] }) };
+const options = { kindOf: (id) => kinds[id] ?? id, relationOf: (id) => relations[id], trustedBy: () => [], typeOf: () => 'aws_iam_role', serviceOf: () => 'db', baselineOf: () => ({ purposes: [], via: [] }) };
 
 test('許可の線は、ロールを使うアクセス元と操作の種類を付けた行になる', () => {
   const view = { edges: [edge('runs-as', 'fn', 'role'), edge('allow', 'role', 'db', { actions: ['db:Get', 'db:Put'], via: ['read'] })] };

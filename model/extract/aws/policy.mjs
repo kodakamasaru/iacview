@@ -8,7 +8,9 @@
 //
 // 値が確定していれば、その値だけを正とする。未確定なら、読めた文のほかに読めない項（var、local、関数の結果など）が
 // 式に残っていれば、読めない文を足す。読めた文だけを全部として扱わない。
-import { allRefsOf, anyUnknown, blocksOf, refsOf, refsOfType, sameStack, valueAt, UNKNOWN, stripIndex } from '../plan.mjs';
+import { allRefsOf, blocksOf, refsOf, refsOfType, sameStack, valueAt, UNKNOWN } from '../plan.mjs';
+import { anyUnknown } from '../values.mjs';
+import { stripIndex } from '../address.mjs';
 import { resourcesForArn } from './arn.mjs';
 import { isNodeResource } from './catalog.mjs';
 import { attributeText, stripComments } from '../terraform/source.mjs';
@@ -299,34 +301,14 @@ const AFTER_RESOURCE_KEY = /\b(?:Condition|Principal|principals)"?\s*[=:]/;
 // Resource の値が ARN そのもの（x.arn、"${x.arn}/*"）。文字列の途中の参照は、そのリソースを指すとは限らない
 const ARN_ITSELF = /(?:[=[,]\s*|"\$\{)(module\.[\w-]+\.[\w-]*arn\b|(?:data\.)?[a-z][a-z0-9_]*\.[\w-]+(?:\[[^\]]+\])?\.arn\b)/g;
 
-// [for x in 式 : 値.arn]。if で絞る for は当てはまらない
-const FOR_ARN = /\[\s*for\s+(?:\w+\s*,\s*)?(\w+)\s+in\s+([^:\]]+?)\s*:\s*(\S+)\.arn\s*\]/g;
-
-/** for 式の中身が、ブロックのインスタンスを全部指すなら、そのブロック。決められなければ null */
-function blockOfWholeLoop([, loopVar, iterable, value], forEachOf) {
-  if (value === loopVar) return iterable;
-  const indexed = value.match(/^(.+)\[(\w+)\]$/);
-  // x[s] は、x の for_each と同じ式を回しているときだけ全インスタンスになる
-  return indexed?.[2] === loopVar && forEachOf(indexed[1]) === iterable ? indexed[1] : null;
-}
-
-/** 文の Resource の部分に、ARN そのものとして書かれた参照（全インスタンスを回す for 式を含む） */
-function arnRefsInResource(segment, forEachOf) {
+/** 文の Resource の部分に、ARN そのものとして書かれた参照 */
+function arnRefsInResource(segment) {
   const start = segment.search(RESOURCE_KEY);
   if (start < 0) return '';
   const rest = segment.slice(start);
   const end = rest.search(AFTER_RESOURCE_KEY);
   const text = end < 0 ? rest : rest.slice(0, end);
-  const direct = [...text.matchAll(ARN_ITSELF)].map((m) => m[1]);
-  const looped = [...text.matchAll(FOR_ARN)].map((m) => blockOfWholeLoop(m, forEachOf)).filter(Boolean);
-  return [...direct, ...looped].join(' ');
-}
-
-const FOR_EACH = /^\s*for_each\s*=\s*(?:toset\(\s*)?(.+?)(?:\s*\))?\s*$/m;
-
-/** ブロックの for_each の式（toset は除く）。ソースが無ければ null */
-function forEachOfBlock(block, sources) {
-  return sources[block]?.code.match(FOR_EACH)?.[1] ?? null;
+  return [...text.matchAll(ARN_ITSELF)].map((m) => m[1]).join(' ');
 }
 
 /** 文の Resource の部分に、* そのものではない * を含む文字列があるか */
@@ -516,7 +498,7 @@ function fromWrittenStatements(owner, attr, ctx, code) {
       actions,
       resources,
       external: targetsUnread ? [] : external,
-      certain: denies ? [] : matchTextRefs(arnRefsInResource(seg, (name) => forEachOfBlock(`${p}${name}`, ctx.sources)), p, resolved),
+      certain: denies ? [] : matchTextRefs(arnRefsInResource(seg), p, resolved),
       wildcard,
       patterned: patternInResource(seg),
       ...hintsOf(block, p),

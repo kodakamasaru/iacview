@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { maskText } from '../config.mjs';
 import { extractFacts } from '../facts.mjs';
 import { positions, valueOf } from '../iac/unread-invariant.mjs';
-import { sensitiveExpressions, sensitiveStrings } from '../plan.mjs';
+import { sensitiveExpressions, sensitiveStrings } from '../sensitive.mjs';
 import { blockEnd, maskExpressions, scanStack } from './source.mjs';
 
 const fixture = (name) => fileURLToPath(new URL(`../../fixtures/${name}`, import.meta.url));

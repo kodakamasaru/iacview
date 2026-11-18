@@ -5,9 +5,8 @@ import { allRefsOf, exprAt, referencing, refsOf, refsOfType, resourcesOfType, UN
 import { hasSgOutside, hasSubnetOutside, subnetsOf, unreadRouteTables, unreadSgs } from './network.mjs';
 import { SERVICE_NODES } from './services.mjs';
 import { ATTACHED_POLICIES } from './iam.mjs';
-import { weakerBasis } from '../../common.mjs';
+import { isEverywhere, weakerBasis } from '../../schema.mjs';
 
-const EVERYWHERE = new Set(['cidr:0.0.0.0/0', 'cidr:::/0']);
 
 const pathsTo = (path) => path.split('.').map((_, i, keys) => keys.slice(0, i + 1).join('.'));
 
@@ -85,7 +84,7 @@ const PUBLIC_ADDRESS = Object.freeze({
 /** 公開先の CIDR の一覧が全開放か。指定が無ければ全開放 */
 function cidrsOpen(cidrs) {
   const list = cidrs ?? [];
-  if (list.some((cidr) => EVERYWHERE.has(`cidr:${cidr}`))) return true;
+  if (list.some(isEverywhere)) return true;
   if (list.includes(null)) return null;
   return !list.length;
 }
@@ -207,7 +206,7 @@ function networkAccess(r, index, relations, unread) {
   const routesRead = subnets.length && tables.every((t) => t.length) && !hasSubnetOutside(r, index) && !tables.flat().some((t) => unread.tables.has(t.to));
   const route = toIgw.length ? true : routesRead ? false : null;
   const sgs = relations.filter((x) => x.type === 'in-firewall' && x.from === r.address);
-  const open = relations.filter((x) => x.type === 'firewall-allow' && EVERYWHERE.has(x.from) && sgs.some((sg) => sg.to === x.to));
+  const open = relations.filter((x) => x.type === 'firewall-allow' && isEverywhere(x.detail.cidr) && sgs.some((sg) => sg.to === x.to));
   const firewallRead = sgs.length && !hasSgOutside(r, index) && !sgs.some((sg) => unread.sgs.has(sg.to));
   const firewall = open.length ? true : firewallRead ? false : null;
   const address = PUBLIC_ADDRESS[r.type]?.(r, index) ?? null;

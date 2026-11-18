@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ICONS_SLOT, MODEL_SLOT } from './derive/html.mjs';
+import { FACTS_SCHEMA } from './schema.mjs';
 
 const MODEL_DIR = fileURLToPath(new URL('.', import.meta.url));
 const PLAN = {
@@ -82,7 +83,7 @@ test('- で標準入力から読む', () => {
   assert.equal(res.status, 0, res.stderr);
   assert.ok(existsSync(join(cwd, 'stdin.html')));
   assert.ok(JSON.parse(run(['model', '-'], PLAN_TEXT).stdout).nodes);
-  assert.equal(JSON.parse(run(['extract', '-'], PLAN_TEXT).stdout).schema, 'infralens.facts/2');
+  assert.equal(JSON.parse(run(['extract', '-'], PLAN_TEXT).stdout).schema, FACTS_SCHEMA);
 });
 
 test('model はこれまでどおり JSON を標準出力に出し、HTML を作らない', () => {

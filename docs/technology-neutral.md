@@ -13,15 +13,19 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 | 層 | 固有の知識 | 中立な部分 |
 |---|---|---|
-| 抽出器 | 属性の読み方、種類の定義、権限とネットワークの解決、文字列の解釈（`extract/aws/`、`extract/gcp/`） | 正本の形、式をたどる仕組み（`extract/literals.mjs`） |
-| 正本 | `type`、`id`（中身を解釈しない識別子） | `role`、`variant`、`exposure`、`values`、関係 |
+| 抽出器 | 属性の読み方、種類の定義、権限とネットワークの解決、文字列の解釈（`extract/aws/`、`extract/gcp/`） | 式をたどる仕組み（`extract/literals.mjs`） |
+| 正本 | `type`、`id`（中身を解釈しない識別子） | `role`、`variant`、`exposure`、`values`、関係。形と語彙は `model/schema.mjs` |
 | 評価器 | 持たない | ルールのすべて |
 | 表示器 | 種類 → 表示名・アイコン・段の表（`derive/aws/display.mjs`、`derive/gcp/display.mjs`） | 視点、枠、線 |
 | viewer | 持たない | `model.json` の `stage`、`icon`、`plumbing`、`role` を描く |
 
 層の共通部分に固有の語を残さない。`scripts/neutral-vocabulary.test.mjs` が、コード・コメント・画面の文言を検査する。例外は `<層>/<クラウド名>/`、`extract/iac/`、`extract/terraform/` と、クラウドを登録する import だけ。`biome/no-cloud-vocabulary.grit` は、種類名と固有の語を文字列で書くと落とす。
 
-アイコンのファイルは `<クラウド名>-<名前>.svg`。枠などリソースではないノードのアイコンは、`derive/<クラウド名>/display.mjs` の `frameIcons` が、ノードの持ち主のクラウドの分を決める。権限の操作の読み方（読み取り、書き込み、基本の実行権限）は `derive/<クラウド名>/` の `actions` が持つ。今は AWS だけで、持たないクラウドの操作は線にしない。
+アイコンのファイルは `<クラウド名>-<名前>.svg`。枠などリソースではないノードのアイコンは、`derive/<クラウド名>/display.mjs` の `frameIcons` が、ノードの持ち主のクラウドの分を決める。
+
+**どのクラウドの表で読むか:** 名前の形ではなく、持ち主のリソースの種類で決める。権限の操作の読み方（読み取り、書き込み、基本の実行権限）は権限の持ち主（ロールなど）、主体の呼び方とアイコンはその関係を書いたリソース（ポリシーや IAM の割り当て）のクラウドの表を使う。表が無いクラウドの操作は線にせず、どのクラウドでもない種類は中立の呼び方にする（アイコンなし）。AWS を既定にしない。
+
+**設定の一覧:** 詳細パネルの「運用で見たい設定値」は、何を読むかと呼び方を `extract/<クラウド名>/settings.mjs` が持つ。関連リソースやソースまで読んで値を組み立てるので、抽出器に置く。値を文字にする規則（未確定、有効・無効、配列）はどのクラウドでも同じで、`extract/settings.mjs` に置く。
 
 固有のルールが必要になったら `model/evaluate/<クラウド名>/` に置く。今は無い。
 
@@ -57,14 +61,19 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | 事実 | 意味 |
 |---|---|
 | `role` | `network`、`subnet`、`internet-gateway`、`nat`、`identity`、`entry`、`delivery` |
+| `trustedBy` | 権限の主体を使える相手。主体の種類にだけある |
 | `variant` | 種類の中の区別（ロードバランサーの application / network など） |
 | `networkOnly` | 権限ではなく、ネットワークで届くかどうかで使える相手 |
-| `values` | `name`、`cidr`、`zone`、`tier`、`label` |
+| `values` | `name`、`cidr`、`zone`、`label` |
 | `nameHints` | 名前が重なったときに補う手がかり |
 | `meta.unsupported` | 読めなかったリソースの、種類ごとの件数 |
 | `sourceAliases` | インスタンスの ID → ソースのキー |
 
-`id` は文字列を分解しない。分けて使う情報は抽出器が別の項目で渡す。
+**サブネットの枠:** 経路の事実があるネットワークでは、経路の行き先の役割（インターネットの出入口、NAT、どちらも無い）が同じサブネットを 1 つの枠にまとめ、枠の名前もそこから決める。タグと名前は使わない。経路の事実が無いネットワークは、サブネットごとの枠で、名前を表示に使う。
+
+`id` は文字列を分解しない。分けて使う情報は抽出器が別の項目で渡す。リソースではない端点（`any:*`、`cidr:`、`principal:`、`preset:`、`external:`）の形は `model/schema.mjs` だけが解釈する。図にだけあるノードの ID は `derive/ids.mjs`。
+
+プロトコルは `all` にそろえる（AWS の `-1`、Azure の `*`）。抽出器が読み替え、後段はクラウドの書き方を知らない。
 
 ## GCP
 
@@ -152,6 +161,9 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `extract/iac/` | IaC ごとの入口。ファイルやディレクトリの判別と中間形への変換 |
 | `extract/terraform/` | Terraform のソースの読み取り（JSON 構文を含む） |
 | `extract/plan.mjs` | 中間形の索引と問い合わせ |
+| `extract/scopes.mjs` | 参照をモジュールをたどってブロックまで解決する |
+| `extract/instances.mjs` | ブロックへの参照をインスタンスに絞る。キー名などで決めたものは推定として残す |
+| `extract/sensitive.mjs` | sensitive の値を見つけ、判定が読む形と画面に出す形に分ける |
 | `extract/<クラウド>/` | 種類の表と、クラウドの解釈（`cloud.mjs` が入口） |
 | `extract/clouds.mjs` | 種類の頭でクラウドを選ぶ |
 | `extract/links.mjs` | 読み方を個別に持たない種類の、既定の読み方 |

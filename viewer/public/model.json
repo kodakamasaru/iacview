@@ -1,6 +1,5 @@
 {
   "meta": {
-    "prefix": "photo-share-",
     "region": "ap-northeast-1",
     "generatedFrom": "terraform show -json",
     "toolVersion": "1.5.7",
@@ -60,28 +59,6 @@
       "name": "db",
       "fullName": "photo-share-db",
       "category": "database",
-      "attrs": {
-        "allocated_storage": 50,
-        "auto_minor_version_upgrade": true,
-        "backup_retention_period": 7,
-        "db_name": "photo",
-        "db_subnet_group_name": "photo-share-db",
-        "delete_automated_backups": true,
-        "deletion_protection": true,
-        "engine": "postgres",
-        "engine_version": "16.4",
-        "final_snapshot_identifier": "photo-share-db-final",
-        "identifier": "photo-share-db",
-        "instance_class": "db.t4g.medium",
-        "manage_master_user_password": true,
-        "max_allocated_storage": 200,
-        "monitoring_interval": 0,
-        "multi_az": true,
-        "performance_insights_enabled": true,
-        "storage_encrypted": true,
-        "storage_type": "gp3",
-        "username": "app"
-      },
       "related": [
         "aws_db_subnet_group.main",
         "aws_security_group.db",
@@ -127,12 +104,6 @@
       "name": "photos",
       "fullName": "photo-share-photos",
       "category": "database",
-      "attrs": {
-        "billing_mode": "PAY_PER_REQUEST",
-        "deletion_protection_enabled": true,
-        "hash_key": "photo_id",
-        "name": "photo-share-photos"
-      },
       "related": [
         "data.aws_iam_policy_document.api_task",
         "data.aws_iam_policy_document.thumbnail",
@@ -206,28 +177,12 @@
         {
           "label": "ECS Exec",
           "value": "有効"
-        },
-        {
-          "label": "ログ",
-          "value": "CloudWatch Logs（/ecs/photo-share-api）"
         }
       ],
       "kind": "ECS Service",
       "name": "api",
       "fullName": "photo-share-api",
       "category": "compute",
-      "attrs": {
-        "availability_zone_rebalancing": "DISABLED",
-        "deployment_maximum_percent": 200,
-        "deployment_minimum_healthy_percent": 100,
-        "desired_count": 2,
-        "enable_execute_command": true,
-        "health_check_grace_period_seconds": 30,
-        "launch_type": "FARGATE",
-        "name": "photo-share-api",
-        "platform_version": "1.4.0",
-        "scheduling_strategy": "REPLICA"
-      },
       "related": [
         "aws_ecs_cluster.main",
         "aws_lb_target_group.api",
@@ -261,12 +216,6 @@
       "name": "api",
       "fullName": "photo-share-api",
       "category": "compute",
-      "attrs": {
-        "cpu": "512",
-        "family": "photo-share-api",
-        "memory": "1024",
-        "network_mode": "awsvpc"
-      },
       "related": [
         "aws_cloudwatch_log_group.api"
       ],
@@ -306,14 +255,6 @@
       "name": "api-exec",
       "fullName": "photo-share-api-exec",
       "category": "security",
-      "attrs": {
-        "max_session_duration": 3600,
-        "name": "photo-share-api-exec",
-        "path": "/",
-        "trustedBy": [
-          "ecs-tasks.amazonaws.com"
-        ]
-      },
       "related": [
         "data.aws_iam_policy_document.ecs_tasks_assume",
         "aws_ecs_task_definition.api",
@@ -354,14 +295,6 @@
       "name": "api-task",
       "fullName": "photo-share-api-task",
       "category": "security",
-      "attrs": {
-        "max_session_duration": 3600,
-        "name": "photo-share-api-task",
-        "path": "/",
-        "trustedBy": [
-          "ecs-tasks.amazonaws.com"
-        ]
-      },
       "related": [
         "data.aws_iam_policy_document.ecs_tasks_assume",
         "aws_ecs_task_definition.api",
@@ -402,14 +335,6 @@
       "name": "thumbnail",
       "fullName": "photo-share-thumbnail",
       "category": "security",
-      "attrs": {
-        "max_session_duration": 3600,
-        "name": "photo-share-thumbnail",
-        "path": "/",
-        "trustedBy": [
-          "lambda.amazonaws.com"
-        ]
-      },
       "related": [
         "data.aws_iam_policy_document.lambda_assume",
         "aws_iam_role_policy.thumbnail"
@@ -433,7 +358,6 @@
       "name": "igw",
       "fullName": "photo-share-igw",
       "category": "network",
-      "attrs": {},
       "related": [
         "aws_route_table.public"
       ],
@@ -480,7 +404,7 @@
         },
         {
           "label": "トリガー",
-          "value": "SQS（バッチ 10件 / 最大 5秒待ち）"
+          "value": "バッチ 10件 / 最大 5秒待ち"
         },
         {
           "label": "同時実行の上限",
@@ -495,15 +419,6 @@
       "name": "thumbnail",
       "fullName": "photo-share-thumbnail",
       "category": "compute",
-      "attrs": {
-        "function_name": "photo-share-thumbnail",
-        "handler": "app.handler",
-        "memory_size": 1024,
-        "package_type": "Zip",
-        "reserved_concurrent_executions": -1,
-        "runtime": "python3.12",
-        "timeout": 60
-      },
       "related": [
         "aws_lambda_event_source_mapping.uploaded"
       ],
@@ -530,7 +445,7 @@
         },
         {
           "label": "リスナー",
-          "value": "HTTPS:443 → api-tg"
+          "value": "HTTPS:443 → photo-share-api-tg"
         },
         {
           "label": "TLS ポリシー",
@@ -553,17 +468,6 @@
       "name": "alb",
       "fullName": "photo-share-alb",
       "category": "network",
-      "attrs": {
-        "client_keep_alive": 3600,
-        "desync_mitigation_mode": "defensive",
-        "drop_invalid_header_fields": true,
-        "enable_deletion_protection": true,
-        "enable_http2": true,
-        "idle_timeout": 60,
-        "load_balancer_type": "application",
-        "name": "photo-share-alb",
-        "xff_header_processing_mode": "append"
-      },
       "related": [
         "aws_security_group.alb",
         "aws_subnet.public_a",
@@ -590,7 +494,7 @@
       "settings": [
         {
           "label": "配置サブネット",
-          "value": "public-a"
+          "value": "photo-share-public-a"
         },
         {
           "label": "AZ",
@@ -609,9 +513,6 @@
       "name": "nat",
       "fullName": "photo-share-nat",
       "category": "network",
-      "attrs": {
-        "connectivity_type": "public"
-      },
       "related": [
         "aws_eip.nat",
         "aws_subnet.public_a",
@@ -656,9 +557,6 @@
       "name": "thumbnails",
       "fullName": "photo-share-thumbnails",
       "category": "storage",
-      "attrs": {
-        "bucket": "photo-share-thumbnails"
-      },
       "related": [
         "data.aws_iam_policy_document.api_task",
         "data.aws_iam_policy_document.thumbnail",
@@ -703,9 +601,6 @@
       "name": "uploads",
       "fullName": "photo-share-uploads",
       "category": "storage",
-      "attrs": {
-        "bucket": "photo-share-uploads"
-      },
       "related": [
         "data.aws_iam_policy_document.api_task",
         "data.aws_iam_policy_document.thumbnail",
@@ -741,10 +636,6 @@
       "name": "photo-share/db-password",
       "fullName": "photo-share/db-password",
       "category": "security",
-      "attrs": {
-        "name": "photo-share/db-password",
-        "recovery_window_in_days": 7
-      },
       "related": [
         "data.aws_iam_policy_document.api_exec",
         "aws_ecs_task_definition.api"
@@ -783,23 +674,13 @@
         },
         {
           "label": "DLQ",
-          "value": "uploaded-dlq（5回失敗で移動）"
+          "value": "photo-share-uploaded-dlq（5回失敗で移動）"
         }
       ],
       "kind": "SQS",
       "name": "uploaded",
       "fullName": "photo-share-uploaded",
       "category": "messaging",
-      "attrs": {
-        "delay_seconds": 0,
-        "kms_data_key_reuse_period_seconds": 0,
-        "max_message_size": 262144,
-        "message_retention_seconds": 345600,
-        "name": "photo-share-uploaded",
-        "receive_wait_time_seconds": 20,
-        "sqs_managed_sse_enabled": true,
-        "visibility_timeout_seconds": 360
-      },
       "related": [
         "data.aws_iam_policy_document.thumbnail",
         "data.aws_iam_policy_document.uploaded_queue",
@@ -837,21 +718,13 @@
         },
         {
           "label": "用途",
-          "value": "uploaded の DLQ"
+          "value": "photo-share-uploaded の DLQ"
         }
       ],
       "kind": "SQS",
       "name": "uploaded-dlq",
       "fullName": "photo-share-uploaded-dlq",
       "category": "messaging",
-      "attrs": {
-        "delay_seconds": 0,
-        "max_message_size": 262144,
-        "message_retention_seconds": 1209600,
-        "name": "photo-share-uploaded-dlq",
-        "receive_wait_time_seconds": 0,
-        "visibility_timeout_seconds": 30
-      },
       "related": [],
       "uses": [],
       "stage": "trigger",
@@ -883,12 +756,6 @@
       "name": "vpc",
       "fullName": "photo-share-vpc",
       "category": "network",
-      "attrs": {
-        "cidr_block": "10.0.0.0/16",
-        "enable_dns_hostnames": true,
-        "enable_dns_support": true,
-        "instance_tenancy": "default"
-      },
       "related": [
         "aws_lb_target_group.api",
         "aws_route_table.app",
@@ -926,10 +793,10 @@
       "section": "other"
     },
     {
-      "id": "tier:aws_vpc.main:app",
+      "id": "tier:aws_vpc.main:nat",
       "type": "private-subnet",
       "kind": "Private subnet",
-      "name": "app",
+      "name": "NAT",
       "category": "group",
       "summary": "1a / 1c",
       "attrs": {
@@ -956,10 +823,10 @@
       "section": "other"
     },
     {
-      "id": "tier:aws_vpc.main:db",
+      "id": "tier:aws_vpc.main:none",
       "type": "private-subnet",
       "kind": "Private subnet",
-      "name": "db",
+      "name": "内部",
       "category": "group",
       "summary": "1a / 1c",
       "attrs": {
@@ -986,10 +853,10 @@
       "section": "other"
     },
     {
-      "id": "tier:aws_vpc.main:public",
+      "id": "tier:aws_vpc.main:internet-gateway",
       "type": "public-subnet",
       "kind": "Public subnet",
-      "name": "public",
+      "name": "インターネット",
       "category": "group",
       "summary": "1a / 1c",
       "attrs": {
@@ -4135,14 +4002,14 @@
           "label": "VPC・サブネット",
           "order": [
             "vpc",
-            "vpc / public",
-            "vpc / app",
-            "vpc / db",
+            "vpc / インターネット",
+            "vpc / NAT",
+            "vpc / 内部",
             "VPC外"
           ],
           "values": {
             "aws_lb.public": [
-              "vpc / public"
+              "vpc / インターネット"
             ],
             "aws_sqs_queue.uploaded": [
               "VPC外"
@@ -4151,7 +4018,7 @@
               "VPC外"
             ],
             "aws_ecs_service.api": [
-              "vpc / app"
+              "vpc / NAT"
             ],
             "aws_ecs_task_definition.api": [
               "VPC外"
@@ -4163,7 +4030,7 @@
               "VPC外"
             ],
             "aws_db_instance.main": [
-              "vpc / db"
+              "vpc / 内部"
             ],
             "aws_s3_bucket.thumbnails": [
               "VPC外"
@@ -4175,7 +4042,7 @@
               "vpc"
             ],
             "aws_nat_gateway.main": [
-              "vpc / public"
+              "vpc / インターネット"
             ],
             "aws_vpc.main": [
               "vpc"
@@ -4477,9 +4344,9 @@
       "nodes": [
         "region:ap-northeast-1",
         "aws_vpc.main",
-        "tier:aws_vpc.main:app",
-        "tier:aws_vpc.main:db",
-        "tier:aws_vpc.main:public",
+        "tier:aws_vpc.main:nat",
+        "tier:aws_vpc.main:none",
+        "tier:aws_vpc.main:internet-gateway",
         "aws_db_instance.main",
         "aws_ecs_service.api",
         "aws_internet_gateway.main",
@@ -4488,14 +4355,14 @@
         "internet"
       ],
       "parents": {
-        "aws_db_instance.main": "tier:aws_vpc.main:db",
-        "aws_ecs_service.api": "tier:aws_vpc.main:app",
+        "aws_db_instance.main": "tier:aws_vpc.main:none",
+        "aws_ecs_service.api": "tier:aws_vpc.main:nat",
         "aws_internet_gateway.main": "aws_vpc.main",
-        "aws_lb.public": "tier:aws_vpc.main:public",
-        "aws_nat_gateway.main": "tier:aws_vpc.main:public",
-        "tier:aws_vpc.main:app": "aws_vpc.main",
-        "tier:aws_vpc.main:db": "aws_vpc.main",
-        "tier:aws_vpc.main:public": "aws_vpc.main",
+        "aws_lb.public": "tier:aws_vpc.main:internet-gateway",
+        "aws_nat_gateway.main": "tier:aws_vpc.main:internet-gateway",
+        "tier:aws_vpc.main:nat": "aws_vpc.main",
+        "tier:aws_vpc.main:none": "aws_vpc.main",
+        "tier:aws_vpc.main:internet-gateway": "aws_vpc.main",
         "aws_vpc.main": "region:ap-northeast-1"
       },
       "edges": [
@@ -4570,7 +4437,7 @@
           "label": "tcp/5432"
         },
         {
-          "source": "tier:aws_vpc.main:app",
+          "source": "tier:aws_vpc.main:nat",
           "target": "aws_nat_gateway.main",
           "kind": "route",
           "inferred": false,
@@ -4600,7 +4467,7 @@
             "route:aws_route_table.app->aws_nat_gateway.main@aws_route_table.app",
             "route-table:aws_subnet.app_c->aws_route_table.app"
           ],
-          "id": "route:tier:aws_vpc.main:app->aws_nat_gateway.main",
+          "id": "route:tier:aws_vpc.main:nat->aws_nat_gateway.main",
           "label": "0.0.0.0/0"
         },
         {
@@ -6034,9 +5901,9 @@
       "nodes": [
         "region:ap-northeast-1",
         "aws_vpc.main",
-        "tier:aws_vpc.main:app",
-        "tier:aws_vpc.main:db",
-        "tier:aws_vpc.main:public",
+        "tier:aws_vpc.main:nat",
+        "tier:aws_vpc.main:none",
+        "tier:aws_vpc.main:internet-gateway",
         "internet",
         "aws_lb.public",
         "aws_ecs_service.api",
@@ -6054,14 +5921,14 @@
         "svc:region:ap-northeast-1:aws_sqs_queue"
       ],
       "parents": {
-        "aws_db_instance.main": "tier:aws_vpc.main:db",
-        "aws_ecs_service.api": "tier:aws_vpc.main:app",
+        "aws_db_instance.main": "tier:aws_vpc.main:none",
+        "aws_ecs_service.api": "tier:aws_vpc.main:nat",
         "aws_internet_gateway.main": "aws_vpc.main",
-        "aws_lb.public": "tier:aws_vpc.main:public",
-        "aws_nat_gateway.main": "tier:aws_vpc.main:public",
-        "tier:aws_vpc.main:app": "aws_vpc.main",
-        "tier:aws_vpc.main:db": "aws_vpc.main",
-        "tier:aws_vpc.main:public": "aws_vpc.main",
+        "aws_lb.public": "tier:aws_vpc.main:internet-gateway",
+        "aws_nat_gateway.main": "tier:aws_vpc.main:internet-gateway",
+        "tier:aws_vpc.main:nat": "aws_vpc.main",
+        "tier:aws_vpc.main:none": "aws_vpc.main",
+        "tier:aws_vpc.main:internet-gateway": "aws_vpc.main",
         "aws_vpc.main": "region:ap-northeast-1",
         "aws_s3_bucket.uploads": "svc:region:ap-northeast-1:aws_s3_bucket",
         "aws_sqs_queue.uploaded": "svc:region:ap-northeast-1:aws_sqs_queue",
@@ -6151,7 +6018,7 @@
           ]
         },
         {
-          "source": "tier:aws_vpc.main:app",
+          "source": "tier:aws_vpc.main:nat",
           "target": "aws_nat_gateway.main",
           "kind": "route",
           "inferred": false,
@@ -6181,7 +6048,7 @@
             "route:aws_route_table.app->aws_nat_gateway.main@aws_route_table.app",
             "route-table:aws_subnet.app_c->aws_route_table.app"
           ],
-          "id": "route:tier:aws_vpc.main:app->aws_nat_gateway.main",
+          "id": "route:tier:aws_vpc.main:nat->aws_nat_gateway.main",
           "label": "0.0.0.0/0",
           "layer": "network"
         },
@@ -6922,7 +6789,11 @@
           "layer": "permission"
         }
       ],
-      "collapsed": []
+      "collapsed": [],
+      "serviceFrames": [
+        "svc:region:ap-northeast-1:aws_s3_bucket",
+        "svc:region:ap-northeast-1:aws_sqs_queue"
+      ]
     }
   }
 }

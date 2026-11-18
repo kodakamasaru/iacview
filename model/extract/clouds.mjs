@@ -13,7 +13,7 @@
 //   context(index, sources, secrets, localTexts)  このクラウドの解釈で共有する情報（localTexts は locals の値のコード。キーはモジュールのアドレス）
 //   relations({ index, ctx, sources, nodes })   置き場所・権限・配線の関係
 //   exposure({ index, ctx, nodes, relations })  { states: Map, accesses: [] }
-//   settings(r, { index, ctx, sources, prefix }) { summary, settings, attrs? }
+//   settings(r, { index, ctx, sources })  { summary, settings, trustedBy? }
 import { awsCloud } from './aws/cloud.mjs';
 import { azureCloud } from './azure/cloud.mjs';
 import { datadogCloud } from './datadog/cloud.mjs';
@@ -36,6 +36,7 @@ export const NO_CLOUD = Object.freeze({
   structural: new Set(),
   region: () => null,
   account: () => null,
+  primaryRegion: () => 'リージョン不明',
   settings: () => ({ summary: '', settings: [] }),
 });
 

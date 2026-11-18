@@ -5,7 +5,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { cloudformation } from './cloudformation/index.mjs';
 import { arm } from './arm/index.mjs';
-import { publicVariable, sensitiveInputs } from '../plan.mjs';
+import { publicVariable, sensitiveInputs } from '../sensitive.mjs';
 import { inputError, terraform } from './terraform.mjs';
 import { terragrunt } from './terragrunt.mjs';
 import { pulumi } from './pulumi/index.mjs';

@@ -29,12 +29,12 @@ test('GCP の正本でも図ができる', () => {
   const node = (id) => model.nodes.find((n) => n.id === id);
   assert.equal(node('google_compute_instance.public').kind, 'Compute Engine');
   assert.equal(node('google_compute_instance.public').icon, 'gcp-compute-engine');
-  assert.equal(model.views.unified.parents['tier:google_compute_network.main:app'], 'google_compute_network.main');
+  assert.equal(model.views.unified.parents['tier:google_compute_network.main:google_compute_subnetwork.app'], 'google_compute_network.main');
   assert.ok(model.views.network.edges.some((e) => e.source === 'internet' && e.target === 'google_compute_instance.public' && e.label === 'tcp/22'));
 });
 
 test('経路の事実が無いクラウドでは、public / private を言わない', () => {
-  const subnet = deriveModel(facts).nodes.find((n) => n.id === 'tier:google_compute_network.main:app');
+  const subnet = deriveModel(facts).nodes.find((n) => n.id === 'tier:google_compute_network.main:google_compute_subnetwork.app');
   assert.equal(subnet.kind, 'Subnet');
 });
 
