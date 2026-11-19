@@ -304,3 +304,16 @@ test('ネットワークの CIDR からの許可は、参照元のサブネッ�
   const dbSubnet = facts.relations.find((r) => r.type === 'in-subnet' && r.from === DB).to;
   assert.equal(flowToDb(deriveModel(allowFrom(subnetCidr(dbSubnet)))), undefined);
 });
+
+test('ネットワークの CIDR からの許可は、CIDR が同じでも別のネットワークにいる参照元からの線にしない', () => {
+  const facts = infraFacts();
+  const vpc = facts.resources.find((r) => r.role === 'network');
+  const other = { ...vpc, id: 'aws_vpc.other', name: 'other' };
+  const apiSubnets = facts.relations.filter((r) => r.type === 'in-subnet' && r.from === 'aws_ecs_service.api').map((r) => r.to);
+  // api のサブネットを、同じ CIDR の別のネットワークへ移す。db の SG はネットワークの CIDR 全体から許可する
+  const moved = facts.relations
+    .map((r) => (r.type === 'in-network' && apiSubnets.includes(r.from) ? { ...r, id: `${r.id}#other`, to: other.id } : r))
+    .map((r) => (r.type === 'firewall-allow' && r.to === 'aws_security_group.db' ? { ...r, id: `${r.id}#vpc`, from: `cidr:${vpc.values.cidr}`, detail: { ...r.detail, cidr: vpc.values.cidr } } : r));
+  const model = deriveModel({ ...facts, resources: [...facts.resources, other], relations: moved });
+  assert.equal(model.views.flow.edges.find((e) => e.source === 'aws_ecs_service.api' && e.target === DB), undefined);
+});

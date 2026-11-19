@@ -193,7 +193,9 @@ export function buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId) {
   const ruleEdges = firewallEdges(f, inView, everywhereOf, groups);
   const ruleLabel = (e) => (e.everywhereInside ? `${e.cidr} ${e.labels[0]}` : e.labels[0]);
   const isNote = (e) => isAncestor(e.source, e.target);
-  const edges = mergeEdges([...ruleEdges.filter((e) => !isNote(e)).map((e) => ({ ...e, labels: [ruleLabel(e)] })), ...routeEdges(f, groupOfSubnet, groupById)]);
+  // 規則ごとの値（cidr・everywhereInside）は、まとめた線では意味が合わないので外す
+  const lineOf = ({ cidr: _cidr, everywhereInside: _inside, ...e }) => e;
+  const edges = mergeEdges([...ruleEdges.filter((e) => !isNote(e)).map((e) => ({ ...lineOf(e), labels: [ruleLabel(e)] })), ...routeEdges(f, groupOfSubnet, groupById)]);
   const notes = Object.fromEntries(
     [...Map.groupBy(ruleEdges.filter(isNote), (e) => e.target)].map(([target, list]) => [
       target,

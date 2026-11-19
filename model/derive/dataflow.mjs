@@ -114,14 +114,22 @@ function resourcePolicyDependencies(f, nodeIds, known, explicitPairs) {
 
 /**
  * 参照 × ファイアウォール: 権限で守らない相手は、参照していてファイアウォールで通信が許可されていれば、依存にする。
- * 枠（ネットワーク・サブネット層）からの許可（ネットワークの CIDR 全体から など）は、その枠の中にいて、
+ * 枠（ネットワーク・サブネット層）からの許可（ネットワークの CIDR 全体から など）は、相手と同じネットワークにいて、
  * 自分のサブネットの CIDR がすべて、同じ相手・同じポートへの許可の CIDR のどれかに含まれる参照元からの許可として数える
- * （一部のサブネットだけなら、どこで動くか分からないので数えない。サブネットの CIDR が分からなければ数えない）
+ * （一部のサブネットだけなら、どこで動くか分からないので数えない。サブネットの CIDR やネットワークが分からなければ数えない。
+ * CIDR が同じでも、別のネットワークからは届かない）
  * @param {object[]} frameEdges 枠を出どころとする許可（規則ごと、CIDR 付き）
  */
 function networkDependencies(f, networkEdges, known, explicitPairs, frameEdges = []) {
   // 同じ相手・同じポートへの許可の CIDR（規則が CIDR ごとに分かれていても合わせて見る）
   const cidrsOf = Map.groupBy(frameEdges.filter((e) => e.cidr), (e) => `${e.target}|${e.labels.join()}`);
+  // サブネットとファイアウォールが属するネットワーク
+  const networksOf = (id) =>
+    new Set([...f.out('in-subnet', id).flatMap((s) => f.out('in-network', s.to)), ...f.out('in-network', id), ...f.out('in-firewall', id).flatMap((m) => f.out('in-network', m.to))].map((r) => r.to));
+  const sameNetwork = (compute, target) => {
+    const [mine, theirs] = [networksOf(compute), networksOf(target)];
+    return mine.size > 0 && [...mine].every((n) => theirs.has(n));
+  };
   const coveredBy = (frameEdge, compute) => {
     const subnets = f.out('in-subnet', compute).map((s) => f.resource(s.to)?.values?.cidr);
     const allowed = cidrsOf.get(`${frameEdge.target}|${frameEdge.labels.join()}`) ?? [];
@@ -130,7 +138,7 @@ function networkDependencies(f, networkEdges, known, explicitPairs, frameEdges =
   // 枠からの許可を、その枠の中で相手を参照しているリソースごとの線に置き換える。参照元が入っていない枠からの許可は数えない
   const fromFrames = frameEdges.flatMap((frameEdge) =>
     [...known.keys()]
-      .filter((compute) => compute !== frameEdge.target && frameEdge.cidr && f.out('in-subnet', compute).some((s) => cidrRelation(frameEdge.cidr, [f.resource(s.to)?.values?.cidr]) === 'covers') && coveredBy(frameEdge, compute))
+      .filter((compute) => compute !== frameEdge.target && frameEdge.cidr && sameNetwork(compute, frameEdge.target) && f.out('in-subnet', compute).some((s) => cidrRelation(frameEdge.cidr, [f.resource(s.to)?.values?.cidr]) === 'covers') && coveredBy(frameEdge, compute))
       .map((compute) => ({ ...frameEdge, source: compute, label: frameEdge.labels.join(', ') })),
   );
   return [...networkEdges, ...fromFrames]
