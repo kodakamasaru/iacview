@@ -2,6 +2,7 @@
 import { blocksOf, refsOf, refsOfType, resourcesOfType, allRefsOf, valueAt } from '../plan.mjs';
 import { resourcesForValue } from './arn.mjs';
 import { policyContext } from './policy.mjs';
+import { isNodeResource } from './catalog.mjs';
 
 function parseJson(text) {
   try {
@@ -36,10 +37,14 @@ const OWNER_OF = Object.freeze({
   aws_s3_bucket_policy: ['bucket', 'aws_s3_bucket'],
 });
 
+// 値に接続先（ホスト・エンドポイント）を入れて渡す付属物と、その値の属性。値の式が参照しているリソースにも、読んだ側がつなぐ
+const CONNECTION_VALUE = Object.freeze({ aws_secretsmanager_secret_version: 'secret_string' });
+
 /**
  * 参照先を、依存として意味のあるものにそろえる。
  *   - 実行環境のデータソースと IAM ロール（ロールを使うことは assume の関係として別に持つ）は外す
  *   - 付属物は本体に付け替える（本体が分からなければ外す）
+ *   - 接続先を値に入れて渡す付属物（シークレットのホスト など）は、値の式が参照している図のリソースも足す
  */
 function normalizeTarget(address, index) {
   const r = index.get(address);
@@ -47,8 +52,10 @@ function normalizeTarget(address, index) {
   if (r.mode === 'data' && ENVIRONMENT_DATA.has(r.type)) return [];
   if (r.type === 'aws_iam_role') return [];
   const owner = OWNER_OF[r.type];
-  if (owner) return refsOfType(r.expressions?.[owner[0]], index, owner[1]).slice(0, 1);
-  return [address];
+  if (!owner) return [address];
+  // 値の参照も、直接の参照と同じくそろえる（ロールや実行環境のデータソースは外す）
+  const connected = CONNECTION_VALUE[r.type] ? allRefsOf(r.expressions?.[CONNECTION_VALUE[r.type]], index).filter((a) => a !== address && isNodeResource(index.get(a))).flatMap((a) => normalizeTarget(a, index)) : [];
+  return [...refsOfType(r.expressions?.[owner[0]], index, owner[1]).slice(0, 1), ...connected];
 }
 
 export function knownTargets(index, ctx = policyContext(index)) {

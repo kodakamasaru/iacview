@@ -69,7 +69,8 @@ function gatewayOfNetwork(f) {
 
 /**
  * @param {(target: string) => { source: string, inside: boolean }} everywhereOf どこからでも（0.0.0.0/0 など）の許可が、図のどこから来る通信か。
- *   inside はネットワークの中からとして扱うとき（注記になる。どこからでもの許可だったことが分かるよう、ラベルに CIDR を残す）
+ *   inside はネットワークの中からとして扱うとき（どこからでもの許可だったことが分かるよう、注記や線に CIDR を残す）
+ * @returns 規則ごとの線（まとめる前）。CIDR から作った線は cidr を持ち、ネットワークの中からとして扱ったどこからでもの許可は everywhereInside を持つ
  */
 function firewallEdges(f, inView, everywhereOf, groups) {
   const membership = [...inView].flatMap((id) => (f.resource(id) ? f.out('in-firewall', id) : []));
@@ -89,13 +90,13 @@ function firewallEdges(f, inView, everywhereOf, groups) {
         const cidr = allow.detail.cidr;
         if (isEverywhere(cidr)) {
           const { source, inside } = everywhereOf(target);
-          return [{ source, via, label: inside ? `${cidr} ${portLabel(ports)}` : portLabel(ports) }];
+          return [{ source, via, cidr, everywhereInside: inside }];
         }
-        return cidrSources(cidr, groups, f).map((source) => ({ source, via }));
+        return cidrSources(cidr, groups, f).map((source) => ({ source, via, cidr }));
       });
       return sources
         .filter(({ source }) => source !== target)
-        .map(({ source, via, label }) => edge({ source, target, kind: 'firewall', labels: [label ?? portLabel(ports)], basis: pathBasis(via), via: via.map((r) => r.id), evidence }));
+        .map(({ source, via, cidr, everywhereInside }) => ({ ...edge({ source, target, kind: 'firewall', labels: [portLabel(ports)], basis: pathBasis(via), via: via.map((r) => r.id), evidence }), ...(cidr ? { cidr } : {}), ...(everywhereInside ? { everywhereInside } : {}) }));
     });
   });
 }
@@ -183,17 +184,25 @@ export function buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId) {
     const inside = !reachedByNetwork.has(target) && decided(target) ? networkOfTarget(target) : undefined;
     return inside ? { source: inside, inside: true } : { source: entryOf(target) ?? INTERNET_ID, inside: false };
   };
-  const allEdges = mergeEdges([...firewallEdges(f, inView, everywhereOf, groups), ...routeEdges(f, groupOfSubnet, groupById)]);
   // 「ネットワーク全体から許可」のように、枠（ネットワーク・サブネット層）から自分の中のリソースへの線は図にすると読めないので、
-  // 線にはせずリソースの注記（受け付ける通信）にする
+  // 線にはせずリソースの注記（受け付ける通信）にする。注記の文言と線のラベルは、線をまとめる前に規則ごとに決める
   const isAncestor = (a, b) => {
     for (let cur = parents[b]; cur; cur = parents[cur]) if (cur === a) return true;
     return false;
   };
-  const edges = allEdges.filter((e) => !(e.kind === 'firewall' && isAncestor(e.source, e.target)));
-  const notes = allEdges
-    .filter((e) => e.kind === 'firewall' && isAncestor(e.source, e.target))
-    .reduce((acc, e) => ({ ...acc, [e.target]: [...(acc[e.target] ?? []), { from: e.source, label: e.label }] }), {});
+  const ruleEdges = firewallEdges(f, inView, everywhereOf, groups);
+  const ruleLabel = (e) => (e.everywhereInside ? `${e.cidr} ${e.labels[0]}` : e.labels[0]);
+  const isNote = (e) => isAncestor(e.source, e.target);
+  // 規則ごとの値（cidr・everywhereInside）は、まとめた線では意味が合わないので外す
+  const lineOf = ({ cidr: _cidr, everywhereInside: _inside, ...e }) => e;
+  const edges = mergeEdges([...ruleEdges.filter((e) => !isNote(e)).map((e) => ({ ...lineOf(e), labels: [ruleLabel(e)] })), ...routeEdges(f, groupOfSubnet, groupById)]);
+  const notes = Object.fromEntries(
+    [...Map.groupBy(ruleEdges.filter(isNote), (e) => e.target)].map(([target, list]) => [
+      target,
+      [...Map.groupBy(list, (e) => e.source)].map(([from, byFrom]) => ({ from, label: [...new Set(byFrom.map(ruleLabel))].join(', ') })),
+    ]),
+  );
+  const frameIds = new Set([...groups.map((g) => g.id), ...f.resourcesOfRole('network').map((v) => v.id)]);
   const endpoints = edges.flatMap((e) => [e.source, e.target]);
   const extraNodes = endpoints.filter((id) => !inView.has(id));
 
@@ -212,6 +221,8 @@ export function buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId) {
   return {
     groupNodes,
     notes,
+    // 枠（ネットワーク・サブネット層）を出どころとする許可（規則ごと、CIDR 付き）。枠の中のリソースからの通信が許可されているかを、依存の視点で使う
+    frameEdges: ruleEdges.filter((e) => frameIds.has(e.source)),
     view: {
       nodes: [...new Set([...inView, ...extraNodes])],
       parents,

@@ -21,6 +21,12 @@ function specificRefs(refs) {
   return unique.filter((r) => !unique.some((o) => o !== r && (o.startsWith(`${r}.`) || o.startsWith(`${r}[`))));
 }
 
+/** module.x そのもの（output の値が子モジュール全体） */
+const isWholeModule = (ref) => {
+  const parts = stripIndex(ref).split('.');
+  return parts.length === 2 && parts[0] === 'module';
+};
+
 export function buildScopes(rootConfig) {
   const scopes = [];
   const visit = (config, path, parent, call) => {
@@ -64,7 +70,12 @@ export function createResolver(scopes, blockKeys, locals, moduleMapArgs = {}) {
       const child = scope.children.get(t[1]);
       const outputs = child?.config.outputs ?? {};
       const names = t[2] ? [t[2]] : Object.keys(outputs);
-      result = child ? names.flatMap((n) => viaRefs(referencesIn(outputs[n]?.expression), child)) : [];
+      // output が子モジュール全体だけを返す（output "inner" { value = module.child }）なら、参照の残り（module.m.inner.out の .out）でその子の output に絞る。
+      // 詳しい参照が並ぶ粗い参照（module.child.out と並ぶ module.child）や、子にその名前の output が無いもの（for 式・オブジェクト）は絞らない
+      const rest = t.slice(3);
+      const hasOutput = (r) => Boolean(child?.children.get(stripIndex(r).split('.')[1])?.config.outputs?.[rest[0]]);
+      const narrowed = (refs) => (rest.length ? specificRefs(refs).map((r) => (isWholeModule(r) && hasOutput(r) ? `${r}.${rest.join('.')}` : r)) : refs);
+      result = child ? names.flatMap((n) => viaRefs(narrowed(referencesIn(outputs[n]?.expression)), child)) : [];
     } else if (t[0] === 'data' && t.length >= 3) {
       result = [`${prefix}data.${t[1]}.${t[2]}`].filter((k) => blockKeys.has(k));
     } else if (!NON_RESOURCE_ROOTS.has(t[0]) && t.length >= 2) {
