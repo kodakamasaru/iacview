@@ -69,7 +69,7 @@ function gatewayOfNetwork(f) {
 
 /**
  * @param {(target: string) => { source: string, inside: boolean }} everywhereOf どこからでも（0.0.0.0/0 など）の許可が、図のどこから来る通信か。
- *   inside はネットワークの中からとして扱うとき（注記になる。どこからでもの許可だったことが分かるよう、ラベルに CIDR を残す）
+ *   inside はネットワークの中からとして扱うとき（注記になる。どこからでもの許可だったことが分かるよう、注記に CIDR を残す）
  */
 function firewallEdges(f, inView, everywhereOf, groups) {
   const membership = [...inView].flatMap((id) => (f.resource(id) ? f.out('in-firewall', id) : []));
@@ -89,13 +89,13 @@ function firewallEdges(f, inView, everywhereOf, groups) {
         const cidr = allow.detail.cidr;
         if (isEverywhere(cidr)) {
           const { source, inside } = everywhereOf(target);
-          return [{ source, via, label: inside ? `${cidr} ${portLabel(ports)}` : portLabel(ports) }];
+          return [{ source, via, ...(inside ? { allowedFrom: cidr } : {}) }];
         }
         return cidrSources(cidr, groups, f).map((source) => ({ source, via }));
       });
       return sources
         .filter(({ source }) => source !== target)
-        .map(({ source, via, label }) => edge({ source, target, kind: 'firewall', labels: [label ?? portLabel(ports)], basis: pathBasis(via), via: via.map((r) => r.id), evidence }));
+        .map(({ source, via, allowedFrom }) => ({ ...edge({ source, target, kind: 'firewall', labels: [portLabel(ports)], basis: pathBasis(via), via: via.map((r) => r.id), evidence }), ...(allowedFrom ? { allowedFrom } : {}) }));
     });
   });
 }
@@ -193,7 +193,7 @@ export function buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId) {
   const edges = allEdges.filter((e) => !(e.kind === 'firewall' && isAncestor(e.source, e.target)));
   const notes = allEdges
     .filter((e) => e.kind === 'firewall' && isAncestor(e.source, e.target))
-    .reduce((acc, e) => ({ ...acc, [e.target]: [...(acc[e.target] ?? []), { from: e.source, label: e.label }] }), {});
+    .reduce((acc, e) => ({ ...acc, [e.target]: [...(acc[e.target] ?? []), { from: e.source, label: e.allowedFrom ? `${e.allowedFrom} ${e.label}` : e.label }] }), {});
   const endpoints = edges.flatMap((e) => [e.source, e.target]);
   const extraNodes = endpoints.filter((id) => !inView.has(id));
 
@@ -212,6 +212,8 @@ export function buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId) {
   return {
     groupNodes,
     notes,
+    // 線にしなかった「枠からの許可」。枠の中のリソースからの通信が許可されているかを、依存の視点で使う
+    insideEdges: allEdges.filter((e) => e.kind === 'firewall' && isAncestor(e.source, e.target)),
     view: {
       nodes: [...new Set([...inView, ...extraNodes])],
       parents,

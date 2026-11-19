@@ -71,9 +71,9 @@ export function deriveModel(facts, findings = []) {
   const frames = resourceFrames(f, region, nodeResources, main.name);
   const { accounts, multiAccount, primaryRegionId, regionIdOf, regionFrames, accountIdOfRegion, withAccounts } = frames;
 
-  const { groupNodes, notes, view: network } = buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId);
+  const { groupNodes, notes, insideEdges, view: network } = buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId);
   const permission = buildPermissionView(f, nodeIds);
-  const data = framedDataView(f, buildDataView(f, nodeIds, network.edges), network, regionIdOf, primaryRegionId, nodeIds);
+  const data = framedDataView(f, buildDataView(f, nodeIds, network.edges, { edges: insideEdges, parents: network.parents }), network, regionIdOf, primaryRegionId, nodeIds);
 
   // 処理フロー: 実行時にリクエストが通るリソースの依存の線だけを、枠なしで出す
   const offPath = (id) => id === INTERNET_ID || f.resource(id)?.offPath === true;

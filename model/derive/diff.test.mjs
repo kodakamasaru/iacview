@@ -255,3 +255,14 @@ test('公開エンドポイントで届くものへのどこからでもの許�
   const model = deriveModel({ ...facts, relations: [...facts.relations, access] });
   assert.ok(edgesTo(model, DB).some((e) => /internet/.test(e) && e.endsWith('tcp/5432')), edgesTo(model, DB).join());
 });
+
+test('ネットワーク全体（VPC の CIDR）からの許可でも、その中にいて参照しているリソースからの処理フローの線にする', () => {
+  const facts = infraFacts();
+  const vpcCidr = facts.resources.find((r) => r.role === 'network').values.cidr;
+  const fromVpc = { ...facts, relations: facts.relations.map((r) => (r.type === 'firewall-allow' && r.to === 'aws_security_group.db' ? { ...r, id: `${r.id}#vpc`, from: `cidr:${vpcCidr}`, detail: { ...r.detail, cidr: vpcCidr } } : r)) };
+  const model = deriveModel(fromVpc);
+  // NW では線にせず注記になり、処理フローでは参照している api からの線になる
+  assert.deepEqual(model.views.network.edges.filter((e) => e.target === DB && e.source === 'aws_ecs_service.api'), []);
+  const flow = model.views.flow.edges.find((e) => e.source === 'aws_ecs_service.api' && e.target === DB);
+  assert.equal(flow?.label, 'tcp/5432');
+});

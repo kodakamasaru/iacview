@@ -111,9 +111,21 @@ function resourcePolicyDependencies(f, nodeIds, known, explicitPairs) {
     });
 }
 
-/** 参照 × ファイアウォール: 権限で守らない相手は、参照していてファイアウォールで通信が許可されていれば、依存にする */
-function networkDependencies(networkEdges, known, explicitPairs) {
-  return networkEdges
+/**
+ * 参照 × ファイアウォール: 権限で守らない相手は、参照していてファイアウォールで通信が許可されていれば、依存にする。
+ * 枠（ネットワーク・サブネット層）からの許可（ネットワークの CIDR 全体から など）は、その枠の中にいる参照元からの許可として数える
+ * @param {{ edges: object[], parents: Record<string, string> }} inside 線にしなかった枠からの許可と、NW 視点の親子
+ */
+function networkDependencies(networkEdges, known, explicitPairs, inside = { edges: [], parents: {} }) {
+  const isInside = (frame, id) => {
+    for (let cur = inside.parents[id]; cur; cur = inside.parents[cur]) if (cur === frame) return true;
+    return false;
+  };
+  // 枠からの許可を、その枠の中で相手を参照しているリソースごとの線に置き換える
+  const fromFrames = inside.edges.flatMap((frameEdge) =>
+    [...known.keys()].filter((compute) => compute !== frameEdge.target && isInside(frameEdge.source, compute)).map((compute) => ({ ...frameEdge, source: compute })),
+  );
+  return [...networkEdges, ...fromFrames]
     .filter((e) => e.kind === 'firewall' && knows(known, e.source, e.target) && !explicitPairs.has(pairKey(e.source, e.target)))
     .map((e) =>
       edge({
@@ -133,7 +145,7 @@ function networkDependencies(networkEdges, known, explicitPairs) {
  * @param {Set<string>} nodeIds 図に出すリソースのアドレス
  * @param {object[]} networkEdges NW 視点の線（ファイアウォールで通信が許可されているか）
  */
-export function buildDataView(f, nodeIds, networkEdges) {
+export function buildDataView(f, nodeIds, networkEdges, inside) {
   const explicit = f
     .relations('flow')
     .filter((r) => r.from !== r.to)
@@ -142,7 +154,7 @@ export function buildDataView(f, nodeIds, networkEdges) {
   const known = knownTargets(f);
   const edges = mergeEdges([...explicit, ...permissionDependencies(f, nodeIds, known, explicitPairs),
     ...resourcePolicyDependencies(f, nodeIds, known, explicitPairs),
-    ...networkDependencies(networkEdges, known, explicitPairs),
+    ...networkDependencies(networkEdges, known, explicitPairs, inside),
   ]);
   return {
     nodes: [...new Set(edges.flatMap((e) => [e.source, e.target]))].filter((id) => id === INTERNET_ID || nodeIds.has(id)),
