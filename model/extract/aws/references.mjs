@@ -53,7 +53,8 @@ function normalizeTarget(address, index) {
   if (r.type === 'aws_iam_role') return [];
   const owner = OWNER_OF[r.type];
   if (!owner) return [address];
-  const connected = CONNECTION_VALUE[r.type] ? allRefsOf(r.expressions?.[CONNECTION_VALUE[r.type]], index).filter((a) => isNodeResource(index.get(a))) : [];
+  // 値の参照も、直接の参照と同じくそろえる（ロールや実行環境のデータソースは外す）
+  const connected = CONNECTION_VALUE[r.type] ? allRefsOf(r.expressions?.[CONNECTION_VALUE[r.type]], index).filter((a) => a !== address && isNodeResource(index.get(a))).flatMap((a) => normalizeTarget(a, index)) : [];
   return [...refsOfType(r.expressions?.[owner[0]], index, owner[1]).slice(0, 1), ...connected];
 }
 

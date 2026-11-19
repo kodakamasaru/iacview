@@ -266,3 +266,41 @@ test('ネットワーク全体（VPC の CIDR）からの許可でも、その�
   const flow = model.views.flow.edges.find((e) => e.source === 'aws_ecs_service.api' && e.target === DB);
   assert.equal(flow?.label, 'tcp/5432');
 });
+
+test('注記は規則ごとに文言を決め、同じ枠からの許可がまとまっても、どこからでもの許可だったことを並び順によらず残す', () => {
+  const vpcCidr = infraFacts().resources.find((r) => r.role === 'network').values.cidr;
+  const withRules = (facts, order) => {
+    const vpcRule = { ...facts.relations.find((r) => r.type === 'firewall-allow' && r.from.startsWith('cidr:0.0.0.0/0')), id: 'firewall-allow:vpc->db', from: `cidr:${vpcCidr}`, to: 'aws_security_group.db', detail: { rule: 'r_vpc', cidr: vpcCidr, ports: { protocol: 'tcp', from: 443, to: 443 } }, evidence: [{ address: 'r_vpc' }] };
+    const others = facts.relations.filter((r) => r.id !== 'firewall-allow:vpc->db');
+    const open = others.find((r) => r.id.endsWith('db_debug'));
+    const rest = others.filter((r) => r !== open);
+    return { ...facts, relations: order === 'vpc-first' ? [...rest, vpcRule, open] : [...rest, open, vpcRule] };
+  };
+  for (const order of ['vpc-first', 'open-first']) {
+    const model = deriveModel(withRules(withOpenDb(infraFacts(), 'private'), order));
+    const inbound = model.nodes.find((n) => n.id === DB).settings.find((s) => s.label === 'インバウンド')?.value ?? '';
+    assert.match(inbound, /0\.0\.0\.0\/0 tcp\/5432/, order);
+    assert.doesNotMatch(inbound, /0\.0\.0\.0\/0 tcp\/443/, order);
+    assert.match(inbound, /tcp\/443/, order);
+  }
+});
+
+test('ネットワークの CIDR からの許可は、参照元のサブネットの CIDR が含まれるときだけ処理フローの線にする（隣の層からの許可も使う）', () => {
+  const facts = infraFacts();
+  const subnetCidr = (id) => facts.resources.find((r) => r.id === id).values.cidr;
+  const apiSubnets = facts.relations.filter((r) => r.type === 'in-subnet' && r.from === 'aws_ecs_service.api').map((r) => r.to);
+  // 規則ごとに 1 つの CIDR から許可する（db の SG への許可を、CIDR ごとの規則に置き換える）
+  const allowFrom = (...cidrs) => {
+    const original = facts.relations.find((r) => r.type === 'firewall-allow' && r.to === 'aws_security_group.db');
+    const rules = cidrs.map((cidr, i) => ({ ...original, id: `${original.id}#${i}`, from: `cidr:${cidr}`, detail: { ...original.detail, rule: `${original.detail.rule}_${i}`, cidr } }));
+    return { ...facts, relations: [...facts.relations.filter((r) => r !== original), ...rules] };
+  };
+  const flowToDb = (model) => model.views.flow.edges.find((e) => e.source === 'aws_ecs_service.api' && e.target === DB);
+  // api のサブネット（隣の層）すべての CIDR からの許可（規則は CIDR ごとに分かれていてよい）: 線になる
+  assert.equal(flowToDb(deriveModel(allowFrom(...apiSubnets.map(subnetCidr)))).label, 'tcp/5432');
+  // api のサブネットの一部だけ: どこで動くか分からないので線にしない
+  assert.equal(flowToDb(deriveModel(allowFrom(subnetCidr(apiSubnets[0])))), undefined);
+  // api が入っていないサブネット（db の層）の CIDR からの許可: 線にしない
+  const dbSubnet = facts.relations.find((r) => r.type === 'in-subnet' && r.from === DB).to;
+  assert.equal(flowToDb(deriveModel(allowFrom(subnetCidr(dbSubnet)))), undefined);
+});
