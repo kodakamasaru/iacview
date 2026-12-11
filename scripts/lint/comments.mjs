@@ -4,7 +4,7 @@ import { join, relative } from 'node:path';
 import { parse } from 'acorn';
 
 const ROOT = new URL('../..', import.meta.url).pathname;
-const SCANNED = ['model', 'viewer/src', 'scripts', 'vite.config.js'];
+const SCANNED = ['model', 'viewer/src', 'scripts', 'test', 'vite.config.js'];
 const FIXTURES = /(^|\/)fixtures\//;
 const ONLY_SOURCE_URLS = /^\s*\*?\s*(?:https?:\/\/\S+\s*)+$/;
 const MESSAGE = "コメント禁止。外部の制約は出典の URL だけを書く。それ以外は名前と構造で表すか、lint やテストに移す";
