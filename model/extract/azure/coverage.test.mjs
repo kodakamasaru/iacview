@@ -1,5 +1,3 @@
-// Terravision の一覧（model/fixtures/coverage/azure.txt）の全種類が、ノード・部品・理由付きの除外のどれかに入る。
-// ノードは表示の行とアイコンのファイルを持つ
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';

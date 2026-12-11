@@ -1,6 +1,3 @@
-// 抽出（ネットワーク、GCP）: 置き場所と、ファイアウォールの読み解き。
-// ファイアウォールはリソースを直接指さず、タグかサービスアカウントで当たる先を決める。
-// どちらも書かれていなければ、ネットワークのすべてのインスタンスが対象になる。
 import { allRefsOf, blocksOf, exprAt, refsOf, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
 import { anyUnknown } from '../values.mjs';
 import { protocolName } from '../protocol.mjs';
@@ -14,10 +11,8 @@ const NETWORK = 'google_compute_network';
 const SUBNET = 'google_compute_subnetwork';
 const ROUTER = 'google_compute_router';
 
-/** 書かれた参照のうち、管理対象のリソース。plan の外のネットワークは枠にしない */
 const managedRefs = (expressions, index, type) => allRefsOf(expressions, index).filter((a) => index.get(a).type === type && index.get(a).mode === 'managed');
 
-/** リソースが置かれたサブネットとネットワーク。サブネットとルーターは、自分のネットワークを持つ */
 export function placementOf(r, index) {
   if (rowOf(r)?.noPlacement) return { subnets: [], networks: [] };
   const shapes = shapesOf(r, index);
@@ -42,7 +37,6 @@ export const portRange = (text) => {
   return { from, to };
 };
 
-/** allow / deny のブロックを、ポートの範囲ごとにする。protocol の読めないブロックはポートにならない（ルールの unread で見る） */
 function portsOf(blocks) {
   return blocksOf(blocks).filter(({ protocol }) => typeof protocol === 'string').flatMap(({ protocol, ports }) => {
     const name = protocolName(protocol);
@@ -52,16 +46,13 @@ function portsOf(blocks) {
   });
 }
 
-/** 文字列の並びと、そこに書かれた参照 */
 const accountsIn = (r, attr, index) => allRefsOf(r.expressions[attr], index).filter((a) => index.get(a).type === 'google_service_account');
 
-/** サービスアカウントのメールの値を、同じスタックのサービスアカウントに突き合わせる。プロジェクトが違えば別の実体 */
 function accountsByEmail(values, index, from) {
   const emails = (values ?? []).filter((v) => typeof v === 'string');
   return resourcesOfType(index, 'google_service_account').filter((s) => sameStack(s, from) && emails.some((email) => matchesEmail(s, email) !== false)).map((s) => s.address);
 }
 
-/** 名前か URL で書いたネットワーク */
 function networkNamed(value, index) {
   if (typeof value !== 'string') return undefined;
   const name = value.split('/').at(-1);
@@ -72,7 +63,6 @@ function networkNamed(value, index) {
 function ruleOf(r, index) {
   const account = (attr) => [...new Set([...accountsIn(r, attr, index), ...accountsByEmail(r.values[attr], index, r)])];
   const network = managedRefs(r.expressions.network, index, NETWORK)[0] ?? networkNamed(r.values.network, index);
-  // 参照で書いたサービスアカウントは、値が未確定でも読める
   const unread = (attr) => anyUnknown(r.unknown?.[attr]) && !accountsIn(r, attr, index).length;
   const targetsUnread = ['target_tags', 'target_service_accounts'].some(unread);
   return {
@@ -94,14 +84,12 @@ function ruleOf(r, index) {
   };
 }
 
-/** 受信のルール。向きが送信のものと、無効にしたものは読まない */
 export function firewallRules(index) {
   return resourcesOfType(index, 'google_compute_firewall')
     .filter((r) => r.values.direction !== 'EGRESS' && r.values.disabled !== true)
     .map((r) => ruleOf(r, index));
 }
 
-/** 送信のルール。宛先を書かなければ、すべての宛先 */
 export function egressRules(index) {
   return resourcesOfType(index, 'google_compute_firewall')
     .filter((r) => r.values.direction === 'EGRESS' && r.values.disabled !== true)
@@ -112,7 +100,6 @@ export function egressRules(index) {
     });
 }
 
-/** インスタンスごとの送信の関係。GCP は既定で送信を通すので、拒否だけが届かない理由になる */
 export function egressRelations(rules, members) {
   return rules.flatMap((rule) =>
     members.filter((m) => ruleApplies(rule, m) || mayApply(rule, m)).flatMap((m) => {
@@ -130,7 +117,6 @@ export function egressRelations(rules, members) {
 
 const isFirewalled = (r) => 'tags' in (rowOf(r) ?? {});
 
-/** ファイアウォールが見るインスタンス。ネットワーク、タグ、サービスアカウント。tagsUnread はタグの値が未確定 */
 function memberOf(r, index) {
   const row = rowOf(r);
   const own = row.tags ? valueAt(r, row.tags) : null;
@@ -150,20 +136,17 @@ export const firewallMembers = (nodes, index) => nodes.filter(isFirewalled).map(
 
 const overlaps = (a, b) => a.some((x) => b.includes(x));
 
-/** ルールが当たるか。対象の値が読めないルールは当たると言えない（exposure は unknown にする） */
 export function ruleApplies(rule, member) {
   if (rule.targetsUnread || !rule.network || !member.networks.includes(rule.network)) return false;
   if (!rule.targetTags.length && !rule.hasTargetAccounts) return true;
   return overlaps(rule.targetTags, member.tags) || overlaps(rule.targetAccounts, member.accounts) || overlaps(rule.targetEmails, member.emails);
 }
 
-/** 対象の値が読めず、当たるかもしれないルールか。当たると言えないが、無いとも言えない */
 function mayApply(rule, member) {
   const sameNetwork = !rule.network || member.networks.includes(rule.network);
   return sameNetwork && (rule.targetsUnread || !rule.network || (member.tagsUnread && rule.targetTags.length > 0));
 }
 
-/** 送信元のタグの仮のグループ。ネットワークごとに別のもの */
 const tagGroup = (rule, tag) => `tag:${rule.networkName}/${tag}`;
 
 export function firewallRelations(rules, members) {
@@ -171,7 +154,6 @@ export function firewallRelations(rules, members) {
   const targets = rules.flatMap((rule) => members.filter((m) => ruleApplies(rule, m)).map((m) => inFirewall(m.address, rule.address)));
   const inRule = (rule) => members.filter((m) => m.networks.includes(rule.network));
   const sourceTagGroups = rules.flatMap((rule) => rule.sourceTags.flatMap((tag) => inRule(rule).filter((m) => m.tags.includes(tag)).map((m) => inFirewall(m.address, tagGroup(rule, tag), rule.address))));
-  // 送信元のサービスアカウントは、そのアカウントを持つインスタンスの集まりとして表す
   const sourceAccountGroups = rules.flatMap((rule) => rule.sourceAccounts.flatMap((account) => inRule(rule).filter((m) => m.accounts.includes(account)).map((m) => inFirewall(m.address, account, rule.address))));
   const allows = rules.flatMap((rule) =>
     rule.allow.flatMap((ports, n) => {
@@ -187,6 +169,5 @@ export function firewallRelations(rules, members) {
   return [...new Map([...targets, ...sourceTagGroups, ...sourceAccountGroups].map((r) => [`${r.from}|${r.to}`, r])).values(), ...allows];
 }
 
-// ファイアウォールのルール以外で受信を許可できるもの。plan の中にあれば、ルールだけでは閉じていると言えない
 const POLICY_TYPES = ['google_compute_network_firewall_policy_association', 'google_compute_region_network_firewall_policy_association', 'google_compute_firewall_policy_association', 'google_compute_network_firewall_policy_with_rules'];
 export const hasFirewallPolicy = (index) => POLICY_TYPES.some((t) => resourcesOfType(index, t).length > 0);

@@ -1,9 +1,3 @@
-// 入口（Terragrunt）: ディレクトリの中のユニット（terragrunt.hcl のあるディレクトリ）を、スタックとして読む。
-// 各ユニットの plan は Terraform と同じ形なので、読み方は terraform.mjs に任せる。ここが持つのは 2 つだけ。
-//   - ユニットの見つけ方。plan は terragrunt run --all --out-dir . --json-out-dir . -- plan が各ユニットに書く tfplan.json
-//   - ユニットのつなぎ方。dependency の outputs は plan では文字列になるので、terragrunt.hcl の inputs から
-//     スタックの呼び出しの式を作る。mock_outputs の値でも、実際の ID でも、同じ相手に解決できる
-// include で親から受け取る dependency と inputs は読まない。その分は ID の一致でだけ解決する
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
@@ -15,7 +9,6 @@ const UNIT_FILE = 'terragrunt.hcl';
 const PLAN_FILES = Object.freeze(['tfplan.json', 'plan.json']);
 const SKIPPED_DIRS = new Set(['.terragrunt-cache', '.terraform', '.git', 'node_modules']);
 const GENERATED_STACK_DIR = '.terragrunt-stack';
-// terragrunt が plan を実行したディレクトリの印。source が // 付きなら、キャッシュの中の深いところにある
 const WORKING_DIR_MARK = '.terragrunt-module-manifest';
 
 const DEPENDENCY = /^\s*dependency\s+"([\w-]+)"\s*\{/;
@@ -30,7 +23,6 @@ function findUnits(dir) {
   return [...(existsSync(join(dir, UNIT_FILE)) ? [dir] : []), ...subdirs(dir).flatMap(findUnits)];
 }
 
-/** .terragrunt-cache の中で plan を実行したディレクトリ。source を変えると古いものが残るので、新しいものを使う */
 function workingDir(unit) {
   const cache = join(unit, '.terragrunt-cache');
   if (!existsSync(cache)) return unit;
@@ -44,14 +36,12 @@ function unitName(root, unit) {
   return (path || basename(resolve(unit))).replace(/[^\w-]/g, '-');
 }
 
-/** ユニットのディレクトリ → 名前。a-b と a/b のように同じ名前になるものは、パスの短いハッシュで区別する */
 function unitNames(root, units) {
   const names = units.map((unit) => unitName(root, unit));
   const hashOf = (unit) => createHash('sha256').update(relative(root, unit)).digest('hex').slice(0, 8);
   return new Map(units.map((unit, i) => [unit, names.indexOf(names[i]) === names.lastIndexOf(names[i]) ? names[i] : `${names[i]}-${hashOf(unit)}`]));
 }
 
-/** dependency の名前 → 依存先のディレクトリ */
 function dependencies(text, unit) {
   const lines = text.split('\n');
   return Object.fromEntries(
@@ -63,7 +53,6 @@ function dependencies(text, unit) {
   );
 }
 
-/** 括弧と文字列の外のカンマで分ける */
 function splitEntries(text) {
   const entries = [''];
   let depth = 0;
@@ -77,13 +66,8 @@ function splitEntries(text) {
   return entries;
 }
 
-/** 1 行の inputs = { a = x, b = y } を、キーごとの行に分ける */
 const expandInlineInputs = (text) => text.replace(INLINE_INPUTS, (_, open, body) => [open, ...splitEntries(body), '}'].join('\n'));
 
-/**
- * terragrunt.hcl の inputs のうち、別のユニットの outputs を指すものを、スタックの呼び出しの式にする
- *   vpc_id = dependency.vpc.outputs.vpc_id  →  vpc_id: { references: ['module.vpc.vpc_id'] }
- */
 function inputsOf(unit, nameOfDir) {
   const text = expandInlineInputs(stripComments(readFileSync(join(unit, UNIT_FILE), 'utf8')));
   const deps = dependencies(text, unit);
@@ -94,7 +78,6 @@ function inputsOf(unit, nameOfDir) {
 
 const planPathOf = (unit) => PLAN_FILES.map((file) => join(unit, file)).find(existsSync);
 
-/** plan の無いユニットは、読めなかったものとして残す。親の設定だけを置く terragrunt.hcl はユニットではない */
 function missingUnit(name) {
   return { name, plan: { configuration: { root_module: {} }, planned_values: { root_module: {} } }, sources: {}, unreadModules: [''] };
 }
@@ -102,7 +85,6 @@ function missingUnit(name) {
 function readUnits(root) {
   const found = findUnits(resolve(root));
   const isParentOnly = (unit) => !planPathOf(unit) && found.some((other) => other.startsWith(`${unit}${sep}`));
-  // plan のあるユニットを先にする。まとめた plan の版と主リージョンは最初のスタックのもの
   const units = found.filter((unit) => !isParentOnly(unit)).sort((a, b) => Boolean(planPathOf(b)) - Boolean(planPathOf(a)));
   if (!units.some(planPathOf)) throw new Error(`${root}: plan なし（terragrunt run --all --out-dir . --json-out-dir . -- plan が必要）`);
   const nameOfDir = unitNames(resolve(root), units);

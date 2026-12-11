@@ -1,5 +1,3 @@
-// PR #1 の 5 回目のレビューの指摘の回帰テスト: コード片の伏せ漏れ、ソースの読み取りの速度。
-// fixtures/review/fix5-rest の tfe は実際の terraform plan で、noecho.yaml は手書きのテンプレート。ほかの入力はテストの中の手書き
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -29,7 +27,6 @@ for (const [name, plan, dir] of [
   ['手書きの CloudFormation の NoEcho と環境変数', fixture('noecho.yaml')],
 ]) {
   test(`${name}: 正本のどこにも値が残らない`, () => {
-    // 印の無い環境変数は対象外。IaC が機密と示した値だけを伏せる
     assert.deepEqual(JSON.stringify(factsOf(plan, dir)).match(/LEAK(?!-env|-ecs)[\w-]*/g), null);
   });
 }

@@ -1,7 +1,3 @@
-// 表示器（AWS）: 配線の読み方を個別に持たないサービスの、表示名・分類・段・アイコン。行の形は display.mjs と同じ。
-// 種類ごとのアイコンが無いサービスは、サービス全体のアイコンを使う。別のサービスのアイコンは借りない。
-// category: 'operations' は監視・統制・費用など。索引の「運用」に出し、NW の図には置かない（unified.mjs）。
-
 const ops = (kind, icon, family) => ({ kind, category: 'operations', icon, ...(family ? { family } : {}) });
 const delivery = (kind, icon, family) => ({ section: 'delivery', kind, category: 'compute', stage: 'support', icon, ...(family ? { family } : {}) });
 const row = (category, kind, icon, family, stage) => ({ kind, category, icon, ...(family ? { family } : {}), ...(stage ? { stage } : {}) });
@@ -13,7 +9,6 @@ const network = (kind, icon, family, stage) => row('network', kind, icon, family
 const security = (kind, icon, family) => row('security', kind, icon, family);
 
 export const SERVICE_DISPLAY = Object.freeze({
-  // 入口とネットワーク
   'aws_lb.gateway': { kind: 'GWLB', category: 'network', stage: 'entry', icon: 'aws-gwlb' },
   aws_elb: network('CLB', 'aws-clb'),
   aws_amplify_app: { kind: 'Amplify', category: 'compute', stage: 'entry', icon: 'aws-amplify' },
@@ -42,7 +37,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   aws_waf_web_acl: { kind: 'WAF Classic', category: 'security', stage: 'entry', icon: 'aws-waf' },
   aws_wafregional_web_acl: { kind: 'WAF Classic Regional', category: 'security', stage: 'entry', icon: 'aws-waf' },
 
-  // 処理
   aws_autoscaling_group: compute('Auto Scaling', 'aws-auto-scaling'),
   aws_ec2_fleet: compute('EC2 Fleet', 'aws-ec2'),
   aws_spot_fleet_request: compute('Spot Fleet', 'aws-ec2-spot'),
@@ -73,7 +67,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   aws_finspace_kx_cluster: compute('FinSpace クラスター', 'aws-finspace', 'FinSpace'),
   aws_finspace_kx_environment: compute('FinSpace 環境', 'aws-finspace', 'FinSpace'),
 
-  // 機械学習・AI
   aws_bedrock_custom_model: compute('Bedrock カスタムモデル', 'aws-bedrock', 'Bedrock'),
   aws_bedrockagent_agent: compute('Bedrock Agent', 'aws-bedrock', 'Bedrock'),
   aws_bedrockagent_flow: compute('Bedrock Flow', 'aws-bedrock', 'Bedrock'),
@@ -95,7 +88,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   aws_sagemaker_notebook_instance: compute('SageMaker Notebook', 'aws-sagemaker-notebook', 'SageMaker'),
   aws_sagemaker_pipeline: compute('SageMaker Pipeline', 'aws-sagemaker', 'SageMaker'),
 
-  // データベース
   aws_athena_database: database('Athena Database', 'aws-athena', 'Athena'),
   aws_cloudsearch_domain: database('CloudSearch', 'aws-cloudsearch'),
   aws_dax_cluster: database('DAX', 'aws-dax'),
@@ -118,7 +110,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   aws_timestreaminfluxdb_db_instance: database('Timestream for InfluxDB', 'aws-timestream', 'Timestream'),
   aws_timestreamwrite_database: database('Timestream', 'aws-timestream', 'Timestream'),
 
-  // ストレージ
   aws_ebs_volume: storage('EBS', 'aws-ebs'),
   aws_fsx_lustre_file_system: storage('FSx for Lustre', 'aws-fsx-lustre', 'FSx'),
   aws_fsx_ontap_file_system: storage('FSx for ONTAP', 'aws-fsx-ontap', 'FSx'),
@@ -133,7 +124,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   aws_s3vectors_vector_bucket: storage('S3 Vectors', 'aws-s3-vectors', 'S3'),
   aws_storagegateway_gateway: storage('Storage Gateway', 'aws-storage-gateway'),
 
-  // メッセージング・連携
   aws_appflow_flow: messaging('AppFlow', 'aws-appflow'),
   aws_chime_voice_connector: messaging('Chime Voice Connector', 'aws-chime'),
   aws_connect_instance: messaging('Connect', 'aws-connect'),
@@ -153,7 +143,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   aws_sesv2_email_identity: messaging('SES ID', 'aws-ses', 'SES', 'support'),
   aws_workmail_organization: messaging('WorkMail', 'aws-workmail', undefined, 'support'),
 
-  // セキュリティ
   aws_cloudhsm_v2_cluster: security('CloudHSM', 'aws-cloudhsm'),
   aws_cognito_identity_pool: { family: 'Cognito', kind: 'Cognito Identity Pool', category: 'security', stage: 'entry', icon: 'aws-cognito' },
   aws_directory_service_directory: security('Directory Service', 'aws-directory-service'),
@@ -162,7 +151,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   aws_paymentcryptography_key: security('Payment Cryptography', 'aws-payment-cryptography'),
   aws_verifiedpermissions_policy_store: security('Verified Permissions', 'aws-verified-permissions'),
 
-  // デプロイ
   aws_cloud9_environment_ec2: delivery('Cloud9', 'aws-cloud9'),
   aws_cloudformation_stack: delivery('CloudFormation', 'aws-cloudformation', 'CloudFormation'),
   aws_cloudformation_stack_set: delivery('CloudFormation StackSet', 'aws-cloudformation', 'CloudFormation'),
@@ -176,7 +164,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   aws_serverlessapplicationrepository_cloudformation_stack: delivery('Serverless Application Repository', 'aws-serverless-application-repository'),
   aws_signer_signing_profile: delivery('Signer', 'aws-signer'),
 
-  // 運用
   aws_cloudwatch_composite_alarm: ops('CloudWatch 複合アラーム', 'aws-cloudwatch-alarm', 'CloudWatch'),
   aws_cloudwatch_dashboard: ops('CloudWatch ダッシュボード', 'aws-cloudwatch', 'CloudWatch'),
   aws_cloudwatch_metric_alarm: ops('CloudWatch アラーム', 'aws-cloudwatch-alarm', 'CloudWatch'),

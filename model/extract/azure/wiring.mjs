@@ -1,5 +1,3 @@
-// 抽出（配線）: 部品を経由して書かれる配線を読む。ロードバランサーの背後は NIC の関連付け、
-// Front Door のオリジンはオリジングループを経由する。
 import { allRefsOf, refsOfType, resourcesOfType } from '../plan.mjs';
 import { relation } from '../relation.mjs';
 import { nicsOf } from './network.mjs';
@@ -8,7 +6,6 @@ const POOL = 'azurerm_lb_backend_address_pool';
 
 const flow = (source, target, label, address) => relation({ type: 'flow', from: source, to: target, detail: { label }, evidence: [{ text: label, address }], key: address });
 
-/** バックエンドプールを持つ入口。ロードバランサーはプールの親、Application Gateway は直接の参照 */
 function frontendsOfPool(expr, index) {
   return allRefsOf(expr, index).flatMap((a) => {
     const r = index.get(a);
@@ -18,7 +15,6 @@ function frontendsOfPool(expr, index) {
 
 const POOL_ASSOCIATIONS = ['azurerm_network_interface_backend_address_pool_association', 'azurerm_network_interface_application_gateway_backend_address_pool_association'];
 
-/** NIC の関連付けで、入口 → VM */
 function poolAssociationFlows(index, nodes, isTarget) {
   return POOL_ASSOCIATIONS.flatMap((type) => resourcesOfType(index, type)).flatMap((assoc) => {
     const frontends = frontendsOfPool(assoc.expressions.backend_address_pool_id, index);
@@ -28,14 +24,12 @@ function poolAssociationFlows(index, nodes, isTarget) {
   });
 }
 
-/** スケールセットは NIC のブロックにプールを書く */
 function scaleSetFlows(nodes, index, isTarget) {
   return nodes.flatMap((r) =>
     frontendsOfPool(r.expressions.network_interface, index).filter(isTarget).map((frontend) => flow(frontend, r.address, 'バックエンド', r.address)),
   );
 }
 
-/** オリジン → オリジングループ → Front Door */
 function originFlows(index, isTarget) {
   return resourcesOfType(index, 'azurerm_cdn_frontdoor_origin').flatMap((origin) => {
     const groups = refsOfType(origin.expressions.cdn_frontdoor_origin_group_id, index, 'azurerm_cdn_frontdoor_origin_group');

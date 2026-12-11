@@ -9,7 +9,6 @@ import { mergeStacks, readStack } from './load.mjs';
 
 const STYLE = fileURLToPath(new URL('../../fixtures/style/', import.meta.url));
 
-/** 1 つの VPC を持つ、最小の plan */
 function vpcPlan({ region, variables, prior } = {}) {
   const resource = { address: 'aws_vpc.main', type: 'aws_vpc', name: 'main', mode: 'managed' };
   return {

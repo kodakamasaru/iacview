@@ -1,7 +1,3 @@
-// 入口（ARM）: テンプレートの式を読む。確定する値は定数に、読めない値は Open（plan の unknown と同じ扱い）にする。
-// Open は「値は読めないが、どのリソースを指すか」を持つ。resourceId は Ref、reference は参照先を持つ Open になる。
-
-/** 値は未確定。text は同じ式を同じものと見なすための文字列、refs は指しているリソース */
 export class Open {
   constructor(text, refs = []) {
     this.text = text;
@@ -9,7 +5,6 @@ export class Open {
   }
 }
 
-/** リソースの ID。scope は 'tenant' / 'subscription' / リソースグループの名前（'' はデプロイ先） */
 export class Ref extends Open {
   constructor(type, names, scope) {
     super(`/${scope}/providers/${type.split('/').flatMap((part, i) => (i === 0 ? [part] : [part, names[i - 1]])).join('/')}`);
@@ -20,7 +15,6 @@ export class Ref extends Open {
   }
 }
 
-/** 値は確定していて、リソースも指している。親の名前を書く属性など */
 export class Named extends Open {
   constructor(value, ref) {
     super(String(value), [ref]);
@@ -28,7 +22,6 @@ export class Named extends Open {
   }
 }
 
-/** reference() の結果。読める属性だけを引き継ぎ、ほかは参照先を持つ Open として残す */
 export class Reference extends Open {
   constructor(target, path = [], outputs = undefined) {
     super(`reference(${target.text})${path.map((p) => `.${p}`).join('')}`, [target]);
@@ -38,7 +31,6 @@ export class Reference extends Open {
   }
 }
 
-/** 書かれていない値に補った既定。Terraform の computed と同じで、値はあるが式は無い */
 export class Default {
   constructor(value) {
     this.value = value;
@@ -46,7 +38,6 @@ export class Default {
 }
 
 export const isOpen = (value) => value instanceof Open;
-/** 指す先が決まっている値か。if の片方のように候補を持つだけの Open は、指しているとは言えない */
 export const pointsAt = (value) => value instanceof Ref || value instanceof Reference;
 export const SUBSCRIPTION = new Ref('Microsoft.Subscription/subscriptions', ['deployment'], 'tenant');
 export const refsOf = (value) => {
@@ -57,17 +48,12 @@ export const refsOf = (value) => {
 const containsOpen = (value) => isOpen(value) || (Array.isArray(value) ? value.some(containsOpen) : Boolean(value) && typeof value === 'object' && Object.values(value).some(containsOpen));
 const textOf = (value) => (isOpen(value) ? value.text : typeof value === 'string' ? value : JSON.stringify(value));
 
-// ---------- 上限 ----------
-
-// ARM の range の上限
 const MAX_RANGE = 10000;
-// 1 つのテンプレートの評価の回数と、1 つの値の大きさ（要素の数と文字数）の上限。超えた分は未確定にする
 const MAX_STEPS = 3000000;
 const MAX_VALUE_SIZE = 1000000;
 
 const sizes = new WeakMap();
 
-/** 値の大きさ。同じ配列を何度も含む値でも、中身を 1 回しか数えないので速い */
 function sizeOf(value) {
   if (typeof value === 'string') return value.length;
   if (isOpen(value)) return value.text.length;
@@ -76,7 +62,6 @@ function sizeOf(value) {
   return sizes.get(value);
 }
 
-/** 評価を 1 回数える。超えたら、式を読めなかったものとして evaluateText まで戻す */
 function spend(ctx) {
   if (!ctx.state) return;
   ctx.state.steps += 1;
@@ -90,8 +75,6 @@ function overLimit(name, ctx) {
 }
 
 const limited = (value, name, ctx) => (sizeOf(value) <= MAX_VALUE_SIZE ? value : overLimit(name, ctx));
-
-// ---------- 構文 ----------
 
 const TOKEN = /\s*(?:'((?:[^']|'')*)'|(-?\d+(?![\w.]))|([A-Za-z_$][\w$]*)|([()[\],.]))/y;
 
@@ -113,7 +96,6 @@ function tokenize(text) {
   return tokens;
 }
 
-/** 式 := 呼び出し (.名前 | [式])*  の形を木にする */
 function parse(text) {
   const tokens = tokenize(text);
   let at = 0;
@@ -157,17 +139,13 @@ function parse(text) {
   return node;
 }
 
-// ---------- 関数 ----------
-
 const lower = (s) => s.toLowerCase();
 
-/** 引数がすべて確定していれば計算する。1 つでも未確定なら、結果も未確定で、参照を引き継ぐ */
 const pure = (name, compute) => (args) => {
   if (args.some(containsOpen)) return new Open(`${name}(${args.map(textOf).join(',')})`.replaceAll('/', '|'), [...new Set(args.flatMap(refsOf))]);
   return compute(...args);
 };
 
-/** 入れ物を扱う関数。中身に未確定があっても、入れ物の形は読める */
 const shallow = (name, compute) => (args) => {
   if (args.some(isOpen)) return new Open(`${name}(${args.map(textOf).join(',')})`.replaceAll('/', '|'), [...new Set(args.flatMap(refsOf))]);
   return compute(...args);
@@ -178,7 +156,6 @@ function looseEquals(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** 未確定を含む文字列の連結。'/subnets/web' を足した ID も、文字列として後で読める */
 function joinText(parts) {
   if (!parts.some(isOpen)) return parts.join('');
   return new Open(parts.map(textOf).join(''), [...new Set(parts.flatMap(refsOf))]);
@@ -202,7 +179,6 @@ function concatValues(args) {
   return joinText(args);
 }
 
-/** 木を引数の順に、途中で未確定になっても参照を保つ形で辿る */
 function member(value, key) {
   if (value instanceof Reference) {
     if (isOpen(key)) return new Open(`${value.text}[${key.text}]`, value.refs);
@@ -226,7 +202,6 @@ const parseScopeArgs = (args) => {
 
 const nameText = (name) => (isOpen(name) ? name.text : String(name));
 
-/** resourceId の仲間。先頭の引数はサブスクリプションとリソースグループ */
 function idFunction(scopeOf) {
   return (args, ctx) => {
     const parsed = parseScopeArgs(args);
@@ -240,7 +215,6 @@ function groupOfArgs(before, ctx) {
   return nameText(before.at(-1));
 }
 
-/** 別の実体の下に付くリソースの ID */
 function extensionId([base, ...rest], ctx) {
   const parsed = parseScopeArgs(rest);
   if (!parsed) return new Open(`extensionResourceId(${textOf(base)})`.replaceAll('/', '|'), refsOf(base));
@@ -256,7 +230,6 @@ const LAZY = Object.freeze({
 });
 
 const FUNCTIONS = Object.freeze({
-  // 文字列
   concat: concatValues,
   format: ([template, ...args]) => (isOpen(template) ? new Open(template.text, template.refs) : formatText(template, args)),
   tolower: pure('toLower', (s) => String(s).toLowerCase()),
@@ -269,14 +242,12 @@ const FUNCTIONS = Object.freeze({
   string: pure('string', (v) => (typeof v === 'string' ? v : JSON.stringify(v))),
   startswith: pure('startsWith', (s, x) => lower(s).startsWith(lower(x))),
   endswith: pure('endsWith', (s, x) => lower(s).endsWith(lower(x))),
-  // 変換
   int: pure('int', (v) => Number.parseInt(v, 10)),
   bool: pure('bool', (v) => (typeof v === 'string' ? lower(v) === 'true' : Boolean(v))),
   json: pure('json', (s) => JSON.parse(s)),
   null: () => null,
   true: () => true,
   false: () => false,
-  // 配列とオブジェクト
   createarray: (args) => args,
   array: shallow('array', (v) => (Array.isArray(v) ? v : [v])),
   createobject: (args) => Object.fromEntries(args.flatMap((k, i) => (i % 2 === 0 ? [[textOf(k), args[i + 1]]] : []))),
@@ -299,7 +270,6 @@ const FUNCTIONS = Object.freeze({
   map: ([list, fn], ctx) => (isOpen(list) ? new Open(`map(${list.text})`, list.refs) : list.map((item) => lambdaCall(fn, item, ctx))),
   filter: ([list, fn], ctx) => (isOpen(list) ? new Open(`filter(${list.text})`, list.refs) : list.filter((item) => lambdaCall(fn, item, ctx) === true)),
   lambdavariables: ([name], ctx) => ctx.lambda?.[name],
-  // 真偽と数
   if: ifValue,
   equals: pure('equals', looseEquals),
   not: pure('not', (v) => !v),
@@ -316,12 +286,10 @@ const FUNCTIONS = Object.freeze({
   mod: pure('mod', (a, b) => a % b),
   min: pure('min', (...args) => Math.min(...args.flat())),
   max: pure('max', (...args) => Math.max(...args.flat())),
-  // デプロイのたびに決まる値
   uniquestring: (args) => new Open(`uniqueString(${args.map(textOf).join(',')})`.replaceAll('/', '|'), [...new Set(args.flatMap(refsOf))]),
   guid: (args) => new Open(`guid(${args.map(textOf).join(',')})`.replaceAll('/', '|'), [...new Set(args.flatMap(refsOf))]),
   newguid: () => new Open('newGuid()'),
   utcnow: () => new Open('utcNow()'),
-  // テンプレートの中の値
   parameters: ([name], ctx) => ctx.parameter(name),
   variables: ([name], ctx) => ctx.variable(name),
   copyindex: (args, ctx) => {
@@ -330,7 +298,6 @@ const FUNCTIONS = Object.freeze({
     const index = ctx.copies?.[name ?? ''];
     return isOpen(index) || index === undefined ? new Open(`copyIndex(${name ?? ''})`) : index + offset;
   },
-  // 実体
   resourceid: idFunction(groupOfArgs),
   subscriptionresourceid: idFunction(() => 'subscription'),
   tenantresourceid: idFunction(() => 'tenant'),
@@ -354,17 +321,14 @@ function evaluateNode(node, ctx) {
   if (name in LAZY) return LAZY[name](node.args, ctx);
   const args = node.args.map((arg) => evaluateNode(arg, ctx));
   if (name.includes('.')) return ctx.userFunction(node.name, args);
-  // listKeys などの list* は実行時の値で、参照先だけが読める
   if (name.startsWith('list')) return new Open(`${node.name}(${args.map(textOf).join(',')})`.replaceAll('/', '|'), [...new Set(args.flatMap(refsOf))]);
   const fn = FUNCTIONS[name];
   if (!fn) return new Open(`${node.name}(${args.map(textOf).join(',')})`.replaceAll('/', '|'), [...new Set(args.flatMap(refsOf))]);
   return limited(fn(args, ctx), node.name, ctx);
 }
 
-/** 式の文字列か。[[ で始まるものは式ではなく、[ で始まる文字列 */
 const isExpression = (text) => text.startsWith('[') && text.endsWith(']') && !text.startsWith('[[');
 
-/** 文字列を評価する。読めない式は未確定にする。黙って文字列のまま残さない */
 export function evaluateText(text, ctx) {
   if (text.startsWith('[[')) return text.slice(1);
   if (!isExpression(text)) return text;

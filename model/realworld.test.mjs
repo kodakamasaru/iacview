@@ -1,5 +1,3 @@
-// 実際のコードの書き方（モジュール、for_each、dynamic、文字列の ARN、別リソースでの配線など）への対応を、
-// 小さな合成の plan で確かめる。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { indexPlan, refsOf, allRefsOf } from './extract/plan.mjs';
@@ -29,8 +27,6 @@ function makePlan({ root, planned, changes = [], variables = {} }) {
 }
 
 const edgesOf = (edges) => edges.map((e) => `${e.source} -> ${e.target}`);
-
-// ---------- 参照の解決 ----------
 
 test('module の output と var をたどって、モジュールの外と中のリソースを結ぶ', () => {
   const plan = makePlan({
@@ -90,11 +86,8 @@ test('インスタンスの指定: x["key"] はそのインスタンス、x[each
       resources: [
         cfg('aws_s3_bucket.this', 'aws_s3_bucket', {}, { for_each_expression: { constant_value: ['raw', 'curated'] } }),
         cfg('aws_iam_role.task', 'aws_iam_role', {}, { for_each_expression: { constant_value: ['web', 'admin'] } }),
-        // 文字列のキーで1つだけ指す
         cfg('aws_lambda_function.f', 'aws_lambda_function', { environment: [{ variables: refs('aws_s3_bucket.this["raw"].bucket', 'aws_s3_bucket.this["raw"]', 'aws_s3_bucket.this') }] }),
-        // for_each の自分のキーで指す
         cfg('aws_ecs_task_definition.td', 'aws_ecs_task_definition', { task_role_arn: refs('aws_iam_role.task', 'each.key') }, { for_each_expression: { constant_value: ['web', 'admin'] } }),
-        // count の自分の番号で指す
         cfg('aws_subnet.app', 'aws_subnet', {}, { count_expression: { constant_value: 2 } }),
         cfg('aws_route_table_association.app', 'aws_route_table_association', { subnet_id: refs('aws_subnet.app', 'count.index') }, { count_expression: { constant_value: 2 } }),
       ],
@@ -153,7 +146,6 @@ test('var.x.key は、モジュールに渡したオブジェクトのそのキ�
       resources: [cfg('aws_api_gateway_rest_api.api', 'aws_api_gateway_rest_api'), cfg('aws_sqs_queue.q', 'aws_sqs_queue')],
       module_calls: {
         fn: {
-          // plan JSON ではオブジェクトの参照がキーごとに分かれず、まとめて並ぶ
           expressions: { cfg: refs('aws_api_gateway_rest_api.api.id', 'aws_api_gateway_rest_api.api', 'aws_sqs_queue.q.arn', 'aws_sqs_queue.q') },
           module: { resources: [cfg('aws_lambda_permission.p', 'aws_lambda_permission', { source_arn: refs('var.cfg.api_id', 'var.cfg') })] },
         },
@@ -211,8 +203,6 @@ test('sensitive な文字列が別の値の途中に入っていても、設定�
   assert.ok(!JSON.stringify(model.configs[fn.id]).includes('043210987654'));
   assert.deepEqual(fn.settings.find((s) => s.label === '環境変数').items, ['TARGET = arn:aws:states:ap-northeast-1:********:stateMachine:x']);
 });
-
-// ---------- ARN とポリシー ----------
 
 const res = (address, type, values) => ({ address, type, values, unknown: {}, expressions: {} });
 
@@ -407,7 +397,6 @@ test('値が未確定のポリシーの var.x.field は、モジュールの呼�
   assert.equal(policy.estimated, false);
 });
 
-/** for_each のバケットへの、値が未確定のポリシーの権限が推定かどうか */
 function loopPermissionEstimated(resource, bucketForEach) {
   const code = ['resource "aws_iam_role_policy" "p" {', `  policy = jsonencode({ Statement = [{ Effect = "Allow", Action = ["s3:GetObject"], Resource = ${resource} }] })`, '}'].join('\n');
   const bucketCode = ['resource "aws_s3_bucket" "b" {', `  for_each = ${bucketForEach}`, '}'].join('\n');
@@ -431,7 +420,6 @@ test('Resource の for 式は、推定のまま', () => {
   assert.equal(loopPermissionEstimated('[for b in aws_s3_bucket.b : b.arn]', 'local.names'), true);
 });
 
-/** 値が未確定のキューポリシーの code から読んだ、リソースベースポリシー */
 function queuePolicyOf(statement) {
   const code = ['resource "aws_sqs_queue_policy" "p" {', '  queue_url = aws_sqs_queue.q.id', '  policy = jsonencode({ Statement = [', statement, '  ] })', '}'].join('\n');
   const plan = makePlan({
@@ -472,7 +460,6 @@ test('リソースポリシーの呼び出し元を参照からみなしたと�
   assert.equal(policy.estimated, true);
 });
 
-/** 値が未確定のポリシーの code から作った権限のうち、aws_s3_bucket.b への権限が推定かどうか */
 function bucketPermissionEstimated(statements) {
   const code = ['resource "aws_iam_role_policy" "p" {', '  policy = jsonencode({ Statement = [', ...statements, '  ] })', '}'].join('\n');
   const plan = makePlan({
@@ -546,8 +533,6 @@ test('Lambda の実行許可（aws_lambda_permission）から、誰が呼べる�
   assert.deepEqual(rp.callers, ['aws_sns_topic.t']);
 });
 
-// ---------- 別リソースで書かれた配線 ----------
-
 test('API Gateway の統合、SNS のサブスクリプション、EventBridge のターゲットを流れにする', () => {
   const plan = makePlan({
     root: {
@@ -590,7 +575,6 @@ test('EventBridge Scheduler のユニバーサルターゲットは、input に�
   assert.ok(edges.includes('aws_scheduler_schedule.stop_db -> aws_db_instance.d'));
   assert.ok(edges.includes('aws_scheduler_schedule.scale_in -> aws_ecs_service.s'));
   assert.ok(edges.includes('aws_scheduler_schedule.stop_ec2 -> aws_instance.bastion'));
-  // 呼び出す API が分かるようにラベルに入れる
   assert.match(flows.find((e) => e.source === 'aws_scheduler_schedule.stop_db').label, /rds:stopDBInstance/);
 });
 
@@ -651,7 +635,6 @@ test('jsonencode に未確定の値が混ざって plan で読めないときは
       val('aws_lambda_function.compress', 'aws_lambda_function', { function_name: 'compress-stg' }),
       val('aws_lambda_function.notify', 'aws_lambda_function', { function_name: 'notify-stg' }),
       val('aws_ecs_service.api', 'aws_ecs_service', { name: 'api-stg' }),
-      // ECS サービスと同じ名前の Lambda（ecs:updateService の行き先ではない）
       val('aws_lambda_function.api', 'aws_lambda_function', { function_name: 'api-stg' }),
       val('aws_sfn_state_machine.sm', 'aws_sfn_state_machine', { name: 'sm-stg' }),
       val('aws_scheduler_schedule.scale_in', 'aws_scheduler_schedule', { name: 'scale-in-api-stg', target: [{ arn: 'arn:aws:scheduler:::aws-sdk:ecs:updateService' }] }),
@@ -671,7 +654,6 @@ test('jsonencode に未確定の値が混ざって plan で読めないときは
   assert.ok(!edges.includes('aws_sfn_state_machine.sm -> aws_lambda_function.notify'));
   assert.ok(edges.includes('aws_scheduler_schedule.scale_in -> aws_ecs_service.api'));
   assert.ok(!edges.includes('aws_scheduler_schedule.scale_in -> aws_lambda_function.api'));
-  // 推定であることが根拠に出る
   assert.ok(flows.find((e) => e.target === 'aws_lambda_function.compress').evidence.some((ev) => /推定/.test(ev.text)));
 });
 
@@ -733,7 +715,6 @@ test('コンテナイメージ: ECR → タスク定義 → サービスの順�
       val('aws_ecs_task_definition.api', 'aws_ecs_task_definition', { family: 'api-stg' }),
       val('aws_ecs_task_definition.migrator', 'aws_ecs_task_definition', { family: 'migrator-stg' }),
       val('aws_ecs_service.api', 'aws_ecs_service', { name: 'api' }),
-      // 単発タスクは Step Functions から ARN の文字列で起動される
       val('aws_sfn_state_machine.sm', 'aws_sfn_state_machine', {
         name: 'sm',
         definition: JSON.stringify({ States: { Run: { Resource: 'arn:aws:states:::ecs:runTask.sync', Parameters: { TaskDefinition: 'arn:aws:ecs:ap-northeast-1:123456789012:task-definition/migrator-stg' } } } }),
@@ -741,7 +722,6 @@ test('コンテナイメージ: ECR → タスク定義 → サービスの順�
     ],
   });
   const index = normalizeAws(indexPlan(plan));
-  // サービスが使うタスク定義はサービスの中身なのでノードにせず、単発のものだけノードにする
   assert.equal(isNodeResource(index.get('aws_ecs_task_definition.api')), false);
   assert.equal(isNodeResource(index.get('aws_ecs_task_definition.migrator')), true);
   const edges = edgesOf(explicitFlows(index));
@@ -753,7 +733,6 @@ test('コンテナイメージ: ECR → タスク定義 → サービスの順�
   assert.ok(deploy.includes('aws_ecr_repository.api -> aws_ecs_task_definition.api'));
   assert.ok(deploy.includes('aws_ecs_task_definition.api -> aws_ecs_service.api'));
   assert.ok(deploy.includes('aws_ecr_repository.migrator -> aws_ecs_task_definition.migrator'));
-  // サービスが使うタスク定義と ECR は NW に置かず、単発のタスクは NW にも置く
   assert.ok(!model.views.unified.nodes.includes('aws_ecs_task_definition.api'));
   assert.ok(!model.views.unified.nodes.includes('aws_ecr_repository.api'));
   assert.ok(model.views.unified.nodes.includes('aws_ecs_task_definition.migrator'));
@@ -813,7 +792,6 @@ test('Resource:* の許可でも、接続先を環境変数で参照していれ
   const toSm = data.find((e) => e.source === 'aws_lambda_function.invoker' && e.target === 'aws_sfn_state_machine.sm');
   assert.ok(toSm, 'invoker -> sm');
   assert.equal(toSm.basis, 'resolved');
-  // 参照していない相手（SQS）や、参照していない関数（other）には線を引かない
   assert.ok(!edgesOf(data).includes('aws_lambda_function.invoker -> aws_sqs_queue.q'));
   assert.ok(!edgesOf(data).includes('aws_lambda_function.other -> aws_sfn_state_machine.sm'));
 });
@@ -825,7 +803,6 @@ test('ロールを使う側: Scheduler の target.role_arn と、データソー
         cfg('aws_iam_role.task', 'aws_iam_role'),
         cfg('aws_iam_role.sched', 'aws_iam_role'),
         cfg('aws_ecs_task_definition.api', 'aws_ecs_task_definition', { task_role_arn: refs('aws_iam_role.task.arn', 'aws_iam_role.task') }),
-        // GitHub Actions からデプロイするため、サービスはデータソースで最新のリビジョンを参照する
         { ...cfg('data.aws_ecs_task_definition.latest', 'aws_ecs_task_definition'), mode: 'data' },
         cfg('aws_ecs_service.api', 'aws_ecs_service', { task_definition: refs('data.aws_ecs_task_definition.latest.arn', 'data.aws_ecs_task_definition.latest') }),
         cfg('aws_scheduler_schedule.s', 'aws_scheduler_schedule', { target: [{ role_arn: refs('aws_iam_role.sched.arn', 'aws_iam_role.sched') }] }),
@@ -866,7 +843,6 @@ test('経路の事実が無いサブネットは、名前が似ていてもま�
     ],
   });
   const { parents } = buildModel(plan).views.network;
-  // 2 つの枠にまたがる Lambda は、VPC の枠に入る
   assert.equal(parents['aws_lambda_function.fn'], 'aws_vpc.v');
   assert.equal(parents['tier:aws_vpc.v:aws_subnet.private_1a'], 'aws_vpc.v');
   assert.equal(parents['tier:aws_vpc.v:aws_subnet.private_1c'], 'aws_vpc.v');
@@ -934,8 +910,6 @@ test('AWS Batch: ジョブキュー → 実行環境の流れと、実行環境�
   assert.ok(edgesOf(model.views.network.edges).includes('aws_batch_compute_environment.fargate -> aws_db_instance.d'));
 });
 
-// ---------- NW: SG の書き方 ----------
-
 function sgPlan(extraRoot = [], extraPlanned = []) {
   return makePlan({
     root: {
@@ -989,15 +963,12 @@ test('参照先に SG が出てきても、plan の値が null と確定して�
   assert.deepEqual(ssh.map((e) => e.source), ['cidr:192.168.0.0/16']);
 });
 
-// ---------- ソースの読み取り ----------
-
 test('parseLocals / parseDynamics / parseModuleMapArgs がソースから参照を拾う', () => {
   assert.deepEqual(parseLocals('locals {\n  a = aws_s3_bucket.b.arn\n  c = {\n    d = var.x\n  }\n}\n'), { a: ['aws_s3_bucket.b'], c: ['var.x'] });
   const dyn = parseDynamics('resource "aws_ecs_service" "s" {\n  dynamic "load_balancer" {\n    for_each = var.lbs\n    content {\n      target_group_arn = load_balancer.value.arn\n    }\n  }\n}\n');
   assert.deepEqual(dyn, { 'aws_ecs_service.s': { load_balancer: ['var.lbs'] } });
   const args = parseModuleMapArgs('module "ep" {\n  endpoints = {\n    s3 = {\n      service = "s3"\n    }\n    rds = {\n      sgs = [module.sg.id]\n    }\n  }\n}\n');
   assert.deepEqual(args, { ep: { endpoints: { s3: [], rds: ['module.sg.id'] } } });
-  // オブジェクトの属性（1行、複数行のリスト）もキーごとに拾う
   const obj = parseModuleMapArgs('module "fn" {\n  cfg = {\n    role_arn = module.iam.arn\n    ids = [\n      module.a.id,\n      module.b.id,\n    ]\n    name = "x"\n  }\n}\n');
   assert.deepEqual(obj, { fn: { cfg: { role_arn: ['module.iam.arn'], ids: ['module.a.id', 'module.b.id'], name: [] } } });
 });
@@ -1098,11 +1069,8 @@ test('参照しているが個別の許可が見つからない相手は、理�
   const fn = model.nodes.find((n) => n.id === 'aws_lambda_function.fn');
   const byTarget = Object.fromEntries(fn.unresolvedReferences.map((u) => [u.target, u.reason]));
   assert.deepEqual(byTarget, { 'aws_s3_bucket.b': 'broad', 'aws_dynamodb_table.t': 'none' });
-  // 全リソース許可は、構成図で「使う側 → S3」の太い IAM 許可の線になる
   assert.ok(model.views.unified.edges.some((e) => e.kind === 'allow-broad' && e.layer === 'permission' && e.source === 'aws_lambda_function.fn' && e.target === 'aws_s3_bucket.b'));
 });
-
-// ---------- 本体に付く設定 ----------
 
 test('WAF の関連付けは、WAF から守る相手への線にする', () => {
   const plan = makePlan({
@@ -1137,8 +1105,6 @@ test('ECR のリポジトリポリシーは、別のアカウントもリソー�
   const { rows } = deriveModel(facts).views.permission.table;
   assert.deepEqual(rows.map((r) => [r.sources[0].name, r.sources[0].kind, r.operations]), [['111122223333', 'AWS アカウント', ['読み取り']]]);
 });
-
-// ---------- 送信ルール ----------
 
 function egressPlan(egress) {
   const sgRef = (name) => refs(`aws_security_group.${name}.id`, `aws_security_group.${name}`);
@@ -1182,8 +1148,6 @@ test('送信の許可は設定欄に出し、届かない組は指摘にする',
   const findings = evaluate(facts).filter((x) => x.rule === 'egress-blocked');
   assert.deepEqual(findings.map((x) => x.target), ['aws_instance.a']);
 });
-
-// ---------- 送信ルール: SG は付いているものの和で効く ----------
 
 const SG = 'aws_security_group';
 const sgRef = (n) => refs(`${SG}.${n}.id`, `${SG}.${n}`);

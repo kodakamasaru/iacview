@@ -1,4 +1,3 @@
-// 文字列の参照をたどる仕組みは、クラウドの知識を持たない。規則を渡せば別のクラウドでも動く
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { indexPlan, refsOf } from './plan.mjs';

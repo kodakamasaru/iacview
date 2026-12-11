@@ -1,4 +1,3 @@
-// 抽出（値の読み取り、GCP）: 未確定の値を、plan の after_unknown の形に合わせて読む。
 import { exprAt, UNKNOWN, valueAt } from '../plan.mjs';
 import { anyUnknown } from '../values.mjs';
 
@@ -6,23 +5,16 @@ export { anyUnknown };
 
 export const ACCOUNT_EMAIL = /^(?:serviceAccount:)?([a-z][a-z0-9-]*)@([\w-]+)\.iam\.gserviceaccount\.com$/;
 
-/** パスの中のプロジェクト */
 export const projectOfPath = (text) => text.match(/(?:^|\/)projects\/([^/]+)/)?.[1];
 
-/** そのプロジェクトのものでありうるか。プロジェクトが読めなければ、違うとは言えない */
 export const inProject = (r, project) => !project || typeof r.values.project !== 'string' || r.values.project === project;
 
-/** メールアドレスが、このサービスアカウントを指すか。true / false / null（アカウントのプロジェクトが読めない） */
 export function matchesEmail(account, email) {
   const [, id, project] = email.match(ACCOUNT_EMAIL) ?? [];
   if (!id || account.values.account_id !== id) return false;
   return typeof account.values.project === 'string' ? account.values.project === project : null;
 }
 
-/**
- * パスの値を読む。親のブロックごと未確定でも、書かれていれば UNKNOWN にする。
- * 書かれていないブロックが未確定なのは、API の既定が入るだけなので fallback を返す
- */
 export function readAt(r, path, fallback) {
   const keys = path.split('.');
   const unknownAt = keys.findIndex((_, i) => {

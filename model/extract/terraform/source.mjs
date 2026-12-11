@@ -1,27 +1,19 @@
-// .tf ファイルから次の2つを取り出す。plan JSON にはどちらも含まれないため。
-//   - 各 resource / data ブロックの位置とコード片（詳細パネルで「ここに書いてある」を出すため）
-//   - locals の各値が参照しているもの（plan JSON の configuration には locals の中身が無いので、参照を辿るのに使う）
-// モジュールのコードは terraform init が .terraform/modules/ に置くので、modules.json を見て一緒に読む。
-// JSON 構文（*.tf.json、CDK for Terraform の cdk.tf.json）は HCL の形にしてから同じように読む。
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { jsonBlockLine, jsonToHcl } from './json-syntax.mjs';
 
 const BLOCK_START = /^(resource|data)\s+"([\w-]+)"\s+"([\w-]+)"\s*\{/;
-// module の呼び出しブロック（引数のコードを、モジュールの中のポリシーなどを読むのに使う）
 const MODULE_BLOCK_START = /^module\s+"([\w-]+)"\s*\{/;
 const LOCALS_START = /^locals\s*\{/;
 const DYNAMIC_START = /^\s*dynamic\s+"([\w-]+)"\s*\{/;
 const LOCAL_ENTRY = /^\s*([A-Za-z_][\w-]*)\s*=(?!=)/;
 
-// 参照になりうる文字列（module.x.y / data.t.n / var.x / local.x / type.name）
 const REF_PATTERN = /\b(module\.[\w-]+(?:\.[\w-]+)?|data\.[\w-]+\.[\w-]+|var\.[\w-]+|local\.[\w-]+|[a-z][a-z0-9]*_[a-z0-9_]+\.[A-Za-z_][\w-]*)/g;
 
 const MASKED = '"********"';
 
 const HEREDOC_START = /<<[-~]?\s*(\w+)\s*$/;
 
-/** 1 行からコメントを除く。文字列は行をまたがない。文字列の ${...} の中はコードに戻り、その中にも文字列を書ける */
 function codeOfLine(line, comment) {
   let code = '';
   let quoted = false;
@@ -62,7 +54,6 @@ function codeOfLine(line, comment) {
   return code;
 }
 
-/** コメント（#、//、/* *\/）を除く。行の数は変えない。文字列とヒアドキュメントの中はそのまま */
 export function stripComments(text) {
   const comment = { open: false };
   let heredoc = null;
@@ -82,10 +73,6 @@ export function stripComments(text) {
 
 const STRING_LITERAL = /"((?:[^"\\]|\\.)*)"/g;
 
-/**
- * コード片のうち、ある属性（"input = jsonencode({...})" など）の中の文字列リテラル。
- * ${...} の補間はワイルドカード（*）にする。plan で値が未確定のときに、ソースから行き先を推定するのに使う
- */
 export function attributeLiterals(code, attr) {
   const lines = code.split('\n');
   const start = lines.findIndex((l) => new RegExp(`^\\s*${attr}\\s*=(?!=)`).test(l));
@@ -94,7 +81,6 @@ export function attributeLiterals(code, attr) {
   return [...new Set([...text.matchAll(STRING_LITERAL)].map((m) => m[1].replace(/\$\{[^}]*\}/g, '*')))];
 }
 
-/** コード片のうち、ある属性（"statements = [...]" など）の範囲の文字列。無ければ空文字 */
 export function attributeText(code, attr) {
   const lines = code.split('\n');
   const start = lines.findIndex((l) => new RegExp(`^\\s*${attr}\\s*=(?!=)`).test(l));
@@ -109,7 +95,6 @@ function bracketDelta(line) {
 
 const HEREDOC_AT = /<<[-~]?(\w+)[ \t]*\r?(?=\n)/y;
 
-/** 文字列の終わりの次の位置。文字列は行をまたがない。${...} と %{...} の中はコードに戻り、その中にも文字列を書ける */
 function stringEnd(text, start) {
   for (let i = start + 1; i < text.length; i += 1) {
     if (text[i] === '\n') return i;
@@ -121,7 +106,6 @@ function stringEnd(text, start) {
   return text.length;
 }
 
-/** ヒアドキュメントの閉じの語の行末。閉じていなければ、コードの終わり */
 function heredocEnd(text, start, tag) {
   for (let i = text.indexOf('\n', start); i >= 0; i = text.indexOf('\n', i + 1)) {
     const next = text.indexOf('\n', i + 1);
@@ -131,7 +115,6 @@ function heredocEnd(text, start, tag) {
   return text.length;
 }
 
-/** text[i] から始まる文字列・ヒアドキュメント・コメントの終わりの次の位置。どれでもなければ i。これらの中の括弧は数えない */
 function tokenEnd(text, i) {
   if (text[i] === '"') return stringEnd(text, i);
   if (text[i] === '#' || text.startsWith('//', i)) {
@@ -147,7 +130,6 @@ function tokenEnd(text, i) {
   return heredoc ? heredocEnd(text, i, heredoc[1]) : i;
 }
 
-/** start から見て、stops のどれかに深さ 0 で当たる位置。閉じ括弧は深さ 0 なら必ず止まる */
 function scanTo(text, start, stops) {
   let depth = 0;
   for (let i = start; i < text.length; i += 1) {
@@ -165,13 +147,10 @@ function scanTo(text, start, stops) {
   return text.length;
 }
 
-/** 開いた括弧の中の start から、対応する閉じ括弧の位置 */
 const closingBracket = (text, start) => scanTo(text, start, '');
 
-/** 式の終わりの位置。括弧の外の改行かカンマ、または外側の閉じ括弧で終わる */
 const expressionEnd = (text, start) => scanTo(text, start, '\n,');
 
-// 行の配列ごとの全文と、行の先頭の位置。ブロックごとに連結し直すと、ファイルの大きさの 2 乗の時間がかかる
 const JOINED = new WeakMap();
 
 function joinedLines(lines) {
@@ -187,7 +166,6 @@ function joinedLines(lines) {
   return JOINED.get(lines);
 }
 
-/** 開き括弧の行から、対応する閉じ括弧の行までを返す。文字列・ヒアドキュメント・コメントの中の括弧は数えない */
 export function blockEnd(lines, start) {
   const { text, offsets } = joinedLines(lines);
   const end = expressionEnd(text, offsets[start]);
@@ -205,7 +183,6 @@ function matchAt(pattern, text, i) {
   return pattern.exec(text);
 }
 
-/** ブロックの本体 [start, end) の直下の項目。name は属性かブロックの名前（名前の無いオブジェクトは空）、labels はブロックのラベル、range は式かブロックの本体の範囲 */
 function bodyItems(text, [start, end]) {
   const items = [];
   for (let i = start; i < end; ) {
@@ -228,10 +205,6 @@ function bodyItems(text, [start, end]) {
   return items;
 }
 
-/**
- * 値のパスに対応する、ソースの範囲。パスの途中の属性の式は 1 つの値なので、式全体になる。
- * ブロックの番号はソースと対応しないので、同じ名前のブロックをすべて見る。dynamic は生成の式ごと本体全体になる
- */
 function rangesOf(text, body, [key, ...rest]) {
   return bodyItems(text, body).flatMap((item) => {
     if (item.name === 'dynamic' && item.labels[0] === key) return [item.range];
@@ -240,19 +213,11 @@ function rangesOf(text, body, [key, ...rest]) {
   });
 }
 
-/** 範囲のうち、ほかの範囲に含まれないもの */
 function outermost(found) {
   const ranges = [...new Map(found.map((range) => [range.join(), range])).values()];
   return ranges.filter((r) => !ranges.some((o) => o !== r && o[0] <= r[0] && r[1] <= o[1]));
 }
 
-/**
- * sensitive の属性の式を丸ごと伏せる。式の中の文字列は jsonencode、ヒアドキュメント、連結の断片など、plan の値とは形が違う。
- * そばのコメントにも前の値が残りうるので、伏せる属性のあるコード片はコメントも除く。
- * resource / data / module のブロックの形でなければ、そのまま返す
- * @param {string} code ブロックのコード片
- * @param {Array<Array<string|number>>} paths 伏せる値のパス
- */
 export function maskExpressions(code, paths) {
   const head = code.match(BLOCK_START) ?? code.match(MODULE_BLOCK_START);
   if (!head) return code;
@@ -260,7 +225,6 @@ export function maskExpressions(code, paths) {
   const body = [head[0].length, closingBracket(bare, head[0].length)];
   const found = paths.map((path) => path.filter((key) => typeof key === 'string')).filter((path) => path.length).flatMap((path) => rangesOf(bare, body, path));
   if (!found.length) return code;
-  // 後ろから置き換えるので、前の範囲の位置は変わらない
   return outermost(found).toSorted((a, b) => b[0] - a[0]).reduce((text, [start, end]) => `${text.slice(0, start)} ${MASKED}${text[start - 1] === '{' ? ' ' : ''}${text.slice(end)}`, bare);
 }
 
@@ -270,15 +234,10 @@ function refsInText(text) {
 
 const INDEXED_REF_PATTERN = new RegExp(`${REF_PATTERN.source}(\\[(?:"[^"\\n]*"|\\d+)\\])?`, 'g');
 
-/** refsInText と同じで、書かれた添字を残す（aws_s3_bucket.this["images"]） */
 function indexedRefsInText(text) {
   return [...new Set([...text.matchAll(INDEXED_REF_PATTERN)].map((m) => `${m[1]}${m[2] ?? ''}`))];
 }
 
-/**
- * @param {string} prefix モジュールのアドレス（"module.vpc." など。ルートは ""）
- * @returns {Record<string, { file: string, line: number, code: string }>}
- */
 export function scanSource(fileName, text, prefix = '') {
   const lines = text.split('\n');
   return Object.fromEntries(
@@ -293,10 +252,6 @@ export function scanSource(fileName, text, prefix = '') {
   );
 }
 
-/**
- * resource ブロックの中の dynamic ブロックに出てくる参照（plan JSON の configuration には dynamic の中身が出ないため）
- * @returns {Record<string, Record<string, string[]>>} ブロックのアドレス → dynamic の名前 → 参照
- */
 export function parseDynamics(text, prefix = '') {
   const lines = text.split('\n');
   return Object.fromEntries(
@@ -322,10 +277,8 @@ export function parseDynamics(text, prefix = '') {
 
 const MODULE_START = /^module\s+"([\w-]+)"\s*\{/;
 const MAP_ARGUMENT = /^\s*([\w-]+)\s*=\s*\{\s*$/;
-// キー = { ... } のブロックも、キー = 式（複数行のリストを含む）の属性も、キーごとに参照を拾う
 const MAP_ENTRY = /^\s*"?([\w.-]+)"?\s*=(?!=)/;
 
-/** ブロックの中で、深さ1（直下）にある行のうち pattern に合うものを、その行から閉じ括弧までの範囲と一緒に返す */
 function childBlocks(lines, start, end, pattern) {
   const found = [];
   let depth = 0;
@@ -342,12 +295,6 @@ function childBlocks(lines, start, end, pattern) {
   return found;
 }
 
-/**
- * module ブロックに渡している「キーごとの設定を並べた map」の、キーごとの参照。
- *   endpoints = { s3 = { ... }, rds = { security_group_ids = [module.rds_sg.id] } }
- * モジュール側は for_each = var.endpoints と each.value で使うので、インスタンスのキー（"rds"）ごとに参照を分けられる。
- * @returns {Record<string, Record<string, Record<string, string[]>>>} モジュール名 → 引数名 → キー → 参照
- */
 export function parseModuleMapArgs(text, extract = refsInText) {
   const lines = text.split('\n');
   return Object.fromEntries(
@@ -364,15 +311,8 @@ export function parseModuleMapArgs(text, extract = refsInText) {
   );
 }
 
-// map のエントリ（キーは "GET /products/{id}" のように引用符付きで空白や記号を含んでもよい）
 const KEYED_ENTRY = /^\s*(?:"([^"]+)"|([\w.-]+))\s*=(?!=)/;
 
-/**
- * locals の中の map を、キーごとの参照に分ける。
- *   routes = { "GET /products" = { fn = module.list }, ... }
- * for_each = local.routes と each.value で使うと、インスタンスのキーごとに参照を分けられる
- * @returns {Record<string, Record<string, string[]>>} local の名前 → キー → 参照
- */
 export function parseLocalMaps(text, extract = indexedRefsInText) {
   const lines = text.split('\n');
   const result = {};
@@ -386,14 +326,12 @@ export function parseLocalMaps(text, extract = indexedRefsInText) {
   return result;
 }
 
-/** ファイルの直下の map（start に合う行から始まる）の、キーごとの extract の結果 */
 export function parseTopLevelMap(text, start, extract) {
   const lines = text.split('\n');
   const line = lines.findIndex((l) => start.test(l));
   return line < 0 ? {} : Object.fromEntries(keyedEntries(lines, { start: line, end: blockEnd(lines, line) }, extract));
 }
 
-/** map の範囲（childBlocks の1件）の [キー, extract の結果] */
 function keyedEntries(lines, map, extract) {
   const entries = [];
   let depth = 0;
@@ -410,16 +348,10 @@ function keyedEntries(lines, map, extract) {
   return entries;
 }
 
-/** ブロック直下の for_each に行を分けて書いた map */
 function forEachMaps(lines, start) {
   return childBlocks(lines, start, blockEnd(lines, start), MAP_ARGUMENT).filter((c) => c.name === 'for_each');
 }
 
-/**
- * resource ブロックに直接書いた for_each = { key = 参照, ... } の、キーごとの参照
- * （plan JSON の for_each_expression では全キーの参照がまとめて並ぶため）
- * @returns {Record<string, Record<string, string[]>>} ブロックのアドレス → キー → 参照
- */
 export function parseInlineForEach(text, prefix = '') {
   const lines = text.split('\n');
   return Object.fromEntries(
@@ -433,21 +365,14 @@ export function parseInlineForEach(text, prefix = '') {
   );
 }
 
-/** 補間を含まない文字列リテラル（x[each.value.key] の key に書かれた値を読むため） */
 function literalsInText(text) {
   return [...new Set([...text.matchAll(STRING_LITERAL)].map((m) => m[1]).filter((v) => !v.includes('${')))];
 }
 
-/** parseLocalMaps と同じ形で、キーごとの文字列リテラル */
 export const parseLocalMapLiterals = (text) => parseLocalMaps(text, literalsInText);
 
-/** parseModuleMapArgs と同じ形で、キーごとの文字列リテラル */
 export const parseModuleMapLiterals = (text) => parseModuleMapArgs(text, literalsInText);
 
-/**
- * resource ブロックごとに読み、結果のあるものだけをアドレスで引ける形にする
- * @param {(code: string) => object} read ブロックのコードから読んだもの。空ならブロックごと除く
- */
 function perBlock(text, prefix, read) {
   const lines = text.split('\n');
   return Object.fromEntries(
@@ -463,31 +388,18 @@ function perBlock(text, prefix, read) {
 
 const INDEX_TEMPLATE = /\b((?:data\.)?[a-z][a-z0-9_]*\.[\w-]+)\["([^"\n]*\$\{each\.key\}[^"\n]*)"\]/g;
 
-/**
- * resource ブロックの中の x["${each.key}-worker"] のような添字（plan JSON には x と each.key しか残らないため）
- * @returns {Record<string, Record<string, string[]>>} ブロックのアドレス → 参照先のブロック → 添字のテンプレート
- */
 export function parseIndexTemplates(text, prefix = '') {
   return perBlock(text, prefix, (code) => [...code.matchAll(INDEX_TEMPLATE)].reduce((acc, [, block, template]) => ({ ...acc, [block]: [...new Set([...(acc[block] ?? []), template])] }), {}));
 }
 
 const INDIRECT_INDEX = /\b((?:data\.)?[a-z][a-z0-9_]*\.[\w-]+)\[\s*local\.([\w-]+)\[each\.key\][^\]\n]*\]/g;
 
-/**
- * resource ブロックの中の x[local.m[each.key]] のような添字（plan JSON には x と local.m と each.key しか残らず、x[each.key] と区別できないため）
- * @returns {Record<string, Record<string, string[]>>} ブロックのアドレス → 参照先のブロック → local の名前
- */
 export function parseIndirectIndexes(text, prefix = '') {
   return perBlock(text, prefix, (code) => [...code.matchAll(INDIRECT_INDEX)].reduce((acc, [, block, local]) => ({ ...acc, [block]: [...new Set([...(acc[block] ?? []), local])] }), {}));
 }
 
 const LOCAL_USE = /\blocal\.([\w-]+)(?:\[\s*(each\.key|"[^"\n]*")\s*\])?/g;
 
-/**
- * resource ブロックの中で、常にキーを指定して引いている local（local.m[each.key]、local.m["a"]）
- * （plan JSON には local.m と each.key しか残らず、map 全体の参照と区別できないため）
- * @returns {Record<string, Record<string, string[]>>} ブロックのアドレス → local の名前 → キー（each.key はそのままの文字列）
- */
 export function parseLocalLookups(text, prefix = '') {
   return perBlock(text, prefix, (code) => {
     const uses = Map.groupBy(code.matchAll(LOCAL_USE), ([, local]) => local);
@@ -495,7 +407,6 @@ export function parseLocalLookups(text, prefix = '') {
   });
 }
 
-/** locals { a = ..., b = ... } の各値に出てくる参照 */
 export function parseLocals(text) {
   const lines = text.split('\n');
   const result = {};
@@ -517,7 +428,6 @@ export function parseLocals(text) {
   return result;
 }
 
-/** locals { a = ..., b = ... } の各値のコード（= の右側）。文字列・ヒアドキュメントの中の括弧は数えない */
 export function parseLocalTexts(text) {
   const code = stripComments(text);
   const locals = bodyItems(code, [0, code.length]).filter((item) => item.block && item.name === 'locals' && item.labels.length === 0);
@@ -530,19 +440,16 @@ function tfFiles(dir) {
   return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.tf') || isJsonSyntax(f)).sort() : [];
 }
 
-/** ファイルの内容を HCL の形で返す */
 function hclText(path) {
   const text = readFileSync(path, 'utf8');
   return isJsonSyntax(path) ? jsonToHcl(text) : text;
 }
 
-/** JSON 構文のコード片の行番号は、形を変える前のファイルのものにする */
 function withJsonLines(sources, path, prefix) {
   const text = readFileSync(path, 'utf8');
   return Object.fromEntries(Object.entries(sources).map(([address, source]) => [address, { ...source, line: jsonBlockLine(text, address.slice(prefix.length)) }]));
 }
 
-/** module ブロックの名前と source */
 export function moduleCalls(text) {
   const lines = text.split('\n');
   return lines.flatMap((line, i) => {
@@ -553,10 +460,6 @@ export function moduleCalls(text) {
   });
 }
 
-/**
- * モジュールのアドレス → ディレクトリ。terraform init が書く modules.json を優先し、無いものは .tf の source をたどる。
- * リモートのモジュールは modules.json が無いと中身が手元に無いので、読めなかったものとして返す
- */
 function moduleDirs(stackDir) {
   const manifest = join(stackDir, '.terraform/modules/modules.json');
   const entries = existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')).Modules ?? [] : [];
@@ -575,10 +478,6 @@ function moduleDirs(stackDir) {
   return { dirs: [['', stackDir], ...new Map([...known, ...walk(stackDir, '')])], unread };
 }
 
-/**
- * @returns {{ sources: Record<string, object>, locals: Record<string, Record<string, string[]>>, localTexts: Record<string, Record<string, string>>, dynamics: Record<string, object>, unreadModules: string[] }}
- *   locals のキーはモジュールのアドレス（ルートは ""）。dynamics のキーはブロックのアドレス
- */
 export function scanStack(stackDir) {
   const { dirs, unread } = moduleDirs(stackDir);
   const scanned = dirs.reduce(
@@ -597,7 +496,6 @@ export function scanStack(stackDir) {
       const indirectIndexes = files.reduce((t, { text }) => ({ ...t, ...parseIndirectIndexes(text, prefix) }), {});
       const localLookups = files.reduce((t, { text }) => ({ ...t, ...parseLocalLookups(text, prefix) }), {});
       const inlineForEach = files.reduce((t, { text }) => ({ ...t, ...parseInlineForEach(text, prefix) }), {});
-      // 子モジュールのアドレス（module.a.module.b）をキーにする
       const byChildModule = (parse) =>
         Object.fromEntries(Object.entries(files.reduce((a, { text }) => ({ ...a, ...parse(text) }), {})).map(([name, args]) => [`${prefix}module.${name}`, args]));
       return {
@@ -620,7 +518,6 @@ export function scanStack(stackDir) {
   return { ...scanned, unreadModules: unread };
 }
 
-/** 互換用: ルートモジュールのコード片だけ */
 export function scanSourceDir(dir) {
   return scanStack(dir).sources;
 }

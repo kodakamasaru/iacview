@@ -1,6 +1,3 @@
-// plan と生成したモデルを比べて、網羅率を出す。
-//   explained : ノードとして出た、またはノードの関連リソース・エッジの根拠として説明に使われたリソース
-//   leaks     : plan で sensitive 指定されていた値が、モデルの中にそのまま入っていないか
 import { maskText } from '../model/extract/config.mjs';
 
 const MIN_SECRET_LENGTH = 6;
@@ -11,21 +8,18 @@ function* walkModule(module) {
   for (const child of module.child_modules ?? []) yield* walkModule(child);
 }
 
-/** JSON の値（キー名は除く）の文字列をすべて集める */
 function jsonValues(node) {
   if (typeof node === 'string') return [node];
   if (node == null || typeof node !== 'object') return [];
   return Object.values(node).flatMap(jsonValues);
 }
 
-/** シークレットの値は JSON 文字列のことが多いので、中の値も1つずつ検査対象にする */
 function stringLeaves(value) {
   if (typeof value !== 'string') return [];
   try {
     const parsed = JSON.parse(value);
     if (parsed && typeof parsed === 'object') return [value, ...jsonValues(parsed)];
   } catch {
-    // JSON でなければ文字列そのものだけ
   }
   return [value];
 }
@@ -41,7 +35,6 @@ function sensitiveLeaves(values, mask) {
 }
 
 function secretsIn(plan) {
-  // データソースで読んだシークレットなどは prior_state に入るので、そちらも見る
   const resources = [...walkModule(plan.planned_values?.root_module), ...walkModule(plan.prior_state?.values?.root_module)];
   const fromResources = resources.flatMap((r) => sensitiveLeaves(r.values, r.sensitive_values));
   const sensitiveVars = Object.entries(plan.configuration?.root_module?.variables ?? {}).filter(([, v]) => v.sensitive).map(([k]) => k);
@@ -70,13 +63,10 @@ export function coverageOf(plan, model) {
     unexplained: [...unexplained.entries()].sort((a, b) => b[1] - a[1]),
     edges: Object.fromEntries(Object.entries(model.views).map(([k, v]) => [k, v.edges.length])),
     inferred: model.views.data.edges.filter((e) => e.inferred).length,
-    // 漏れていた値そのものは出さず、先頭3文字だけにする
-    // 伏せる規則と同じ判定で、残っている値を探す
     leaks: secretsIn(plan).filter((s) => maskText(strings, [s]) !== strings).map((s) => `${s.slice(0, 3)}…`),
   };
 }
 
-/** 正解の線（"A -> B" / "A <-> B"）とノードが、その視点に出ているか */
 export function recallOf(model, expectations = {}) {
   return Object.entries(expectations).map(([view, { edges = [], nodes = [], absent = [] }]) => {
     const v = model.views[view] ?? { edges: [], nodes: [] };
@@ -87,7 +77,6 @@ export function recallOf(model, expectations = {}) {
       return { spec, ok: has(a, b) || (both && has(b, a)) };
     });
     const nodeChecks = nodes.map((id) => ({ spec: `node ${id}`, ok: v.nodes.includes(id) }));
-    // 出てはいけない線（共有ロールによる掛け算の線など）
     const absentChecks = absent.map((spec) => {
       const [a, b] = spec.split('->').map((x) => x.trim());
       return { spec: `余計: ${spec}`, ok: !has(a, b) };

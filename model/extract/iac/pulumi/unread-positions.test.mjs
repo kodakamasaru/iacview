@@ -1,4 +1,3 @@
-// Pulumi の export の全位置を、未確定と秘密に 1 つずつ変える機械的な試験。入力は既存の fixture（実際の pulumi stack export）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

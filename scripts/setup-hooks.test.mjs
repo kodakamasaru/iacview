@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPT = fileURLToPath(new URL('setup-hooks.mjs', import.meta.url));
-// pre-commit の中では GIT_DIR などが設定されていて、そのままだと実際のリポジトリを書き換える
 const ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
 const git = (cwd, ...args) => spawnSync('git', args, { cwd, env: ENV, encoding: 'utf8' });
 const setup = (cwd) => spawnSync(process.execPath, [SCRIPT], { cwd, env: ENV });

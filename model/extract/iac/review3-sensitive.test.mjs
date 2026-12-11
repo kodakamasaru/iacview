@@ -1,5 +1,3 @@
-// PR #1 の 3 回目のレビューの指摘の回帰テスト。テンプレートは model/fixtures/review/fix3-sensitive/ の手書き（再現の入力をもとに小さくしたもの）。
-// plan と export は、実際の出力の fixture の一部を書き換えた手書きの変種。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -21,14 +19,12 @@ const factsOfFile = (path) => {
 const factsOfPlan = (doc) => extractFacts({ ...doc, generated_from: 'terraform show -json' }, {}, {});
 const exposure = (facts, id) => facts.resources.find((r) => r.id === id)?.exposure;
 
-/** plan の 1 つのリソースの属性を sensitive にする */
 function hide(doc, address, mask) {
   doc.planned_values.root_module.resources.find((r) => r.address === address).sensitive_values = mask;
   doc.resource_changes.find((c) => c.address === address).change.after_sensitive = mask;
   return doc;
 }
 
-/** plan の 1 つのリソースの属性を、書かれた未確定の値にする */
 function makeUnknown(doc, address, attr) {
   const change = doc.resource_changes.find((c) => c.address === address).change;
   delete doc.planned_values.root_module.resources.find((r) => r.address === address).values[attr];
@@ -51,8 +47,6 @@ const setSecret = (resource, name) => {
   resource.inputs[name] = secret;
   resource.outputs[name] = secret;
 };
-
-// ---------- 伏せた値 ----------
 
 test('伏せた値は判定では未確定と同じで、表示だけ (sensitive) になる', () => {
   const resource = { address: 'aws_db_instance.d', type: 'aws_db_instance', name: 'd', mode: 'managed' };
@@ -130,10 +124,6 @@ test('Pulumi の秘密の subscriptionId で、サブスクリプションをま
   assert.equal(accounts.includes('(sensitive)'), false);
 });
 
-// ---------- ソース片の機密 ----------
-
-// ---------- 落ちる入力 ----------
-
 test('ブロックが 1 つの式でも落ちない。読める参照は線に残す', () => {
   const facts = factsOfFile(review('notif.yaml'));
   assert.ok(facts.relations.some((r) => r.type === 'flow' && r.from === 'aws_s3_bucket.B' && r.to === 'aws_lambda_function.Fn'));
@@ -155,8 +145,6 @@ test('GCP の firewall の protocol が未確定でも落ちず、unknown にな
   assert.equal(exposure(factsOfPlan(doc), 'google_compute_instance.public'), 'unknown');
 });
 
-// ---------- 読めない条件 ----------
-
 test('読めない条件のリソースに由来する関係は inferred で、公開は弱めない', () => {
   const facts = factsOfFile(review('cond.yaml'));
   assert.equal(exposure(facts, 'aws_s3_bucket.B'), 'public');
@@ -164,8 +152,6 @@ test('読めない条件のリソースに由来する関係は inferred で、�
   assert.equal(access.basis, 'inferred');
   assert.equal(access.rule, 'condition-unread');
 });
-
-// ---------- 書かれた未確定の値 ----------
 
 test('書かれた未確定の associate_public_ip_address は unknown。書かれていなければサブネットの既定を読む', () => {
   const written = makeUnknown(json('style/base/plan.json'), 'aws_instance.web', 'associate_public_ip_address');
@@ -186,8 +172,6 @@ test('Pulumi の preview の未確定の associatePublicIpAddress も unknown �
   assert.equal(exposure(facts, 'aws_instance.web'), 'unknown');
 });
 
-// ---------- 付け先の読めないルール ----------
-
 test('付け先の読めないルールがあれば、影響しうるリソースは unknown になる', () => {
   const facts = factsOfFile(review('owners.yaml'));
   ['aws_instance.Vm', 'aws_s3_bucket.Bucket', 'aws_sqs_queue.Queue', 'aws_sns_topic.Topic', 'aws_lambda_function.Fn'].forEach((id) => assert.equal(exposure(facts, id), 'unknown', id));
@@ -206,8 +190,6 @@ test('GCP の ACL の値が未確定なら、バケットは unknown になる',
   makeUnknown(doc, address, 'predefined_acl');
   assert.equal(exposure(factsOfPlan(doc), 'google_storage_bucket.legacy'), 'unknown');
 });
-
-// ---------- 全位置の回し方 ----------
 
 test('positions は全位置を決まった順に返し、setAt と valueOf はそのパスを読み書きする', () => {
   const tree = { a: [1, { b: 2 }], c: 3 };

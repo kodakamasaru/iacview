@@ -1,4 +1,3 @@
-// for_each のインスタンスが、別の for_each リソースのどのインスタンスを指すかの解決
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { allRefsOf, indexPlan as readPlan, refsOf, UNKNOWN, valueAt } from './plan.mjs';
@@ -12,7 +11,6 @@ const refs = (...r) => ({ references: r });
 const cfg = (address, type, expressions = {}, extra = {}) => ({ address, type, name: address.split('.').at(-1), mode: 'managed', expressions, ...extra });
 const instance = (type, name, key, values = {}) => ({ address: `${type}.${name}["${key}"]`, type, name, mode: 'managed', values });
 
-/** target ブロックのインスタンスと、それを参照する source ブロックのインスタンスを持つ plan */
 function planOf({ sourceKeys, targetKeys, expression, forEach }) {
   return {
     configuration: {
@@ -134,7 +132,6 @@ test('生成された map の each.value.k は、自分のキーに区切りで�
 
 const GENERATED = { expression: refs('aws_lambda_function.fn', 'each.value.domain', 'each.value'), forEach: refs('local.functions') };
 
-/** 指定のインスタンスに values を足した plan */
 function withValues(plan, valuesOf) {
   const resources = plan.planned_values.root_module.resources.map((r) => ({ ...r, values: { ...r.values, ...valuesOf[r.address] } }));
   return { ...plan, planned_values: { root_module: { resources } } };
@@ -280,7 +277,6 @@ function dynamicPlan() {
   };
 }
 
-/** load_balancer の値を、インスタンスごとに plan に書く */
 function dynamicTargets(blocks, key) {
   const plan = dynamicPlan();
   const instances = plan.planned_values.root_module.resources.filter((r) => r.type === 'aws_ecs_service');

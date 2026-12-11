@@ -1,5 +1,3 @@
-// PR #1 の 5 回目のレビューの指摘の回帰テスト: SAM の Domain と、黙って読み飛ばしていた属性。
-// sam-domain.yaml は手書きで、sam-domain.expanded.json は同じテンプレートの aws-sam-translator の実際の展開結果。ほかの入力はテストの中の手書き
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

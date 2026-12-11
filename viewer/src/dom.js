@@ -1,4 +1,3 @@
-// 小さな DOM ビルダー。文字列は必ず textContent で入れるので、IaC由来の値に HTML が混ざっていても実行されない。
 export function h(tag, props = {}, children = []) {
   const el = document.createElement(tag);
   Object.entries(props).forEach(([key, value]) => {

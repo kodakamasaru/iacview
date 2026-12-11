@@ -1,4 +1,3 @@
-// サービスアカウント以外を指す member の権限が消えない。入力は model/fixtures/review/fix6-azure/gcp-member/ の実際の terraform plan。手書きの入力はテスト名に書く。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -64,7 +63,6 @@ test('手書き: BigQuery のブロックの access も、値の読めない主�
   assert.deepEqual(grantsTo(handFacts([identity, dataset]), 'google_bigquery_dataset.d'), [['principal:google_project_service_identity.i', 'READER']]);
 });
 
-/** 主体の名前そのものを読めなくした位置では、主体の id が変わる。読めない主体の権限として残ることは targets で見ない */
 const namedByValue = (found, value) => JSON.stringify(value).includes(found.match(/^principal:(?:user:)?(.+): 権限が消えた$/)?.[1] ?? '\0');
 
 test('gcp-member の plan の全位置を after_unknown に変えても、落ちず、弱まらない', () => {

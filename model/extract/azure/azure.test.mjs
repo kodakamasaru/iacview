@@ -1,5 +1,3 @@
-// 実 plan（model/fixtures/azure/plan.json、azurerm 5.12、Azure には接続していない）と、
-// 実 plan に出ない書き方を確かめる手書きの中間形。手書きのものは「手書き:」を付ける。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -91,7 +89,6 @@ test('role_assignment の scope をリソースに解決して grant にする',
   assert.deepEqual(grant('azurerm_linux_virtual_machine.public.identity', 'preset:Contributor'), { targets: 'all', actions: 'all' });
   assert.deepEqual(grant('azurerm_linux_web_app.public.identity', 'azurerm_storage_account.public'), { targets: 'listed', actions: 'all' });
   assert.deepEqual(grant('azurerm_user_assigned_identity.worker', 'azurerm_storage_account.closed'), { targets: 'listed', actions: 'unknown' });
-  // リソースグループの範囲は、グループの中のリソースに広げる
   assert.deepEqual(grant('azurerm_external_principal.azurerm_role_assignment_external_reader', 'azurerm_lb.public'), { targets: 'pattern', actions: 'unknown' });
 });
 
@@ -119,8 +116,6 @@ test('図: 枠の入れ子、アイコン、Azure の呼び方', () => {
   assert.ok(model.views.permission.edges.some((e) => e.source === 'azurerm_linux_virtual_machine.public.identity' && e.target === 'all:*' && e.kind === 'allow-broad'));
   assert.ok(model.views.network.edges.some((e) => e.source === 'internet' && e.target === vm && e.label === 'tcp/22'));
 });
-
-// ---------- 手書き: 実 plan に無い経路 ----------
 
 const manual = (resources, providers) => extractFacts(toPlan({ resources, generatedFrom: 'test', providers }));
 

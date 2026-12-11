@@ -1,4 +1,3 @@
-// 評価器は正本だけを読んで指摘を返す。種類名も ID の形式も読まないので、テストの ID や種類は特定の IaC・クラウドに寄せない
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { evaluate } from './evaluate.mjs';

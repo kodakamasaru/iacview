@@ -1,4 +1,3 @@
-// CLI の入出力。ビルドに依存しないよう、model/ を一時ディレクトリに写し、小さなビューアを置いて動かす。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -23,7 +22,6 @@ let root;
 let cwd;
 
 before(() => {
-  // 空白と日本語を含むパスでも動くこと（npx の置き場所は選べない）
   root = join(realpathSync(mkdtempSync(join(tmpdir(), 'infralens-cli-'))), 'パス に 空白');
   cwd = join(root, 'work');
   mkdirSync(join(root, 'dist'), { recursive: true });
@@ -94,7 +92,6 @@ test('model はこれまでどおり JSON を標準出力に出し、HTML を作
   assert.ok(!existsSync(join(cwd, 'infralens.html')));
 });
 
-/** PLAN に手を加えた plan を書く。admin は全権限のロール（指摘が 1 件出る） */
 function writePlan(name, { old = false, admin = false } = {}) {
   const plan = structuredClone(PLAN);
   const add = (address, type, values, expressions = {}) => {

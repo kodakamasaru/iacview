@@ -27,7 +27,7 @@
     "prepack": "npm run build",
     "preview": "vite preview",
     "prepare": "node scripts/setup-hooks.mjs",
-    "lint": "biome lint",
+    "lint": "biome lint && node scripts/lint/comments.mjs",
     "check": "npm run lint && npm test && npm run build",
     "test": "node --test 'model/**/*.test.mjs' 'viewer/src/*.test.js' 'scripts/*.test.mjs'",
     "record": "node scripts/record-demo.mjs",
@@ -40,6 +40,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.4",
     "@playwright/test": "^1.64.1",
+    "acorn": "^8.15.0",
     "aws-icons": "^3.3.0",
     "cytoscape": "^3.34.4",
     "cytoscape-elk": "^2.3.0",

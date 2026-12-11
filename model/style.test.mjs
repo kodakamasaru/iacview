@@ -1,5 +1,3 @@
-// 書き方を変えても結果が同じこと。model/fixtures/style/ は、同じ AWS 構成を書き方だけ変えた実際の terraform plan。
-// 比べるのは実体の名前で、アドレスは書き方で変わるので使わない
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -12,7 +10,6 @@ import { scanStack } from './extract/terraform/source.mjs';
 
 const DIR = fileURLToPath(new URL('./fixtures/style/', import.meta.url));
 
-/** terraform init が書く modules.json は .terraform の中で git の管理外なので、一時ディレクトリに置き直して読む */
 function scanned(variant) {
   const stack = `${DIR}${variant}`;
   if (!existsSync(`${stack}/modules.json`)) return scanStack(stack);

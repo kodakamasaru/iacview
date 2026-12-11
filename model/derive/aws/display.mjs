@@ -1,16 +1,6 @@
-// 表示器（AWS）: 種類ごとの表示名・分類・段・アイコン。図の見せ方だけで、判定はしない。
-//   kind     : 図の表示名
-//   category : 色分けと、stage が無いときの段を決める分類
-//   stage    : 配置の段（display.mjs の STAGES）。無ければ category から決める
-//   icon     : viewer/public/icons/ のファイル名
-//   plumbing : 自分の行を持たず、入っている枠の一番上の行に置く配管
-//   section  : 索引の機能。無ければ役割とカテゴリから決める
-//   family   : 索引で隣に並べるサービスの呼び方（種類が複数あるサービスだけ）
-// aws_lb は variant ごとの行を引く（aws_lb.application など）。
 import { SERVICE_DISPLAY } from './services.mjs';
 import { awsActions } from './actions.mjs';
 
-/** 表示名の表に無い種類の呼び方 */
 const shortType = (type) => type.replace(/^aws_/, '');
 
 const CORE_DISPLAY = Object.freeze({
@@ -78,7 +68,6 @@ const CORE_DISPLAY = Object.freeze({
 
 export const AWS_DISPLAY = Object.freeze({ ...SERVICE_DISPLAY, ...CORE_DISPLAY });
 
-// 権限の短縮名（IAM のサービス名）の呼び方。無ければ短縮名のまま
 const SERVICE_NAME = Object.freeze({
   acm: 'ACM', apigateway: 'API Gateway', backup: 'AWS Backup', batch: 'AWS Batch', ce: 'Cost Explorer', cloudfront: 'CloudFront', cloudtrail: 'CloudTrail', codebuild: 'CodeBuild', codedeploy: 'CodeDeploy', codepipeline: 'CodePipeline', 'cognito-idp': 'Cognito',
   dynamodb: 'DynamoDB', ec2: 'EC2', ecr: 'ECR', ecs: 'ECS', eks: 'EKS', elasticloadbalancing: 'ロードバランサー', es: 'OpenSearch', events: 'EventBridge',
@@ -87,21 +76,18 @@ const SERVICE_NAME = Object.freeze({
   ssmmessages: 'Systems Manager の接続', states: 'Step Functions', 'waf-regional': 'WAF Classic', wafv2: 'WAF',
 });
 
-// 索引の絞り込みの呼び方。outside はネットワークの外
 const AWS_INDEX_FACETS = Object.freeze({
   accountKind: 'Account',
   labels: { place: 'VPC・サブネット', region: 'リージョン', account: 'アカウント', firewall: 'セキュリティグループ', role: 'IAM ロール' },
   outside: 'VPC外',
 });
 
-// サービスプリンシパル（s3.amazonaws.com など）はそのサービスのアイコンにする
 const ICON_OF_PRINCIPAL = Object.freeze({
   s3: 'aws-s3', lambda: 'aws-lambda', 'ecs-tasks': 'aws-ecs', sns: 'aws-sns', sqs: 'aws-sqs', apigateway: 'aws-api-gateway', events: 'aws-eventbridge-rule',
   scheduler: 'aws-eventbridge-scheduler', states: 'aws-step-functions', ec2: 'aws-ec2', rds: 'aws-rds', codebuild: 'aws-codebuild', codepipeline: 'aws-codepipeline',
   cloudfront: 'aws-cloudfront', pipes: 'aws-eventbridge-pipes', firehose: 'aws-firehose', logs: 'aws-cloudwatch', eks: 'aws-eks', pods: 'aws-eks', backup: 'aws-backup-vault',
 });
 
-// 主体の名前の形（サービス、IAM の ARN、アカウント ID）
 const KIND_OF_PRINCIPAL = Object.freeze([
   [/\.amazonaws\.com(?:\.cn)?$/, 'サービス'],
   [/:user\//, 'ユーザー'],
@@ -110,12 +96,9 @@ const KIND_OF_PRINCIPAL = Object.freeze([
   [/:(?:oidc|saml)-provider\/|^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/, 'ID プロバイダ'],
 ]);
 
-// 信頼の相手が指すサービス（IAM のサービス名）
 const SERVICE_OF_PRINCIPAL = Object.freeze({ 'ecs-tasks': 'ecs', 'pods.eks': 'eks', 'scheduler': 'events', 'vpc-flow-logs': 'logs' });
-// 外部 ID の発行元の呼び方
 const ISSUER = Object.freeze({ 'token.actions.githubusercontent.com': { name: 'GitHub Actions', kind: 'GitHub' } });
 
-// サービス自身を動かすための AWS 管理ポリシーの用途
 const MANAGED_PURPOSE = Object.freeze({
   AWSBackupServiceRolePolicyForBackup: ['バックアップ取得'],
   AWSBackupServiceRolePolicyForRestores: ['バックアップ復元'],
@@ -137,10 +120,8 @@ const MANAGED_PURPOSE = Object.freeze({
   CloudWatchAgentServerPolicy: ['メトリクスとログの送信'],
 });
 
-// どの相手にも許可する主体（Principal の *）の呼び方
 const EVERYONE = 'すべての相手';
 
-/** 信頼の相手の呼び方。表の種類の欄と同じく、サービスや製品の名前で呼ぶ。service は相手が指すサービス */
 function trusted(name) {
   if (name === '*') return { name: EVERYONE, kind: EVERYONE };
   const service = name.match(/^(.+)\.amazonaws\.com(?:\.cn)?$/)?.[1];
@@ -157,7 +138,6 @@ function trusted(name) {
   return ISSUER[issuer] ?? { name: issuer, kind: issuer === name && !KIND_OF_PRINCIPAL.at(-1)[0].test(name) ? '主体' : '外部 ID' };
 }
 
-/** 形の読めない主体もここで受ける（クラウドの表の最後） */
 function principal(name) {
   const kind = KIND_OF_PRINCIPAL.find(([shape]) => shape.test(name))?.[1] ?? '主体';
   return { kind, icon: ICON_OF_PRINCIPAL[name.split('.')[0]] ?? 'aws-iam', trusted: trusted(name) };
@@ -168,7 +148,6 @@ export const awsDisplay = Object.freeze({
   owns: (type) => type.startsWith('aws_'),
   rows: AWS_DISPLAY,
   facets: AWS_INDEX_FACETS,
-  // リソースではないノードのアイコン
   frameIcons: Object.freeze({
     account: 'aws-account',
     region: 'aws-region',

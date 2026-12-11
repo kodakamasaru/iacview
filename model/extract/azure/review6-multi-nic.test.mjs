@@ -1,5 +1,3 @@
-// 複数 NIC の公開の判定。NIC ごとに「NIC の NSG + その NIC のサブネットの NSG」で読み、公開 IP のある NIC の結果を OR する。
-// 入力は model/fixtures/review/fix6-azure/ の実物: 1vm-2nics.json は azure-quickstart-templates、multi-nic/ は実際の terraform plan（main.tf から取得）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

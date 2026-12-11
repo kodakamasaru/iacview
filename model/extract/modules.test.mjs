@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { moduleCalls, parseLocalTexts, scanStack } from './terraform/source.mjs';
 
-/** ファイルの木を一時ディレクトリに作って、fn に渡す */
 function withStack(files, fn) {
   const dir = mkdtempSync(join(tmpdir(), 'infralens-modules-'));
   try {

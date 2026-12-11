@@ -1,19 +1,17 @@
 #!/usr/bin/env node
-// Microsoft の Azure Public Service Icons（https://learn.microsoft.com/azure/architecture/icons/ の配布物）から、
-// 図で使うものだけを viewer/public/icons/azure-*.svg にコピーする。配布物は npm に無いので、展開した場所を引数で渡す。
-//   node scripts/icons/azure.mjs <最新の版の Icons> <V22 の Icons>
-// Microsoft Purview は V23 で配布物から外れたので、V22 から取る。同じ名前は最新の版を優先する。
-// 図形は変えない。Cytoscape は viewBox だけの SVG を正しい大きさで描けないので、viewBox と同じ width / height だけをそろえる。
+// https://learn.microsoft.com/azure/architecture/icons/
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const ROOT = resolve(new URL('../..', import.meta.url).pathname);
 const DEST = join(ROOT, 'viewer/public/icons');
 const SOURCES = process.argv.slice(2, 4);
-// 種類の表の外で使うもの（枠のアイコン）
+if (SOURCES.length !== 2) {
+  console.error('usage: node scripts/icons/azure.mjs <最新の版の Icons> <Purview の残る V22 の Icons>');
+  process.exit(1);
+}
 const FRAME_ICONS = Object.freeze(['subscriptions', 'subnet']);
 
-// コピー先の名前（azure- を除く）→ 配布物のファイル名の、番号と icon-service- より後ろ。無いものは名前の表記のとおり
 const SPECIAL = Object.freeze({
   'expressroute-circuits': 'ExpressRoute-Circuits',
   'expressroute-direct': 'ExpressRoute-Direct',
@@ -58,7 +56,6 @@ const SPECIAL = Object.freeze({
   'device-update-iot-hub': 'Device-Update-IoT-Hub',
 });
 
-/** 配布物の SVG の名前 → パス。同じ名前は分類の違いだけなので、最初のもの */
 function iconFiles(dir) {
   return new Map(readdirSync(dir).flatMap((entry) => {
     const path = join(dir, entry);

@@ -158,11 +158,8 @@ test('projectView は推定エッジに inferred クラスを付け、事実の�
 
 test('viewsContaining はノードが出てくる視点を返す', () => {
   assert.deepEqual(viewsContaining(model, 'aws_ecs_service.api'), ['index', 'network', 'permission', 'data', 'flow', 'deploy', 'unified']);
-  // 統合ビューはロールを箱にしない
   assert.deepEqual(viewsContaining(model, 'aws_iam_role.api_task'), ['index', 'permission']);
 });
-
-// ---------- 往復の線と、選んだノードの線 ----------
 
 function pairModel() {
   const node = (id) => ({ id, type: 'aws_lambda_function', kind: 'Lambda', name: id, category: 'compute' });
@@ -188,7 +185,6 @@ test('projectView は往復の線を両向きの矢印の1本にまとめ、ま�
   assert.match(pair[0].classes, /bidirectional/);
   assert.deepEqual([...pair[0].data.edgeIds].sort(), ['r', 'w']);
   assert.equal(pair[0].data.label, '');
-  // 1本だけの線はラベルを残す
   assert.equal(edges.find((e) => e.data.source === 'queue').data.label, 'poll');
 });
 
@@ -198,8 +194,6 @@ test('projectView は選んだノードにつながる往復の線だけ、向�
   assert.equal(pair.length, 2);
   assert.deepEqual(pair.map((e) => e.data.label).sort(), ['dynamodb:GetItem', 'dynamodb:PutItem']);
 });
-
-// ---------- 差分モード ----------
 
 function diffModel() {
   const node = (id, diff) => ({ id, type: 'aws_lambda_function', kind: 'Lambda', name: id, category: 'compute', diff });
@@ -230,7 +224,6 @@ test('差分モードでは、線とノードに状態のクラスを付け、�
   assert.equal(byIds(edges, 'w').data.label, 'tcp/8080 → tcp/9090');
   assert.equal(byIds(edges, 'q').data.label, '− poll');
   assert.match(byIds(edges, 'p').classes, /diff-added/);
-  // 線種（推定）は差分モードでもそのまま
   assert.match(byIds(edges, 'p').classes, /inferred/);
   assert.equal(byIds(edges, 'p').data.label, '+ sns:Publish');
   const nodeClasses = Object.fromEntries(els.filter((e) => e.group === 'nodes').map((e) => [e.data.id, e.classes]));
@@ -255,9 +248,7 @@ test('差分モードで、開いている枠には印を付けない。畳ん�
   };
   const classOf = (els, id) => els.find((e) => e.group === 'nodes' && e.data.id === id).classes;
   assert.doesNotMatch(classOf(projectView(framed, 'unified', new Set(), { diff: true }), 'svc'), /diff-/);
-  // 中身: queue = 削除、table = 変更なし → 変更なしは数えないので「削除」
   assert.match(classOf(projectView(framed, 'unified', new Set(['svc']), { diff: true }), 'svc'), /diff-removed/);
-  // 中身: queue = 削除、topic = 追加 → 混ざるので「変更」
   const mixed = { ...framed, views: { unified: { ...framed.views.unified, parents: { queue: 'svc', topic: 'svc' } } } };
   assert.match(classOf(projectView(mixed, 'unified', new Set(['svc']), { diff: true }), 'svc'), /diff-changed/);
 });

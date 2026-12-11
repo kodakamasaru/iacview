@@ -1,30 +1,14 @@
-// 構成図の配置の規則（DOM に依存しない純粋関数）。レイアウトの計算に頼らず、規則どおりに座標を決める。
-//   行 = 分類 : 入口 → 起動・連携 → 処理 → 保存 → 支援（表示器が決めた stage に従う）。
-//               ネットワークの中でも外でも、同じ分類は同じ高さ。図全体で行の高さをそろえる
-//   枠 = ブロック : Region / ネットワーク / サブネット / サービスの枠は、中身のある行だけを占める。
-//               兄弟の枠どうしで、同じ行を使うものは横に並べ、使う行が重ならないものは同じ x に縦に積む
-//   行の中   : つながっている相手の位置（重心）に寄せて並べる（最初は依存の上流から左）。サービスの枠の中は正方形に近い格子
-//   配管     : NAT / インターネットの出入口 / ネットワークエンドポイントは自分の行を持たず、配管以外の中身を持つ一番近い枠の、一番上の行に置く
-// 枠の大きさは Cytoscape が中身から決めるので、座標を付けるのは中身を持たないノードだけ。
-// どの枠の入れ子（Region・ネットワーク・サブネットがいくつあっても）にも同じ規則を再帰的に当てはめる。
 import { NODE_BOX, GROUP_PADDING } from './cyStyle.js';
 
 export const STAGES = Object.freeze(['entry', 'trigger', 'compute', 'storage', 'support']);
 
-// 1つのノードが占める大きさ（アイコン + 3行のキャプション）
 const CELL_W = NODE_BOX.captionWidth + 16;
 const CELL_H = NODE_BOX.icon + 88;
 const MAX_COLS = 4;
-// 横に並ぶ兄弟の間と、行と行の間（枠の余白に加えて空ける）
 const UNIT_GAP = 24;
 const ROW_GAP = 40;
-// 重心で並べ直すとき、行を上から下（または下から上）へ掃く回数（数回で落ち着く）
 const ORDER_PASSES = 4;
 
-/**
- * 依存の起点からの距離（幅優先）。起点 = 入ってくる線が無いもの。循環だけでできた塊は最後
- * 線は「依存」のレイヤーだけを使う（レイヤーの無い図ではすべての線）
- */
 function flowDepths(elements) {
   const edges = elements.filter((e) => e.group === 'edges');
   const layered = edges.some((e) => /\blayer-/.test(e.classes ?? ''));
@@ -38,7 +22,6 @@ function flowDepths(elements) {
   return depth;
 }
 
-/** 木の形: 子の一覧、葉、葉の行（使っている分類だけを詰めた番号）、枠が占める行の範囲 */
 function structure(elements) {
   const nodes = elements.filter((e) => e.group === 'nodes').map((e) => e.data);
   const byId = new Map(nodes.map((d) => [d.id, d]));
@@ -49,7 +32,6 @@ function structure(elements) {
   const isPlumbing = (d) => d.plumbing === true;
   const stageIndex = (d) => STAGES.indexOf(d.stage);
 
-  // 配管以外の葉が占める分類の範囲（枠ごと）。配管は、入っている枠の一番上の分類に置く（配管だけなら入口）
   const ownStages = new Map();
   const stagesUnder = (id) => {
     if (!ownStages.has(id)) {
@@ -60,7 +42,6 @@ function structure(elements) {
   };
   const stageOfLeaf = (d) => {
     if (!isPlumbing(d)) return stageIndex(d);
-    // 配管以外の中身を持つ枠まで親をさかのぼる（エンドポイントのサービスの枠 → サブネット）
     for (let cur = d.parent; cur && byId.has(cur); cur = byId.get(cur).parent) {
       if (stagesUnder(cur).length) return Math.min(...stagesUnder(cur));
     }
@@ -81,10 +62,6 @@ function structure(elements) {
   return { nodes, byId, kids, isContainer, leaves, rowOf, rowCount: used.length, span };
 }
 
-/**
- * 枠や葉 id とつながっている相手（id の中身の外にある線の端）。線の端が枠なら、その枠の id のまま返す
- * @returns {(id: string) => string[]}
- */
 function neighborsOf(elements, leavesUnder) {
   const edges = elements.filter((e) => e.group === 'edges').map((e) => e.data);
   const memo = new Map();
@@ -97,7 +74,6 @@ function neighborsOf(elements, leavesUnder) {
   };
 }
 
-/** 中身がすべて同じ種類の葉の枠（サービスの枠）は格子にする。列数は正方形に近く */
 function gridShape(s, id) {
   const members = s.kids(id);
   if (!s.isContainer(id) || members.some(s.isContainer) || new Set(members.map((m) => s.byId.get(m).type)).size !== 1) return null;
@@ -105,10 +81,6 @@ function gridShape(s, id) {
   return { members, cols, rows: Math.ceil(members.length / cols) };
 }
 
-/**
- * 横の並べ方: 兄弟を順に、占める行のどれとも重ならない一番左に置く。幅と、兄弟ごとの x を返す
- * 並べる順: 1 行だけの枠が先（ネットワークのような何行もまたぐ枠は右へ）、そのあとは orderOf の小さい順
- */
 function packer(s, orderOf) {
   const memo = new Map();
   const order = (ids) =>
@@ -138,7 +110,6 @@ function packer(s, orderOf) {
   return { pack, width };
 }
 
-/** 行の y。行の高さは図全体で中身が一番高いマス、行の間は閉じる枠と開く枠の余白ぶん */
 function rowTops(s) {
   const parentChain = (id) => {
     const chain = [];
@@ -160,10 +131,6 @@ function rowTops(s) {
   return { tops, topOpening: opening[0] };
 }
 
-/**
- * @param {object[]} elements projectView の出力（nodes の data に type / category / parent）
- * @returns {Record<string, { x: number, y: number }>} 中身を持たないノードの座標
- */
 export function gridLayout(elements) {
   const s = structure(elements);
   const depths = flowDepths(elements);
@@ -177,7 +144,6 @@ export function gridLayout(elements) {
   const iconY = (r, k = 0) => tops[r] + k * CELL_H + NODE_BOX.icon / 2;
   const roots = s.nodes.filter((d) => (!d.parent || !s.byId.has(d.parent)) && d.id !== 'internet').map((d) => d.id);
 
-  /** 並べる順 orderOf（[第1キー, 第2キー]）で、葉の座標を決める */
   const placeAll = (orderOf) => {
     const { pack } = packer(s, orderOf);
     const positions = {};
@@ -201,8 +167,6 @@ export function gridLayout(elements) {
     return positions;
   };
 
-  // 1 回目は依存の上流から。そのあと、行を 1 つずつ（上から下、下から上へ）、つながっている相手の x の平均（重心）に寄せて
-  // 並べ直す（交差が減る）。並べ直す行以外は今の順のまま（全部を同時に動かすと、互いに入れ替わり続けて落ち着かない）
   const neighbors = neighborsOf(elements, leavesUnder);
   const meanX = (ids, positions) => ids.reduce((sum, id) => sum + positions[id].x, 0) / ids.length;
   const rowsDown = Array.from({ length: s.rowCount }, (_, r) => r);

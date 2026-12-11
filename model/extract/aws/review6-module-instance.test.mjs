@@ -1,5 +1,3 @@
-// for_each / count のモジュールの中の x[0] の参照と、入力の中のリソースに合わない ARN の権限。
-// 実 plan は model/fixtures/review/fix6-aws/tf（terraform plan の出力と、そのソース）。ほかは手書きと明記する。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -86,7 +84,6 @@ test('実 plan: 評価器は変更なしで外の対象の範囲を読み、表�
   assert.ok(row.items.includes('arn:aws:s3:::partner/*'));
 });
 
-// 文字列と参照を混ぜた resources の文字列だけを読めなくした位置。定数は未確定にならず、実際の plan には現れない形
 const IMPOSSIBLE = /data\.aws_iam_policy_document\.pending\.statement\.0\.resources(\.0)?: aws_iam_role\.app → external:arn:aws:kms/;
 
 for (const [label, source] of [['ソース付き', dir], ['ソースなし', undefined]]) {

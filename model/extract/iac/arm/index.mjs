@@ -1,5 +1,3 @@
-// 入口（ARM / Bicep）: ARM テンプレートを中間形にする。.bicep は bicep build の出力を読む。
-// plan を読むのと同じで、ツールは実行しない。build には CLI と、レジストリの module の解決が要る。
 import { toPlan } from '../intermediate.mjs';
 import { toResources } from './resources.mjs';
 import { readTemplate } from './template.mjs';

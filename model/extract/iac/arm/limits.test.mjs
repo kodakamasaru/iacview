@@ -1,5 +1,3 @@
-// ARM の入力の上限と、機密の値。入力はすべて手書きのテンプレートで、bicep build の出力ではない。
-// 暴走の確認は別のプロセスで、メモリと時間を区切って走らせる。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -18,7 +16,6 @@ const factsOf = (doc) => {
   return extractFacts(plan, sources, scanned);
 };
 
-/** 別のプロセスで読む。止まらない入力でも、テストを巻き込まない */
 function extractIsolated(doc) {
   const dir = mkdtempSync(join(tmpdir(), 'infralens-arm-'));
   try {

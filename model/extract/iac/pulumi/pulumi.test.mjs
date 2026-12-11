@@ -1,8 +1,3 @@
-// Pulumi の入口。model/fixtures/pulumi/ は、実際の pulumi の出力（stackTrace と sourcePosition だけを除いた）。
-//   base/   model/fixtures/style/base/main.tf を Pulumi YAML で書いたもの（Pulumi.yaml）。pulumi 3.273、pulumi-aws 7.52.1、moto に up
-//   mixed/  コンポーネント、複数のプロバイダ、MaxItems 1 のブロックを使う JS のプログラム（index.js）。同じく moto に up
-//   gcp/    ダミーの認証情報の preview（クラウドへの通信は遮断）
-// 「手書き」と書いたテストの入力は、実際の出力ではない。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -35,9 +30,7 @@ const read = (relative) => readStack(path(relative));
 const resource = (plan, address) => plan.planned_values.root_module.resources.find((r) => r.address === address);
 const config = (plan, address) => plan.configuration.root_module.resources.find((r) => r.address === address);
 
-// 適用済みの状態は値がすべて確定している。ソースまで読んだ Terraform の結果と比べる
 const terraformWithSource = resultOf({ plan: readJson('style/base/plan.json'), ...scanStack(path('style/base')) });
-// preview はソースを読まない。ソースを読まない Terraform の plan と比べる
 const terraformPlanOnly = resultOf({ plan: readJson('style/base/plan.json') });
 
 test('stack export: Terraform と同じ指摘と公開の状態になる', () => {
@@ -123,7 +116,6 @@ test('秘密の値は伏せ、平文を中間形に入れない', () => {
   assert.equal('constant_value' in config(plan, 'aws_db_instance.d').expressions.password, false);
   assert.equal(resource(read('pulumi/base/preview.json').plan, 'aws_db_instance.d').values.password, '(sensitive)');
   assert.equal(resource(read('pulumi/mixed/export.json').plan, 'aws_ssm_parameter.p').values.value, '(sensitive)');
-  // --show-secrets の形は実際の出力と同じ（手書き）
   const secret = { '4dabf18193072939515e22adb298388d': '1b47061264138c4ac30d75fd1eb44270', plaintext: '"hunter2-secret"' };
   const shown = recordsToPlan([{ urn: 'urn:pulumi:d::p::aws:rds/instance:Instance::d', type: 'aws:rds/instance:Instance', custom: true, inputs: { password: secret }, outputs: { password: secret } }], { generatedFrom: 'test' });
   assert.equal(JSON.stringify(shown).includes('hunter2'), false);

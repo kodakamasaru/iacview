@@ -1,4 +1,3 @@
-// 表示器（Datadog）: 種類ごとの表示名と分類。製品のアイコンは持たない。
 const monitoring = (kind) => ({ family: 'Datadog', kind, category: 'security', stage: 'support', section: 'other' });
 
 const DATADOG_DISPLAY = Object.freeze({

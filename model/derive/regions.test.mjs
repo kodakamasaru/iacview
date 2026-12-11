@@ -1,4 +1,3 @@
-// 複数リージョンの構成で、リソースが自分のリージョンの枠に入ること
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildModel } from '../model.mjs';
@@ -26,7 +25,6 @@ function planOf(resources, providers) {
 
 const resource = (type, name, provider, values = {}, expressions = {}) => [cfg(type, name, provider, expressions), val(type, name, values)];
 
-/** 中に EC2 が 1 台ある VPC（中身の無い視点は空として扱われるので） */
 const vpcWithInstance = (name, provider, values = {}) => [
   resource('aws_vpc', name, provider, { cidr_block: '10.0.0.0/16', ...values }),
   resource('aws_subnet', name, provider, { cidr_block: '10.0.0.0/24', availability_zone: 'a' }, { vpc_id: { references: [`aws_vpc.${name}.id`, `aws_vpc.${name}`] } }),

@@ -1,7 +1,3 @@
-// ポリシーの読み方の規則の回帰と、機械的な試験。
-//   値が確定していれば、その値だけを正とする
-//   未確定なら、読めた文のほかに読めない項が式に残っていれば、読めない文を足す
-// 実 plan は model/fixtures/review/fix5-policy/tf（terraform plan の出力と、そのソース）。ほかは手書きと明記する。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -62,13 +58,10 @@ test('実 plan（ソースなし）: 文書に混ざった読めない項は、u
 });
 
 test('実 plan: ソースを渡しても、渡さないより弱まらない', () => {
-  // ソースで文をすべて読めて、公開でないと分かったもの。unknown から決まるのは弱まりではない
   const allRead = ['aws_s3_bucket.written', 'module.deny_only.aws_s3_bucket.this'];
   const plan = doc();
   assert.deepEqual(weakened(summaryOf(factsOf(plan)), factsOf(plan, dir), { targets: true }).filter((found) => !allRead.some((id) => found.startsWith(`${id}:`))), []);
 });
-
-// ---------- 同じポリシーの書き方 ----------
 
 const bucket = { type: 'aws_s3_bucket', name: 'b', values: { bucket: 'data' } };
 const role = { type: 'aws_iam_role', name: 'r', values: { name: 'r' } };
@@ -80,7 +73,6 @@ const planOf = (...resources) => toPlan({ resources, generatedFrom: 'test' });
 const known = (statement) => ({ type: 'aws_s3_bucket_policy', name: 'p', values: { policy: JSON.stringify({ Statement: statement }) }, expressions: { bucket: reference('aws_s3_bucket.b') } });
 
 const ROLE_STATEMENT = '{\n  Effect = "Allow"\n  Principal = { AWS = aws_iam_role.r.arn }\n  Action = "s3:PutObject"\n  Resource = aws_s3_bucket.b.arn\n}';
-// 公開の文が、読めない形で式に残る書き方
 const WRITINGS = [
   `concat(local.x, [${ROLE_STATEMENT}])`,
   `concat([${ROLE_STATEMENT}], var.x)`,
@@ -146,7 +138,6 @@ test('手書き: 文の属性を 1 つずつ読めない式にしても、誰に
   }
 });
 
-/** Resource の書き方ごとの権限。文は手書きのソース */
 const grantsOfResource = (body) => grants(extractFacts(planOf(bucket, role, rolePolicy()), sourceOf('aws_iam_role_policy.p', `jsonencode({\n  Statement = [{\n    ${body}\n  }]\n})`)), 'aws_iam_role.r');
 
 test('手書き: Resource の読めない項は対象 unknown に残し、ARN の頭の補間は読めないとしない', () => {
@@ -168,8 +159,6 @@ test('手書き（inline_policy のブロックごと）: 2 つ目のブロッ�
   assert.deepEqual(grants(extractFacts(planOf(bucket, inline), { 'aws_iam_role.r': { code } }), 'aws_iam_role.r'), ['any:* unknown/unknown', 'aws_s3_bucket.b listed/listed']);
 });
 
-// ---------- 確定した値 ----------
-
 const OPEN_POLICY = JSON.stringify({ Statement: [{ Effect: 'Allow', Principal: '*', Action: '*', Resource: '*' }] });
 const CLOSED_POLICY = JSON.stringify({ Statement: [{ Effect: 'Allow', Principal: { AWS: 'arn:aws:iam::1:root' }, Action: '*', Resource: '*' }] });
 const fixedDocument = { type: 'aws_iam_policy_document', name: 'd', mode: 'data', values: { json: CLOSED_POLICY } };
@@ -183,8 +172,6 @@ test('手書き: 値が文書と同じなら文書を読み、違えば値だけ
   assert.equal(stateOf(CLOSED_POLICY), undefined);
   assert.equal(stateOf(null), undefined);
 });
-
-// ---------- 書かなかった policy ----------
 
 const OWN_TYPES = [['aws_sns_topic', { name: 't' }], ['aws_sqs_queue', { name: 'q' }], ['aws_s3_bucket', { bucket: 'x' }], ['aws_kms_key', {}], ['aws_secretsmanager_secret', { name: 's' }]];
 
@@ -214,8 +201,6 @@ test('手書きの Pulumi の状態: 入力に無い policy の出力は読ま�
   }
 });
 
-// ---------- 文字列で書いた付け先 ----------
-
 const ATTACHED = [
   ['aws_ecr_repository', { name: 'repo', id: 'repo' }, 'aws_ecr_repository_policy', 'repository', 'repo'],
   ['aws_kms_key', { id: '1234abcd-12ab-34cd-56ef-1234567890ab', arn: 'arn:aws:kms:us-east-1:1:key/1234abcd-12ab-34cd-56ef-1234567890ab' }, 'aws_kms_key_policy', 'key_id', '1234abcd-12ab-34cd-56ef-1234567890ab'],
@@ -239,8 +224,6 @@ test('手書き: 文字列の付け先に合うリソースが無ければ、名
   assert.equal(exposure(facts, 'aws_ecr_repository.x'), 'unknown');
   assert.equal(exposure(facts, 'aws_ecr_repository.y'), undefined);
 });
-
-// ---------- 機械的な試験 ----------
 
 for (const [label, source] of SOURCES) {
   test(`実 plan（${label}）の全位置を未確定にしても、落ちず、公開も対象ごとの権限も弱まらない`, () => {

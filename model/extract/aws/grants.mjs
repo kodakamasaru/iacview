@@ -1,11 +1,5 @@
 import { ANY_TARGET } from '../../schema.mjs';
-// 抽出（権限）: AWS の権限の書き方を読み、対象と操作の範囲（all / pattern / listed / unknown）を事実にする。
-// * の書き方をそのまま範囲に変換するだけで、サービスの意味は解釈せず、絞り込まない。良し悪しは evaluate/ が決める。
 
-/**
- * 全リソースが対象の AWS 管理ポリシー。service: '*' はすべてのサービス、access: all / read / invoke。
- * 図のサービス単位の線と根拠の文言に使う。判定には使わない
- */
 const MANAGED_SCOPE = Object.freeze({
   AdministratorAccess: { service: '*', access: 'all' },
   PowerUserAccess: { service: '*', access: 'all' },
@@ -38,7 +32,6 @@ const MANAGED_SCOPE = Object.freeze({
   AmazonEventBridgeFullAccess: { service: 'events', access: 'all' },
 });
 
-// サービス自身を動かすための AWS 管理ポリシー。中身は plan に無いが、用途は名前で決まっている（呼び方は表示器の表）
 const SERVICE_MANAGED = new Set([
   'AWSBackupServiceRolePolicyForBackup',
   'AWSBackupServiceRolePolicyForRestores',
@@ -60,7 +53,6 @@ const SERVICE_MANAGED = new Set([
   'CloudWatchAgentServerPolicy',
 ]);
 
-// 基本の実行権限だけの AWS 管理ポリシー（ログ出力・ENI の作成・ECR からの取得など）。データには触れないことが分かっている
 const BASE_MANAGED = new Set([
   'AWSLambdaBasicExecutionRole',
   'AWSLambdaVPCAccessExecutionRole',
@@ -73,7 +65,6 @@ const BASE_MANAGED = new Set([
 
 const isAllActions = (action) => action === '*' || /^[^:]+:\*$/.test(action);
 
-/** 書かれた操作の範囲。all は * と s3:*、pattern は s3:Get* のように * を含むもの */
 function scopeOfActions(actions) {
   if (!actions.length) return 'unknown';
   if (actions.some(isAllActions)) return 'all';
@@ -88,7 +79,6 @@ function scopeOfTargets(target, patterned, targetsUnread) {
 
 const serviceOf = (action) => (action === '*' ? '*' : action.split(':')[0]);
 
-/** 中身が plan に無い管理ポリシー。範囲を言えるのは、全権限と決まっている AdministratorAccess だけ */
 function managedDetail(name) {
   const table = MANAGED_SCOPE[name];
   const level = name === 'AdministratorAccess' ? 'all' : 'unknown';
@@ -102,7 +92,6 @@ function managedDetail(name) {
   };
 }
 
-// 操作の種類。操作名の動詞から決める手順で、読めない動詞は unknown にする
 const OPERATION_OF_VERB = Object.freeze([
   ['permission', /^(Pass|Assume|Attach|Detach)|Polic(y|ies)$|Permissions?$|Grants?$/],
   ['read', /^(Get|Describe|List|Query|Scan|Search|Select|Read|Receive|Lookup|Head|Check|BatchGet|BatchCheck|ESHttpGet|ESHttpHead|Decrypt|Download)/],
@@ -116,15 +105,12 @@ function operationOf(action) {
   return OPERATION_OF_VERB.find(([, pattern]) => pattern.test(verb))?.[0] ?? 'unknown';
 }
 
-/** 操作ごとの種類。動詞から決めるので推定（grant の basis とは別の確度） */
 export function operationsOf(actions) {
   return { operations: Object.fromEntries(actions.map((a) => [a, operationOf(a)])), operationsBasis: 'inferred' };
 }
 
-/** 中身が読めないポリシー。名前が AWS 管理ポリシーと同じでも、範囲は言えない */
 const opaqueDetail = () => ({ scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], known: false });
 
-/** 権限 1 件を、クラウドによらない grant の detail にする */
 export function grantDetail({ target, actions, patterned, managed, customer, targetsUnread, excludedTargets = [], excludedActions = [] }) {
   if (customer) return opaqueDetail();
   if (managed) return managedDetail(managed);

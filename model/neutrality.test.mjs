@@ -1,5 +1,3 @@
-// 技術に依存しないことの確認。mode./fixtures/gcp/plan.json は、ダミーのトークンで取った実際の GCP の terraform plan。
-// 評価器と表示器の共通部分は、クラウドが変わっても修正なしで動く
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

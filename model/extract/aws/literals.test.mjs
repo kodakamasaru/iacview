@@ -1,4 +1,3 @@
-// 文字列の参照: 名前や ARN で書かれた相手を、参照と同じ結果にする
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

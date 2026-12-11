@@ -1,4 +1,3 @@
-// azapi_resource の読み替え。入力は model/fixtures/review/fix6-azure/azapi/ の実際の terraform plan（main.tf から取得）。手書きの入力はテスト名に書く。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -68,7 +67,6 @@ test('同じ実体は IaC が違っても同じ事実: ARM と azapi のスト�
   assert.deepEqual([fromAzapi.type, fromAzapi.exposure, configValue(facts, fromAzapi.id, 'account_tier'), configValue(facts, fromAzapi.id, 'account_replication_type'), configValue(facts, fromAzapi.id, 'account_kind')], [fromArm.type, fromArm.exposure, configValue(armFacts, fromArm.id, 'account_tier'), configValue(armFacts, fromArm.id, 'account_replication_type'), configValue(armFacts, fromArm.id, 'account_kind')]);
 });
 
-// type は azapi の必須の属性で、plan の前に決まる。読めなければ種類が決まらず、未対応の件数に残る
 const EXCLUDED = /^\w+ azapi_resource\.\w+\.type$/;
 
 for (const kind of ['after_unknown', 'sensitive']) {

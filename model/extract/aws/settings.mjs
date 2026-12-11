@@ -1,13 +1,8 @@
-// リソースの種類ごとに「運用で見たい設定値」を集める。
-// 本体の属性だけでなく、関連リソース（タスク定義、リスナー、バケットの暗号化設定など）からも拾う。
-// plan 時点で値が決まらないもの（jsonencode の中で ARN を参照しているコンテナ定義など）は、ソースの HCL から拾う。
 import { blocksOf, refsOf, refsOfType, referencing, valueAt, UNKNOWN, resourcesOfType } from '../plan.mjs';
 import { stripIndex } from '../address.mjs';
 import { attributeText } from '../terraform/source.mjs';
 import { PENDING, settingRows } from '../settings.mjs';
 import { withManagedTwins } from './twins.mjs';
-
-/** @typedef {import('../settings.mjs').Setting} Setting */
 
 const rows = settingRows;
 
@@ -23,13 +18,10 @@ function nameOf(index, address) {
   return r?.values.name ?? r?.values.bucket ?? r?.values.tags?.Name ?? r?.name ?? address;
 }
 
-// ---------- ソースからの補完 ----------
-
 function codeOf(sources, address) {
   return (sources[address] ?? sources[stripIndex(address)])?.code ?? '';
 }
 
-/** コンテナ定義の `{ name = "X", value = aws_xxx.yyy.attr }` を拾う（plan では丸ごと unknown になるため） */
 export function envFromSource(code) {
   const re = /name\s*=\s*"([^"]+)"\s*,?\s*(value|valueFrom)\s*=\s*([\w.\["\]-]+)/g;
   return [...code.matchAll(re)].map(([, name, kind, ref]) => ({ name, ref, secret: kind === 'valueFrom' }));
@@ -40,8 +32,6 @@ const envText = (e) => `${e.name} = ${e.ref}`;
 function firstMatch(code, re) {
   return code.match(re)?.[1];
 }
-
-// ---------- 種類ごと ----------
 
 function vpc(r) {
   return { summary: r.values.cidr_block, settings: rows([['CIDR', valueAt(r, 'cidr_block')], ['DNS ホスト名', valueAt(r, 'enable_dns_hostnames')], ['DNS 解決', valueAt(r, 'enable_dns_support')]]) };
@@ -95,7 +85,6 @@ function healthCheckText(tg) {
   return hc ? `${hc.protocol} ${hc.path} → ${hc.matcher}（${hc.interval}秒ごと、${hc.unhealthy_threshold}回失敗で除外）` : null;
 }
 
-/** 要約の各項目。値が欠けている（null / undefined / 空）項目は飛ばして · でつなぐ */
 function summaryOf(parts) {
   return parts.filter((p) => p != null && p !== '' && !/\b(null|undefined)\b/.test(String(p))).join(' · ');
 }
@@ -107,7 +96,6 @@ function ecsLaunchLabel(v) {
 
 function ecsService(r, ctx) {
   const { index, sources } = ctx;
-  // GitHub Actions でデプロイする構成では、サービスはデータソースで最新のタスク定義を引くので、本体まで辿る
   const td = index.get(withManagedTwins(refsOfType(r.expressions.task_definition, index, 'aws_ecs_task_definition'), index)[0]);
   const tdv = td?.values ?? {};
   const code = td ? codeOf(sources, td.address) : '';
@@ -233,7 +221,6 @@ function sqsQueue(r, ctx) {
   };
 }
 
-/** API の認証。ルートやメソッドごとの方式を数える。値が未確定なら方式を言わない */
 function apiAuth(r, ctx, { routeType, apiAttr, authAttr, authorizerType }) {
   const owned = (type) => resourcesOfType(ctx.index, type).filter((x) => refsOf(x.expressions[apiAttr], ctx.index).includes(r.address));
   const counts = Map.groupBy(owned(routeType).map((x) => valueAt(x, authAttr)), (auth) => (auth === UNKNOWN ? PENDING : auth === 'NONE' || auth == null ? 'なし' : auth));
@@ -268,7 +255,6 @@ function secret(r, ctx) {
   };
 }
 
-/** アタッチしたポリシーの表示名。自作ポリシーの ARN は apply まで決まらないので、参照先の名前を使う */
 function attachedPolicyName(attachment, index) {
   const arn = attachment.values.policy_arn;
   if (typeof arn === 'string' && arn) return arn;
@@ -308,16 +294,12 @@ const EXTRACTORS = Object.freeze({
   aws_iam_role: iamRole,
 });
 
-/**
- * @returns {{ summary: string, settings: Setting[] }}
- */
 export function settingsOf(resource, ctx) {
   const extract = EXTRACTORS[resource.type];
   if (!extract) return { summary: '', settings: [] };
   try {
     return extract(resource, ctx);
   } catch (err) {
-    // 想定外の形の plan でも図全体は出したいので、そのリソースの設定欄だけ諦める
     return { summary: '', settings: [{ label: '設定の取得に失敗', value: err.message, pending: true }] };
   }
 }

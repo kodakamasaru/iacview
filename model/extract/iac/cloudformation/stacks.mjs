@@ -1,6 +1,3 @@
-// 入口（CloudFormation）: スタックの組み立て。テンプレートごとに式を評価して、中間形のリソースへ変換する。
-// 複数のスタックは mergeStacks でモジュールとしてまとめる。スタックをまたぐ参照（パラメータ、出力、Export）は
-// 式の評価の中で解決し、中間形の参照に変えるので、文字列の一致に頼らない。
 import { basename, dirname, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { maskText } from '../../config.mjs';
@@ -15,7 +12,6 @@ import { isSensitive } from './attributes.mjs';
 import { isTemplate, maskNamedValues, parseTemplate, writtenForms } from './template.mjs';
 import { isResource, LAMBDA_ALIAS, LAMBDA_VERSION, snake, terraformType } from './types.mjs';
 
-// Ref が名前を返す種類と、名前の Properties。名前が書かれていれば値が確定する
 const NAME_PROPERTY = Object.freeze({
   'AWS::Athena::WorkGroup': 'Name',
   'AWS::CodeBuild::Project': 'Name',
@@ -53,21 +49,16 @@ const SSM_PARAMETER = /^AWS::SSM::Parameter::Value</;
 const LIST_PARAMETER = /^(List<|CommaDelimitedList|AWS::SSM::Parameter::Value<List<)/;
 const NESTED_STACK = 'AWS::CloudFormation::Stack';
 const SAM_APPLICATION = 'AWS::Serverless::Application';
-// 読めるテンプレートの加工。ほかの Transform（マクロなど）は結果が読めない
 const READABLE_TRANSFORMS = new Set(['AWS::Serverless-2016-10-31', 'AWS::LanguageExtensions', 'AWS::CodeDeployBlueGreen']);
-// 関数の版とエイリアス。別の実体ではなく、参照は関数を指す
 const FUNCTION_QUALIFIERS = new Set([LAMBDA_VERSION, LAMBDA_ALIAS]);
 
-/** 複数のスタックで共有するもの: スタックの一覧と未読の記録 */
 class World {
   stacks = [];
   unread = [];
   region;
   resolving = new Set();
 
-  /** 名前が完全に一致する Export は確定。確定しない部分のある名前に 1 つだけ合うなら推定。それ以外は読めない */
   importValue(name) {
-    // Export の名前の中の ImportValue が自分に戻る循環は読めない
     if (this.resolving.has(name)) return unknownExpr();
     this.resolving.add(name);
     const exported = this.stacks.flatMap((stack) => stack.exports());
@@ -80,13 +71,11 @@ class World {
     return value instanceof Expr ? new Expr({ ...value, inferred: true }) : unknownExpr();
   }
 
-  /** 最初のスタックのリージョンを既定の provider にする。別のリージョンのスタックは別の provider */
   providerKey(region) {
     return region === this.region ? 'aws' : `aws.${region}`;
   }
 }
 
-/** 確定しない部分（スタック名など）のある Export の名前に合うか。書かれた部分が無ければ、何の手がかりにもならない */
 function partlyNamed(exported, name) {
   const { known } = summarize(exported);
   const pieces = String(plain(exported)).split(UNKNOWN_TEXT);
@@ -106,7 +95,6 @@ class Stack {
     transforms.filter((t) => typeof t !== 'string' || !READABLE_TRANSFORMS.has(t)).forEach((t) => world.unread.push(`${name}: Transform ${typeof t === 'string' ? t : (t?.Name ?? '')}`.trim()));
   }
 
-  /** 1 度だけ計算する。計算が自分に戻る循環は onCycle の値にして、未読に記録する */
   once(key, compute, onCycle) {
     if (this.computing.has(key)) {
       this.world.unread.push(`${this.name}: 循環 ${key}`);
@@ -136,7 +124,6 @@ class Stack {
     }, unknownExpr());
   }
 
-  /** 渡された値か既定値。SSM のパラメータの値は、デプロイ時に読まれる */
   parameterValue(name, spec) {
     if (SSM_PARAMETER.test(spec.Type ?? '')) return unknownExpr();
     const value = name in this.overrides ? this.overrides[name]() : spec.Default;
@@ -158,7 +145,6 @@ class Stack {
     return unknownExpr();
   }
 
-  /** リソースの properties（評価済み） */
   properties(id) {
     return this.once(`properties:${id}`, () => evaluate(this.resources[id].Properties ?? {}, this), {});
   }
@@ -172,7 +158,6 @@ class Stack {
     return `${this.prefix}${this.typeOf(id)}.${id}`;
   }
 
-  /** リソースの名前の式。Ref と同じ値 */
   nameOf(id) {
     const property = NAME_PROPERTY[this.resources[id].Type];
     return property ? this.properties(id)[property] : undefined;
@@ -208,18 +193,15 @@ class Stack {
     return this.world.importValue(name);
   }
 
-  /** このスタックの Export。値は使うときに評価する */
   exports() {
     return Object.entries(this.template.Outputs ?? {}).filter(([, spec]) => spec.Export).map(([output, spec]) => ({ name: evaluate(spec.Export.Name, this), value: () => this.output(output) }));
   }
 
-  /** ネストしたスタックを読む。テンプレートが読めなければ未読に記録する */
   loadChildren(ancestors = [resolve(this.file)]) {
     Object.entries(this.resources).forEach(([id, r]) => {
       if (r.Type !== NESTED_STACK && r.Type !== SAM_APPLICATION) return;
       const url = r.Metadata?.['aws:asset:path'] ?? r.Properties?.TemplateURL ?? r.Properties?.Location;
       const path = typeof url === 'string' && !/^(https?|s3):/.test(url) ? resolve(dirname(this.file), url) : null;
-      // 親をたどって同じテンプレートに戻るネストは展開が終わらないので、読めないものにする
       const parsed = path && existsSync(path) && !ancestors.includes(path) ? parseTemplate(readFileSync(path, 'utf8')) : null;
       if (!parsed || !isTemplate(parsed.template)) {
         this.world.unread.push(`${this.name}/${id}`);
@@ -233,12 +215,10 @@ class Stack {
     });
   }
 
-  /** 条件が読めず、作られるかどうかが決まらないリソースか。ネストしたスタックは親に従う */
   isConditional(r) {
     return this.conditional || (r.Condition != null && this.condition(r.Condition) === null);
   }
 
-  /** このスタックの中間形 */
   convert() {
     const output = [];
     const providerKey = this.region ? this.world.providerKey(this.region) : undefined;
@@ -273,15 +253,12 @@ class Stack {
   }
 
   toStack() {
-    // 操作するアカウントは、aws/cloud.mjs が provider の assume_role の ARN から読む
     const providers = this.region
       ? { [this.world.providerKey(this.region)]: { name: 'aws', expressions: { region: { constant_value: this.region }, ...(this.account ? { assume_role: [{ role_arn: { constant_value: `arn:aws:iam::${this.account}:role/stack` } }] } : {}) } } }
       : {};
     const resources = this.convert();
     const plan = toPlan({ resources: resources.map((r) => withLocalRefs(r, this.prefix)), generatedFrom: 'cloudformation', version: this.version ?? this.template.AWSTemplateFormatVersion, providers });
-    // テンプレートの文字列は引用符が無いことも多いので、ここで伏せる
     const secrets = sensitiveStrings(plan);
-    // 属性名は値の変換と同じ規則で読む（MasterUserPassword → password）
     const attrOf = (name, key) => RESOURCES[this.template.Resources?.[name]?.Type]?.rename?.[key] ?? snake(key);
     const maskedCode = (code, type, name) => maskText(maskNamedValues(code, (key) => isSensitive(type, attrOf(name, key))), [...writtenForms(code, secrets), ...secrets]);
     const sourceOf = (r) => ({ file: basename(this.file), ...this.sources[r.name], code: maskedCode(this.sources[r.name].code, r.type, r.name) });
@@ -290,7 +267,6 @@ class Stack {
   }
 }
 
-/** VPCGatewayAttachment は、Terraform では IGW の vpc_id に書く */
 function foldGatewayAttachments(resources) {
   const attachments = resources.filter((r) => r.type === 'aws_internet_gateway_attachment');
   const folded = new Set(attachments.filter((a) => {
@@ -302,7 +278,6 @@ function foldGatewayAttachments(resources) {
   return resources.filter((r) => !folded.has(r));
 }
 
-/** 同じスタックの中の参照は相対のアドレス（references）に、別のスタックへの参照は解決済みのアドレス（resolved）にする */
 function localLeaf(leaf, prefix) {
   const refs = leaf.references;
   if (refs.every((r) => r.startsWith(prefix) && !(prefix === '' && r.startsWith('module.')))) return { ...leaf, references: refs.map((r) => r.slice(prefix.length)) };
@@ -319,20 +294,14 @@ function withLocalExpressions(expression, prefix) {
 
 const withLocalRefs = (resource, prefix) => ({ ...resource, expressions: withLocalExpressions(resource.expressions, prefix) });
 
-/** スタックの名前をモジュール名に使える形にする */
 const moduleName = (name) => name.replace(/[^\w-]/g, '-');
 
-/**
- * テンプレートの一覧を、mergeStacks に渡すスタックの一覧にする
- * @param {Array<{ name: string, file: string, parsed: object, region?: string, account?: string, stackName?: string, version?: string }>} inputs
- */
 export function buildStacks(inputs) {
   const world = new World();
   inputs.map((input) => new Stack({ ...input, name: moduleName(input.name), world })).forEach((stack) => stack.loadChildren());
   const multiple = world.stacks.length > 1;
   world.stacks.forEach((stack) => {
     stack.prefix = multiple ? `module.${stack.name}.` : '';
-    // 読み込みの間に評価した値は、アドレスの頭が付いていない
     stack.memo.clear();
   });
   return { stacks: world.stacks.map((stack) => stack.toStack()), unread: [...new Set(world.unread)] };

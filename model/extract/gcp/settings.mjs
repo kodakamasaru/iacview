@@ -1,8 +1,6 @@
-// リソースの種類ごとに「運用で見たい設定値」を集める（GCP）。表に無い種類は設定の欄を出さない。
 import { valueAt } from '../plan.mjs';
 import { settingRows } from '../settings.mjs';
 
-// 種類 → [項目名, 属性のパス]。先頭の値を一覧の要約にする
 const SETTINGS = Object.freeze({
   google_compute_instance: [['マシンタイプ', 'machine_type'], ['ゾーン', 'zone'], ['タグ', 'tags']],
   google_compute_instance_group_manager: [['台数', 'target_size'], ['ゾーン', 'zone']],
@@ -34,11 +32,9 @@ const SETTINGS = Object.freeze({
   google_artifact_registry_repository: [['形式', 'format'], ['場所', 'location']],
 });
 
-/** @returns {{ summary: string, settings: Array<{ label: string, value: string, items?: string[], pending?: boolean }> }} */
 export function settingsOf(r) {
   const read = (SETTINGS[r.type] ?? []).map(([label, path]) => ({ label, raw: valueAt(r, path) }));
   const settings = settingRows(read.map(({ label, raw }) => [label, raw]));
-  // 有効・無効だけでは、何のことか要約にならない
   const summary = read.find(({ raw }) => ['string', 'number'].includes(typeof raw) && raw !== '');
   return { summary: summary ? String(summary.raw) : '', settings };
 }

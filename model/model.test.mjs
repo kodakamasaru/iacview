@@ -114,7 +114,6 @@ test('権限視点: ロールの権限が actions 付きで出る', () => {
 });
 
 test('データフロー視点: 明示的な配線は推定扱いにしない', () => {
-  // Event Source Mapping: メッセージの進む向き（キュー → 取りに行く Lambda）
   const e = model.views.data.edges.find((x) => x.source === 'aws_sqs_queue.uploaded' && x.target === 'aws_lambda_function.thumbnail');
   assert.equal(e.basis, 'declared');
   assert.equal(e.inferred, false);
@@ -127,7 +126,6 @@ test('依存: 参照 × 権限は、事実の組み合わせとして使う側 �
   assert.equal(toThumbnails.inferred, false);
   assert.ok(edges.includes('aws_lambda_function.thumbnail -> aws_s3_bucket.uploads'));
   assert.ok(edges.includes('aws_lambda_function.thumbnail -> aws_s3_bucket.thumbnails'));
-  // 配線（Event Source Mapping）がある組は、権限から作った線と二重にしない
   assert.equal(model.views.data.edges.filter((x) => [x.source, x.target].sort().join('|') === ['aws_lambda_function.thumbnail', 'aws_sqs_queue.uploaded'].sort().join('|')).length, 1);
 });
 

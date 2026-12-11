@@ -1,4 +1,3 @@
-// plan の全位置を after_unknown に変える機械的な試験。入力は既存の fixture（実際の terraform plan）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

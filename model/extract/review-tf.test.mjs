@@ -1,5 +1,3 @@
-// レビュー 2 回目の指摘（Terraform の経路、AWS の解釈、Terragrunt、JSON 構文、機密）の回帰テスト。
-// fixtures/review/fix2-tf/ は terraform 1.5.7 の実際の plan（ダミーの認証情報）。「手書き」と書いたテストの入力は手書き。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,7 +25,6 @@ const role = { type: 'aws_iam_role', name: 'r', values: { name: 'r' } };
 const bucket = { type: 'aws_s3_bucket', name: 'b', values: { bucket: 'data' } };
 const handFacts = (resources, sources = {}, scanned = {}) => extractFacts(toPlan({ resources, generatedFrom: 'test' }), sources, scanned);
 
-/** 手書き: 値が未確定の jsonencode のポリシー。参照は bucket だけ。localTexts はルートの locals の値のコード */
 function policyFacts(statements, localTexts) {
   const code = ['resource "aws_iam_role_policy" "p" {', '  policy = jsonencode({ Statement = [', ...statements, '  ] })', '}'].join('\n');
   const policy = { type: 'aws_iam_role_policy', name: 'p', unknown: { policy: true }, expressions: { role: reference('aws_iam_role.r'), policy: reference('aws_s3_bucket.b.arn') } };
@@ -103,7 +100,6 @@ test('手書き: モジュールの Action = s.actions は、呼び出し側の�
   assert.deepEqual(grants(facts), ['aws_iam_role.r aws_s3_bucket.b listed/listed']);
 });
 
-/** 手書き: モジュール m のポリシーが、呼び出し側の文の一覧（statements）から作られる。キュー q は for_each のインスタンス "a" を持つ */
 function moduleStatementsFacts(statements, localTexts) {
   const code = 'resource "aws_iam_role_policy" "p" {\n  policy = jsonencode({ Statement = [for s in var.statements : { Effect = "Allow", Action = s.actions, Resource = s.resources }] })\n}';
   const call = `module "m" {\n  source = "./m"\n  statements = [\n    ${statements}\n  ]\n}`;
@@ -160,7 +156,6 @@ test('手書き: 呼び出し側の actions = local.x は、その local の値�
   assert.deepEqual(grants(read), ['aws_iam_role.r aws_sqs_queue.q["a"] listed/listed']);
   const unread = moduleStatementsFacts(statement, {});
   assert.deepEqual(grants(unread).filter((g) => g.includes('aws_sqs_queue')), ['aws_iam_role.r aws_sqs_queue.q["a"] listed/unknown']);
-  // 別のモジュールの同じ名前の local は使わない
   assert.deepEqual(grants(moduleStatementsFacts(statement, { 'module.m': { consume: '["sqs:ReceiveMessage"]' } })).filter((g) => g.includes('aws_sqs_queue')), ['aws_iam_role.r aws_sqs_queue.q["a"] listed/unknown']);
 });
 
@@ -289,7 +284,6 @@ test('コメントを除く。文字列とヒアドキュメントの中は残�
   assert.equal(stripComments('{"a": "b#c", "d": "http://e"}'), '{"a": "b#c", "d": "http://e"}');
 });
 
-/** model/fixtures/terragrunt/mock（terragrunt の実出力）を写し、terragrunt.hcl だけ書き換えて読む */
 function withUnits(edit) {
   const dir = mkdtempSync(join(tmpdir(), 'infralens-review-'));
   try {

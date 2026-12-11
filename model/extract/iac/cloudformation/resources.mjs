@@ -1,16 +1,9 @@
-// 入口（CloudFormation）: 種類ごとの Properties の読み方。model/extract/aws/ が読む属性を、Terraform で書いたときと同じ形にそろえる。
-//   rename : 名前だけが既定の snake_case と違う属性
-//   omit   : shape で読むので、既定の変換に回さない属性
-//   shape  : 属性の組み立て。(properties, 文脈) → 属性。null なら本体を作らない
-//   defaults : 書かなかったときに AWS が決める値。Terraform の plan には値として現れるので、同じ値を入れる
-//   インラインで書くもの（S3 の公開ブロック、ロールのポリシーなど）は、文脈の emit で別のリソースにする
 import { arr, at, attrsOf, block, blocks, defined, findIn, isObject, mapValue, toAttrs, toBlocks, Whole } from './attributes.mjs';
 import { concat, Expr, jsonOf, plain, unknownExpr } from './intrinsics.mjs';
 import { snake } from './types.mjs';
 
 const lowerFirst = (key) => `${key[0].toLowerCase()}${key.slice(1)}`;
 
-/** コンテナ定義は JSON の中のキーが camelCase */
 function camelKeys(tree) {
   if (Array.isArray(tree)) return tree.map(camelKeys);
   return isObject(tree) ? Object.fromEntries(Object.entries(tree).map(([k, v]) => [lowerFirst(k), camelKeys(v)])) : tree;
@@ -18,12 +11,8 @@ function camelKeys(tree) {
 
 const ACL = Object.freeze({ Private: 'private', PublicRead: 'public-read', PublicReadWrite: 'public-read-write', AuthenticatedRead: 'authenticated-read', LogDeliveryWrite: 'log-delivery-write', AwsExecRead: 'aws-exec-read', BucketOwnerRead: 'bucket-owner-read', BucketOwnerFullControl: 'bucket-owner-full-control' });
 
-// ---------- ネットワーク ----------
-
-// SecurityGroupEgress を書かない SG には、AWS の既定の全許可が残る
 const DEFAULT_EGRESS = Object.freeze({ IpProtocol: '-1', CidrIp: '0.0.0.0/0' });
 
-/** SG のインラインのルール */
 function firewallRule(rule) {
   const blocks = defined({
     protocol: rule.IpProtocol,
@@ -48,14 +37,11 @@ function instanceShape(p) {
   };
 }
 
-// ---------- ロードバランサー ----------
-
 const ACTION_NAMES = Object.freeze({ RedirectConfig: 'redirect', ForwardConfig: 'forward', FixedResponseConfig: 'fixed_response', AuthenticateCognitoConfig: 'authenticate_cognito', AuthenticateOidcConfig: 'authenticate_oidc' });
 const LB_ATTRIBUTES = Object.freeze({ 'idle_timeout.timeout_seconds': 'idle_timeout', 'deletion_protection.enabled': 'enable_deletion_protection', 'routing.http.drop_invalid_header_fields.enabled': 'drop_invalid_header_fields' });
 
 function loadBalancerAttributes(list) {
   const written = Object.fromEntries(arr(list).filter((a) => LB_ATTRIBUTES[plain(a?.Key)]).map((a) => [LB_ATTRIBUTES[plain(a.Key)], a.Value]));
-  // 読めない項目があれば、どの属性を書いたかも読めない
   return { ...attrsOf(arr(list).find((a) => a instanceof Expr), Object.values(LB_ATTRIBUTES)), ...written };
 }
 
@@ -75,8 +61,6 @@ function targetGroupShape(p, x) {
   return Object.keys(health).length ? { health_check: [health] } : {};
 }
 
-// ---------- コンピュート ----------
-
 function ecsServiceShape(p) {
   const vpc = at(p.NetworkConfiguration, 'AwsvpcConfiguration');
   return {
@@ -93,8 +77,6 @@ function lambdaShape(p) {
   return { ...code, environment: p.Environment ? [{ variables: at(p.Environment, 'Variables') }] : undefined };
 }
 
-// ---------- データ ----------
-
 function dynamoShape(p) {
   const keyOf = (kind) => at(findIn(p.KeySchema, (k) => plain(k?.KeyType) === kind), 'AttributeName');
   return {
@@ -110,7 +92,6 @@ function dynamoShape(p) {
   };
 }
 
-/** S3 のイベント通知。Terraform では別のリソースのブロック */
 function notificationBlocks(list, attr, target) {
   const read = blocks(list, (item) => {
     const rule = (name) => at(findIn(at(item, 'Filter', 'S3Key', 'Rules'), (r) => String(plain(r.Name)).toLowerCase() === name), 'Value');
@@ -147,9 +128,6 @@ function bucketShape(p, x) {
   return { acl: mapValue(p.AccessControl, (v) => ACL[v] ?? v) };
 }
 
-// ---------- 権限 ----------
-
-/** 持ち主のポリシー。Terraform の aws_iam_role_policy などと同じ種類にする。読めない項目はポリシーの未読の経路に渡し、権限があったことを残す */
 function ownedPolicies(p, x, kind) {
   const owner = x.self('name');
   const inline = (name, attrs, document) => x.emit(`aws_iam_${kind}_policy`, name, { [kind]: owner, ...attrs, policy: x.policy(document, name) });
@@ -188,7 +166,6 @@ function managedPolicyShape(p, x) {
   return { policy: x.policy(p.PolicyDocument, x.id) };
 }
 
-/** 1 つのポリシーを複数の相手に付ける種類（SQS、SNS）は、相手ごとに別のリソースにする */
 function perOwner(type, ownersProperty, ownerAttr) {
   return (p, x) => {
     const policy = x.policy(p.PolicyDocument, x.id);
@@ -196,8 +173,6 @@ function perOwner(type, ownersProperty, ownerAttr) {
     return null;
   };
 }
-
-// ---------- イベント・API ----------
 
 function ruleShape(p, x) {
   arr(p.Targets).forEach((target, i) => {
@@ -218,13 +193,10 @@ const upper = (tree) => mapValue(tree, (v) => String(v).toUpperCase());
 
 const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'any', 'x-amazon-apigateway-any-method']);
 
-// OpenAPI の定義の中で、既定のエンドポイントを切る拡張
 const OPENAPI_ENDPOINT = 'x-amazon-apigateway-endpoint-configuration';
 
-/** map の項目。式は項目が読めないので、すべてに合う 1 項目にする */
 const entriesOf = (tree, all) => (tree instanceof Expr ? [[all, tree]] : Object.entries(isObject(tree) ? tree : {}));
 
-/** OpenAPI の定義に書かれた統合。REST API では aws_api_gateway_integration、HTTP API では aws_apigatewayv2_integration と同じ事実 */
 function openApiIntegrations(body) {
   return entriesOf(at(body, 'paths'), '$default').flatMap(([path, methods]) =>
     entriesOf(methods, 'any')
@@ -248,7 +220,6 @@ function httpApiShape(p, x) {
     x.emit('aws_apigatewayv2_route', `${x.id}_${i}`, { api_id: api, route_key: `${method} ${path}`.replace('ANY $default', '$default'), target: x.emitted('aws_apigatewayv2_integration', `${x.id}_${i}`) });
   });
   if (p.Target !== undefined) x.emit('aws_apigatewayv2_integration', `${x.id}_target`, { api_id: api, integration_type: 'AWS_PROXY', integration_uri: p.Target });
-  // Body で定義する API は HTTP API
   const server = at(p.Body, 'servers');
   return { protocol_type: p.Body === undefined ? undefined : (p.ProtocolType ?? 'HTTP'), disable_execute_api_endpoint: p.DisableExecuteApiEndpoint ?? at(server instanceof Expr ? server : arr(server)[0], OPENAPI_ENDPOINT, 'disableExecuteApiEndpoint') };
 }
@@ -265,9 +236,7 @@ function methodShape(p, x) {
   return {};
 }
 
-/** 定義の ${名前} を DefinitionSubstitutions で埋める */
 function substitute(definition, substitutions) {
-  // 埋める値が読めなければ、定義も読めない
   if (substitutions instanceof Expr && definition !== undefined) return substitutions;
   if (!isObject(substitutions) || typeof definition !== 'string') return definition;
   return concat(definition.split(/(\$\{[^}]+\})/).filter(Boolean).map((part) => {
@@ -281,11 +250,9 @@ function stateMachineShape(p, x) {
   const raw = text instanceof Expr && text.known ? text.value : text;
   const filled = substitute(raw, p.DefinitionSubstitutions);
   if (filled === undefined) {
-    // 定義が S3 にあれば、配線が読めない
     if (p.DefinitionS3Location !== undefined) x.unread(`${x.id}.DefinitionS3Location`);
     return {};
   }
-  // Definition の中の参照は値が確定しなくても、ステートマシンの配線として読む
   return { definition: filled instanceof Expr || typeof filled === 'string' ? filled : jsonOf(filled) };
 }
 
@@ -349,7 +316,6 @@ function crawlerShape(p) {
 
 const TOPIC_RULE_ACTIONS = Object.freeze({ DynamoDB: 'dynamodb', DynamoDBv2: 'dynamodbv2' });
 
-/** IoT ルールの Actions は、Terraform では行き先ごとのブロック */
 function topicRuleShape(p) {
   const payload = p.TopicRulePayload;
   const actions = arr(at(payload, 'Actions')).flatMap((action) => (action instanceof Expr ? [['action', action]] : Object.entries(action).map(([key, value]) => [TOPIC_RULE_ACTIONS[key] ?? snake(key), value instanceof Expr ? value : toAttrs(value)])));
@@ -379,13 +345,11 @@ const DB_INSTANCE_NAMES = Object.freeze({
 });
 const DB_CLUSTER_NAMES = Object.freeze({ MasterUserPassword: 'master_password', DBClusterIdentifier: 'cluster_identifier', EnableIAMDatabaseAuthentication: 'iam_database_authentication_enabled', EnableCloudwatchLogsExports: 'enabled_cloudwatch_logs_exports' });
 
-// 書かなければ VPC の構成で AWS が決める。Terraform の plan で未確定の値と同じ形にする
 const AWS_DECIDES_ACCESS = Object.freeze({ publicly_accessible: unknownExpr() });
 
 const ELASTICACHE_SUBNET = Object.freeze({ CacheSubnetGroupName: 'subnet_group_name' });
 
 export const RESOURCES = Object.freeze({
-  // ネットワーク
   'AWS::EC2::VPC': { defaults: { enable_dns_support: true, enable_dns_hostnames: false } },
   'AWS::EC2::NatGateway': { defaults: { connectivity_type: 'public' } },
   'AWS::EC2::SecurityGroup': {
@@ -414,7 +378,6 @@ export const RESOURCES = Object.freeze({
   'AWS::DirectConnect::DirectConnectGatewayAssociation': { rename: { DirectConnectGatewayId: 'dx_gateway_id' } },
   'AWS::CloudFront::Distribution': { omit: 'all', shape: distributionShape },
 
-  // ロードバランサー
   'AWS::ElasticLoadBalancingV2::LoadBalancer': {
     rename: { SubnetMappings: 'subnet_mapping', Type: 'load_balancer_type' },
     omit: ['Scheme', 'LoadBalancerAttributes'],
@@ -429,7 +392,6 @@ export const RESOURCES = Object.freeze({
     shape: targetGroupShape,
   },
 
-  // コンピュート
   'AWS::ECS::Cluster': { rename: { ClusterName: 'name' } },
   'AWS::ECS::Service': {
     rename: { ServiceName: 'name', Role: 'iam_role' },
@@ -455,7 +417,6 @@ export const RESOURCES = Object.freeze({
   'AWS::Transfer::Server': { defaults: { endpoint_type: 'PUBLIC' } },
   'AWS::Athena::WorkGroup': { rename: { WorkGroupConfiguration: 'configuration' } },
 
-  // データ
   'AWS::RDS::DBInstance': { rename: DB_INSTANCE_NAMES, defaults: AWS_DECIDES_ACCESS },
   'AWS::DMS::ReplicationInstance': { rename: { ReplicationSubnetGroupIdentifier: 'replication_subnet_group_id' }, defaults: AWS_DECIDES_ACCESS },
   'AWS::RDS::DBCluster': { rename: DB_CLUSTER_NAMES },
@@ -494,7 +455,6 @@ export const RESOURCES = Object.freeze({
   'AWS::Logs::LogGroup': { rename: { LogGroupName: 'name' } },
   'AWS::Logs::LogStream': { rename: { LogStreamName: 'name' } },
 
-  // 権限
   'AWS::IAM::Role': { rename: { RoleName: 'name' }, omit: ['AssumeRolePolicyDocument', 'Policies', 'ManagedPolicyArns'], defaults: { max_session_duration: 3600 }, shape: roleShape },
   'AWS::IAM::Policy': { omit: 'all', shape: inlinePolicyShape },
   'AWS::IAM::ManagedPolicy': { rename: { ManagedPolicyName: 'name' }, omit: ['PolicyDocument', 'Roles', 'Users', 'Groups'], shape: managedPolicyShape },
@@ -512,7 +472,6 @@ export const RESOURCES = Object.freeze({
 
   'AWS::WAFv2::WebACL': { rename: { Rules: 'rule' } },
 
-  // メッセージ・イベント
   'AWS::SQS::Queue': {
     rename: { QueueName: 'name', VisibilityTimeout: 'visibility_timeout_seconds', MessageRetentionPeriod: 'message_retention_seconds', ReceiveMessageWaitTimeSeconds: 'receive_wait_time_seconds', MaximumMessageSize: 'max_message_size' },
     defaults: { visibility_timeout_seconds: 30, message_retention_seconds: 345600 },
@@ -531,7 +490,6 @@ export const RESOURCES = Object.freeze({
 
   'AWS::IoT::TopicRule': { rename: { RuleName: 'name' }, omit: ['TopicRulePayload'], shape: topicRuleShape },
 
-  // API
   'AWS::AppSync::DataSource': {
     rename: { DynamoDBConfig: 'dynamodb_config', OpenSearchServiceConfig: 'opensearchservice_config' },
     omit: ['LambdaConfig', 'RelationalDatabaseConfig'],
@@ -543,12 +501,10 @@ export const RESOURCES = Object.freeze({
   'AWS::Cognito::UserPool': { rename: { UserPoolName: 'name' } },
   'AWS::Cognito::UserPoolClient': { rename: { ClientName: 'name' } },
 
-  // デリバリー
   'AWS::CodeBuild::Project': { omit: ['Environment'], shape: codeBuildShape },
   'AWS::CodePipeline::Pipeline': { rename: { Stages: 'stage', ArtifactStores: 'artifact_store' } },
 });
 
-/** Properties を Terraform の属性にする。shape が null を返したら本体は作らない */
 export function shapeResource(cfnType, properties, context) {
   const row = RESOURCES[cfnType] ?? {};
   const omitted = row.omit === 'all' ? Object.keys(properties) : (row.omit ?? []);

@@ -1,6 +1,3 @@
-// 入口（CloudFormation）: SAM の種類を、展開後の CloudFormation の種類にする。論理 ID は SAM の変換と同じ決まりにそろえる
-// （関数 Fn の暗黙のロールは FnRole、イベント E のルールは FnE、許可は FnEPermission）。
-// sam-policy-templates.json は aws-sam-translator（Apache-2.0）の policy_templates.json の Definition だけを抜いたもの。
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -13,7 +10,6 @@ const SAM_APPLICATION = `${PREFIX}Application`;
 const CONNECTOR = 'Connector';
 const IMPLICIT_REST_API = 'ServerlessRestApi';
 const IMPLICIT_HTTP_API = 'ServerlessHttpApi';
-// エッジ最適化のドメインの別名の先（CloudFront のホストゾーン）
 const CLOUDFRONT_ZONE = 'Z2FDTNDATAQYW2';
 
 const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
@@ -24,7 +20,6 @@ const arnOf = (id) => ({ 'Fn::GetAtt': [id, 'Arn'] });
 const managedArn = (name) => ({ 'Fn::Sub': `arn:\${AWS::Partition}:iam::aws:policy/${name}` });
 const invocationUri = (id) => ({ 'Fn::Sub': `arn:\${AWS::Partition}:apigateway:\${AWS::Region}:lambda:path/2015-03-31/functions/\${${id}.Arn}/invocations` });
 
-/** Globals の値を種類の値に重ねる。map は混ぜ、リストはつなぐ */
 function merge(base, override) {
   if (isObject(base) && isObject(override) && !isIntrinsic(override)) {
     return Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(override)])].map((k) => [k, k in base && k in override ? merge(base[k], override[k]) : (override[k] ?? base[k])]));
@@ -35,14 +30,12 @@ function merge(base, override) {
 
 const isIntrinsic = (v) => isObject(v) && Object.keys(v).length === 1 && (Object.keys(v)[0] === 'Ref' || Object.keys(v)[0].startsWith('Fn::'));
 
-/** 木の中の値を読む。途中が組み込み関数なら展開の時点では中身が読めないので、その先はすべて同じ関数になる */
 const at = (tree, ...path) => path.reduce((node, key) => (isIntrinsic(node) ? node : node?.[key]), tree);
 
 const NO_VALUE = ref('AWS::NoValue');
 const isNoValue = (v) => v?.Ref === 'AWS::NoValue';
 const ifOf = (condition, whenTrue, whenFalse) => ({ 'Fn::If': [condition, whenTrue, whenFalse] });
 
-/** ポリシーのテンプレートの中の { Ref: パラメータ } を、渡された値にする */
 function fillTemplate(node, values) {
   if (Array.isArray(node)) return node.map((item) => fillTemplate(item, values));
   if (!isObject(node)) return node;
@@ -52,7 +45,6 @@ function fillTemplate(node, values) {
 
 const managedNamed = (name) => (name.startsWith('arn:') ? name : managedArn(name));
 
-/** 1 つのポリシーを管理ポリシーと文書に分ける。Fn::If は枝ごとに分け、同じ条件の If のまま残す（SAM の変換と同じ） */
 function readPolicy(policy, unread) {
   if (isNoValue(policy)) return {};
   if (policy?.['Fn::If']) {
@@ -72,7 +64,6 @@ function readPolicy(policy, unread) {
   return {};
 }
 
-/** 枝がリストの If は、項目ごとの If にする */
 function policyItems(policies) {
   const [condition, ...branches] = policies?.['Fn::If'] ?? [];
   if (!branches.some(Array.isArray)) return arr(policies);
@@ -80,13 +71,11 @@ function policyItems(policies) {
   return [...whenTrue.map((item) => ifOf(condition, item, NO_VALUE)), ...whenFalse.map((item) => ifOf(condition, NO_VALUE, item))];
 }
 
-/** SAM の Policies を、ロールの ManagedPolicyArns と Policies に分ける */
 function readPolicies(policies, unread) {
   const parts = policyItems(policies).map((policy) => readPolicy(policy, unread));
   return { managed: parts.flatMap((p) => p.managed ?? []), documents: parts.flatMap((p) => p.document ?? []) };
 }
 
-/** 文書に名前を付ける。If は枝ごとに付ける */
 function namedPolicy(document, PolicyName) {
   if (isNoValue(document)) return document;
   if (!document['Fn::If']) return { PolicyName, PolicyDocument: document };
@@ -118,7 +107,6 @@ function codeOf(p) {
 
 const permission = (FunctionName, Principal, extra = {}) => ({ Type: 'AWS::Lambda::Permission', Properties: { Action: 'lambda:InvokeFunction', FunctionName, Principal, ...extra } });
 
-/** Schedule の Enabled は、ルールの State になる */
 function stateOf(enabled) {
   if (typeof enabled === 'boolean') return enabled ? 'ENABLED' : 'DISABLED';
   return enabled;
@@ -129,14 +117,12 @@ const ruleOf = (p, target) => ({
   Properties: defined({ Name: p.Name, Description: p.Description, State: p.State ?? stateOf(p.Enabled), EventBusName: p.EventBusName, ScheduleExpression: p.Schedule, EventPattern: p.Pattern, Targets: [target] }),
 });
 
-/** メソッドの認証。イベントの指定、API の既定の順。名前のオーソライザーは定義から種類を読む */
 function authorizationOf(p, auth) {
   const name = at(p, 'Auth', 'Authorizer') ?? at(auth, 'DefaultAuthorizer') ?? 'NONE';
   if (isIntrinsic(name) || ['NONE', 'AWS_IAM'].includes(name)) return name;
   return at(auth, 'Authorizers', name, 'UserPoolArn') ? 'COGNITO_USER_POOLS' : 'CUSTOM';
 }
 
-/** HTTP API のルートの認証。イベントの指定、API の既定の順。名前のオーソライザーは定義から種類を読む */
 function routeAuthorizationOf(p, auth) {
   const name = at(p, 'Auth', 'Authorizer') ?? at(auth, 'DefaultAuthorizer') ?? 'NONE';
   if (isIntrinsic(name) || ['NONE', 'AWS_IAM'].includes(name)) return name;
@@ -176,7 +162,6 @@ function s3Event(id, name, p, out) {
 
 const SQS_EXECUTION_POLICY = 'AWSLambdaSQSQueueExecutionRole';
 
-/** SNS → SQS → 関数。キューを書かなければ SAM が作る */
 function snsThroughQueue(id, name, p, out, role) {
   const rule = `${id}${name}`;
   const existing = isObject(p.SqsSubscription) ? p.SqsSubscription : {};
@@ -234,7 +219,6 @@ function deadLetterStatement(queue) {
   return [{ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: action, Resource: at(queue, 'TargetArn') }] }];
 }
 
-// EventInvokeConfig の宛先に送るために、SAM がロールへ足す権限
 const DESTINATION_ACTIONS = Object.freeze({ SQS: 'sqs:SendMessage', SNS: 'sns:publish', EventBridge: 'events:PutEvents', Lambda: 'lambda:InvokeFunction' });
 
 function destinationStatements(type, Resource) {
@@ -242,7 +226,6 @@ function destinationStatements(type, Resource) {
   return DESTINATION_ACTIONS[type] ? [{ Action: DESTINATION_ACTIONS[type], Effect: 'Allow', Resource }] : [];
 }
 
-/** 宛先。Destination を書かない SQS と SNS は SAM が作る */
 function destinationOf(config, logicalId, out) {
   if (config.Destination !== undefined) return config.Destination;
   if (config.Type === 'SQS') out.add(`${logicalId}Queue`, { Type: 'AWS::SQS::Queue', Properties: {} });
@@ -296,7 +279,6 @@ function expandFunction(id, p, out) {
   });
 }
 
-/** DefinitionUri。ローカルのファイルは定義として読む。読めなければ未読に記録する */
 function definitionFrom(id, uri, out) {
   if (uri === undefined || isObject(uri)) return { DefinitionS3Location: uri };
   const s3 = typeof uri === 'string' ? uri.match(/^s3:\/\/([^/]+)\/(.+)$/) : null;
@@ -345,17 +327,14 @@ function expandTable(id, p, out) {
   });
 }
 
-/** 論理 ID の末尾（SAM の LogicalIdGenerator と同じ） */
 const hashOf = (data) => createHash('sha1').update(typeof data === 'string' ? data : JSON.stringify(data)).digest('hex').slice(0, 10);
 
-/** Domain.BasePath の、論理 ID に使う形と値。書かなければ 1 つの対応づけになる */
 function basePathsOf(domain) {
   const paths = at(domain, 'BasePath');
   if (!paths || isIntrinsic(paths)) return [{ suffix: '' }];
   return arr(paths).map((path) => ({ suffix: String(path).replace(/[^\p{L}\p{N}]/gu, ''), path: String(path).replace(/[^\p{L}\p{N}]/gu, '') }));
 }
 
-/** Domain.Route53 の別名のレコード。同じゾーンのレコードは 1 つのグループに入る */
 function addDomainRecords(domain, AliasTarget, out) {
   const route53 = at(domain, 'Route53');
   if (!route53) return;
@@ -365,13 +344,11 @@ function addDomainRecords(domain, AliasTarget, out) {
   out.add(logicalId, { Type: 'AWS::Route53::RecordSetGroup', Properties: defined({ HostedZoneId, HostedZoneName, RecordSets: [...(out.existing(logicalId)?.Properties.RecordSets ?? []), ...records] }) });
 }
 
-/** Domain は読める形のオブジェクトだけ SAM が受け付ける。組み込み関数なら未読に残す */
 function domainOf(id, p, out) {
   if (isIntrinsic(p.Domain)) out.unread.push(`SAM ${id}.Domain`);
   return p.Domain;
 }
 
-/** REST API のカスタムドメイン。PRIVATE のドメインは別の種類になる */
 function expandRestDomain(id, domain, out) {
   const endpoint = at(domain, 'EndpointConfiguration') ?? 'REGIONAL';
   const isPrivate = endpoint === 'PRIVATE';
@@ -402,7 +379,6 @@ function expandHttpDomain(id, domain, out) {
   addDomainRecords(domain, { HostedZoneId: { 'Fn::GetAtt': [logicalId, 'RegionalHostedZoneId'] }, DNSName: { 'Fn::GetAtt': [logicalId, 'RegionalDomainName'] } }, out);
 }
 
-/** API の定義。DefinitionUri はローカルのファイルだけ読める。読めなければ未読に残す */
 function apiBody(id, p, out) {
   if (p.DefinitionBody !== undefined || p.DefinitionUri === undefined) return p.DefinitionBody;
   const { Definition, DefinitionS3Location } = definitionFrom(id, p.DefinitionUri, out);
@@ -410,13 +386,11 @@ function apiBody(id, p, out) {
   return Definition;
 }
 
-/** リソースポリシーは公開の範囲を変えるが、読み方を持たない。書かれていれば未読に残す */
 function noteResourcePolicies(id, p, out) {
   if (p.Policy !== undefined) out.unread.push(`SAM ${id}.Policy`);
   if (at(p, 'Auth', 'ResourcePolicy') !== undefined) out.unread.push(`SAM ${id}.Auth.ResourcePolicy`);
 }
 
-/** Type と VPCEndpointIds を、CloudFormation の形にする */
 function restEndpoint(configuration) {
   const types = isObject(configuration) ? at(configuration, 'Type') : configuration;
   return types ? defined({ Types: arr(types), VpcEndpointIds: at(configuration, 'VPCEndpointIds') }) : undefined;
@@ -450,24 +424,17 @@ const EXPANSIONS = Object.freeze({
   LayerVersion: ['LayerVersion', expandLayer],
 });
 
-/** 暗黙の API は、イベントが使うときだけ作る。Globals は書かれた API と同じように効く */
 const IMPLICIT_APIS = Object.freeze({
   [IMPLICIT_REST_API]: ['Api', expandApi],
   [IMPLICIT_HTTP_API]: ['HttpApi', expandHttpApi],
 });
 
-/** 暗黙の API の条件。すべてのイベントに条件があるときだけ、そのどれかが成り立つときに作る（SAM の変換と同じ） */
 function implicitCondition(conditions) {
   if (conditions.some((c) => c === undefined)) return {};
   const unique = [...new Set(conditions)];
   return { Condition: unique.length === 1 ? unique[0] : { 'Fn::Or': unique.map((Condition) => ({ Condition })) } };
 }
 
-/**
- * @param {object} template テンプレート
- * @param {string} [dir] テンプレートのディレクトリ。ローカルの DefinitionUri を読む
- * @returns {{ template: object, unread: string[] }} SAM の種類を展開したテンプレートと、読めなかった SAM の記述
- */
 export function expandSam(template, dir) {
   const entries = Object.entries(template.Resources ?? {});
   const isSam = ([, r]) => r?.Type?.startsWith(PREFIX) && r.Type !== SAM_APPLICATION;
@@ -495,7 +462,6 @@ export function expandSam(template, dir) {
         implicitApis.set(logicalId, [...(implicitApis.get(logicalId) ?? []), r.Condition]);
         return logicalId;
       },
-      /** API の Auth。暗黙の API は Globals だけ、書かれた API はその定義に重ねる */
       apiAuth: (api, globals) => {
         const target = template.Resources[api?.Ref ?? api];
         return propertiesOf(target?.Type === `${PREFIX}${globals}` ? target : {}, globals).Auth;

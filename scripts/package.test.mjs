@@ -1,4 +1,3 @@
-// 公開するパッケージの中身。手元のモデルやサンプル（dist に写る）を含めないこと。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -10,7 +9,6 @@ const pack = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'
 const files = JSON.parse(pack.stdout)[0].files.map((f) => f.path);
 
 test('実行に必要なものが入っている', () => {
-  // .mjs のほかに、入口が読む表も要る
   ['model/cli.mjs', 'model/extract/facts.mjs', 'model/derive/html.mjs', 'model/evaluate/evaluate.mjs', 'model/extract/iac/cloudformation/sensitive-attributes.json', 'model/extract/iac/pulumi/tables/aws.json', 'package.json'].forEach((f) => assert.ok(files.includes(f), f));
   assert.equal(pkg.bin.infralens, 'model/cli.mjs');
 });

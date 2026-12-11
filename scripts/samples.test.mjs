@@ -1,6 +1,3 @@
-// 公開サンプルでの回帰テスト。npm run samples -- fetch / plan で plan を取ってある場合だけ動く（無ければスキップ）。
-//   - expectations.json の「正解の線・ノード」がすべて図に出ていること
-//   - plan で sensitive 指定された値がモデルに入っていないこと
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -14,7 +11,6 @@ const ROOT = resolve(new URL('..', import.meta.url).pathname);
 const MANIFEST = JSON.parse(readFileSync(join(ROOT, 'samples/samples.json'), 'utf8'));
 const EXPECTATIONS = JSON.parse(readFileSync(join(ROOT, 'samples/expectations.json'), 'utf8'));
 const WORK = join(ROOT, 'samples/.work');
-// 教科書どおりに作った合成サンプル。入口以外に外から届いたら、ルールの誤検知かサンプルの不備
 const CLEAN_SAMPLES = new Set(['multi-vpc', 'multi-region', 'multi-account', 'edge-hybrid', 'data-platform', 'serverless', 'large', 'minimal', 'shop']);
 
 function srcDirOf(sample) {

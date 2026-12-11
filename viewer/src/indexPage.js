@@ -1,17 +1,13 @@
-// 索引の画面: 絞り込みと一覧の表
 import { h } from './dom.js';
 import { findingMarks } from './findingMarks.js';
 import { iconOf } from './icons.js';
 import { facetRows, indexMatches, sortedIndex } from './indexTable.js';
 
-// 絞り込みで、最初に見せる値の数
 const FACET_PREVIEW = 6;
 
-/** @param {{ model: object, state: object, actions: object, els: object, focusId: () => string | null, diffOn: () => boolean }} ctx */
 export function createIndexPage(ctx) {
   const indexCondition = () => ({ filters: ctx.state.indexFilters, query: ctx.state.indexQuery });
 
-  /** 絞り込みの値 1 つ */
   function facetValue(facetKey, { label, count, selected }) {
     return h('li', {}, h('label', { class: 'facet-value' }, [
       h('input', { type: 'checkbox', checked: selected ? true : null, onChange: () => ctx.actions.toggleFacet(facetKey, label) }),
@@ -33,7 +29,6 @@ export function createIndexPage(ctx) {
 
   const INDEX_COLUMNS = Object.freeze([{ key: 'kind', label: '種類' }, { key: 'name', label: '名前' }, { key: 'place', label: null }]);
 
-  /** 表の 1 行。押すと今の視点のまま詳細を開く */
   function indexRow(node, placeOf) {
     const icon = iconOf(node);
     const open = () => ctx.actions.selectNode(node.id);
@@ -56,7 +51,6 @@ export function createIndexPage(ctx) {
     ]);
   }
 
-  /** 索引の一覧。図の視点では隠す */
   function renderIndex() {
     const shown = ctx.state.view === 'index' && !ctx.model.views.index.empty;
     ctx.els.index.hidden = !shown;

@@ -1,5 +1,3 @@
-// 許可の範囲が書かれた値から決まらない書き方（NotResource、NotPrincipal、NotAction、Principal: { AWS: [*] }）を、
-// どの IaC でも同じ事実にする。plan は手書きの中間形、Pulumi は手書きの状態ファイル。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,7 +12,6 @@ const role = { type: 'aws_iam_role', name: 'r', values: { name: 'r' } };
 const scopes = (facts) => facts.relations.filter((r) => r.type === 'grant').map((r) => `${r.to} ${r.detail.scope.targets}/${r.detail.scope.actions}`).sort();
 const factsOf = (resources, sources = {}) => extractFacts(toPlan({ resources, generatedFrom: 'test' }), sources);
 
-/** JSON の文字列のポリシー（jsonencode、Pulumi の値） */
 const rolePolicy = (statement) => ({ type: 'aws_iam_role_policy', name: 'p', values: { policy: JSON.stringify({ Statement: [statement] }) }, expressions: { role: reference('aws_iam_role.r') } });
 const bucketPolicy = (statement) => ({ type: 'aws_s3_bucket_policy', name: 'p', values: { policy: JSON.stringify({ Statement: [statement] }) }, expressions: { bucket: reference('aws_s3_bucket.b') } });
 
@@ -27,7 +24,6 @@ test('手書き plan（確定した JSON）: NotResource は除く対象つき�
   assert.equal(exposureOf({ Effect: 'Deny', NotPrincipal: { AWS: 'arn:aws:iam::1:root' }, Action: 's3:*', Resource: '*' }), undefined);
 });
 
-/** data "aws_iam_policy_document"（json が apply まで決まらない） */
 const pendingDocument = (statement) => ({ type: 'aws_iam_policy_document', name: 'd', mode: 'data', unknown: { json: true }, expressions: { statement: [statement] } });
 const usesDocument = (type, owner) => ({ type, name: 'p', unknown: { policy: true }, expressions: { policy: reference('data.aws_iam_policy_document.d.json'), ...owner } });
 

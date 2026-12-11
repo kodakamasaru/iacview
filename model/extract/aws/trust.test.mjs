@@ -1,4 +1,3 @@
-// 信頼の相手: サービスだけでなく、アカウントと ID プロバイダも読む
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { trustedBy } from './iam.mjs';

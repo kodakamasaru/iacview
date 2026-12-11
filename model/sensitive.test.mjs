@@ -1,5 +1,3 @@
-// plan の sensitive な値が、人に渡す HTML に残らないことを、IaC → 正本 → モデル → HTML の全経路で確かめる。
-// 値は sensitive の属性の外（別の属性、タグ、ソース、変数、output）にも現れるので、経路ごとに印の文字列を仕込む。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from './extract/facts.mjs';
@@ -9,7 +7,6 @@ import { evaluate } from './evaluate/evaluate.mjs';
 import { deriveModel } from './derive/model.mjs';
 import { renderHtml, ICONS_SLOT, MODEL_SLOT } from './derive/html.mjs';
 
-/** 詳細パネルに出す設定の値 */
 const configValue = (facts, address, key) => facts.configs[address].config.find((entry) => entry.key === key)?.value;
 const addressOfType = (facts, type) => facts.resources.find((r) => r.type === type).id;
 
@@ -150,7 +147,6 @@ test('短い値は無関係な文字列を壊すので全体には当てず、�
 });
 
 test('sensitive の値がスキーマの名前や判定の語彙と同じでも、構造と結果は変わらない', () => {
-  // 実際の plan で、JSON のシークレットの中の "value" が正本の values を書き換えて落ちた
   const plan = (secret) =>
     planOf({
       planned: [

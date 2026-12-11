@@ -1,4 +1,3 @@
-/* クラウドの構成図に寄せた白基調。視点ごとのアクセント色は、選択中の線とタブにだけ使う */
 :root {
   --paper: oklch(97.5% 0.004 250);
   --paper-deep: oklch(94.5% 0.006 250);
@@ -7,7 +6,6 @@
   --edge: #545b64;
   --warning: #d13212;
 
-  /* クラウド Architecture Icons のグループ配色 */
   --frame-account: #e7157b;
   --finding-error: #d1242f;
   --finding-warning: #f0b429;
@@ -29,7 +27,6 @@
   --view-deploy: oklch(50% 0.13 145);
   --view-index: var(--ink);
   --view-unified: oklch(30% 0.03 260);
-  /* 差分（2つの時点の比較）。差分モードでは線の色をこれに使う */
   --diff-added: oklch(58% 0.16 150);
   --diff-removed: oklch(56% 0.21 27);
   --diff-changed: oklch(56% 0.17 240);
@@ -75,7 +72,6 @@ body[data-view='deploy'] { --accent: var(--view-deploy); }
 body[data-view='index'] { --accent: var(--view-index); }
 body[data-view='unified'] { --accent: var(--view-unified); }
 
-/* 統合ビューのレイヤー切り替え（凡例を兼ねる） */
 .layer-toggle {
   display: inline-flex; align-items: center; gap: var(--space-2);
   padding: 4px 10px; border: 1px solid var(--grid); border-radius: 999px;
@@ -112,7 +108,6 @@ body {
   font-size: var(--text-base);
 }
 
-/* ---------- masthead ---------- */
 .diff-bar { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); align-items: center; margin-right: auto; padding-bottom: var(--space-3); font-size: var(--text-sm); color: var(--ink-soft); }
 .diff-bar[hidden] { display: none; }
 .diff-counts { display: flex; gap: var(--space-2); align-items: baseline; }
@@ -168,7 +163,6 @@ body {
 .view-tab[aria-selected='true']::after { transform: scaleX(1); }
 .view-tab:active { transform: translateY(1px); }
 
-/* ---------- workspace ---------- */
 .workspace {
   position: relative;
   display: grid;
@@ -183,7 +177,6 @@ body {
   background: var(--canvas);
 }
 
-/* 検索欄は帯を作らず、図の右上に浮かせる（詳細パネルが開いたら、パネルの左に出す） */
 .search {
   position: absolute; z-index: 4; top: var(--space-3); right: var(--space-4);
   transition: transform var(--duration-normal) var(--ease-out-expo);
@@ -216,15 +209,12 @@ body.has-selection .search { transform: translateX(calc(-1 * var(--panel-width))
 }
 .canvas { position: absolute; inset: 0; transition: opacity var(--duration-normal) var(--ease-out-expo); }
 .canvas.is-switching { opacity: 0; }
-/* 索引。図の視点の代わりに、図の領域を覆う。左に絞り込み、右に 1 行 1 リソースの表 */
 .index {
   position: absolute; inset: 0; z-index: 2;
   display: grid; grid-template-columns: 17rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); background: var(--canvas);
 }
 .index[hidden], body[data-view='index'] .zoom-controls, body[data-view='index'] .search { display: none; }
-/* 詳細パネルの分だけ表を狭める。文字は省略するので、行の高さは変わらない */
 body.has-selection .index { right: var(--panel-width); }
-/* 権限。左にリソースの一覧、右に選んだ 1 つのアクセス先とアクセス元 */
 .perm { position: absolute; inset: 0; z-index: 2; display: grid; grid-template-columns: 20rem minmax(0, 1fr); background: var(--canvas); }
 .perm[hidden] { display: none; }
 body.has-selection .perm { right: var(--panel-width); }
@@ -265,7 +255,6 @@ body[data-perm='graph'] .perm-body { display: none; }
 .perm-modes { display: inline-flex; gap: var(--space-1); }
 .perm-modes .detail-step[aria-pressed='true'] { border-color: var(--ink); background: var(--paper-deep); font-weight: 600; }
 .perm-body { overflow-y: auto; padding: var(--space-3) var(--space-4) calc(var(--space-4) * 5); }
-/* 権限では左の一覧に重なるので、一覧の右に置く（右下は図の倍率のボタン） */
 body[data-perm='table'] .finding-dock, body[data-perm='graph'] .finding-dock { left: calc(20rem + var(--space-4)); }
 .perm-common { display: grid; gap: var(--space-1); margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--grid); }
 .perm-common-row { display: flex; gap: var(--space-3); }
@@ -319,7 +308,6 @@ button.perm-ref:focus-visible { outline: 2px solid var(--accent); outline-offset
 .index-count { flex: none; display: flex; align-items: center; gap: var(--space-2); font-family: var(--font-mono); font-size: var(--text-sm); color: var(--ink-faint); }
 .index-clear { padding: 2px var(--space-2); border: 1px solid var(--grid); border-radius: var(--radius-md); background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
 .index-table-wrap { overflow-y: auto; padding-bottom: calc(var(--space-4) * 5); }
-/* 索引では左の絞り込みに重なるので、表の右下に置く */
 body[data-view='index'] .finding-dock { left: auto; right: var(--space-4); }
 body[data-view='index'].has-selection .finding-dock { transform: translateX(calc(-1 * var(--panel-width))); }
 .index-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
@@ -350,7 +338,6 @@ body[data-view='index'].has-selection .finding-dock { transform: translateX(calc
 .index-place { color: var(--ink-faint); font-size: var(--text-sm); }
 .index-finding span + span { margin-left: var(--space-1); }
 .index-empty { padding: var(--space-4); color: var(--ink-faint); }
-/* 拡大・縮小（地図のように図の右下に浮かせる。フッターの「すべて畳む / 展開」とは別の操作） */
 .zoom-controls {
   position: absolute; z-index: 4; right: var(--space-4); bottom: var(--space-4);
   display: flex; flex-direction: column;
@@ -370,7 +357,6 @@ body[data-view='index'].has-selection .finding-dock { transform: translateX(calc
 .zoom-btn:hover { background: var(--paper-deep); }
 .zoom-btn:active { background: var(--grid); }
 .zoom-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-/* 詳細パネルが開いているときは、パネルの左に出す */
 body.has-selection .zoom-controls { transform: translateX(calc(-1 * var(--panel-width))); }
 .empty-note {
   position: absolute; z-index: 3; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -385,7 +371,6 @@ body.has-selection .zoom-controls { transform: translateX(calc(-1 * var(--panel-
   border-top: 1px solid var(--grid);
   background: var(--paper);
 }
-/* パネルの下に隠れないよう、選択中は残りの幅で折り返す */
 body.has-selection .canvas-foot { padding-right: calc(var(--panel-width) + var(--space-5)); }
 .legend {
   display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4);
@@ -402,7 +387,6 @@ kbd {
   font-family: var(--font-mono); font-size: 0.68rem; text-align: center; color: var(--ink-soft); background: var(--card);
 }
 
-/* ---------- overlay（アイコンの下のキャプションと、グループの見出し） ---------- */
 .overlay { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
 .ov-caption, .ov-group {
   position: absolute; left: 0; top: 0;
@@ -438,7 +422,6 @@ kbd {
 .ov-group-name { font-size: 12px; color: var(--ink); }
 .ov-group-summary { font-size: 11px; color: var(--ink-soft); }
 .ov-caption, .ov-group { pointer-events: none; }
-/* 枠の右上の開閉ボタン。overlay 自体はクリックを通すので、ボタンだけ受け取る */
 .ov-toggle {
   position: absolute; left: 0; top: 0;
   width: 26px; height: 26px; padding: 0;
@@ -461,8 +444,6 @@ kbd {
 .ov-group.private-subnet .ov-group-kind { color: var(--frame-private); }
 .is-faded { opacity: 0.18; }
 
-/* ---------- panel ---------- */
-/* 詳細パネルは、何かを選んだときだけ右から開く（普段はキャンバスを全幅で使う） */
 .panel {
   position: absolute; z-index: 5; top: 0; right: 0; bottom: 0;
   width: var(--panel-width);

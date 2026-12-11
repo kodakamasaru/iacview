@@ -1,7 +1,3 @@
-// 読めない値は「届かない」ではなく unknown。すべて手書きの入力で、実際の plan やテンプレートの出力ではない。
-//   Terraform  : terraform show -json の形を手で書いたもの
-//   CloudFormation : このファイルの中で組み立てたテンプレート
-//   Pulumi     : model/fixtures/review/fix-aws/ の手書きのスタック
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,7 +11,6 @@ const OPEN_RULE = { IpProtocol: 'tcp', FromPort: 22, ToPort: 22, CidrIp: '0.0.0.
 const Ref = (name) => ({ Ref: name });
 const ifOpen = (whenTrue, whenFalse) => ({ 'Fn::If': ['Open', whenTrue, whenFalse] });
 
-/** IGW への経路と外部アドレスがある CloudFormation のネットワーク。公開が SG だけで決まる形 */
 const cfnNetwork = ({ gateway = { GatewayId: Ref('Igw') }, ingress = [OPEN_RULE] } = {}) => ({
   Vpc: { Type: 'AWS::EC2::VPC', Properties: { CidrBlock: '10.0.0.0/16' } },
   Igw: { Type: 'AWS::EC2::InternetGateway' },
@@ -134,8 +129,6 @@ test('CloudFormation（手書き）: 公開の設定がパラメータなら unk
   assert.deepEqual(facts.relations.filter((r) => r.type === 'internet-access').map((r) => r.to), ['aws_transfer_server.TfDefault', 'aws_eks_cluster.EksDefault']);
 });
 
-// ---------- Terraform ----------
-
 const ref = (...addresses) => ({ references: addresses });
 const resource = (address, expressions = {}, values = {}, unknown = {}) => {
   const parts = address.split('.');
@@ -144,7 +137,6 @@ const resource = (address, expressions = {}, values = {}, unknown = {}) => {
   return { address, type, name, mode, expressions, values, unknown };
 };
 
-/** 外部アドレスのある EC2。サブネットは IGW への経路を持つ */
 const NETWORK = [
   resource('aws_vpc.v', {}, { cidr_block: '10.0.0.0/16' }),
   resource('aws_internet_gateway.i', { vpc_id: ref('aws_vpc.v.id') }),
@@ -156,7 +148,6 @@ const instance = (sgs = ref('aws_security_group.g.id'), values = {}, unknown = {
 const closedSg = resource('aws_security_group.g', {}, { ingress: [{ cidr_blocks: ['10.0.0.0/8'], protocol: 'tcp', from_port: 22, to_port: 22 }] });
 
 function tfFacts(resources) {
-  // 同じアドレスは後に書いたものを使う
   const all = [...new Map(resources.map((r) => [r.address, r])).values()];
   const entry = ({ address, type, name, mode }) => ({ address, type, name, mode });
   return extractFacts({
@@ -201,12 +192,10 @@ test('Terraform（手書き）: ルートのゲートウェイが plan の外な
   const open = resource('aws_security_group.g', {}, { ingress: [{ cidr_blocks: ['0.0.0.0/0'], protocol: 'tcp', from_port: 22, to_port: 22 }] });
   const table = (expressions, values, unknown) => resource('aws_route_table.rt', expressions, values, unknown);
   const route = (expressions, values = {}, unknown = {}) => resource('aws_route.r', { route_table_id: ref('aws_route_table.rt.id'), ...expressions }, values, unknown);
-  // aws_route
   assert.equal(tfEc2(table(), route({ gateway_id: ref('var.igw') }, { gateway_id: 'igw-1' }), instance(), open), 'unknown');
   assert.equal(tfEc2(table(), route({ gateway_id: ref('var.igw') }, {}, { gateway_id: true }), instance(), open), 'unknown');
   assert.equal(tfEc2(table(), route({ gateway_id: ref('aws_internet_gateway.i.id') }, {}, { gateway_id: true }), instance(), open), 'public');
   assert.equal(tfEc2(table(), route({ nat_gateway_id: ref('var.nat') }, {}, { nat_gateway_id: true }), instance(), open), 'private');
-  // route ブロック。式が 1 つにまとまる形も読む
   assert.equal(tfEc2(table({ route: [{ gateway_id: ref('var.igw') }] }), instance(), open), 'unknown');
   assert.equal(tfEc2(table({ route: [{ gateway_id: { constant_value: 'igw-1' } }] }), instance(), open), 'unknown');
   assert.equal(tfEc2(table({ route: [{ gateway_id: { constant_value: 'local' } }] }), instance(), open), 'private');
@@ -214,7 +203,6 @@ test('Terraform（手書き）: ルートのゲートウェイが plan の外な
   assert.equal(tfEc2(table({ route: ref('var.routes') }, {}, { route: true }), instance(), open), 'unknown');
   assert.equal(tfEc2(table({}, { route: [{ cidr_block: '0.0.0.0/0', gateway_id: 'igw-1' }] }), instance(), open), 'unknown');
   assert.equal(tfEc2(table({}, { route: [{ cidr_block: '10.0.0.0/16', gateway_id: 'local' }, { cidr_block: '0.0.0.0/0', gateway_id: '' }] }), instance(), open), 'private');
-  // 書いていない route は plan で未確定になるだけ
   assert.equal(tfEc2(table({}, {}, { route: true }), instance(), open), 'private');
 });
 
@@ -232,10 +220,8 @@ test('Terraform（手書き）: plan の外の SG があれば、中の SG が�
   assert.equal(tfEc2(ROUTE_TABLE, closedSg, instance(ref('var.extra'), {}, { vpc_security_group_ids: true })), 'unknown');
   const open = resource('aws_security_group.g', {}, { ingress: [{ cidr_blocks: ['0.0.0.0/0'] }] });
   assert.equal(tfEc2(ROUTE_TABLE, open, instance(ref('aws_security_group.g.id'), { vpc_security_group_ids: ['sg-outside'] })), 'public');
-  // 適用済みなら ID で plan の中と分かる
   const applied = resource('aws_security_group.g', {}, { id: 'sg-1', ingress: [] });
   assert.equal(tfEc2(ROUTE_TABLE, applied, instance(ref('aws_security_group.g.id'), { vpc_security_group_ids: ['sg-1'] })), 'private');
-  // データソースの SG はルールが plan に無い
   assert.equal(tfEc2(ROUTE_TABLE, resource('data.aws_security_group.g', {}, { id: 'sg-2' }), instance(ref('data.aws_security_group.g.id'), { vpc_security_group_ids: ['sg-2'] })), 'unknown');
 });
 
@@ -260,7 +246,6 @@ test('Terraform（手書き）: RDS は plan の値に従う。既定の false �
   assert.equal(read(db({}, { publicly_accessible: true })), 'unknown');
 });
 
-// 種類ごとの、公開を決める属性。true は書いたときの plan の未確定の形
 const ENDPOINT_SETTINGS = [
   ['aws_opensearch_domain.x', { vpc_options: ref('var.x') }, { vpc_options: true }],
   ['aws_elasticsearch_domain.x', { vpc_options: ref('var.x') }, { vpc_options: true }],
@@ -335,8 +320,6 @@ test('Terraform（手書き）: ネットワークで届くものは、読めな
   const unread = resource('aws_lambda_function_url.v', { function_name: ref('aws_lambda_function.f.arn'), authorization_type: ref('var.x') }, {}, { authorization_type: true });
   assert.equal(exposureIn(tfFacts([...NETWORK, ROUTE_TABLE, lbOpen, fn, open, unread]), 'aws_lambda_function.f'), 'public');
 });
-
-// ---------- Pulumi ----------
 
 const pulumiFixture = fileURLToPath(new URL('../../fixtures/review/fix-aws/pulumi-unknown-cidr.json', import.meta.url));
 

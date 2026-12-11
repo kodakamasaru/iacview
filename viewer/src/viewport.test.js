@@ -19,7 +19,6 @@ test('右に詳細パネルが開いているときは、パネルに隠れな�
   const { zoom, pan } = fitViewport(bb, { ...VIEW, occludedRight: 400 });
   const visibleWidth = 1440 - 400;
   assert.equal(zoom, (visibleWidth - 80) / 2000);
-  // 図の中心が、見える範囲の中心に来る
   assert.equal(pan.x + 1000 * zoom, visibleWidth / 2);
   assert.equal(pan.y + 200 * zoom, 800 / 2);
 });

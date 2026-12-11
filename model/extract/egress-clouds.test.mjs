@@ -1,4 +1,3 @@
-// GCP と Azure の送信ルールを、付属の plan に足して通しで確かめる
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -61,15 +60,12 @@ test('Azure の送信の規則は、受信の許可に混ざらない', () => {
   assert.equal(facts.relations.filter((r) => r.type === 'firewall-allow').length, before);
 });
 
-// ---------- 届かない組 ----------
-
 const resources = (plan, type) => plan.planned_values.root_module.resources.filter((r) => r.type === type);
 const pathsOf = (plan) => extractFacts(plan).relations.filter((r) => r.type === 'egress-blocked').map((r) => [r.from, r.to]);
 const ASG = 'azurerm_application_security_group';
 const RULE = 'azurerm_network_security_rule';
 const az = (plan, type, name, values, expressions = {}) => withResource(plan, { address: `${type}.${name}`, type, provider: 'azurerm', values }, expressions);
 
-/** public の VM を ASG a、private の VM を ASG b に入れ、a から b への受信を許可した構成。送信元の VM は web の NSG を通る */
 function azurePair() {
   const plan = fixture('azure');
   const nic = (word) => resources(plan, 'azurerm_network_interface').find((n) => n.address.includes(word)).address;
@@ -136,7 +132,6 @@ const gcpFirewall = (plan, name, values, expressions = network, unknown) => {
   return plan;
 };
 
-/** すべてのインスタンスの間で受信を許可し、送信を全部拒否した構成 */
 function gcpClosed() {
   const plan = fixture('gcp');
   resources(plan, 'google_compute_instance').forEach((instance, i) => {

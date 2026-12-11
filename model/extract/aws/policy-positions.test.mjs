@@ -1,4 +1,3 @@
-// AWS のポリシーの読み方の回帰と、機械的な試験。入力は実際の terraform plan（model/fixtures/review/fix4-policy/ の tf1、tf2）と、そのソース。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -12,7 +11,6 @@ import { checkAll } from '../iac/unread-invariant.mjs';
 const dirOf = (name) => fileURLToPath(new URL(`../../fixtures/review/fix4-policy/${name}`, import.meta.url));
 const docOf = (name) => JSON.parse(readFileSync(`${dirOf(name)}/plan.json`, 'utf8'));
 
-/** @param {object} doc plan @param {string} [dir] ソースのディレクトリ。無ければ plan だけで読む */
 function factsOf(doc, dir) {
   const { plan, sources, ...rest } = terraform.read({ doc, dir });
   return extractFacts(plan, sources, rest);
@@ -52,7 +50,6 @@ for (const [label, dir] of [['ソースなし', undefined], ['ソース付き', 
   });
 }
 
-/** 手書きのソース付きの未確定の JSON */
 const bucket = { type: 'aws_s3_bucket', name: 'b', values: { bucket: 'data' } };
 const role = { type: 'aws_iam_role', name: 'r', values: { name: 'r' } };
 const unknownPolicy = { type: 'aws_s3_bucket_policy', name: 'p', unknown: { policy: true }, expressions: { policy: { references: ['aws_s3_bucket.b.arn', 'aws_iam_role.r.arn', 'var.x'] }, bucket: reference('aws_s3_bucket.b') } };
@@ -88,7 +85,6 @@ test('手書きのソース: JSON のヒアドキュメントでも文ごとに�
   assert.equal(exposureOfCode(deny, '"Effect": "Allow",\n"Principal": {"AWS": "*"},\n"Action": "s3:GetObject",\n"Resource": "*"'), 'public');
 });
 
-/** 手書きの plan の値。未確定の文書 */
 const pendingDocument = (values, unknown, expressions = {}) => ({ type: 'aws_iam_policy_document', name: 'd', mode: 'data', values, unknown: { json: true, ...unknown }, expressions });
 const usesDocument = (type, owner) => ({ type, name: 'p', unknown: { policy: true }, expressions: { policy: reference('data.aws_iam_policy_document.d.json'), ...owner } });
 const documentExposure = (document) => exposure(extractFacts(toPlan({ resources: [bucket, document, usesDocument('aws_s3_bucket_policy', { bucket: reference('aws_s3_bucket.b') })], generatedFrom: 'test' })), 'aws_s3_bucket.b');
@@ -163,8 +159,6 @@ test('手書きの plan（inline_policy 全体が未確定）: ブロックの�
   assert.deepEqual(grantsOf({ 'aws_iam_role.r': source }), ['aws_s3_bucket.b listed/listed']);
   assert.deepEqual(grants(extractFacts(toPlan({ resources: [bucket, { ...role, unknown: { inline_policy: true } }], generatedFrom: 'test' })), 'aws_iam_role.r'), []);
 });
-
-// ---------- 機械的な試験 ----------
 
 for (const name of ['tf1', 'tf2']) {
   for (const [label, dir] of [['ソースなし', undefined], ['ソース付き', dirOf(name)]]) {

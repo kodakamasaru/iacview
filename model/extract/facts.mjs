@@ -1,32 +1,3 @@
-// 抽出器: plan JSON（+ .tf のソース）から、依存関係の正本（facts）を作る。
-// 正本には「コードに書かれていること」と「そこから決まった手順で解決できること」だけを入れる。
-// 図にどう描くか（視点・枠・ラベル）と推定した流れは入れない（derive/ が正本から導出する）。
-// 「危ない」という判定も入れない（evaluate/ が正本を評価する）。
-//
-// facts = {
-//   schema: FACTS_SCHEMA,
-//   meta:      { region, accounts, generatedFrom, toolVersion, unsupported, unreadModules, unreadReferences },  unreadReferences は値が未確定で locals も読めず、参照先が分からなかった式の数  unsupported は読めなかった種類ごとの件数、unreadModules は中身を読めなかったモジュール
-//   resources: [{ id, type, managed, name, nameHints, node, displayName, values, service, role?, variant?, networkOnly?, offPath?, exposure?, region?, account?, summary?, settings?, trustedBy?, related?, uses? }],
-//   relations: [{ id, type, from, to, basis, detail, evidence }],
-//   sources:   { [address]: { file, code } },
-//   sourceAliases: { [インスタンスの ID]: sources のキー },
-// }
-//
-// relation.type:
-//   in-network / in-subnet / in-firewall   置き場所           route-table / route   経路
-//   firewall-egress / egress-blocked  送信ルール、受信は許可で送信で届かない組
-//   firewall-allow                    ファイアウォールの受信ルール     runs-as / grant / resource-policy   権限
-//   flow                          IaC に書かれた配線（detail.ports: 転送に使うポートが分かるとき）  references  コンピュートが参照している
-//   internet-access               インターネットから届く（detail.via: network / policy / acl / endpoint）
-//   uses-image / uses-task-definition   使うイメージの置き場所 / 使うタスク定義
-// クラウドの解釈は clouds.mjs から選ぶ。ここはどのクラウドでも同じ組み立てだけを持つ。
-// resource.exposure（解決できる種類だけ）: public / private / unknown（読めない値があり、決まらない）
-// grant.detail.scope: { targets, actions }（all / pattern / listed / unknown）。絞り込まず、すべての権限を記録する
-// grant.to: リソースの ID、any:*（すべての対象）、preset:<名前>（定義済みの権限のまとまり）、external:<値>（書かれた対象のうち、入力のどのリソースにも合わないもの。図の線にしない）
-// relation.basis:
-//   declared  コードに直接書かれている（属性の参照など）
-//   resolved  決まった手順で解決した（ポリシーの識別子をリソースに突き合わせる、メインルートテーブル など）
-//   inferred  値が未確定のため、ソースの文字列などから推定した（rule に推定の規則の名前を入れる）
 import { instanceKey, stripIndex } from './address.mjs';
 import { indexPlan, allRefsOf, shownOf } from './plan.mjs';
 import { sensitiveExpressions, sensitiveStrings } from './sensitive.mjs';
@@ -39,7 +10,6 @@ import { maskExpressions } from './terraform/source.mjs';
 
 export { EXTRACT_RULES };
 
-/** 同じ id が2つ以上できたら（同じルールに同じ CIDR が2回書かれている など）、後ろに番号を付けて区別する */
 function uniqueIds(relations) {
   const taken = new Set();
   return relations.map((r) => {
@@ -50,7 +20,6 @@ function uniqueIds(relations) {
   });
 }
 
-/** キー名の一致で絞った参照から作った関係は、書かれた事実ではなく推定として記録する */
 export function withKeyNameBasis(relations, index) {
   const sourcesOf = (r) => [r.from, ...r.evidence.map((e) => e.address)].map((a) => index.get(a)).filter(Boolean);
   const guessed = (r, field) => sourcesOf(r).some((source) => source[field]?.has(r.to) || source[field]?.has(r.from));
@@ -62,35 +31,29 @@ export function withKeyNameBasis(relations, index) {
   return relations.map((r) => (r.basis !== 'inferred' && ruleOf(r) ? { ...r, basis: 'inferred', rule: ruleOf(r) } : r));
 }
 
-/** 読めなかった参照の数。refsOfType で候補が決まると減る */
 const unreadCount = (r) => r.unreadExpressions?.size ?? 0;
 
-/** 作られるかどうかが読めないリソースに由来する関係は、推定として記録する */
 function withConditionBasis(relations, index) {
   const conditional = (r) => [r.from, r.to, ...r.evidence.map((e) => e.address)].some((a) => index.get(a)?.conditional);
   return relations.map((r) => (r.basis !== 'inferred' && conditional(r) ? { ...r, basis: 'inferred', rule: EXTRACT_RULES.conditionUnread } : r));
 }
 
-/** ノードではない周辺リソース（ファイアウォール、タスク定義、ポリシーなど）がどのリソースを参照しているか。参照先 → 周辺リソース */
 function peripheralReferences(index) {
   const peripheral = [...index.values()].filter((r) => !isNodeResource(r));
   return Map.groupBy(peripheral.flatMap((r) => allRefsOf(r.expressions, index).map((target) => ({ target, address: r.address }))), (ref) => ref.target);
 }
 
-/** 周辺リソースのうち、このノードと直接参照し合っているもの */
 function relatedResources(address, index, peripheral) {
   const referencing = (peripheral.get(address) ?? []).map((ref) => ref.address).filter((a) => a !== address);
   const referenced = allRefsOf(index.get(address).expressions, index).filter((a) => !isNodeResource(index.get(a)));
   return { uses: [...new Set(referenced)], related: [...new Set([...referenced, ...referencing])] };
 }
 
-/** 名前が重なったときに補う手がかり（インスタンスのキー → モジュール名 → ブロック名） */
 function nameHints(r) {
   const moduleName = r.modulePath?.split('.').filter((p) => p !== 'module').at(-1);
   return [instanceKey(r.address), moduleName, r.name].filter(Boolean);
 }
 
-/** count / for_each のインスタンスは、ブロックのソースを使う */
 function sourceAliases(index, sources) {
   return Object.fromEntries([...index.keys()].filter((a) => !sources[a] && sources[stripIndex(a)]).map((a) => [a, stripIndex(a)]));
 }
@@ -122,18 +85,15 @@ function resourceFact(r, { index, ctxs, sources, isNode, plan, exposure, regions
     ...(account ? { account } : {}),
   };
   if (!isNode && !(base.managed && role === 'delivery')) return base;
-  // 設定の一覧は画面に出す値なので、伏せた値は (sensitive) のまま読む
   const { summary, settings, trustedBy } = cloud.settings({ ...r, ...shownOf(r) }, { index, ctx: ctxs.get(cloud), sources });
   return { ...base, ...(exposure.has(r.address) ? { exposure: exposure.get(r.address) } : {}), summary, settings: settings.map(withoutEmptyItems), ...(trustedBy ? { trustedBy } : {}), ...relatedResources(r.address, index, peripheral) };
 }
 
-/** 読めなかった種類のリソースの、種類ごとの件数 */
 function unsupportedResources(index) {
   const unread = [...index.values()].filter((r) => r.mode === 'managed' && !cloudOf(r.type).reads(r.type));
   return Object.fromEntries([...Map.groupBy(unread, (r) => r.type).entries()].map(([type, list]) => [type, list.length]));
 }
 
-/** ノードが最も多いクラウド。ノードが無ければ、リソースが最も多いクラウド */
 function mainCloud(nodeResources, index) {
   const placed = nodeResources.filter((r) => !cloudOf(r.type).detached);
   const owned = [...index.values()].filter((r) => cloudOf(r.type) !== NO_CLOUD);
@@ -141,21 +101,13 @@ function mainCloud(nodeResources, index) {
   return [...counts.entries()].toSorted((a, b) => b[1].length - a[1].length)[0]?.[0] ?? NO_CLOUD;
 }
 
-/** 主リージョン。main は図全体のもので、of はクラウドごと。リージョンの読めないリソースは、自分のクラウドのものに入る */
 function primaryRegions(nodeResources, plan, index) {
   const clouds = [...new Set(nodeResources.map((r) => cloudOf(r.type)))];
   return { main: mainCloud(nodeResources, index).primaryRegion(plan, index), of: new Map(clouds.map((cloud) => [cloud, cloud.primaryRegion(plan, index)])) };
 }
 
-/**
- * @param {object} plan 中間形（iac/intermediate.mjs の形）
- * @param {Record<string, object>} [rawSources] コード片（キーはブロックのアドレス）
- * @param {{ locals?: object, localTexts?: object, dynamics?: object, moduleMapArgs?: object, localMaps?: object, localMapLiterals?: object, moduleMapLiterals?: object, indexTemplates?: object, indirectIndexes?: object, inlineForEach?: object }} [scanned] scanStack() の残り（参照を辿るのに使う）
- */
 export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const secrets = sensitiveStrings(plan);
-  // 関係の読み取りは伏せる前のコードを読む（sensitive の値が "*" のとき、別のリソースの "*" まで読めなくならないように）。
-  // sources は画面に出るので、sensitive の式を丸ごと伏せる。文字列は maskFacts が伏せる
   const hidden = sensitiveExpressions(plan, scanned.locals);
   const sources = Object.fromEntries(Object.entries(rawSources).map(([k, s]) => [k, { ...s, code: maskExpressions(s.code, hidden.get(k) ?? []) }]));
   const index = CLOUDS.reduce((acc, cloud) => cloud.prepare(acc), indexPlan(plan, { ...scanned, identifierAttrs: CLOUDS.flatMap((cloud) => cloud.identifierAttrs ?? []) }));
@@ -172,7 +124,6 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const states = new Map(exposures.flatMap((e) => [...e.states]));
   const relations = uniqueIds(withConditionBasis([...written, ...internetRelations(exposures.flatMap((e) => e.accesses), INTERNET_ID)], index));
 
-  // ノードと、関係の端点・置き場所として出てくるリソース（サブネット、ファイアウォール、ルートテーブルなど）を正本に残す
   const mentioned = new Set(relations.flatMap((r) => [r.from, r.to]));
   const regions = primaryRegions(nodeResources, plan, index);
   const peripheral = peripheralReferences(index);
@@ -195,9 +146,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
     relations,
     sources,
     sourceAliases: sourceAliases(index, sources),
-    // 図にノードが無いリソースも詳細を開けるよう、すべてのリソースの設定を持つ
     configs: Object.fromEntries([...index.values()].map((r) => [r.address, { type: r.type, name: displayNameOf(r), config: configOf(r, secrets), refs: allRefsOf(r.expressions, index) }])),
   }, secrets, new Set([...index.keys()].flatMap((address) => [address, stripIndex(address)])));
-  // 関係の id に入る値を伏せると、別の関係と同じ id になることがある
   return { ...facts, relations: uniqueIds(facts.relations) };
 }

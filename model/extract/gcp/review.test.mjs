@@ -1,4 +1,3 @@
-// レビューで見つかった読み違いの回帰テスト。入力はすべて手書きの中間形で、実ツールの出力ではない。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from '../facts.mjs';

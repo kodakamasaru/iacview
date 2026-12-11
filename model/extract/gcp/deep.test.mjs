@@ -1,4 +1,3 @@
-// GCP の読み解き。model/fixtures/gcp/deep/plan.json は、ダミーのトークンで取った実際の terraform plan
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

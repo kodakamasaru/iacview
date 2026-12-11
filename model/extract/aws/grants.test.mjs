@@ -1,4 +1,3 @@
-// 権限の範囲: * の書き方をそのまま all / pattern / listed にする。サービスの意味は解釈しない
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

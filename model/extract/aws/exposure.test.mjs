@@ -1,4 +1,3 @@
-// 公開の状態: 外部アドレス・経路・SG がそろって初めて「届く」。読めない値があれば unknown
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -112,7 +111,6 @@ test('誰にでも許可したリソースポリシーは、条件があって�
   assert.equal(exposureOf(open, 'aws_s3_bucket.b'), 'public');
   assert.deepEqual(accessesOf(open, 'aws_s3_bucket.b')[0].detail, { via: 'policy', ports: [] });
   assert.equal(accessesOf(factsOf(bucket, bucketPolicy({ ...allowAll, Principal: { AWS: '*' } })), 'aws_s3_bucket.b').length, 1);
-  // 条件は読まない。組織内限定などの正常な例は ignore で外す
   assert.equal(accessesOf(factsOf(bucket, bucketPolicy({ ...allowAll, Condition: { Bool: { 'aws:SecureTransport': 'true' } } })), 'aws_s3_bucket.b').length, 1);
   const block = resource('aws_s3_bucket_public_access_block.x', { bucket: ref('aws_s3_bucket.b') }, { restrict_public_buckets: true });
   assert.deepEqual(accessesOf(factsOf(bucket, bucketPolicy(allowAll), block), 'aws_s3_bucket.b'), []);
@@ -136,7 +134,6 @@ test('認証なしの関数 URL は届く。IAM 認証の URL は届かない', 
   assert.deepEqual(accessesOf(factsOf(fn, url('AWS_IAM')), 'aws_lambda_function.f'), []);
 });
 
-// jsonencode の中で ARN を参照すると、plan では値が未確定になる
 const unknownPolicy = () => resource('aws_s3_bucket_policy.p', { bucket: ref('aws_s3_bucket.b'), policy: { references: ['aws_s3_bucket.b.arn', 'aws_s3_bucket.b'] } }, {}, { policy: true });
 const withCode = (code) => extractFacts(planOf([bucket, unknownPolicy()]), { 'aws_s3_bucket_policy.p': { file: 'main.tf', line: 1, code } });
 

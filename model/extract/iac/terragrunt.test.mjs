@@ -1,7 +1,3 @@
-// model/fixtures/terragrunt/ は terragrunt 1.2.1 と terraform 1.5.7 の実出力。
-//   whole   : 同じ構成を 1 つの plan にしたもの
-//   mock    : 何も適用していない。dependency の値は mock_outputs
-//   applied : vpc を moto に適用したあとの plan。dependency の値は実際の ID と ARN
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
@@ -15,7 +11,6 @@ import { mergeStacks, readStack } from './load.mjs';
 const DIR = fileURLToPath(new URL('../../fixtures/terragrunt/', import.meta.url));
 const factsOf = ({ plan, sources, ...rest }) => extractFacts(plan, sources, rest);
 
-/** 比べるのは実体で、アドレスはスタックの分け方で変わるので、スタックのモジュールを落とす */
 function resultOf(facts) {
   const nameOf = (id) => facts.resources.find((r) => r.id === id).displayName;
   const short = (id) => id.replace(/^module\.(vpc|app)\./, '');

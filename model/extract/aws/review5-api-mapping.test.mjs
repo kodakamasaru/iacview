@@ -1,5 +1,3 @@
-// PR #1 の 5 回目のレビューの指摘の回帰テスト: 参照はあるが API に解決しない対応づけ。
-// 入力は model/fixtures/review/fix4-secret/api/ の実際の terraform plan を、テストの中で手書きで変えたもの。CloudFormation はこのファイルの手書きの入力
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,7 +10,6 @@ import { readStack } from '../iac/load.mjs';
 const plan = JSON.parse(readFileSync(fileURLToPath(new URL('../../fixtures/review/fix4-secret/api/plan.json', import.meta.url)), 'utf8'));
 const exposureOf = (facts, id) => facts.resources.find((r) => r.id === id)?.exposure;
 
-/** 対応づけの api_id を、別の書き方の参照にする */
 function withApiId(address, references) {
   const doc = structuredClone(plan);
   const change = doc.resource_changes.find((c) => c.address === address);

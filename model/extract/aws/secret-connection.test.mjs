@@ -1,4 +1,3 @@
-// シークレットの値に入れて渡す接続先を、読む側の参照として辿る（公式の小売サンプルで見つかった形を小さくした手書きの入力）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from '../facts.mjs';

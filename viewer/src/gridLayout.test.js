@@ -12,8 +12,6 @@ const n = (id, type, parent, extra = {}) => {
 const group = (id, type, parent, category = 'group') => n(id, type, parent, { role: 'group', category });
 const flow = (source, target) => ({ group: 'edges', data: { id: `${source}->${target}`, source, target }, classes: 'flow layer-data' });
 
-// Region の中に VPC の外の CloudFront・SQS・Lambda ×2（サービスの枠）・DynamoDB、
-// VPC の public に ALB、private(app) に Lambda と ECS、private(data) に RDS
 function elements() {
   return [
     n('internet', 'internet', undefined, { category: 'external' }),
@@ -36,7 +34,6 @@ function elements() {
   ];
 }
 
-// Cytoscape と同じ考え方で、葉の箱（アイコン + キャプション）と枠の箱（中身 + 余白）を求める
 const CELL = { w: NODE_BOX.captionWidth, h: NODE_BOX.icon + 60 };
 function boxes(els, pos) {
   const nodes = els.filter((e) => e.group === 'nodes').map((e) => e.data);
@@ -58,7 +55,6 @@ function boxes(els, pos) {
 }
 const intersects = (a, b) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
 
-/** 兄弟（同じ親を持つ枠・葉）どうしの箱の重なり */
 function siblingOverlaps(els, pos) {
   const { box, childrenOf } = boxes(els, pos);
   return [...childrenOf.values()].flatMap((kids) =>
@@ -82,7 +78,6 @@ test('枠はブロック: 兄弟の枠どうしは重ならず、使う行が重
   const { box } = boxes(els, pos);
   assert.equal(box('tier:public').x1, box('tier:app').x1);
   assert.equal(box('tier:app').x1, box('tier:data').x1);
-  // VPC の外は左、VPC は右
   assert.ok(box('svc:region:aws_lambda_function').x2 <= box('vpc').x1);
 });
 
@@ -92,7 +87,6 @@ test('サービスの枠の中は格子に並べ、葉どうしは重ならな�
   const ids = Object.keys(pos);
   const overlaps = ids.flatMap((a, i) => ids.slice(i + 1).filter((b) => Math.abs(pos[a].x - pos[b].x) < CELL.w && Math.abs(pos[a].y - pos[b].y) < CELL.h).map((b) => `${a}/${b}`));
   assert.deepEqual(overlaps, []);
-  // 枠（中身を持つノード）には座標を付けない（Cytoscape が中身から大きさを決める）
   assert.equal(pos['svc:region:aws_lambda_function'], undefined);
   assert.equal(pos.vpc, undefined);
 });
@@ -139,7 +133,6 @@ test('行と行の間は、閉じる枠と開く枠の余白ぶん空ける（�
 test('同じ行の中は、依存の上流から左に並べる（CodePipeline → CodeBuild → ECR）', () => {
   const els = [
     group('region', 'region'),
-    // モデルの並び順は ECR, CodePipeline, CodeBuild（流れとは逆）
     n('ecr', 'aws_ecr_repository', 'region'),
     n('pipeline', 'aws_codepipeline', 'region'),
     n('build', 'aws_codebuild_project', 'region'),
@@ -170,7 +163,6 @@ test('配管（VPC エンドポイント）がサービスの枠に入ってい�
 });
 
 test('行の中の並び順は、つながっている相手の位置に寄せる（交差しない順に並ぶ）', () => {
-  // 入口の行に a1, a2、処理の行に b1, b2。a1 → b2、a2 → b1 とつながっている
   const els = [
     group('region', 'region'),
     n('a1', 'aws_cloudfront_distribution', 'region', { category: 'network' }),

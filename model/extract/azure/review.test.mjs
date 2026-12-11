@@ -1,4 +1,3 @@
-// レビューで見つかった読み違いの回帰テスト。入力はすべて手書きの中間形と手書きの ARM テンプレートで、実ツールの出力ではない。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from '../facts.mjs';
@@ -12,7 +11,6 @@ const grants = (facts) => facts.relations.filter((r) => r.type === 'grant');
 
 const SUBNET_ID = reference('azurerm_subnet.s.id');
 
-/** 公開 IP の VM。NSG はサブネットに付ける。規則は引数で渡す */
 const vmWith = (...rules) => [
   { type: 'azurerm_virtual_network', name: 'v', values: { name: 'v', resource_group_name: 'rg' } },
   { type: 'azurerm_subnet', name: 's', values: { name: 's', resource_group_name: 'rg', address_prefixes: ['10.0.1.0/24'] }, expressions: { virtual_network_name: reference('azurerm_virtual_network.v.name') } },
@@ -214,13 +212,10 @@ test('手書き: ネットワークの規則が未確定なら、開いている
   assert.equal(exposureOf('azurerm_storage_account', { network_rules: [{}] }, { network_rules: [{ default_action: true }] }, written('network_rules')), 'unknown');
 });
 
-// ---------- NSG の段ごとの 3 状態 ----------
-
 const OUTSIDE_ID = '/subscriptions/s/resourceGroups/net/providers/Microsoft.Network/networkSecurityGroups/outside';
 const RULES = [{ ...OPEN_RULE }];
 const SUBNET_ASSOCIATION = 'azurerm_subnet_network_security_group_association';
 
-/** 関連付けを差し替えた VM */
 const withAssociation = (expressions, values = {}, unknown = undefined, rest = [nsg({ security_rule: RULES })]) =>
   vmWith(...rest).map((r) => (r.type === SUBNET_ASSOCIATION ? { ...r, expressions, values, ...(unknown ? { unknown } : {}) } : r));
 
@@ -271,7 +266,6 @@ test('手書き: データソースの NSG の規則を読む。規則が値に�
   assert.equal(exposure(factsOf(withAssociation(dataNsgRef, {}, undefined, [nsg(), dataNsg({})])), VM), 'unknown');
 });
 
-/** 別の VNet のサブネットを、データソースで指す VM */
 const inHubSubnet = (subnetValues) => [
   { type: 'azurerm_subnet', name: 'hub', mode: 'data', values: { name: 'hub', resource_group_name: 'net', ...subnetValues } },
   { type: 'azurerm_public_ip', name: 'p', values: { name: 'p', resource_group_name: 'rg' } },
@@ -303,8 +297,6 @@ test('手書き: 作られるか読めない規則と関連付けは、確定の
   assert.deepEqual([...unreadNsgs(new Map([nsgRow, denyRow(false)]))], []);
 });
 
-// ---------- ID の文字列で書いたファイアウォールの規則 ----------
-
 const SQL_ID = (group, name) => `/subscriptions/s/resourceGroups/${group}/providers/Microsoft.Sql/servers/${name}`;
 const sqlServer = { type: 'azurerm_mssql_server', name: 'd', values: { name: 'd', resource_group_name: 'rg', public_network_access_enabled: true } };
 const wideRule = (values, unknown) => ({ type: 'azurerm_mssql_firewall_rule', name: 'fw', values: { name: 'all', start_ip_address: '0.0.0.0', end_ip_address: '255.255.255.255', ...values }, expressions: { server_id: reference('var.server') }, ...(unknown ? { unknown } : {}) });
@@ -330,8 +322,6 @@ test('手書き: 親の読めない Redis の規則は、絞られているか�
   const redisRule = { type: 'azurerm_redis_firewall_rule', name: 'fw', values: { name: 'x', resource_group_name: 'rg', start_ip: '10.0.0.1', end_ip: '10.0.0.2' }, unknown: { redis_cache_name: true } };
   assert.equal(exposure(factsOf([redis, redisRule]), 'azurerm_redis_cache.d'), 'unknown');
 });
-
-// ---------- 低 ----------
 
 test('手書き: NIC の public_ip_address_id が空文字なら、外部アドレスは無い', () => {
   const resources = vmWith(nsg({ security_rule: RULES })).map((r) => (r.type === 'azurerm_network_interface' ? { ...r, values: { ...r.values, ip_configuration: [{ public_ip_address_id: '' }] }, expressions: { ip_configuration: [{ subnet_id: SUBNET_ID }] } } : r));

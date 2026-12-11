@@ -1,4 +1,3 @@
-// PR #1 のレビューの指摘の回帰テスト。入力は model/fixtures/review/fix-cfn/ の手書きのテンプレート。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -54,9 +53,7 @@ test('手書き paths: 決まらない If、文の丸ごとの未確定、読め
   assert.deepEqual(grants(facts, 'aws_iam_role_policy.R_1'), ['aws_dynamodb_table.T listed/unknown']);
   for (const i of [2, 3, 4]) assert.deepEqual(grants(facts, `aws_iam_role_policy.R_${i}`), ['any:* unknown/unknown']);
   assert.deepEqual(grants(facts, 'aws_iam_role_policy.R_6'), ['any:* unknown/listed', 'aws_s3_bucket.B pattern/listed', 'aws_s3_bucket.B2 listed/listed']);
-  // Principal が参照かもしれない If、NotPrincipal、文書全体のパラメータ、読めない Condition
   for (const id of ['B', 'B3', 'B4', 'B5']) assert.equal(exposure(facts, `aws_s3_bucket.${id}`), 'unknown');
-  // 自分のアカウントの root は、アカウント番号が未確定でも誰でもにはならない
   assert.equal(exposure(facts, 'aws_s3_bucket.B2'), undefined);
   assert.equal(exposure(facts, 'aws_lambda_function.Fn'), 'unknown');
 });
@@ -164,7 +161,6 @@ Resources:
   assert.deepEqual(facts.relations.filter((r) => r.type === 'grant').map((r) => `${r.from} ${r.to}`).sort(), ['aws_iam_group.G preset:AdministratorAccess', 'aws_iam_user.U any:*', 'aws_iam_user.U preset:AdministratorAccess']);
 });
 
-// AWS プロバイダのスキーマ（terraform providers schema -json の出力）があるときだけ動く。無ければ skip で、未検証
 const SCHEMA = process.env.INFRALENS_AWS_SCHEMA;
 test('表: sensitive-attributes.json は AWS プロバイダのスキーマの sensitive と一致する', { skip: !(SCHEMA && existsSync(SCHEMA)) && 'INFRALENS_AWS_SCHEMA がありません' }, () => {
   const provider = Object.values(JSON.parse(readFileSync(SCHEMA, 'utf8')).provider_schemas)[0];

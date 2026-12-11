@@ -1,9 +1,3 @@
-// 抽出（Azure）: ARM の種類 → Terraform の種類の表。入口と、リソース ID の解釈の両方が使う。同じ実体は IaC が違っても同じ type にする。
-//   [ARM の種類, Terraform の種類, 親を指す属性, 親までの段数（既定は 1）]
-//   Terraform の種類が関数のものは、kind や属性で分かれる
-//   親を指す属性は、Terraform で親の ID か名前を書く属性。ARM では親子の関係にしか現れない
-// 表に無い種類は UNREAD_PREFIX を付けて残し、meta.unsupported の件数に出す。
-
 export const UNREAD_PREFIX = 'arm_';
 
 const textOf = (value) => (typeof value === 'string' ? value.toLowerCase() : '');
@@ -22,11 +16,9 @@ function scaleSet({ properties }) {
   const disk = textOf(storageProfile?.osDisk?.osType);
   if (osProfile?.windowsConfiguration || disk === 'windows') return 'azurerm_windows_virtual_machine_scale_set';
   if (osProfile?.linuxConfiguration || disk === 'linux') return 'azurerm_linux_virtual_machine_scale_set';
-  // OS が書かれていなければ、OS を問わない種類にする
   return 'azurerm_orchestrated_virtual_machine_scale_set';
 }
 
-/** kind の値で種類が決まる。書かれていなければ Windows の Web App（ARM の既定） */
 function site({ kind, properties }) {
   const text = textOf(kind);
   const linux = text.includes('linux') || typeof properties.siteConfig?.linuxFxVersion === 'string';
@@ -47,7 +39,6 @@ const HDINSIGHT = Object.freeze({ hbase: 'hbase', interactivehive: 'interactive_
 const hdinsight = ({ properties }) => `azurerm_hdinsight_${HDINSIGHT[textOf(properties.clusterDefinition?.kind)] ?? 'hadoop'}_cluster`;
 
 const ROWS = [
-  // ネットワーク
   ['Microsoft.Network/virtualNetworks', 'azurerm_virtual_network'],
   ['Microsoft.Network/virtualNetworks/subnets', 'azurerm_subnet', 'virtual_network_name'],
   ['Microsoft.Network/virtualNetworks/virtualNetworkPeerings', 'azurerm_virtual_network_peering', 'virtual_network_name'],
@@ -104,7 +95,6 @@ const ROWS = [
   ['Microsoft.Network/firewallPolicies', 'azurerm_firewall_policy'],
   ['Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies', 'azurerm_web_application_firewall_policy'],
   ['Microsoft.Network/FrontDoorWebApplicationFirewallPolicies', frontDoorPolicy],
-  // 処理
   ['Microsoft.Compute/virtualMachines', virtualMachine],
   ['Microsoft.Compute/virtualMachineScaleSets', scaleSet],
   ['Microsoft.Compute/hostGroups', 'azurerm_dedicated_host_group'],
@@ -150,7 +140,6 @@ const ROWS = [
   ['Microsoft.DevTestLab/labs/virtualNetworks', 'azurerm_dev_test_virtual_network', 'lab_name'],
   ['Microsoft.LoadTestService/loadTests', 'azurerm_load_test'],
   ['Microsoft.SqlVirtualMachine/sqlVirtualMachines', 'azurerm_mssql_virtual_machine'],
-  // データ
   ['Microsoft.Sql/servers', 'azurerm_mssql_server'],
   ['Microsoft.Sql/servers/databases', 'azurerm_mssql_database', 'server_id'],
   ['Microsoft.Sql/servers/elasticPools', 'azurerm_mssql_elasticpool', 'server_name'],
@@ -201,7 +190,6 @@ const ROWS = [
   ['Microsoft.DataMigration/services', 'azurerm_database_migration_service'],
   ['Microsoft.DataMigration/services/projects', 'azurerm_database_migration_project', 'service_name'],
   ['Microsoft.ConfidentialLedger/ledgers', 'azurerm_confidential_ledger'],
-  // メッセージ
   ['Microsoft.ServiceBus/namespaces', 'azurerm_servicebus_namespace'],
   ['Microsoft.ServiceBus/namespaces/queues', 'azurerm_servicebus_queue', 'namespace_id'],
   ['Microsoft.ServiceBus/namespaces/topics', 'azurerm_servicebus_topic', 'namespace_id'],
@@ -226,7 +214,6 @@ const ROWS = [
   ['Microsoft.DigitalTwins/digitalTwinsInstances', 'azurerm_digital_twins_instance'],
   ['Microsoft.Communication/communicationServices', 'azurerm_communication_service'],
   ['Microsoft.Communication/emailServices', 'azurerm_email_communication_service'],
-  // セキュリティ・権限
   ['Microsoft.ManagedIdentity/userAssignedIdentities', 'azurerm_user_assigned_identity'],
   ['Microsoft.AzureActiveDirectory/b2cDirectories', 'azurerm_aadb2c_directory'],
   ['Microsoft.AAD/domainServices', 'azurerm_active_directory_domain_service'],
@@ -249,7 +236,6 @@ const ROWS = [
   ['Microsoft.Resources/resourceGroups', 'azurerm_resource_group'],
   ['Microsoft.Subscription/subscriptions', 'azurerm_subscription'],
   ['Microsoft.Management/managementGroups', 'azurerm_management_group'],
-  // AI
   ['Microsoft.MachineLearningServices/workspaces', mlWorkspace],
   ['Microsoft.MachineLearningServices/workspaces/computes', mlCompute, 'machine_learning_workspace_id'],
   ['Microsoft.CognitiveServices/accounts', 'azurerm_cognitive_account'],
@@ -260,7 +246,6 @@ const ROWS = [
   ['Microsoft.VideoIndexer/accounts', 'azurerm_video_indexer_account'],
   ['Microsoft.Media/mediaservices', 'azurerm_media_services_account'],
   ['Microsoft.Maps/accounts', 'azurerm_maps_account'],
-  // 監視・設定
   ['Microsoft.Insights/components', 'azurerm_application_insights'],
   ['Microsoft.Insights/workbooks', 'azurerm_application_insights_workbook'],
   ['Microsoft.Insights/actionGroups', 'azurerm_monitor_action_group'],
@@ -273,11 +258,9 @@ const ROWS = [
   ['Microsoft.Dashboard/grafana', 'azurerm_dashboard_grafana'],
   ['Microsoft.AppConfiguration/configurationStores', 'azurerm_app_configuration'],
   ['Microsoft.Portal/dashboards', 'azurerm_portal_dashboard'],
-  // デプロイの成果物
   ['Microsoft.ContainerRegistry/registries', 'azurerm_container_registry'],
 ];
 
-// 中間の入れ物で、Terraform に対応するリソースが無い種類。読み飛ばしても事実は減らない
 const CONTAINERS = ['Microsoft.Storage/storageAccounts/blobServices', 'Microsoft.Storage/storageAccounts/fileServices', 'Microsoft.Storage/storageAccounts/queueServices', 'Microsoft.Storage/storageAccounts/tableServices', 'Microsoft.NetApp/netAppAccounts/capacityPools', 'Microsoft.Web/sites/config'];
 
 const TABLE = new Map(ROWS.map(([arm, type, parent, up = 1]) => [arm.toLowerCase(), { arm, type, parent, up }]));
@@ -287,7 +270,6 @@ export const isContainer = (armType) => CONTAINERS.some((c) => c.toLowerCase() =
 
 export const ARM_ROWS = Object.freeze(ROWS);
 
-// 関数の行が返す種類
 export const VARIANT_TYPES = Object.freeze([
   'azurerm_linux_virtual_machine', 'azurerm_windows_virtual_machine', 'azurerm_virtual_machine', 'azurerm_linux_virtual_machine_scale_set', 'azurerm_windows_virtual_machine_scale_set',
   'azurerm_orchestrated_virtual_machine_scale_set', 'azurerm_linux_web_app', 'azurerm_windows_web_app', 'azurerm_linux_function_app',
@@ -298,7 +280,6 @@ export const VARIANT_TYPES = Object.freeze([
   'azurerm_hdinsight_interactive_query_cluster', 'azurerm_hdinsight_kafka_cluster', 'azurerm_hdinsight_spark_cluster',
 ]);
 
-// ARM に行を持たない Terraform の種類と、その理由。azuread_* は Microsoft Graph の実体で、ARM の外。分解で作る関連付けは resources.mjs の DERIVED_TYPES
 export const WITHOUT_ARM_ROW = Object.freeze({
   azurerm_app_service: '旧名: Microsoft.Web/sites',
   azurerm_app_service_plan: '旧名: Microsoft.Web/serverfarms',

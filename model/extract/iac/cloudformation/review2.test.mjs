@@ -1,5 +1,3 @@
-// PR #1 の 2 回目のレビューの指摘の回帰テスト。入力は model/fixtures/review/fix2-cfn/ の手書きのテンプレートと、
-// aws-sam-translator の実際の展開結果（*.expanded.json）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -90,7 +88,6 @@ test('手書き if-block: オブジェクトの位置の未確定の If は priv
   const facts = factsOf(fixture('if-block.yaml'));
   assert.equal(exposure(facts, 'aws_ecs_service.Ecs'), 'unknown');
   assert.equal(exposure(facts, 'aws_instance.E3'), 'unknown');
-  // If の中の参照は残る
   assert.ok(facts.relations.some((r) => r.type === 'in-subnet' && r.from === 'aws_ecs_service.Ecs' && r.to === 'aws_subnet.S'));
 });
 
@@ -119,7 +116,6 @@ test('表: すべての shape は、未確定の式を中身のあるオブジ�
         const context = { id: 'X', emit: (_, __, attrs) => emitted.push(attrs), self: () => 'self', policy: (doc) => doc, emitted: () => 'e', zoneNamed: () => undefined, unread: () => {} };
         const attrs = shapeResource(type, { Queues: ['q'], Topics: ['t'], Roles: ['r'], DefinitionString: 'x', [name]: value }, context);
         assert.ok(!leaked(attrs) && !leaked(emitted), `${type}.${name}`);
-        // 列全体の式は、どこかの属性に残る
         if (value === open && row.omit !== 'all' && row.omit?.includes(name)) assert.ok(reaches(attrs) || reaches(emitted), `${type}.${name} が消えた`);
       }
     }
@@ -249,7 +245,6 @@ test('手書き t5: SqsSubscription のキューを作り、Schedule の Enabled
   assert.ok(facts.relations.some((r) => r.type === 'flow' && r.from === 'aws_sqs_queue.FnNQueue' && r.to === 'aws_lambda_function.Fn'));
   const { template } = expandSam(parseTemplate(readFileSync(fixture('t5-events.yaml'), 'utf8')).template);
   assert.equal(template.Resources.FnSch2.Properties.State, 'DISABLED');
-  // 同じ管理ポリシーは 1 つにまとまる
   assert.equal(grants(facts, 'aws_iam_role.FnRole').filter((g) => g.startsWith('preset:AWSLambdaSQSQueueExecutionRole')).length, 1);
 });
 

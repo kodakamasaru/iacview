@@ -1,4 +1,3 @@
-// 差分: 2つの時点の正本を比べて、線とノードに「追加・削除・変更・変更なし」を付ける
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -21,7 +20,6 @@ const CHANGED_RULE = 'aws_vpc_security_group_ingress_rule.api_from_alb';
 const DLQ = 'aws_sqs_queue.uploaded_dlq';
 const AUDIT = 'aws_sqs_queue.audit';
 
-/** before を書き換えた after: 許可を1つ削除、SG のポートを変更、キューを1つ追加（流れ付き）、DLQ を削除 */
 function changed(before) {
   const dlq = before.resources.find((r) => r.id === DLQ);
   const audit = { ...dlq, id: AUDIT, name: 'audit', displayName: 'photo-share-audit', summary: '保持 14日' };
@@ -60,7 +58,6 @@ test('消えた線とノードも、削除として図に残す', () => {
   const allow = edgeIn(model, 'permission', 'allow:aws_iam_role.api_task->aws_s3_bucket.thumbnails');
   assert.equal(allow?.diff, 'removed');
   assert.equal(edgeIn(model, 'unified', 'perm:aws_ecs_service.api->aws_s3_bucket.thumbnails')?.diff, 'removed');
-  // 許可から推定していたデータの流れも消える
   assert.equal(edgeIn(model, 'data', 'flow:aws_ecs_service.api->aws_s3_bucket.thumbnails')?.diff, 'removed');
   assert.equal(nodeIn(model, DLQ)?.diff, 'removed');
   assert.ok(model.views.unified.nodes.includes(DLQ), '削除したノードが図から消えている');
@@ -125,11 +122,8 @@ test('指摘は規則・対象・文言で前と突き合わせ、新規と継�
   assert.deepEqual(model.meta.diff.findings, { added: 1, removed: 1 });
 });
 
-// ---------- 差分を切ったときの見え方（viewer/src/diff.js）が、後の時点だけのモデルと同じ ----------
-
 const SECOND_POLICY = 'aws_iam_role_policy.api_task_extra';
 
-/** 前の時点に、同じロールから同じバケットへの許可を別のポリシーでもう 1 つ足す（後の時点では消える） */
 function withSecondPolicy(facts) {
   const first = facts.relations.find((r) => r.type === 'grant' && r.from === 'aws_iam_role.api_task' && r.to === 'aws_s3_bucket.uploads');
   const extra = { ...first, id: first.id.replace(/@.*/, `@${SECOND_POLICY}`), detail: { ...first.detail, actions: ['s3:DeleteObject'], operations: { 's3:DeleteObject': 'write' } }, evidence: [{ text: 'インラインポリシー', address: SECOND_POLICY }] };
@@ -138,7 +132,6 @@ function withSecondPolicy(facts) {
 
 const sorted = (list) => [...list].sort();
 
-/** 見え方を比べる形。差分の印と、視点に出ていない id の値は除く */
 function shapeOf(view) {
   const nodes = new Set(view.nodes);
   const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'diff' || k === 'before' ? undefined : v)));
@@ -163,11 +156,8 @@ test('差分を切ったときの各視点は、後の時点だけから作っ�
   for (const name of Object.keys(truth.views)) assert.deepEqual(shapeOf(shown.views[name]), shapeOf(truth.views[name]), name);
 });
 
-// ---------- NW の置き場所と、どこからでもの許可 ----------
-
 const DB = 'aws_db_instance.main';
 
-/** db の SG に、どこからでもの tcp/5432 の許可を足す。exposure は抽出器の結論の代わり */
 function withOpenDb(facts, exposure) {
   const allow = facts.relations.find((r) => r.type === 'firewall-allow' && r.from.startsWith('cidr:0.0.0.0/0'));
   const rule = 'aws_vpc_security_group_ingress_rule.db_debug';
@@ -180,9 +170,7 @@ const edgesTo = (model, id) => model.views.network.edges.filter((e) => e.target 
 test('どこからでもの許可は、抽出器が届かないと決めた相手にはインターネットからの線にせず、ネットワークの中からの注記にする', () => {
   const closed = deriveModel(withOpenDb(infraFacts(), 'private'));
   assert.deepEqual(edgesTo(closed, DB).filter((e) => /internet/.test(e)), []);
-  // 注記には、どこからでもの許可だったことが分かるよう CIDR を残す
   assert.match(closed.nodes.find((n) => n.id === DB).settings.find((s) => s.label === 'インバウンド')?.value ?? '', /0\.0\.0\.0\/0 tcp\/5432/);
-  // 届くか決まらないものは、インターネットからの線のまま残す
   const unknown = deriveModel(withOpenDb(infraFacts(), 'unknown'));
   assert.ok(edgesTo(unknown, DB).some((e) => e.startsWith('internet ') && e.endsWith('tcp/5432')), edgesTo(unknown, DB).join());
 });
@@ -196,8 +184,6 @@ test('差分の配置は、後の時点にも残るリソースは後の時点�
   assert.equal(diff.views.network.parents[DB], after.views.network.parents[DB]);
   assert.equal(diff.views.unified.parents[DB], after.views.unified.parents[DB]);
 });
-
-// ---------- レビューの筋書き: 差分で線を落とさない・隠さない ----------
 
 const API = 'aws_ecs_service.api';
 const removedEdges = (model, view) => model.views[view].edges.filter((e) => e.diff === 'removed').map((e) => e.id);
@@ -261,7 +247,6 @@ test('ネットワーク全体（VPC の CIDR）からの許可でも、その�
   const vpcCidr = facts.resources.find((r) => r.role === 'network').values.cidr;
   const fromVpc = { ...facts, relations: facts.relations.map((r) => (r.type === 'firewall-allow' && r.to === 'aws_security_group.db' ? { ...r, id: `${r.id}#vpc`, from: `cidr:${vpcCidr}`, detail: { ...r.detail, cidr: vpcCidr } } : r)) };
   const model = deriveModel(fromVpc);
-  // NW では線にせず注記になり、処理フローでは参照している api からの線になる
   assert.deepEqual(model.views.network.edges.filter((e) => e.target === DB && e.source === 'aws_ecs_service.api'), []);
   const flow = model.views.flow.edges.find((e) => e.source === 'aws_ecs_service.api' && e.target === DB);
   assert.equal(flow?.label, 'tcp/5432');
@@ -289,18 +274,14 @@ test('ネットワークの CIDR からの許可は、参照元のサブネッ�
   const facts = infraFacts();
   const subnetCidr = (id) => facts.resources.find((r) => r.id === id).values.cidr;
   const apiSubnets = facts.relations.filter((r) => r.type === 'in-subnet' && r.from === 'aws_ecs_service.api').map((r) => r.to);
-  // 規則ごとに 1 つの CIDR から許可する（db の SG への許可を、CIDR ごとの規則に置き換える）
   const allowFrom = (...cidrs) => {
     const original = facts.relations.find((r) => r.type === 'firewall-allow' && r.to === 'aws_security_group.db');
     const rules = cidrs.map((cidr, i) => ({ ...original, id: `${original.id}#${i}`, from: `cidr:${cidr}`, detail: { ...original.detail, rule: `${original.detail.rule}_${i}`, cidr } }));
     return { ...facts, relations: [...facts.relations.filter((r) => r !== original), ...rules] };
   };
   const flowToDb = (model) => model.views.flow.edges.find((e) => e.source === 'aws_ecs_service.api' && e.target === DB);
-  // api のサブネット（隣の層）すべての CIDR からの許可（規則は CIDR ごとに分かれていてよい）: 線になる
   assert.equal(flowToDb(deriveModel(allowFrom(...apiSubnets.map(subnetCidr)))).label, 'tcp/5432');
-  // api のサブネットの一部だけ: どこで動くか分からないので線にしない
   assert.equal(flowToDb(deriveModel(allowFrom(subnetCidr(apiSubnets[0])))), undefined);
-  // api が入っていないサブネット（db の層）の CIDR からの許可: 線にしない
   const dbSubnet = facts.relations.find((r) => r.type === 'in-subnet' && r.from === DB).to;
   assert.equal(flowToDb(deriveModel(allowFrom(subnetCidr(dbSubnet)))), undefined);
 });
@@ -310,7 +291,6 @@ test('ネットワークの CIDR からの許可は、CIDR が同じでも別の
   const vpc = facts.resources.find((r) => r.role === 'network');
   const other = { ...vpc, id: 'aws_vpc.other', name: 'other' };
   const apiSubnets = facts.relations.filter((r) => r.type === 'in-subnet' && r.from === 'aws_ecs_service.api').map((r) => r.to);
-  // api のサブネットを、同じ CIDR の別のネットワークへ移す。db の SG はネットワークの CIDR 全体から許可する
   const moved = facts.relations
     .map((r) => (r.type === 'in-network' && apiSubnets.includes(r.from) ? { ...r, id: `${r.id}#other`, to: other.id } : r))
     .map((r) => (r.type === 'firewall-allow' && r.to === 'aws_security_group.db' ? { ...r, id: `${r.id}#vpc`, from: `cidr:${vpc.values.cidr}`, detail: { ...r.detail, cidr: vpc.values.cidr } } : r));

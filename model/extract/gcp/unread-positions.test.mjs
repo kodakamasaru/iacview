@@ -1,5 +1,3 @@
-// plan の位置を after_unknown に変える機械的な試験。入力は既存の fixture（実際の terraform plan）
-// 全位置は 1 分半かかるので、通常は種類と位置の組ごとに 1 回、値のある位置だけを回す。全位置は UNREAD_ALL_POSITIONS=1 で回す。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,7 +9,6 @@ const plan = JSON.parse(readFileSync(new URL('../../fixtures/gcp/deep/plan.json'
 
 const isEmpty = (value) => value == null || value === false || value === '' || (Array.isArray(value) && value.length === 0);
 
-/** 種類と位置の組の代表 */
 function representatives(positions) {
   const seen = new Set();
   return positions.filter(({ label, value }) => {
@@ -22,7 +19,6 @@ function representatives(positions) {
   });
 }
 
-/** 主体の名前そのものを読めなくした位置では、主体の id が変わる。読めないことは対象の unknown で見る */
 const namedByValue = (found, value) => JSON.stringify(value).includes(found.match(/^principal:(.+): 権限が消えた$/)?.[1] ?? '\0');
 
 test('gcp/deep/plan.json の位置を after_unknown に変えても、落ちず、弱まらない', () => {

@@ -1,4 +1,3 @@
-// 複数のクラウドを混ぜた図で、枠の呼び方とアイコン、経路の読み方がノードごとに決まること
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from '../extract/facts.mjs';
@@ -73,8 +72,6 @@ test('手書きの正本: 主体の呼び方は持ち主のクラウドの表で
   assert.equal(principalKindOf('constructor'), '主体');
 });
 
-// ---------- 手書きの正本（経路と確度の組み合わせは fixtures に無いので）----------
-
 const resource = (id, type, extra = {}) => ({ id, type, name: id, displayName: id, nameHints: [id], node: true, managed: true, values: {}, settings: [], attrs: {}, related: [], ...extra });
 const rel = (type, from, to, extra = {}) => ({ id: `${type}:${from}->${to}`, type, from, to, basis: 'declared', detail: {}, evidence: [], ...extra });
 
@@ -110,7 +107,6 @@ test('手書きの正本: 経路の事実はネットワークごとに見る（
   assert.equal(kindOf('vpc-b'), 'Subnet');
 });
 
-/** 主体の呼び方は、許可を書いたリソースのクラウドの表で読む */
 function principalKindOf(name, holderType = 'aws_iam_role') {
   const facts = { meta: { region: 'r' }, resources: [resource('role', holderType)], relations: [rel('resource-policy', `principal:${name}`, 'role', { detail: { actions: ['x:Y'] }, evidence: [{ address: 'role' }] })] };
   return deriveModel(facts).nodes.find((n) => n.type === 'principal').kind;

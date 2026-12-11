@@ -1,4 +1,3 @@
-// 複数アカウントの構成で、アカウント → リージョン → VPC の枠になること
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildModel } from '../model.mjs';

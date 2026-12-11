@@ -1,4 +1,3 @@
-// Pulumi の <種類>_legacy は Terraform に無い種類で、本来の種類にそろえる。入力は手書きの stack export で、実際の出力ではない。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

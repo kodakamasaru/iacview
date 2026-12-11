@@ -1,5 +1,3 @@
-// 表示器（Azure）: 種類ごとの表示名・分類・段・アイコン。行の形は aws/display.mjs と同じ。図の見せ方だけで、判定はしない。
-// アイコンは Microsoft の Azure Public Service Icons（scripts/copy-azure-icons.mjs）。
 const row = (kind, category, icon, extra = {}) => ({ kind, category, icon: `azure-${icon}`, ...extra });
 const rows = (types, value) => Object.fromEntries(types.map((type) => [type, value]));
 
@@ -12,7 +10,6 @@ const DELIVERY = { section: 'delivery', stage: 'support' };
 const family = (name, extra = {}) => ({ family: name, ...extra });
 
 export const SERVICE_DISPLAY = Object.freeze({
-  // ネットワーク
   azurerm_virtual_network: row('VNet', 'network', 'virtual-networks'),
   azurerm_nat_gateway: row('NAT Gateway', 'network', 'nat', PLUMBING),
   azurerm_lb: row('Load Balancer', 'network', 'load-balancers', ENTRY),
@@ -43,7 +40,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   azurerm_network_ddos_protection_plan: row('DDoS Protection', 'security', 'ddos-protection-plans', SUPPORT),
   azurerm_network_manager: row('Network Manager', 'network', 'network-managers', SUPPORT),
   azurerm_network_watcher: row('Network Watcher', 'network', 'network-watcher', SUPPORT),
-  // 処理
   ...rows(['azurerm_linux_virtual_machine', 'azurerm_windows_virtual_machine', 'azurerm_virtual_machine'], row('Virtual Machine', 'compute', 'virtual-machine')),
   ...rows(['azurerm_linux_virtual_machine_scale_set', 'azurerm_windows_virtual_machine_scale_set', 'azurerm_virtual_machine_scale_set', 'azurerm_orchestrated_virtual_machine_scale_set'], row('VM Scale Set', 'compute', 'vm-scale-sets')),
   azurerm_dedicated_host: row('Dedicated Host', 'compute', 'hosts', family('Dedicated Host')),
@@ -77,7 +73,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   azurerm_dev_center: row('Dev Center', 'compute', 'microsoft-dev-box', { section: 'delivery', stage: 'support' }),
   ...rows(['azurerm_dev_test_lab', 'azurerm_dev_test_linux_virtual_machine', 'azurerm_dev_test_windows_virtual_machine'], row('DevTest Labs', 'compute', 'devtest-labs', { section: 'delivery', stage: 'support' })),
   azurerm_load_test: row('Load Testing', 'compute', 'azure-load-testing', { section: 'delivery', stage: 'support' }),
-  // データ
   azurerm_storage_account: row('Storage Account', 'storage', 'storage-accounts', STORAGE),
   azurerm_data_lake_store: row('Data Lake Storage Gen1', 'storage', 'data-lake-storage-gen1', STORAGE),
   azurerm_netapp_account: row('NetApp アカウント', 'storage', 'azure-netapp-files', family('NetApp Files', STORAGE)),
@@ -113,7 +108,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   azurerm_database_migration_project: row('DMS プロジェクト', 'database', 'azure-database-migration-services', family('Database Migration', SUPPORT)),
   azurerm_database_migration_service: row('Database Migration Service', 'database', 'azure-database-migration-services', family('Database Migration', SUPPORT)),
   azurerm_confidential_ledger: row('Confidential Ledger', 'database', 'confidential-ledgers', STORAGE),
-  // メッセージ
   azurerm_servicebus_namespace: row('Service Bus 名前空間', 'messaging', 'azure-service-bus', family('Service Bus', TRIGGER)),
   azurerm_servicebus_queue: row('Service Bus キュー', 'messaging', 'azure-service-bus', family('Service Bus', TRIGGER)),
   azurerm_servicebus_topic: row('Service Bus トピック', 'messaging', 'azure-service-bus', family('Service Bus', TRIGGER)),
@@ -136,7 +130,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   azurerm_digital_twins_instance: row('Digital Twins', 'messaging', 'digital-twins', family('IoT', TRIGGER)),
   azurerm_communication_service: row('Communication Services', 'messaging', 'azure-communication-services', family('Communication Services', TRIGGER)),
   azurerm_email_communication_service: row('Email Communication Services', 'messaging', 'azure-communication-services', family('Communication Services', TRIGGER)),
-  // セキュリティ・権限
   azurerm_user_assigned_identity: row('マネージド ID', 'security', 'managed-identities', family('マネージド ID')),
   azurerm_system_assigned_identity: row('システム割り当て ID', 'security', 'managed-identities', family('マネージド ID')),
   azurerm_external_principal: row('プリンシパル', 'security', 'users'),
@@ -157,7 +150,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   azurerm_sentinel_log_analytics_workspace_onboarding: row('Microsoft Sentinel', 'security', 'azure-sentinel', SUPPORT),
   azurerm_recovery_services_vault: row('Recovery Services Vault', 'security', 'recovery-services-vaults', SUPPORT),
   azurerm_data_protection_backup_vault: row('Backup Vault', 'security', 'backup-vault', SUPPORT),
-  // AI
   azurerm_ai_foundry: row('AI Foundry', 'compute', 'ai-foundry', family('AI Foundry')),
   azurerm_ai_foundry_project: row('AI Foundry プロジェクト', 'compute', 'foundry-project', family('AI Foundry')),
   azurerm_cognitive_account: row('Azure AI Services', 'compute', 'cognitive-services'),
@@ -171,7 +163,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   azurerm_video_indexer_account: row('Video Indexer', 'compute', 'azure-video-indexer'),
   azurerm_media_services_account: row('Media Services', 'compute', 'azure-media-service'),
   azurerm_maps_account: row('Azure Maps', 'compute', 'azure-maps-accounts'),
-  // 監視・設定
   azurerm_application_insights: row('Application Insights', 'security', 'application-insights', family('Azure Monitor', SUPPORT)),
   azurerm_log_analytics_workspace: row('Log Analytics', 'security', 'log-analytics-workspaces', family('Azure Monitor', SUPPORT)),
   azurerm_monitor_workspace: row('Azure Monitor ワークスペース', 'security', 'monitor', family('Azure Monitor', SUPPORT)),
@@ -179,7 +170,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   azurerm_portal_dashboard: row('ポータルのダッシュボード', 'security', 'azure-monitor-dashboard', family('Azure Monitor', SUPPORT)),
   azurerm_app_configuration: row('App Configuration', 'security', 'app-configuration', SUPPORT),
   azurerm_api_management: row('API Management', 'messaging', 'api-management-services', ENTRY),
-  // デプロイの成果物
   azurerm_container_registry: row('Container Registry', 'compute', 'container-registries', DELIVERY),
   azurerm_shared_image_gallery: row('Compute Gallery', 'compute', 'azure-compute-galleries', family('Compute Gallery', DELIVERY)),
   azurerm_shared_image: row('イメージ定義', 'compute', 'image-definitions', family('Compute Gallery', DELIVERY)),

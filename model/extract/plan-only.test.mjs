@@ -1,7 +1,3 @@
-// ソースが無いとき（plan の JSON だけ）の参照の解決。locals の中身、dynamic の式、添字のテンプレートは plan に入らない。
-//   値が読めるとき       : 属性の値に書かれた識別子で決める。長い形（ARN など）の全体の一致は事実、ほかは推定
-//   値が未確定のとき     : 候補が 1 つだけ、または名前にキーを含むものを推定にする
-//   それでも決まらないとき : 線を作らず、読めなかった参照の数を残す
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from './facts.mjs';

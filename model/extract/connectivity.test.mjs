@@ -1,4 +1,3 @@
-// カタログに足したサービスと、ネットワークのつながり・データの流れの線
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { indexPlan } from './plan.mjs';

@@ -1,4 +1,3 @@
-// model/fixtures/tf-json/ は同じ構成を HCL と JSON 構文で書いた実際の terraform plan（locals、dynamic、module を含む）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

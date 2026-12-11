@@ -1,10 +1,3 @@
-// 評価の設定。ルールの重大度を変え、指摘を個別に外す。ファイルは読まない（読むのは入口の CLI）。
-// どのIaC から来た正本でも同じ形で使う。ignore の target は正本のリソース ID で、形式を解釈せず完全一致で比べる。
-//
-// config = {
-//   rules:  { [ruleId]: 'error' | 'warning' | 'off' },   書かないルールは既定の重大度
-//   ignore: [{ rule: ruleId, target: resourceId }],
-// }
 const SEVERITIES = new Set(['error', 'warning', 'off']);
 const CONFIG_KEYS = new Set(['rules', 'ignore']);
 
@@ -21,11 +14,6 @@ function validate({ rules = {}, ignore = [], ...others }, knownIds) {
   }
 }
 
-/**
- * @param {Array<{ id: string, severity: string, check: Function }>} rules
- * @param {{ rules?: Record<string, string>, ignore?: Array<{ rule: string, target: string }> }} config
- * @returns {{ rules: object[], isIgnored: (finding: { rule: string, target: string }) => boolean }}
- */
 export function applyConfig(rules, config) {
   validate(config, new Set(rules.map((rule) => rule.id)));
   const severities = config.rules ?? {};

@@ -1,5 +1,3 @@
-// PR #1 の 3 回目のレビューの指摘の回帰テスト。入力は model/fixtures/review/fix3-arm/。
-// bicep-a.json は実 bicep build の出力、それ以外と「手書き:」のテストは手書きのテンプレート。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';

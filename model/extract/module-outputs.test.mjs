@@ -1,4 +1,3 @@
-// モジュールの output を辿る規則の回帰テスト（公式の小売サンプルで見つかった形を小さくした手書きの入力）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildScopes, createResolver } from './scopes.mjs';
@@ -13,7 +12,6 @@ test('子モジュール全体を返す output（output "inner" { value = module
   const blocks = new Set(['module.net.module.vpc.aws_subnet.private', 'module.net.module.vpc.aws_subnet.public']);
   const resolve = createResolver(scopes, blocks, {});
   assert.deepEqual(resolve(['module.net.inner.private_subnets', 'module.net.inner', 'module.net'], scopes[0]), ['module.net.module.vpc.aws_subnet.private']);
-  // 残りが無ければ、今までどおり子の output をすべて辿る
   assert.deepEqual(resolve(['module.net.inner'], scopes[0]).sort(), [...blocks].sort());
 });
 

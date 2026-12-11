@@ -1,17 +1,8 @@
-// Cytoscape のスタイル。色は styles.css の CSS 変数から読んで、定義を1か所にまとめている。
-// ノードはアイコンだけを描き、名前や設定値は overlay.js が HTML で重ねる（文字の大きさや太さを混ぜられるようにするため）。
-
-/**
- * ノードはアイコンの大きさにして、矢印がアイコンに刺さるようにする。
- * キャプションは overlay.js が HTML で描くが、レイアウトで場所を空けるために同じ文字列を透明なラベルとしても持たせる。
- */
 export const NODE_BOX = Object.freeze({ icon: 52, captionWidth: 176, captionGap: 6 });
 export const GROUP_PADDING = 34;
-/** 枠の見出し（アイコン + 種類 + 名前）が収まる幅 */
 export const GROUP_MIN_WIDTH = 250;
 export const GROUP_MIN_HEIGHT = 120;
 
-/** Cytoscape は oklch() を解釈できないので、canvas に塗って rgb() に変換する */
 function toRgb(color) {
   const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = color;
@@ -72,7 +63,6 @@ function nodeStyles(t) {
     },
     { selector: 'node[!icon]', style: { 'background-image': 'none' } },
     {
-      // 枠の表記: 角は丸めない、左上にアイコン（アイコンと名前は overlay で描く）
       selector: 'node.group',
       style: {
         shape: 'rectangle',
@@ -82,7 +72,6 @@ function nodeStyles(t) {
         'border-width': 1.5,
         'border-color': t.inkSoft,
         padding: GROUP_PADDING,
-        // Cytoscape の min-width は余白を含まない内側の幅なので、ELK に渡す外寸から余白を引く
         'min-width': GROUP_MIN_WIDTH - GROUP_PADDING * 2,
         'min-height': GROUP_MIN_HEIGHT - GROUP_PADDING * 2,
       },
@@ -96,7 +85,6 @@ function nodeStyles(t) {
   ];
 }
 
-// 線の太さは種類でも選択でも変えない（種類は色、事実か推定かは線種、選択は周りを薄くして見分ける）。太くするのは差分だけ
 const LINE_WIDTH = 1.3;
 
 function edgeStyles(t, viewName, labelEnd) {
@@ -125,16 +113,11 @@ function edgeStyles(t, viewName, labelEnd) {
         'transition-duration': 180,
       },
     },
-    // 線種（実線/破線）は「事実か推定か」専用にする。矢じりの形と太さは種類で変えない
-    // 推定した線は数が多くラベルが重なるので、普段はラベルを隠し、選んだノードの周りだけ出す
     { selector: 'edge.inferred', style: { 'line-style': 'dashed', 'line-dash-pattern': [6, 4], 'text-opacity': 0 } },
     { selector: 'edge.inferred.neighbor, edge.inferred.selected', style: { 'text-opacity': 1 } },
     { selector: 'edge.bidirectional', style: { 'source-arrow-shape': 'triangle' } },
-    // ほかのノードの上を通る・重なる線は、edgeRouting.js が決めた量だけ曲げる
     { selector: 'edge.curved', style: { 'curve-style': 'unbundled-bezier', 'control-point-distances': 'data(curve)', 'control-point-weights': 0.5 } },
-    // 権限の線は、線が広がる側の端にラベルを置く（中央だと線が集まって重なる）
     ...(viewName === 'permission' ? [{ selector: 'edge', style: { label: '', [`${labelEnd}-label`]: 'data(label)', [`${labelEnd}-text-offset`]: 72, 'text-rotation': 'none' } }] : []),
-    // 処理フローの全体では線のラベルを出さない（選んだ範囲だけ）
     ...(viewName === 'flow' || viewName === 'deploy' ? [{ selector: 'edge', style: { 'text-opacity': 0 } }, { selector: 'edge.neighbor, edge.selected', style: { 'text-opacity': 1 } }] : []),
 
     { selector: '.faded', style: { opacity: 0.14 } },
@@ -143,10 +126,6 @@ function edgeStyles(t, viewName, labelEnd) {
   ];
 }
 
-/**
- * 統合ビュー: 線の色でレイヤー（各視点の色）を見分ける。ネットワークと権限の線は数が多いので、
- * ラベルは選んだノードの周りだけに出す。非表示のレイヤーは display: none（配置は変えない）
- */
 function layerStyles(t) {
   const colored = (layer, extra = {}) => ({
     selector: `edge.layer-${layer}`,
@@ -154,11 +133,9 @@ function layerStyles(t) {
   });
   return [
     colored('network', { 'text-opacity': 0 }),
-    // 線のラベルは数が多いと重なって読めないので、選んだノードの周りだけに出す
     colored('data', { 'text-opacity': 0 }),
     colored('permission', { 'text-opacity': 0, 'text-rotation': 'autorotate' }),
     { selector: 'edge.neighbor, edge.selected', style: { 'text-opacity': 1 } },
-    // 選んだときもレイヤーの色のまま（どのレイヤーの線か分かるように）
     { selector: 'edge.layer-network.neighbor', style: { 'line-color': t.views.network, 'target-arrow-color': t.views.network, 'source-arrow-color': t.views.network } },
     { selector: 'edge.layer-data.neighbor', style: { 'line-color': t.views.data, 'target-arrow-color': t.views.data, 'source-arrow-color': t.views.data } },
     { selector: 'edge.layer-permission.neighbor', style: { 'line-color': t.views.permission, 'target-arrow-color': t.views.permission, 'source-arrow-color': t.views.permission } },
@@ -166,10 +143,6 @@ function layerStyles(t) {
   ];
 }
 
-/**
- * 差分モード: 色は「追加・削除・変更」に使う（レイヤーや種類の色より優先するので最後に置く）。
- * 変わっていない線は薄いグレーにして、変わったところだけが目に入るようにする。線種（推定の破線）はそのまま
- */
 function diffStyles(t) {
   const colored = (status, extra = {}) => ({
     selector: `edge.diff-${status}`,
@@ -187,16 +160,10 @@ function diffStyles(t) {
     marked('added'),
     marked('changed'),
     marked('removed', { opacity: 0.55 }),
-    // 選んだときにほかを薄くするのは、差分の見た目より優先する
     { selector: '.faded', style: { opacity: 0.14 } },
   ];
 }
 
-/**
- * @param {ReturnType<typeof readTokens>} t
- * @param {string} viewName
- * @param {{ diff?: boolean }} [options] diff: 差分モード
- */
 export function cyStyle(t, viewName, { diff = false, labelEnd = 'target' } = {}) {
   return [...nodeStyles(t), ...edgeStyles(t, viewName, labelEnd), ...(viewName === 'unified' ? layerStyles(t) : []), ...(diff ? diffStyles(t) : [])];
 }
@@ -204,7 +171,6 @@ export function cyStyle(t, viewName, { diff = false, labelEnd = 'target' } = {})
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const INFERRED_DASH = '6 4';
 
-/** 矢じり（Cytoscape の target-arrow-shape に合わせる）。線の終点は x=26 */
 const ARROW_HEAD = 'M26 1 L33 5 L26 9 Z';
 
 function svgEl(tag, attrs) {
@@ -213,14 +179,12 @@ function svgEl(tag, attrs) {
   return el;
 }
 
-/** 凡例の線のサンプル（SVG）。cyStyle のエッジと同じ線種・矢じりで描く */
 function swatch({ color, width = LINE_WIDTH, dash = '' }) {
   const svg = svgEl('svg', { width: 34, height: 10, 'aria-hidden': 'true' });
   svg.append(svgEl('line', { x1: 1, y1: 5, x2: 26, y2: 5, stroke: color, 'stroke-width': width, 'stroke-dasharray': dash }), svgEl('path', { d: ARROW_HEAD, fill: color }));
   return svg;
 }
 
-/** 統合ビューの凡例・切り替えボタン用の線のサンプル */
 export function layerSwatch(layer, t) {
   return swatch({ color: t.views[layer] });
 }
@@ -234,7 +198,6 @@ export function legendSwatch(kind, t) {
   return swatch({ color: t.edge, ...LEGEND_SPECS[kind] });
 }
 
-/** 差分の凡例の線のサンプル */
 export function diffSwatch(status, t) {
   return swatch({ color: t.diff[status], width: status === 'unchanged' ? 1.6 : 3 });
 }

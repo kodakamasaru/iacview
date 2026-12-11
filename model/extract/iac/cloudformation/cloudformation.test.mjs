@@ -1,10 +1,3 @@
-// CloudFormation の入口。同じ構成なら Terraform と同じ事実になること。
-// model/fixtures/cloudformation/ の出どころ:
-//   services/plan.json       実際の terraform plan（ダミーの認証情報）
-//   sam*.expanded.json       aws-sam-translator の変換の出力
-//   cdk.out、cdk-multi.out   実際の cdk synth の出力
-//   serverless/              実際の serverless package の出力
-//   それ以外の *.yaml        手書き
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -32,7 +25,6 @@ function terraformFacts(dir) {
   return extractFacts(JSON.parse(readFileSync(`${dir}/plan.json`, 'utf8')), sources, rest);
 }
 
-/** model/style.test.mjs と同じ比較 */
 function resultOf(facts) {
   const nameOf = (id) => facts.resources.find((r) => r.id === id).displayName;
   return {
@@ -41,7 +33,6 @@ function resultOf(facts) {
   };
 }
 
-/** 関係を、アドレスによらない形にする */
 function relationsOf(facts) {
   const nameOf = (id) => {
     const r = facts.resources.find((x) => x.id === id);
@@ -70,7 +61,6 @@ for (const name of ['base.yaml', 'sam.yaml', 'sam.expanded.json', 'cdk.out']) {
 }
 
 test('基準の構成: 事実は Terraform と同じ。公開ポリシーは文書の参照で読めるので resolved になる', () => {
-  // 送信を書かない SG は、Terraform では閉じ、CloudFormation では既定の全許可が残る
   const norm = (facts) => relationsOf(facts).filter((r) => !/^route|^in-network aws_internet_gateway|^firewall-egress|^egress-blocked/.test(r));
   assert.deepEqual(norm(factsOf(fixture('base.yaml'))), norm(terraformFacts(`${FIXTURES}style/base`)));
   const access = factsOf(fixture('base.yaml')).relations.find((r) => r.type === 'internet-access' && r.detail?.via === 'policy');
@@ -122,7 +112,6 @@ test('CDK: synth の出力を読み、スタック名をモジュールにする
   const fn = multi.resources.find((r) => r.type === 'aws_lambda_function');
   assert.ok(fn.id.startsWith('module.Service.'));
   const types = (type) => multi.relations.filter((r) => r.type === type && r.from === fn.id).map((r) => r.to);
-  // Export、ネストの出力、ImportValue をたどって、別のスタックのリソースに届く
   assert.equal(types('in-subnet').length, 2);
   assert.ok(types('in-subnet').every((id) => id.startsWith('module.Network.aws_subnet.')));
   assert.ok(relations.some((r) => /^flow aws_sqs_queue:\S+ aws_lambda_function/.test(r)));
@@ -150,7 +139,6 @@ test('Serverless Framework: 生成されたテンプレートをそのまま読�
   assert.equal(facts.meta.region, 'ap-northeast-1');
   assert.deepEqual(facts.meta.unsupported, {});
   const fn = facts.resources.filter((r) => r.type === 'aws_lambda_function');
-  // AWS::Lambda::Version は関数の版で、別のノードにしない
   assert.equal(fn.length, 1);
   const relations = relationsOf(facts);
   assert.ok(relations.some((r) => r.startsWith('flow aws_sqs_queue:sls-jobs aws_lambda_function:slsdemo-dev-api')));
@@ -204,7 +192,6 @@ test('ファイルの判別: テンプレートと plan を取り違えない', 
 test('種類の表: CATALOG の種類はすべて対応する', () => {
   const fsx = ['ONTAP', 'OPENZFS', 'WINDOWS'].map((FileSystemType) => terraformType('AWS::FSx::FileSystem', { FileSystemType }));
   const mapped = new Set([...knownTypes().map((t) => terraformType(t, {})), ...fsx]);
-  // 公式の CloudFormation の定義に対応する種類が無いもの。Lex と SES は新しい種類（lexv2models、sesv2）に読む
   const noResource = ['aws_elastictranscoder_pipeline', 'aws_finspace_kx_cluster', 'aws_finspace_kx_database', 'aws_bedrock_custom_model', 'aws_lex_bot', 'aws_athena_database', 'aws_cloudsearch_domain', 'aws_glacier_vault', 'aws_ses_domain_identity', 'aws_workmail_organization', 'aws_devicefarm_project', 'aws_inspector2_enabler'];
   assert.deepEqual(Object.keys(CATALOG).filter((type) => !mapped.has(type)).toSorted(), noResource.toSorted());
   assert.equal(terraformType('AWS::RDS::DBInstance', { DBClusterIdentifier: 'x' }), 'aws_rds_cluster_instance');
@@ -477,7 +464,6 @@ Resources:
     const rules = facts.relations.filter((r) => r.type === 'firewall-allow' || r.type === 'firewall-egress');
     assert.ok(rules.some((r) => r.detail.ports?.protocol === 'all'));
     assert.ok(!rules.some((r) => String(r.detail.ports?.protocol) === '-1'));
-    // 送信は全開放なので、受信の許可された相手に届く
     assert.deepEqual(facts.relations.filter((r) => r.type === 'egress-blocked'), []);
   });
 });

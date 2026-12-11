@@ -1,5 +1,3 @@
-// 種類の表（services.mjs）の読み方を、実際の terraform plan で確かめる。
-// model/fixtures/services/ は aws プロバイダ 6 系で取った plan（ダミーの認証情報、-refresh=false。AWS には接続していない）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

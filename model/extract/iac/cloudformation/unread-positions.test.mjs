@@ -1,4 +1,3 @@
-// CloudFormation のテンプレートの全位置を、読めない値に 1 つずつ変える機械的な試験。入力は既存の fixture（手書きのテンプレート）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,14 +10,12 @@ import { parseTemplate } from './template.mjs';
 
 const fixture = (name) => fileURLToPath(new URL(`../../../fixtures/cloudformation/${name}`, import.meta.url));
 
-/** 判定に使えない値を返すパラメータと条件を足したテンプレート */
 function prepared(name) {
   const parsed = parseTemplate(readFileSync(fixture(name), 'utf8'));
   const template = { ...parsed.template, Parameters: { ...parsed.template.Parameters, Unread: { Type: 'String' } }, Conditions: { ...parsed.template.Conditions, Open: { 'Fn::Equals': [{ Ref: 'Unread' }, 'x'] } } };
   return { ...parsed, template };
 }
 
-/** コード片の処理はこの試験の対象ではなく時間がかかるので、渡さない */
 function factsOf(name, parsed) {
   const { stacks, unread } = buildStacks([{ name: 'stack', file: fixture(name), parsed: { ...parsed, sources: {} } }]);
   const { plan, sources, ...scanned } = mergeStacks(stacks);
@@ -65,7 +62,6 @@ function* everyResource(name, parsed) {
   }
 }
 
-// sam-domain.yaml は Domain のある SAM のテンプレート（手書き）
 for (const [name, minimum] of [['base.yaml', 100], ['services/template.yaml', 100], ['../review/fix5-rest/sam-domain.yaml', 40]]) {
   const parsed = prepared(name);
   const base = factsOf(name, parsed);

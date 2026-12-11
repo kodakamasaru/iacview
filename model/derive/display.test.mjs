@@ -1,4 +1,3 @@
-// 種類の表: 段・アイコン・配管は表示器が決める
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resourceDisplay, stageOf, withDisplay, principalOf } from './display.mjs';

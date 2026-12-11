@@ -1,6 +1,3 @@
-// PR #1 の 4 回目のレビューの指摘の回帰テスト: コード片に残る機密。
-// 入力は model/fixtures/review/fix4-secret/code/ の .tf と、そこからダミーの認証情報で取った実際の terraform plan。
-// 「手書き」と書いたテストの入力は、このファイルの中で組み立てたもの。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -162,7 +159,6 @@ test('手書き: locals を経由して引数を受けるリソースでも、�
   assert.deepEqual(sensitiveExpressions(plan, { 'module.m': { x: ['var.pw'] } }).get('module.m'), [['pw']]);
 });
 
-/** plan の文字列の属性を 1 つずつ sensitive にして、式とそのままの文字列がコード片に残らないことを見る */
 function leftInCode(dir) {
   const plan = planOf(dir);
   const { sources, ...scanned } = scanStack(fixture(dir));

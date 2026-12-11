@@ -1,4 +1,3 @@
-// lint のルール自体が効いていることを確かめる。プラグインは壊れても info になるだけで lint が通るので、違反を渡して落ちることを見る
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -8,8 +7,8 @@ import { dirname, join, resolve } from 'node:path';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
 const BIOME = join(ROOT, 'node_modules/.bin/biome');
+const COMMENTS = join(ROOT, 'scripts/lint/comments.mjs');
 
-/** 設定を一時ディレクトリに写し、同じ場所にファイルを置いて lint する（stdin では lint の結果が返らない） */
 function lint(path, code) {
   const dir = mkdtempSync(join(tmpdir(), 'infralens-lint-'));
   try {
@@ -17,8 +16,8 @@ function lint(path, code) {
     cpSync(join(ROOT, 'biome'), join(dir, 'biome'), { recursive: true });
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), code);
-    const res = spawnSync(BIOME, ['lint', path], { cwd: dir, encoding: 'utf8' });
-    return { failed: res.status !== 0, output: `${res.stdout}${res.stderr}` };
+    const results = [spawnSync(BIOME, ['lint', path], { cwd: dir, encoding: 'utf8' }), spawnSync(process.execPath, [COMMENTS, path], { cwd: dir, encoding: 'utf8' })];
+    return { failed: results.some((res) => res.status !== 0), output: results.map((res) => `${res.stdout}${res.stderr}`).join('') };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -42,7 +41,6 @@ const VIOLATIONS = [
   ['抽出器の中立な仕組みが種類名を読む', 'model/extract/literals.mjs', "export const type = 'aws_lb';\n"],
   ['評価器が固有の関係を読む', 'model/evaluate/x.mjs', "export const type = 'firewall-allow';\n"],
   ['表示器で警告のカテゴリを付ける', 'model/derive/x.mjs', "export const f = { category: 'warning' };\n"],
-  // 過去に指摘された文言
   ['文言が敬体', 'model/evaluate/x.mjs', "export const m = 'AWS 全体を操作できる権限があります';\n"],
   ['文言が敬体（テンプレート）', 'model/evaluate/x.mjs', 'export const m = (p) => `${p} がインターネット全体に開いています`;\n'],
   ['文言が動詞の終止形', 'viewer/src/x.js', "export const m = '入ってくる';\n"],
@@ -50,6 +48,12 @@ const VIOLATIONS = [
   ['括弧の中が文', 'model/extract/x.mjs', "export const m = 'NAT（AZ 障害時は外向き通信が止まる）';\n"],
   ['文言が疑問', 'viewer/src/x.js', "export const m = 'なぜつながるか';\n"],
   ['文言に句点', 'viewer/src/x.js', "export const m = '許可なし。';\n"],
+  ['行コメント', 'model/extract/x.mjs', '// なぜこうするかを書く\nexport const a = 1;\n'],
+  ['URL に言い訳を添えたコメント', 'model/x.mjs', '// https://example.com/spec の制約なので回避する\nexport const a = 1;\n'],
+  ['行末のコメント', 'viewer/src/x.js', 'export const a = 1; // 一時的な回避\n'],
+  ['JSDoc', 'model/derive/x.mjs', '/** 説明 */\nexport const a = 1;\n'],
+  ['テストのコメント', 'model/x.test.mjs', '// 前提\nexport const a = 1;\n'],
+  ['CSS のコメント', 'viewer/src/x.css', '/* 余白 */\n.a { margin: 0; }\n'],
   ['文言が長い説明', 'viewer/src/x.js', "export const m = 'plan で未確定 → ソースの名前・ARN から呼び出し先を推定';\n"],
 ];
 
@@ -63,14 +67,15 @@ const ALLOWED = [
   ['表示器が正本の問い合わせを import する', 'model/derive/x.mjs', "import { lookup } from '../facts/lookup.mjs';\n"],
   ['評価器が正本の問い合わせを import する', 'model/evaluate/x.mjs', "import { lookup } from '../facts/lookup.mjs';\n"],
   ['評価器が重大度を決める', 'model/evaluate/x.mjs', "export const f = { severity: 'error' };\n"],
-  ['コメントに判定の語彙を書く', 'viewer/src/x.js', '// ⚠ は評価器の出力を描くだけ\nexport const a = 1;\n'],
   ['ビューアが指摘の重大度を読む', 'viewer/src/x.js', "export const isError = (x) => x.severity === 'error';\n"],
   ['操作の動詞は文言に使える', 'viewer/src/x.js', "export const m = ['畳む', '開く', 'すべて開く'];\n"],
   ['体言止めの文言', 'viewer/src/x.js', "export const m = ['許可なし', 'public サブネットの DB', '全リソース許可'];\n"],
   ['件数の前の「ほか」', 'viewer/src/x.js', 'export const m = (n) => `ほか ${n} 件`;\n'],
   ['英語の属性名は長さに数えない', 'model/extract/x.mjs', "export const m = 'Firehose の processing_configuration_of_the_stream';\n"],
   ['長い名詞', 'model/extract/x.mjs', "export const m = 'ロググループのサブスクリプションフィルター';\n"],
-  ['コメントは文でよい', 'viewer/src/x.js', '// なぜこうするかを書く。\nexport const a = 1;\n'],
+  ['出典の URL だけのコメント', 'model/extract/x.mjs', '// https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html\nexport const a = 1;\n'],
+  ['shebang', 'model/x.mjs', '#!/usr/bin/env node\nexport const a = 1;\n'],
+  ['文字列の中の //', 'model/x.mjs', "export const a = 'https://example.com // x';\n"],
 ];
 
 for (const [name, path, code] of ALLOWED) {

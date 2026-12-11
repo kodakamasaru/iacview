@@ -1,5 +1,3 @@
-// 記事用のデモ GIF と静止画を撮る。各ステップでパネルの表示を待ち合わせるので、動作確認も兼ねている。
-// 使い方: npm run build && npm run preview（別ターミナル）→ npm run record
 import { chromium } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, readdirSync } from 'node:fs';
@@ -13,7 +11,6 @@ const GIF_WIDTH = 960;
 const GIF_FPS = 8;
 const GIF_COLORS = 64;
 
-// ヘッドレスでは録画にカーソルが映らないので、見やすい丸いカーソルを描く
 const FAKE_CURSOR = () => {
   window.addEventListener('DOMContentLoaded', () => {
     const dot = document.createElement('div');
@@ -70,28 +67,23 @@ async function scenario(page) {
   await page.goto(`${BASE}#view=network`);
   await waitIdle(page, 1200);
 
-  // 1. NW 視点で ECS をクリック → 詳細が開く
   await clickNode(page, 'aws_ecs_service.api');
   await expectPanel(page, 'NW フローでのつながり');
   await page.waitForTimeout(1600);
 
-  // 2. 選択したまま 権限視点へ → 同じ ECS が IAM の文脈で強調される
   await clickText(page, '.view-tab', 'IAM フロー');
   await waitIdle(page, 1400);
   await expectPanel(page, 'タスクロール');
 
-  // 3. ロールをクリック → そのロールが何をできるかだけが浮かび上がる
   await clickNode(page, 'aws_iam_role.api_task');
   await expectPanel(page, 's3:PutObject');
   await page.waitForTimeout(1800);
 
-  // 4. ECS を選び直してデータフロー視点へ
   await clickNode(page, 'aws_ecs_service.api');
   await page.waitForTimeout(500);
   await clickText(page, '.view-tab', 'データフロー');
   await waitIdle(page, 1400);
 
-  // 5. 推定したエッジを開いて、根拠になった IaC を見る
   await clickText(page, '.linkish', 'photos');
   await expectPanel(page, 'なぜ推定なのか');
   await page.waitForTimeout(1200);
@@ -99,7 +91,6 @@ async function scenario(page) {
   await expectPanel(page, 'data.aws_iam_policy_document.api_task');
   await page.waitForTimeout(2200);
 
-  // 6. NW 視点に戻って、サブネット層をダブルクリックで折りたたむ
   await page.keyboard.press('Escape');
   await page.keyboard.press('1');
   await waitIdle(page, 900);

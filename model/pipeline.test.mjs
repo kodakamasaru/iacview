@@ -1,4 +1,3 @@
-// IaC → 抽出器 → 正本 → 評価器 → 表示器 の境界
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -59,7 +58,6 @@ test('導出した線は確度を持ち、via で正本の関係をたどれる�
       assert.ok(e.rule, `${e.id}: 推定の規則が無い`);
       assert.ok(e.via.length > 0, `${e.id}: 推定の根拠が無い`);
     });
-  // 参照と権限・SG を組み合わせた依存の線は、事実の組み合わせ（resolved）で、根拠を2つ以上持つ
   const composed = deriveModel(facts).views.data.edges.filter((e) => e.via.some((id) => id.startsWith('references:')));
   assert.ok(composed.length > 0);
   composed.forEach((e) => {

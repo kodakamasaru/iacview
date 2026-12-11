@@ -1,4 +1,3 @@
-// aws.txt（Terravision の AWS の種類の一覧）のすべてが、ノード・部品・理由付きの除外のどれかに入っていること。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';

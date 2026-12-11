@@ -1,4 +1,3 @@
-// 抽出（GCP）: 中間形を GCP の実体として解釈し、正本の関係を作る。形は ../clouds.mjs。
 import { relation } from '../relation.mjs';
 import { referenceFlows, tableFlows } from '../links.mjs';
 import { displayName, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, readsType, roleOf, serviceOf, variantOf } from './catalog.mjs';
@@ -13,13 +12,10 @@ import { iamBindings, permissionRelations, refsUnderKey, runsAsRelations } from 
 import { exposureOf } from './exposure.mjs';
 import { settingsOf } from './settings.mjs';
 
-// ノードでなくても、置き場所を決めるのに使うので正本に残す種類
 const STRUCTURAL_TYPES = new Set(['google_compute_network', 'google_compute_subnetwork', 'google_compute_firewall']);
 
-// 線にしない相手。置き場所と権限は別の関係で表す
 const NOT_LINKED = new Set(['network', 'subnet', 'identity']);
 
-/** コンテナイメージの置き場所 */
 function artifactRelations(nodes, index) {
   return nodes.flatMap((r) =>
     refsUnderKey(r.expressions, /^image$/, index)
@@ -28,7 +24,6 @@ function artifactRelations(nodes, index) {
   );
 }
 
-/** 向きの決まった配線と、それ以外の書かれた参照。同じ組は配線を優先する */
 function genericRelations(index, nodes, artifacts) {
   const isTarget = (address) => isNodeResource(index.get(address)) && !NOT_LINKED.has(roleOf(index.get(address)));
   const wired = [...tableFlows(CONNECTIONS, index, isTarget), ...loadBalancerFlows(index, roleOf)];
@@ -37,7 +32,6 @@ function genericRelations(index, nodes, artifacts) {
   return [...wired, ...referenceFlows(nodes, index, isTarget).filter((r) => !known.has(pairOf(r)))];
 }
 
-/** 導出で使う値だけを、クラウドによらない名前で残す（名前・CIDR・ゾーン） */
 function factValues(r) {
   const v = r.values;
   const picked = { name: v.name, cidr: v.ip_cidr_range, zone: v.zone };
@@ -70,7 +64,6 @@ export const gcpCloud = Object.freeze({
     return [
       ...placement,
       ...firewall,
-      // 階層のポリシーは送信も変えるので、ルールだけでは言い切らない
       ...(hasFirewallPolicy(index) ? [] : denyBlockedPaths(firewall, rangesOf)),
       ...listenerRelations(index),
       ...runsAsRelations(nodes, index),

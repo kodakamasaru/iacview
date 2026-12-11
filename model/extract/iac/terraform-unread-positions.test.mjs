@@ -1,5 +1,3 @@
-// Terraform の plan の全位置を、after_unknown と sensitive に 1 つずつ変える機械的な試験。入力は既存の fixture（実際の terraform plan）
-// 計算される値の読み方は plan だけのときとソースがあるときで違うので、ソースが手元にある fixture は両方を回す。モジュールの中のリソースも回す
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';

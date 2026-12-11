@@ -1,25 +1,14 @@
-// 正本の出口で sensitive の文字列を伏せる。経路によらず残らないよう、まず全部の値を伏せて、語彙の位置だけを元に戻す。
-// 語彙は後段が値を比べて分岐する言葉で、plan の値ではない。属性の中に同じ名前のキーがあっても（attrs.role など）値として伏せる。
-//   アドレス : コードの名前で、関係のつなぎ目なので変えない
-//   端点     : any:*、インターネット、全アドレスの CIDR は語彙。cidr:、principal:、external:、preset: は語彙を残して値だけ伏せる
 import { maskText } from './config.mjs';
 import { ANY_TARGET, CIDR, INTERNET_ID, VALUE_ENDPOINTS, isEverywhere } from '../schema.mjs';
 
 const RESOURCE_VOCABULARY = Object.freeze(['type', 'service', 'role', 'variant', 'exposure']);
 const RELATION_VOCABULARY = Object.freeze(['type', 'basis', 'rule']);
 const DETAIL_VOCABULARY = Object.freeze(['scope', 'services', 'access', 'known', 'rule', 'ports']);
-// via は経路ではアドレス、公開の経路では語彙
 const VIA_WORDS = new Set(['network', 'policy', 'acl', 'endpoint']);
 const ACTION = /^(?:\*|[\w-]+:[\w*-]+)$/;
 
 const pick = (object, keys) => Object.fromEntries(keys.filter((k) => object?.[k] !== undefined).map((k) => [k, object[k]]));
 
-/**
- * @param {object} facts
- * @param {string[]} secrets
- * @param {Set<string>} addresses インスタンスとブロックのアドレス
- * @returns {object}
- */
 export function maskFacts(facts, secrets, addresses) {
   const text = (value) => (addresses.has(value) ? value : maskText(value, secrets));
   const deep = (value) => {

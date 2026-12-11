@@ -1,6 +1,5 @@
 language js
 
-// 評価器と、表示器の共通部分は、IaC やクラウドの語彙を持たない。種類名や固有の概念は抽出器が中立な事実に解決する
 or { JsStringLiteralExpression(), JsTemplateExpression() } as $hit where {
   or {
     and { $filename <: r".*/model/evaluate/.*", $hit <: r"(?s).*(?:firewall-allow|in-firewall|arn:).*" },

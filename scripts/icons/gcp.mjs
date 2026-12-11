@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-// Google Cloud 公式のアイコンから、ビューアで使うものだけを viewer/public/icons/gcp-*.svg にコピーする。
-// 配布物は https://cloud.google.com/icons の 3 つの ZIP。展開したディレクトリを引数に渡す（リポジトリには置かない）。
-//   node scripts/icons/gcp.mjs <dir>   <dir> の下に core-products-icons / category-icons / google-cloud-legacy-icons
-// Cytoscape は viewBox だけの SVG を正しい大きさで描けないので、viewBox と同じ width / height を付ける。
+// https://cloud.google.com/icons
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -14,7 +11,6 @@ const coreRgb = (folder, file) => `core-products-icons/Unique Icons/${folder}/SV
 const category = (folder, file) => `category-icons/Category Icons/${folder}/SVG/${file}-512-color.svg`;
 const legacy = (name) => `google-cloud-legacy-icons/${name}/${name}.svg`;
 
-// コピー先の名前（gcp- を除く）→ 配布物の中のパス。製品のアイコンが無いものは分類のアイコン
 export const GCP_ICON_FILES = Object.freeze({
   'compute-engine': coreRgb('Compute Engine', 'ComputeEngine'),
   gke: core('GKE', 'GKE'),
@@ -110,7 +106,6 @@ export const GCP_ICON_FILES = Object.freeze({
   dlp: legacy('data_loss_prevention_api'),
 });
 
-/** viewBox と同じ width / height にする（配布物の 24px のような指定も置き換える） */
 function withSize(svg) {
   const [, w, h] = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/) ?? [];
   if (!w) throw new Error('viewBox なし');

@@ -1,5 +1,3 @@
-// 層の共通部分に、IaC とクラウドの語を残さない。コードもコメントも画面の文言も見る。
-// 固有の語を置いてよいのは <層>/<クラウド名>/ と extract/iac/、extract/terraform/ だけ。登録の import と、式の文法の import は例外
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';

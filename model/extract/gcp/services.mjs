@@ -1,23 +1,8 @@
-// 種類の表（GCP）。分類の基準は「単独でサービスの実体として語れるか」。
-//   SERVICE_NODES : 図にノードとして出す種類。行の項目は下の通り
-//   PART_TYPES    : 本体の設定の一部で、ノードにしない種類。詳細パネルの関連リソースに出る
-//   EXCLUDED      : 一覧にあるが、Terraform のリソースとして作れない種類と、その理由
-//   CONNECTIONS   : 別のリソースに書かれた配線（links.mjs の tableFlows の表）
-//
-// SERVICE_NODES の項目:
-//   role        : 実体の分類（catalog.mjs）
-//   global      : どのリージョンにも属さない
-//   offPath     : 実行時にリクエストが通らない（デプロイのときだけ使う、名前解決だけをする）
-//   networkOnly : 権限ではなく、ネットワークで届くかどうかで使える相手
-//   via         : 置き場所を、この属性が参照している本体から受け継ぐ（ノードプールのクラスタなど）
-//   noPlacement : ネットワークを参照していても、その中に置かれるわけではない
-//   tags        : ファイアウォールのタグが当たる属性。これを持つ種類がファイアウォールの対象になる
 const GLOBAL = Object.freeze({ global: true });
 const DELIVERY = Object.freeze({ role: 'delivery', offPath: true });
 const DATA_STORE = Object.freeze({ networkOnly: true });
 
 export const SERVICE_NODES = Object.freeze({
-  // ネットワーク
   google_compute_network: { role: 'network', global: true },
   google_compute_route: {},
   google_compute_router: {},
@@ -41,7 +26,6 @@ export const SERVICE_NODES = Object.freeze({
   google_apigee_organization: { global: true },
   google_apigee_instance: {},
   google_apihub_api_hub_instance: {},
-  // コンピュート
   google_compute_instance: { tags: 'tags' },
   google_compute_instance_group: { via: ['instances'], tags: null },
   google_compute_instance_group_manager: { via: ['version'], tags: null },
@@ -89,7 +73,6 @@ export const SERVICE_NODES = Object.freeze({
   google_storage_transfer_job: GLOBAL,
   google_integration_connectors_connection: {},
   google_integrations_client: {},
-  // AI・ML
   google_vertex_ai_dataset: {},
   google_vertex_ai_endpoint: {},
   google_vertex_ai_feature_online_store: {},
@@ -109,7 +92,6 @@ export const SERVICE_NODES = Object.freeze({
   google_dialogflow_cx_agent: {},
   google_discovery_engine_data_store: {},
   google_discovery_engine_search_engine: {},
-  // データ
   google_sql_database_instance: DATA_STORE,
   google_alloydb_cluster: DATA_STORE,
   google_alloydb_instance: { ...DATA_STORE, via: ['cluster'] },
@@ -142,7 +124,6 @@ export const SERVICE_NODES = Object.freeze({
   google_parallelstore_instance: {},
   google_backup_dr_backup_vault: {},
   google_backup_dr_management_server: {},
-  // 起動・連携
   google_pubsub_topic: GLOBAL,
   google_pubsub_subscription: GLOBAL,
   google_pubsub_lite_topic: {},
@@ -155,7 +136,6 @@ export const SERVICE_NODES = Object.freeze({
   google_logging_project_sink: GLOBAL,
   google_logging_folder_sink: GLOBAL,
   google_logging_organization_sink: GLOBAL,
-  // デプロイ
   google_artifact_registry_repository: DELIVERY,
   google_container_registry: DELIVERY,
   google_cloudbuild_trigger: DELIVERY,
@@ -166,7 +146,6 @@ export const SERVICE_NODES = Object.freeze({
   google_developer_connect_connection: DELIVERY,
   google_deployment_manager_deployment: { ...DELIVERY, global: true },
   google_config_deployment: DELIVERY,
-  // セキュリティ
   google_service_account: { role: 'identity', global: true },
   google_secret_manager_secret: GLOBAL,
   google_parameter_manager_parameter: GLOBAL,
@@ -182,14 +161,12 @@ export const SERVICE_NODES = Object.freeze({
   google_scc_source: GLOBAL,
   google_model_armor_template: {},
   google_data_loss_prevention_job_trigger: {},
-  // 運用
   google_monitoring_alert_policy: GLOBAL,
   google_monitoring_dashboard: GLOBAL,
   google_monitoring_notification_channel: GLOBAL,
   google_monitoring_uptime_check_config: GLOBAL,
   google_logging_project_bucket_config: {},
   google_apphub_application: {},
-  // Firebase
   google_firebase_project: GLOBAL,
   google_firebase_android_app: GLOBAL,
   google_firebase_apple_app: GLOBAL,
@@ -197,8 +174,6 @@ export const SERVICE_NODES = Object.freeze({
   google_firebase_hosting_site: { role: 'entry', global: true },
 });
 
-// ロードバランサーの本体（転送ルール）とバックエンドの間にある部品。ここをたどってバックエンドを読む
-// ノードにも部品の一覧にも入らないが、権限と公開の解釈が読む種類
 export const READ_TYPES = Object.freeze(new Set([
   'google_bigquery_dataset_access',
   'google_compute_firewall_policy_association',
@@ -235,7 +210,6 @@ export const LOAD_BALANCER_PARTS = Object.freeze(new Set([
 
 export const PART_TYPES = Object.freeze(new Set([
   ...LOAD_BALANCER_PARTS,
-  // ネットワークの部品
   'google_compute_subnetwork',
   'google_compute_firewall',
   'google_compute_address',
@@ -250,7 +224,6 @@ export const PART_TYPES = Object.freeze(new Set([
   'google_dns_policy',
   'google_dns_record_set',
   'google_integration_connectors_endpoint_attachment',
-  // VM の部品・成果物
   'google_compute_instance_template',
   'google_compute_image',
   'google_compute_machine_image',
@@ -258,12 +231,10 @@ export const PART_TYPES = Object.freeze(new Set([
   'google_compute_node_template',
   'google_compute_reservation',
   'google_compute_resource_policy',
-  // API の定義
   'google_api_gateway_api',
   'google_api_gateway_api_config',
   'google_apigee_envgroup',
   'google_apigee_environment',
-  // 入れ物の中身
   'google_bigquery_table',
   'google_bigtable_table',
   'google_spanner_database',
@@ -292,13 +263,11 @@ export const PART_TYPES = Object.freeze(new Set([
   'google_dialogflow_cx_page',
   'google_dialogflow_entity_type',
   'google_dialogflow_intent',
-  // 接続の定義
   'google_cloudbuildv2_connection',
   'google_cloudbuildv2_repository',
   'google_clouddeploy_target',
   'google_database_migration_service_connection_profile',
   'google_datastream_connection_profile',
-  // 権限
   'google_artifact_registry_repository_iam_member',
   'google_folder_iam_member',
   'google_iap_web_iam_binding',
@@ -316,12 +285,10 @@ export const PART_TYPES = Object.freeze(new Set([
   'google_identity_platform_tenant',
   'google_scc_notification_config',
   'google_data_loss_prevention_inspect_template',
-  // プロジェクトの枠と設定。枠は region / account が表す
   'google_project',
   'google_project_service',
   'google_folder',
   'google_org_policy_policy',
-  // 運用の設定
   'google_logging_log_view',
   'google_logging_metric',
   'google_monitoring_group',
@@ -356,7 +323,6 @@ export const CONNECTIONS = Object.freeze([
   { type: 'google_logging_organization_sink', from: 'self', to: 'destination', label: 'ログ出力' },
 ]);
 
-// 種類の頭 → サービス名。無ければ頭の語
 const SERVICE_OF_PREFIX = Object.freeze([
   ['google_cloud_run', 'run'],
   ['google_cloudfunctions', 'cloudfunctions'],

@@ -1,6 +1,3 @@
-// model/fixtures/arm/ の main.json、modular/main.json、paas.json は bicep build の実際の出力（CLI 0.48.1）。
-// 実 plan（model/fixtures/azure/plan.json）と同じ結果になることを固定する。実 Azure には接続していない。
-// 実出力に現れない書き方を確かめるものは「手書き:」を付ける。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -24,7 +21,6 @@ const factsOf = ({ plan, sources, ...scanned }) => extractFacts(plan, sources, s
 const fixture = (name) => factsOf(readStack(`${FIXTURES}arm/${name}`));
 const template = (doc) => factsOf(arm.read({ path: 'template.json', doc: { $schema: SCHEMA, ...doc } }));
 
-/** style.test.mjs と同じ比較。アドレスは書き方で変わるので、実体の名前で比べる */
 function resultOf(facts) {
   const nameOf = (id) => facts.resources.find((r) => r.id === id).displayName;
   return {
@@ -36,7 +32,6 @@ function resultOf(facts) {
 const terraformFacts = extractFacts(JSON.parse(readFileSync(`${FIXTURES}azure/plan.json`, 'utf8')));
 const terraformResult = resultOf(terraformFacts);
 
-/** 種類、名前、関係を実体の名前で並べる */
 function structureOf(facts) {
   const nameOf = (id) => facts.resources.find((r) => r.id === id)?.displayName ?? id;
   const detail = ({ detail: d }) => d?.label ?? d?.cidr ?? '';
@@ -46,7 +41,6 @@ function structureOf(facts) {
   };
 }
 
-// Bicep の build で storage.name は文字列になり、ARM に参照が残らない。dependsOn は配線の根拠にしない
 const NAME_ONLY_FLOW = 'flow demo-web -> demopublicsa 参照 ""';
 
 for (const [label, name] of [['Bicep', 'main.json'], ['module に分けた Bicep（languageVersion 2.0）', 'modular/main.json']]) {
@@ -70,8 +64,6 @@ test('未対応と未読は無い', () => {
   assert.deepEqual(fixture('main.json').meta.unsupported, {});
   assert.deepEqual(fixture('modular/main.json').meta.unreadModules, []);
 });
-
-// ---------- PaaS と既定値 ----------
 
 const paas = fixture('paas.json');
 const exposureOf = (name, facts = paas) => facts.resources.find((r) => r.displayName === name && r.role !== 'identity')?.exposure;
@@ -138,8 +130,6 @@ test('手書き: 秘密の値は伏せる', () => {
   assert.ok(!JSON.stringify(plan).includes('literal-secret'));
 });
 
-// ---------- 種類の表 ----------
-
 test('catalog の全種類が、ARM の行・分解・理由付きの除外のどれかに入る', () => {
   const named = new Set(ARM_ROWS.map(([, type]) => type).filter((type) => typeof type === 'string'));
   const covered = (type) => named.has(type) || VARIANT_TYPES.includes(type) || DERIVED_TYPES.includes(type) || type in WITHOUT_ARM_ROW || type.startsWith('azuread_');
@@ -157,8 +147,6 @@ test('組み込みロールの GUID から名前を引く', () => {
   assert.equal(BUILT_IN_ROLES['b24988ac-6180-42a0-ab88-20f7382dd24c'], 'Contributor');
   assert.equal(BUILT_IN_ROLES['acdd72a7-3385-48ef-bd42-f606fba81ae7'], 'Reader');
 });
-
-// ---------- 式 ----------
 
 const context = { scope: '', copies: {}, parameter: () => 'p', variable: () => 'v' };
 
@@ -191,8 +179,6 @@ test('手書き: 読めない式は未確定にして、参照を残す', () => 
   assert.equal(joined.text, `${id.text}/subnets/b`);
   assert.equal(joined.refs.length, 1);
 });
-
-// ---------- 構造 ----------
 
 const VNET = { type: 'Microsoft.Network/virtualNetworks', apiVersion: '2024-05-01', location: 'japaneast' };
 
@@ -302,8 +288,6 @@ test('手書き: Web App の設定は子リソースでも同じ', () => {
   assert.equal(exposureOf('w', child), 'private');
 });
 
-// ---------- 判別 ----------
-
 const detected = (path, doc) => FRONTENDS.find((frontend) => frontend.detect({ path, text: JSON.stringify(doc ?? ''), doc }))?.id;
 
 test('判別: スコープごとのスキーマを ARM と読む', () => {
@@ -322,8 +306,6 @@ test('判別: ほかの入口と取り違えない', () => {
 test('.bicep は build の手順を示す', () => {
   assert.throws(() => readStack(`${FIXTURES}arm/main.bicep`), /bicep build/);
 });
-
-// ---------- CLI ----------
 
 test('CLI で model.json が出て、図が描ける', () => {
   const cli = fileURLToPath(new URL('../../../cli.mjs', import.meta.url));

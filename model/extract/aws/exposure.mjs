@@ -1,34 +1,25 @@
-// 抽出（公開の状態）: インターネットから届くかを、AWS の規則で解決して事実にする。
-// 「届く」は、外部アドレス・IGW への経路・SG の許可がすべてそろった状態。どれかが読めなければ unknown にする。
-// 誰にでも許可したポリシー・ACL、認証なしの URL も、届くものとして記録する。良し悪しは決めない（evaluate/ が決める）。
 import { allRefsOf, exprAt, referencing, refsOf, refsOfType, resourcesOfType, UNKNOWN, unreadText, valueAt } from '../plan.mjs';
 import { hasSgOutside, hasSubnetOutside, subnetsOf, unreadRouteTables, unreadSgs } from './network.mjs';
 import { SERVICE_NODES } from './services.mjs';
 import { ATTACHED_POLICIES } from './iam.mjs';
 import { isEverywhere, weakerBasis } from '../../schema.mjs';
 
-
 const pathsTo = (path) => path.split('.').map((_, i, keys) => keys.slice(0, i + 1).join('.'));
 
-/** 値か、途中のブロックごと未確定なら、未確定になった位置 */
 const unknownPath = (r, path) => pathsTo(path).find((p) => exprAt(r.unknown, p) === true);
 
-/** 値を読む。途中のブロックごと未確定でも UNKNOWN */
 function read(r, path) {
   return unknownPath(r, path) ? UNKNOWN : valueAt(r, path);
 }
 
-/** 書いた値を読む。書かなかった属性は plan で未確定になっても AWS の既定なので、値が無いのと同じ */
 function readWritten(r, path) {
   const at = unknownPath(r, path);
   if (!at) return valueAt(r, path);
   return exprAt(r.expressions, at) === undefined ? undefined : UNKNOWN;
 }
 
-/** 読めた値に判定を当てる。読めなければ null */
 const whenRead = (value, test) => (value === UNKNOWN ? null : test(value));
 
-/** true / false / null（読めない）の真偽値にする。値が無ければ既定の false */
 const flag = (resource, path) => whenRead(read(resource, path), (value) => value === true);
 
 function anyOf(values) {
@@ -41,7 +32,6 @@ function allOf(values) {
   return values.some((v) => v === null) ? null : true;
 }
 
-/** EIP が付いていれば外部アドレスあり。指定が無ければサブネットの既定に従う */
 function instanceAddress(r, index) {
   if (referencing(index, r.address, 'aws_eip').length || referencing(index, r.address, 'aws_eip_association').length) return true;
   const own = readWritten(r, 'associate_public_ip_address');
@@ -51,13 +41,11 @@ function instanceAddress(r, index) {
   return subnets.length ? anyOf(subnets.map((s) => flag(s, 'map_public_ip_on_launch'))) : null;
 }
 
-/** クラスターの外部アドレスはインスタンスの設定で決まる。インスタンスが見つからなければ読めない */
 function clusterAddress(r, index) {
   const instances = referencing(index, r.address, 'aws_rds_cluster_instance');
   return instances.length ? anyOf(instances.map((i) => flag(i, 'publicly_accessible'))) : null;
 }
 
-/** internal は書かなければインターネット向き。plan では未確定になる */
 function loadBalancerAddress(r) {
   return whenRead(readWritten(r, 'internal'), (internal) => internal !== true);
 }
@@ -66,7 +54,6 @@ function brokerAddress(r) {
   return whenRead(readWritten(r, 'broker_node_group_info.0.connectivity_info.0.public_access.0.type'), (access) => access != null && access !== 'DISABLED');
 }
 
-// 外部アドレスの有無の読み方。ここに無く NO_ADDRESS にも無い種類は unknown になる
 const PUBLIC_ADDRESS = Object.freeze({
   aws_instance: instanceAddress,
   aws_lb: loadBalancerAddress,
@@ -81,7 +68,6 @@ const PUBLIC_ADDRESS = Object.freeze({
   aws_rds_cluster: clusterAddress,
 });
 
-/** 公開先の CIDR の一覧が全開放か。指定が無ければ全開放 */
 function cidrsOpen(cidrs) {
   const list = cidrs ?? [];
   if (list.some(isEverywhere)) return true;
@@ -89,13 +75,11 @@ function cidrsOpen(cidrs) {
   return !list.length;
 }
 
-/** EKS の API は、切らない限り公開で、CIDR の指定が無ければ全開放 */
 function clusterEndpointOpen(r) {
   const enabled = whenRead(readWritten(r, 'vpc_config.0.endpoint_public_access'), (v) => v !== false);
   return allOf([enabled, whenRead(readWritten(r, 'vpc_config.0.public_access_cidrs'), cidrsOpen)]);
 }
 
-/** エンドポイントの種類の一覧が PRIVATE でないか。一部の要素が読めなければ null */
 function notPrivate(types) {
   const list = types ?? [];
   if (list.includes('PRIVATE')) return false;
@@ -109,21 +93,17 @@ const API_TYPES = Object.freeze(['aws_apigatewayv2_api', 'aws_api_gateway_rest_a
 const domainOpen = (domain) =>
   allOf([whenRead(readWritten(domain, 'endpoint_configuration.0.types'), notPrivate), whenRead(readWritten(domain, 'domain_name_configuration.0.endpoint_type'), (type) => type !== 'PRIVATE')]);
 
-/** 対応づけの先のカスタムドメインが公開か。ドメインが読めなければ null */
 function mappingOpen(mapping, index) {
   const domains = allRefsOf(mapping.expressions, index).map((a) => index.get(a)).filter((r) => API_DOMAINS.has(r.type));
   return domains.length ? anyOf(domains.map(domainOpen)) : null;
 }
 
-/** REST API と HTTP API のどちらも、どちらの種類のカスタムドメインにも対応づけられる */
 const customDomainOpen = (r, index) => anyOf(API_MAPPINGS.flatMap((type) => referencing(index, r.address, type)).map((mapping) => mappingOpen(mapping, index)));
 
-/** API は、切らない限り既定のエンドポイントで公開され、切ってもカスタムドメインで公開される */
 const apiOpen = (r, index) => anyOf([whenRead(readWritten(r, 'disable_execute_api_endpoint'), (v) => v !== true), customDomainOpen(r, index)]);
 
 const restApiOpen = (r, index) => allOf([apiOpen(r, index), whenRead(readWritten(r, 'endpoint_configuration.0.types'), notPrivate)]);
 
-/** SFTP などの VPC のエンドポイントは、Elastic IP を付けるとインターネットに向く */
 function transferServerOpen(r) {
   return anyOf([
     whenRead(readWritten(r, 'endpoint_type'), (type) => type === 'PUBLIC'),
@@ -135,7 +115,6 @@ const domainOutsideVpc = (r) => whenRead(readWritten(r, 'vpc_options'), (options
 const alwaysPublic = () => true;
 const publiclyAccessible = (r) => flag(r, 'publicly_accessible');
 
-// サブネットや SG によらず、設定だけで公開エンドポイントを持つ種類。true / false / null（読めない）を返す
 const PUBLIC_ENDPOINT = Object.freeze({
   aws_opensearch_domain: domainOutsideVpc,
   aws_elasticsearch_domain: domainOutsideVpc,
@@ -155,13 +134,10 @@ const PUBLIC_ENDPOINT = Object.freeze({
   aws_verifiedaccess_endpoint: alwaysPublic,
 });
 
-/** 種類の表で入口にした種類のうち、設定からインターネットに向いていると読めるもの */
 export const facesInternet = (r, index) => SERVICE_NODES[r.type]?.role === 'entry' && (PUBLIC_ADDRESS[r.type]?.(r, index) ?? PUBLIC_ENDPOINT[r.type]?.(r, index)) === true;
 
-/** 公開エンドポイントが設定から公開と読めるか */
 export const endpointOpen = (r, index) => PUBLIC_ENDPOINT[r.type](r, index) === true;
 
-// VPC の中に置いても外部アドレスを持たない種類
 const NO_ADDRESS = new Set([
   'aws_lambda_function',
   'aws_elasticache_cluster',
@@ -227,7 +203,6 @@ function networkAccess(r, index, relations, unread) {
   };
 }
 
-/** S3 のパブリックアクセスブロックに止められていないか。ブロックの設定が読めなければ null */
 function notBlocked(owner, index, attrs) {
   const blocked = anyOf(referencing(index, owner, 'aws_s3_bucket_public_access_block').flatMap((b) => attrs.map((attr) => flag(b, attr))));
   return blocked === null ? null : !blocked;
@@ -235,13 +210,11 @@ function notBlocked(owner, index, attrs) {
 
 const POLICY_BLOCKS = ['block_public_policy', 'restrict_public_buckets'];
 
-/** ポリシーが誰にでも届くか。値が未確定で、誰に許可したかをソースからも読めなければ null */
 function policyOpen(p, index) {
   const granted = p.principals.includes('*') && !p.callers.length ? true : p.unread ? null : false;
   return allOf([granted, notBlocked(p.owner, index, POLICY_BLOCKS)]);
 }
 
-/** 条件なしで誰にでも許可しているリソースポリシー。同じ対象の文は 1 件にまとめる */
 function policyAccess(policies, index) {
   const accesses = policies
     .filter((p) => policyOpen(p, index) === true)
@@ -250,17 +223,14 @@ function policyAccess(policies, index) {
 }
 
 const PUBLIC_ACLS = new Set(['public-read', 'public-read-write', 'authenticated-read']);
-// 誰にでも許可する ACL の grant の相手。AuthenticatedUsers はどの AWS アカウントでもよい
 const PUBLIC_GRANTEES = new Set(['AllUsers', 'AuthenticatedUsers'].map((group) => `http://acs.amazonaws.com/groups/global/${group}`));
 
-/** ACL の grant の一覧に、誰にでも許可したものがあるか。uri は grant からの相手の位置 */
 function grantsOpen(r, path, uri) {
   const grants = readWritten(r, path);
   if (grants === UNKNOWN) return null;
   return anyOf((grants ?? []).map((_, i) => whenRead(read(r, `${path}.${i}.${uri}`), (group) => PUBLIC_GRANTEES.has(group))));
 }
 
-/** S3 バケットの ACL と、届くかどうか。ACL は別のリソースにも、バケットの属性にも書ける */
 function aclGrants(index) {
   const separate = resourcesOfType(index, 'aws_s3_bucket_acl').flatMap((a) => refsOfType(a.expressions.bucket, index, 'aws_s3_bucket').map((target) => ({ target, source: a })));
   const inline = resourcesOfType(index, 'aws_s3_bucket').map((b) => ({ target: b.address, source: b }));
@@ -274,12 +244,10 @@ function aclGrants(index) {
   }));
 }
 
-/** 誰にでも読める ACL の S3 バケット */
 function aclAccess(grants) {
   return grants.filter((g) => g.open === true).map(({ target, address }) => ({ target, via: 'acl', ports: [], basis: 'declared', evidence: [{ text: '公開 ACL', address }] }));
 }
 
-/** Lambda 関数 URL と、認証なしかどうか */
 function functionUrlGrants(index) {
   return resourcesOfType(index, 'aws_lambda_function_url').flatMap((u) => {
     const open = whenRead(readWritten(u, 'authorization_type'), (auth) => auth === 'NONE');
@@ -287,12 +255,10 @@ function functionUrlGrants(index) {
   });
 }
 
-/** 認証なしの Lambda 関数 URL */
 function functionUrlAccess(grants) {
   return grants.filter((g) => g.open === true).map(({ target, address }) => ({ target, via: 'endpoint', ports: [], basis: 'declared', evidence: [{ text: '認証なしの関数 URL', address }] }));
 }
 
-// 別のリソースに付けて公開を変えるルール。付け先の属性と、付け先の種類
 const ATTACHED_RULES = Object.freeze([
   ...ATTACHED_POLICIES,
   ['aws_s3_bucket_acl', 'bucket', 'aws_s3_bucket'],
@@ -303,23 +269,16 @@ const ATTACHED_RULES = Object.freeze([
   ['aws_api_gateway_base_path_mapping', 'api_id', 'aws_api_gateway_rest_api'],
 ]);
 
-/** 参照はあるが API に解決しない対応づけか（api_id = aws_apigatewayv2_stage.b.api_id など） */
 function mappingOwnerLost(mapping, index) {
   const expr = mapping.expressions.api_id;
   if (!API_MAPPINGS.includes(mapping.type)) return false;
   return Boolean(expr?.references?.length || expr?.resolved?.length) && !refsOf(expr, index).some((a) => API_TYPES.includes(index.get(a).type));
 }
 
-// 文字列で書いた付け先と比べる、リソースの名前の属性
 const OWN_NAMES = Object.freeze(['name', 'bucket', 'function_name']);
 
-/** 書いた名前が読めないリソース。文字列で書いた付け先は、このリソースかもしれない */
 const nameUnread = (r) => OWN_NAMES.some((attr) => r.expressions[attr] !== undefined && valueAt(r, attr) === UNKNOWN);
 
-/**
- * 付け先の読めないルールがある種類のリソース。どれに付いたか分からないので、どれも決まらない。
- * 付け先の文字列に合うリソースが無ければ、名前の読めないリソースだけが決まらない
- */
 function ownerlessTargets(index) {
   return ATTACHED_RULES.flatMap(([type, attr, owner]) => {
     const rules = resourcesOfType(index, type);
@@ -329,13 +288,6 @@ function ownerlessTargets(index) {
   });
 }
 
-/**
- * @param {Array<object>} nodeResources 図に出すリソース
- * @param {Map<string, object>} index
- * @param {object[]} relations 抽出済みの置き場所・経路・SG の関係
- * @param {Array<object>} policies resourcePolicies() の結果
- * @returns {{ states: Map<string, 'public'|'private'|'unknown'>, accesses: object[] }}
- */
 export function exposureOf(nodeResources, index, relations, policies) {
   const unread = { sgs: unreadSgs(index), tables: unreadRouteTables(index) };
   const network = nodeResources.flatMap((r) => {

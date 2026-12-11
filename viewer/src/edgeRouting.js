@@ -1,24 +1,11 @@
-// 線の曲げ方（DOM に依存しない純粋関数）。配置が格子にそろっていると、線がほかのノードの上を通ったり、
-// 同じ直線上に重なったりして気づけないので、そういう線だけを自動で曲げる。
-//   1. まっすぐ → 右に小 → 左に小 → 右に中 … の順に試す
-//   2. ほかのノード（アイコンとキャプション）にも、先に引いた線にも当たらない最初の曲げ方を使う
-//      （無ければ当たりが一番少ないもの）
-// 曲げ方は Cytoscape の unbundled-bezier（制御点 1 つ、重み 0.5）の control-point-distances と同じ意味の値。
-
 const STEP = 40;
 const MAX_STEPS = 4;
 const CANDIDATES = [0, ...Array.from({ length: MAX_STEPS }, (_, i) => [(i + 1) * STEP, -(i + 1) * STEP]).flat()];
 const SAMPLES = 24;
-// 線同士が「重なっている」とみなす近さ（px）と、その割合
 const OVERLAP_PX = 8;
 const OVERLAP_RATIO = 0.3;
-// ノードとの当たりは、端点の近く（アイコンから出ていく部分）を除いて数える
 const SKIP_ENDS = 2;
 
-/**
- * 曲げた線の上の点。制御点 = 中点から、線に垂直な向き（source → target の左手側を正）に d ずらした点
- * @returns {{ x: number, y: number }[]}
- */
 export function curvePoints(a, b, d) {
   const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
   const nx = -(b.y - a.y) / len;
@@ -46,10 +33,6 @@ function nodeHits(points, obstacles) {
 
 const OVERLAP_PX2 = OVERLAP_PX * OVERLAP_PX;
 
-/**
- * 引いた線の点を、OVERLAP_PX の格子に登録しておき、近くの格子だけを見る。
- * 線が多いと何万回も呼ばれるので、この索引の中だけは配列に push して作る（毎回コピーすると線の数の2乗で遅くなる）
- */
 function createPointIndex() {
   const cells = new Map();
   const keyOf = (cx, cy) => `${cx},${cy}`;
@@ -62,7 +45,6 @@ function createPointIndex() {
         else cells.set(k, [{ p, edgeIndex }]);
       });
     },
-    /** この点の近くに点を持つ線（の番号）ごとに visit を呼ぶ（同じ線は1回だけ） */
     forEachNear(p, pointNo, visit) {
       const cx = Math.floor(p.x / OVERLAP_PX);
       const cy = Math.floor(p.y / OVERLAP_PX);
@@ -82,7 +64,6 @@ function createPointIndex() {
 }
 
 function overlaps(points, index) {
-  // 線ごとに「近くにあった点の数」を数える。同じ点で同じ線を2回数えないように、最後に数えた点の番号を覚えておく
   const counts = new Map();
   const lastPoint = new Map();
   points.forEach((p, pointNo) =>
@@ -95,12 +76,6 @@ function overlaps(points, index) {
   return [...counts.values()].filter((n) => n / points.length > OVERLAP_RATIO).length;
 }
 
-/**
- * @param {Record<string, { x: number, y: number }>} centers ノードの中心（線の端点）
- * @param {Record<string, { x1: number, y1: number, x2: number, y2: number }>} boxes ノードの四角（アイコン + キャプション）
- * @param {{ id: string, source: string, target: string }[]} edges
- * @returns {Record<string, number>} 曲げる線の id → 曲げ量（まっすぐの線は含めない）
- */
 export function edgeCurves(centers, boxes, edges) {
   const index = createPointIndex();
   const curves = {};
@@ -114,7 +89,6 @@ export function edgeCurves(centers, boxes, edges) {
     for (const d of CANDIDATES) {
       const points = curvePoints(a, b, d);
       const hitScore = nodeHits(points, obstacles) * 10;
-      // ノードに当たるだけで今までの一番より悪いなら、線との重なりは数えなくてよい（結果は同じ）
       if (best && hitScore >= best.score) continue;
       const score = hitScore + overlaps(points, index);
       if (!best || score < best.score) best = { d, points, score };

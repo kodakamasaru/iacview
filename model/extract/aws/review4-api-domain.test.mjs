@@ -1,5 +1,3 @@
-// PR #1 の 4 回目のレビューの指摘の回帰テスト: API Gateway のカスタムドメインの公開経路。
-// Terraform の入力は model/fixtures/review/fix4-secret/api/ の実際の terraform plan。CloudFormation と Pulumi は、このファイルの中の手書きの入力。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

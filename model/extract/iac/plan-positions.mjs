@@ -1,16 +1,9 @@
-// 読めない値の性質の検査（テスト用）: plan の planned_values の 1 位置を、読めない値に変える。
-// 変え方は terraform show -json と同じ。位置の回し方は unread-invariant.mjs の positions で、どの入口でも同じ。
-//   after_unknown : 値から消し（配列の要素は null を残し）、after_unknown の同じ位置を true にする
-//   sensitive     : 値は残し、sensitive_values と after_sensitive の同じ位置を true にする
-// 未確定の値に定数は書かれないので、その位置を含む定数の式は、値の読めない式（references が空）にする。
-// 1 位置ごとに plan 全体を複製すると遅いので、壊すリソースだけを複製し、ほかは元の plan を共有する。
 import { positions, setAt, valueOf } from './unread-invariant.mjs';
 
 function walkResources(mod) {
   return mod ? [...(mod.resources ?? []), ...(mod.child_modules ?? []).flatMap(walkResources)] : [];
 }
 
-/** 同じパスに true を書く。親が true なら、それより細かくは書けない */
 function mark(tree, path) {
   if (!path.some((_, i) => valueOf(tree, path.slice(0, i)) === true)) setAt(tree, path, true);
 }
@@ -28,7 +21,6 @@ export const PLAN_MUTATIONS = Object.freeze({
   },
 });
 
-/** 式の中でそのパスを含む定数を、値の読めない式にする */
 function forgetConstant(expressions, path) {
   let node = expressions;
   for (const key of path) {
@@ -41,10 +33,8 @@ function forgetConstant(expressions, path) {
   }
 }
 
-/** 書かれていない属性の null は、値が無いと決まっている。読めなくなることがない */
 const canBeUnread = (values, config, path) => valueOf(values, path) != null || config?.expressions?.[path[0]] !== undefined;
 
-/** リソースの設定のアドレス。モジュールの設定は module_calls の下にある（module.a.aws_x.y → a の中の aws_x.y） */
 function configOf(root, address) {
   const parts = address.replace(/\[.*?\]/g, '').split('.');
   const calls = parts.slice(0, -2).filter((_, i) => i % 2 === 1);
@@ -52,7 +42,6 @@ function configOf(root, address) {
   return { calls, config: mod?.resources?.find((r) => r.address === parts.slice(-2).join('.')) };
 }
 
-/** 設定の木の、calls の先のモジュールの resources で config を replaced に置き換える。ほかは元のまま共有する */
 function withConfig(mod, calls, config, replaced) {
   if (!calls.length) return { ...mod, resources: mod.resources?.map((r) => (r === config ? replaced : r)) };
   const [call, ...rest] = calls;
@@ -81,12 +70,6 @@ function brokenPlan(plan, resource, { calls, config }, kind, path) {
   };
 }
 
-/**
- * @param {object} plan terraform show -json の出力。変えない
- * @param {keyof PLAN_MUTATIONS} kind 読めなくする方法
- * @param {(plan: object) => object} factsOf plan から正本を作る
- * @returns {Generator<{ label: string, value: unknown, extract: () => object }>} 1 位置ずつ。checkAll にそのまま渡せる
- */
 export function* planPositions(plan, kind, factsOf) {
   for (const resource of walkResources(plan.planned_values?.root_module)) {
     const found = configOf(plan.configuration?.root_module, resource.address);
