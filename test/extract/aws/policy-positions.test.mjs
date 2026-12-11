@@ -4,17 +4,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { extractFacts } from '../../../model/extract/facts.mjs';
 import { toPlan, reference } from '../../../model/extract/iac/intermediate.mjs';
-import { terraform } from '../../../model/extract/iac/terraform.mjs';
 import { planPositions } from '../../support/plan-positions.mjs';
 import { checkAll } from '../../support/unread-invariant.mjs';
+import { factsOf as factsOfInput, planDocument } from '../../support/input.mjs';
 
 const dirOf = (name) => fileURLToPath(new URL(`../../fixtures/review/fix4-policy/${name}`, import.meta.url));
 const docOf = (name) => JSON.parse(readFileSync(`${dirOf(name)}/plan.json`, 'utf8'));
 
-function factsOf(doc, dir) {
-  const { plan, sources, ...rest } = terraform.read({ doc, dir });
-  return extractFacts(plan, sources, rest);
-}
+const factsOf = (doc, dir) => factsOfInput(planDocument(doc), { dir });
 
 const exposure = (facts, id) => facts.resources.find((r) => r.id === id)?.exposure;
 const grants = (facts, role) => facts.relations.filter((r) => r.type === 'grant' && r.from === role).map((r) => `${r.to} ${r.detail.scope.targets}/${r.detail.scope.actions}`).sort();

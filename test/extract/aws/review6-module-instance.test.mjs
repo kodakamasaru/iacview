@@ -7,15 +7,12 @@ import { evaluate } from '../../../model/evaluate/evaluate.mjs';
 import { extractFacts } from '../../../model/extract/facts.mjs';
 import { reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
 import { PLAN_MUTATIONS, planPositions } from '../../support/plan-positions.mjs';
-import { terraform } from '../../../model/extract/iac/terraform.mjs';
 import { checkAll } from '../../support/unread-invariant.mjs';
+import { factsOf as factsOfInput, planDocument } from '../../support/input.mjs';
 
 const dir = fileURLToPath(new URL('../../fixtures/review/fix6-aws/tf/', import.meta.url));
 const doc = () => JSON.parse(readFileSync(`${dir}/plan.json`, 'utf8'));
-const read = (source) => (input) => {
-  const { plan, sources, ...scanned } = terraform.read({ doc: input, dir: source });
-  return extractFacts(plan, sources, scanned);
-};
+const read = (source) => (input) => factsOfInput(planDocument(input), { dir: source });
 const exposure = (facts, id) => facts.resources.find((r) => r.id === id)?.exposure;
 const grants = (facts, from) => facts.relations.filter((r) => r.type === 'grant' && r.from === from).map((r) => `${r.to} ${r.detail.scope.targets}/${r.detail.scope.actions}`).sort();
 const relations = (facts, type, from) => facts.relations.filter((r) => r.type === type && r.from === from).map((r) => r.to);

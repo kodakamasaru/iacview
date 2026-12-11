@@ -3,17 +3,13 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractFacts } from '../../../model/extract/facts.mjs';
-import { terraform } from '../../../model/extract/iac/terraform.mjs';
 import { PLAN_MUTATIONS, planPositions } from '../../support/plan-positions.mjs';
 import { checkAll } from '../../support/unread-invariant.mjs';
+import { factsOf, planDocument } from '../../support/input.mjs';
 
 const fixture = (name) => fileURLToPath(new URL(`../../fixtures/${name}`, import.meta.url));
 
-const factsOf = (dir) => (doc) => {
-  const { plan, sources, ...scanned } = terraform.read({ doc, dir });
-  return extractFacts(plan, sources, scanned);
-};
+const readerOf = (dir) => (doc) => factsOf(planDocument(doc), { dir });
 
 const CASES = [
   ['style/base/plan.json', false],
@@ -33,7 +29,7 @@ for (const [name, withSource] of CASES) {
       const dir = withSource ? dirname(fixture(name)) : undefined;
       assert.ok(!dir || existsSync(dir));
       const doc = JSON.parse(readFileSync(fixture(name), 'utf8'));
-      const read = factsOf(dir);
+      const read = readerOf(dir);
       const { count, problems } = checkAll(read(doc), planPositions(doc, kind, read), { targets: true });
       assert.ok(count > 100);
       assert.deepEqual(problems, []);

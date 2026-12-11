@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { extractFacts } from '../../../model/extract/facts.mjs';
 import { evaluate } from '../../../model/evaluate/evaluate.mjs';
 import { deriveModel } from '../../../model/derive/model.mjs';
-import { regionOfLocation } from '../../../model/extract/gcp/location.mjs';
+import { toPlan } from '../../../model/extract/iac/intermediate.mjs';
 
 const plan = JSON.parse(readFileSync(new URL('../../fixtures/gcp/deep/plan.json', import.meta.url), 'utf8'));
 const facts = extractFacts(plan);
@@ -15,10 +15,13 @@ const targets = (type, from) => relations(type, from).map((r) => r.to).sort();
 const flow = (from, to) => relations('flow', from).find((r) => r.to === to);
 
 test('場所: ゾーンはリージョンに丸め、マルチリージョンはそのまま、VPC はグローバル', () => {
-  assert.equal(regionOfLocation('asia-northeast1-a'), 'asia-northeast1');
-  assert.equal(regionOfLocation('ASIA-NORTHEAST1'), 'asia-northeast1');
-  assert.equal(regionOfLocation('northamerica-northeast2'), 'northamerica-northeast2');
-  assert.equal(regionOfLocation('nam4'), 'NAM4');
+  const located = extractFacts(toPlan({ resources: [
+    { type: 'google_compute_instance', name: 'zone', values: { name: 'zone', zone: 'asia-northeast1-a' } },
+    { type: 'google_storage_bucket', name: 'upper', values: { name: 'upper', location: 'ASIA-NORTHEAST1' } },
+    { type: 'google_storage_bucket', name: 'dashed', values: { name: 'dashed', location: 'northamerica-northeast2' } },
+    { type: 'google_storage_bucket', name: 'multi', values: { name: 'multi', location: 'nam4' } },
+  ], generatedFrom: 'test' }), {});
+  assert.deepEqual(Object.fromEntries(located.resources.map((r) => [r.name, r.region])), { zone: 'asia-northeast1', upper: 'asia-northeast1', dashed: 'northamerica-northeast2', multi: 'NAM4' });
   assert.equal(resource('google_compute_network.vpc').region, 'global');
   assert.equal(resource('google_compute_instance.locked').region, 'us-central1');
   assert.equal(resource('google_storage_bucket.legacy').region, 'NAM4');

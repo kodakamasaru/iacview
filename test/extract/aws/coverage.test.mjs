@@ -2,32 +2,30 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { CATALOG } from '../../../model/extract/aws/catalog.mjs';
-import { PART_TYPES, SERVICE_NODES } from '../../../model/extract/aws/services.mjs';
-import { TYPE_ALIASES } from '../../../model/extract/aws/prepare.mjs';
-import { AWS_DISPLAY } from '../../../model/derive/aws/display.mjs';
-import { INDEX_SECTIONS } from '../../../model/derive/display.mjs';
+import { extractFacts } from '../../../model/extract/facts.mjs';
+import { toPlan } from '../../../model/extract/iac/intermediate.mjs';
+import { modelOf } from '../../support/input.mjs';
 
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 const LISTED = readFileSync(path('../../fixtures/coverage/aws.txt'), 'utf8').trim().split('\n');
 const { aliases, excluded } = JSON.parse(readFileSync(path('../../fixtures/coverage/aws-exclusions.json'), 'utf8'));
+const factsOfTypes = (types) => extractFacts(toPlan({ resources: types.map((type) => ({ type, name: 'x', values: {} })), generatedFrom: 'test' }), {});
+const facts = factsOfTypes(LISTED);
+const model = modelOf(facts);
+const unsupported = new Set(Object.keys(facts.meta.unsupported));
+const iconExists = (icon) => existsSync(path(`../../../viewer/public/icons/${icon}.svg`));
 
-const isNode = (type) => type in CATALOG;
-const isPart = (type) => PART_TYPES.has(type);
-
-test('一覧のすべての種類が、ノード・部品・別名・除外のどれかに入る', () => {
-  const unclassified = LISTED.filter((t) => !isNode(t) && !isPart(t) && !(t in aliases) && !(t in excluded));
-  assert.deepEqual(unclassified, []);
+test('一覧の種類は、別名と除外を除いて、すべてノードか部品として読む', () => {
+  assert.deepEqual(LISTED.filter((t) => unsupported.has(t) && !(t in aliases) && !(t in excluded)), []);
 });
 
-test('種類はノードと部品の両方には入らず、除外と別名にも重ならない', () => {
-  assert.deepEqual([...PART_TYPES].filter(isNode), []);
-  const handled = [...Object.keys(aliases), ...Object.keys(excluded)];
-  assert.deepEqual(handled.filter((t) => isNode(t) || isPart(t)), []);
+test('除外と、provider の別名の無い別名は、読まずに未対応として残す', () => {
+  const unread = [...Object.keys(aliases).filter((t) => t !== 'aws_alb'), ...Object.keys(excluded)];
+  assert.deepEqual(unread.filter((t) => !unsupported.has(t)), []);
 });
 
 test('別名の行き先はノードか部品で、除外には理由がある', () => {
-  assert.deepEqual(Object.entries(aliases).filter(([, type]) => !isNode(type) && !isPart(type)), []);
+  assert.deepEqual(Object.keys(factsOfTypes(Object.values(aliases)).meta.unsupported), []);
   assert.deepEqual(Object.entries(excluded).filter(([, reason]) => !reason), []);
 });
 
@@ -36,31 +34,32 @@ test('別名と除外に、一覧に無い種類を残さない', () => {
 });
 
 test('provider の別名を持つ種類は、plan の別名と同じ行き先になる', () => {
-  assert.equal(aliases.aws_alb, TYPE_ALIASES.aws_alb);
+  assert.equal(facts.resources.find((r) => r.id === 'aws_alb.x').type, aliases.aws_alb);
 });
 
-test('ノードの種類には、表示の行とアイコンのファイルがある', () => {
-  const nodes = Object.keys(CATALOG).filter((t) => !['aws_lb'].includes(t));
-  const withoutRow = nodes.filter((t) => !AWS_DISPLAY[t]);
-  const withoutIcon = nodes.filter((t) => !existsSync(path(`../../../viewer/public/icons/${AWS_DISPLAY[t]?.icon}.svg`)));
-  assert.deepEqual(withoutRow, []);
-  assert.deepEqual(withoutIcon, []);
+test('ノードには、表示の行とアイコンのファイルがある', () => {
+  const nodes = model.nodes.filter((n) => facts.resources.some((r) => r.id === n.id && r.node));
+  assert.ok(nodes.length > 200);
+  assert.deepEqual(nodes.filter((n) => n.kind === n.type).map((n) => n.type), []);
+  assert.deepEqual(nodes.filter((n) => !iconExists(n.icon)).map((n) => `${n.type} ${n.icon}`), []);
 });
 
 test('ロードバランサーの variant は、それぞれ表示の行とアイコンのファイルがある', () => {
-  ['aws_lb.application', 'aws_lb.network', 'aws_lb.gateway'].forEach((t) => {
-    assert.ok(existsSync(path(`../../../viewer/public/icons/${AWS_DISPLAY[t].icon}.svg`)), t);
-  });
+  const types = ['application', 'network', 'gateway'];
+  const lbs = extractFacts(toPlan({ resources: types.map((t) => ({ type: 'aws_lb', name: t, values: { load_balancer_type: t } })), generatedFrom: 'test' }), {});
+  const icons = types.map((t) => modelOf(lbs).nodes.find((n) => n.id === `aws_lb.${t}`).icon);
+  assert.equal(new Set(icons).size, 3);
+  icons.forEach((icon) => assert.ok(iconExists(icon), icon));
 });
 
-test('表示の行は、ノードの種類と variant の分だけで、索引の機能は定義したものだけ', () => {
-  const stale = Object.keys(AWS_DISPLAY).filter((t) => !(t.split('.')[0] in CATALOG));
-  assert.deepEqual(stale, []);
-  const sections = new Set(INDEX_SECTIONS.map((s) => s.key));
-  assert.deepEqual(Object.entries(AWS_DISPLAY).filter(([, row]) => row.section && !sections.has(row.section)), []);
+test('索引の機能は、定義した機能の並びの中だけに入る', () => {
+  const section = model.views.index.facets.find((f) => f.key === 'section');
+  const outside = Object.entries(section.values).filter(([, values]) => values.some((v) => !section.order.includes(v)));
+  assert.deepEqual(outside, []);
+  assert.deepEqual(model.nodes.filter((n) => n.section && model.views.index.nodes.includes(n.id) && !section.values[n.id]).map((n) => n.id), []);
 });
 
 test('運用の表示の種類は、実行時のリクエストの経路に入らない', () => {
-  const offPathMissing = Object.entries(AWS_DISPLAY).filter(([t, row]) => row.category === 'operations' && SERVICE_NODES[t]?.offPath !== true);
-  assert.deepEqual(offPathMissing, []);
+  const offPathMissing = model.nodes.filter((n) => n.category === 'operations' && facts.resources.find((r) => r.id === n.id)?.offPath !== true);
+  assert.deepEqual(offPathMissing.map((n) => n.type), []);
 });

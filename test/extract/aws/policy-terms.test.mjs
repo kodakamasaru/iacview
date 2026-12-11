@@ -7,17 +7,14 @@ import { fileURLToPath } from 'node:url';
 import { extractFacts } from '../../../model/extract/facts.mjs';
 import { constant, reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
 import { readStack } from '../../../model/extract/iac/load.mjs';
-import { terraform } from '../../../model/extract/iac/terraform.mjs';
 import { planPositions } from '../../support/plan-positions.mjs';
 import { checkAll, summaryOf, weakened } from '../../support/unread-invariant.mjs';
+import { factsOf as factsOfInput, planDocument } from '../../support/input.mjs';
 
 const dir = fileURLToPath(new URL('../../fixtures/review/fix5-policy/tf/', import.meta.url));
 const doc = () => JSON.parse(readFileSync(`${dir}/plan.json`, 'utf8'));
 
-function factsOf(plan, source) {
-  const { plan: read, sources, ...rest } = terraform.read({ doc: plan, dir: source });
-  return extractFacts(read, sources, rest);
-}
+const factsOf = (plan, source) => factsOfInput(planDocument(plan), { dir: source });
 
 const exposure = (facts, id) => facts.resources.find((r) => r.id === id)?.exposure;
 const grants = (facts, role) => facts.relations.filter((r) => r.type === 'grant' && r.from === role).map((r) => `${r.to} ${r.detail.scope.targets}/${r.detail.scope.actions}`).sort();

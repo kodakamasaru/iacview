@@ -1,24 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { indexPlan } from '../../model/extract/plan.mjs';
-import { explicitFlows } from '../../model/extract/aws/wiring.mjs';
-import { CATALOG } from '../../model/extract/aws/catalog.mjs';
-import { ROLE_ATTRIBUTES, roleBindings } from '../../model/extract/aws/iam.mjs';
+import { extractFacts } from '../../model/extract/facts.mjs';
+import { reference, toPlan } from '../../model/extract/iac/intermediate.mjs';
 
-const ref = (address) => ({ references: [`${address}.id`, address] });
+const ref = (address) => reference(`${address}.id`, address);
 const resource = (address, expressions = {}, values = {}) => {
   const [type, name] = address.split('.');
-  return { cfg: { address, type, name, mode: 'managed', expressions }, val: { address, type, name, mode: 'managed', values } };
+  return { type, name, expressions, values };
 };
-
-function flows(...resources) {
-  const index = indexPlan({
-    configuration: { root_module: { resources: resources.map((r) => r.cfg) } },
-    planned_values: { root_module: { resources: resources.map((r) => r.val) } },
-  });
-  return explicitFlows(index, {}).map((e) => [e.source, e.target]);
-}
-
+const factsOf = (...resources) => extractFacts(toPlan({ resources, generatedFrom: 'test' }), {});
+const relationsOf = (type, ...resources) => factsOf(...resources).relations.filter((r) => r.type === type).map((r) => [r.from, r.to]);
+const flows = (...resources) => relationsOf('flow', ...resources);
 const has = (edges, source, target) => edges.some(([s, t]) => s === source && t === target);
 
 test('Transit Gateway のアタッチメントは、VPC と Transit Gateway の線になる', () => {
@@ -92,33 +84,51 @@ test('Glue のクローラーと Athena は、参照している S3 への線に
   assert.ok(has(edges, 'aws_athena_workgroup.w', 'aws_s3_bucket.b'));
 });
 
-test('追加したサービスがカタログに入っていて、VPC に置くものは置き場所を読める', () => {
-  ['aws_eks_cluster', 'aws_eks_node_group', 'aws_redshift_cluster', 'aws_emr_cluster', 'aws_mwaa_environment', 'aws_opensearch_domain', 'aws_msk_cluster', 'aws_redshiftserverless_workgroup', 'aws_ec2_client_vpn_endpoint'].forEach((type) => assert.ok(CATALOG[type]?.placement, type));
-  ['aws_glue_job', 'aws_glue_crawler', 'aws_athena_workgroup', 'aws_quicksight_data_source', 'aws_route53_zone', 'aws_globalaccelerator_accelerator', 'aws_vpn_gateway', 'aws_customer_gateway', 'aws_dx_gateway'].forEach((type) => assert.ok(CATALOG[type], type));
+test('追加したサービスはノードになり、VPC に置くものはサブネットに置く', () => {
+  const subnet = ref('aws_subnet.s');
+  const placed = [
+    resource('aws_eks_cluster.x', { vpc_config: [{ subnet_ids: subnet }] }),
+    resource('aws_eks_node_group.x', { subnet_ids: subnet }),
+    resource('aws_emr_cluster.x', { ec2_attributes: [{ subnet_id: subnet }] }),
+    resource('aws_mwaa_environment.x', { network_configuration: [{ subnet_ids: subnet }] }),
+    resource('aws_opensearch_domain.x', { vpc_options: [{ subnet_ids: subnet }] }),
+    resource('aws_msk_cluster.x', { broker_node_group_info: [{ client_subnets: subnet }] }),
+    resource('aws_redshiftserverless_workgroup.x', { subnet_ids: subnet }),
+    resource('aws_redshift_cluster.x', { cluster_subnet_group_name: ref('aws_redshift_subnet_group.g') }),
+    resource('aws_ec2_client_vpn_endpoint.x'),
+  ];
+  const facts = factsOf(
+    resource('aws_vpc.v'),
+    resource('aws_subnet.s', { vpc_id: ref('aws_vpc.v') }),
+    resource('aws_redshift_subnet_group.g', { subnet_ids: subnet }),
+    resource('aws_ec2_client_vpn_network_association.a', { client_vpn_endpoint_id: ref('aws_ec2_client_vpn_endpoint.x'), subnet_id: subnet }),
+    ...placed,
+  );
+  const inSubnet = new Set(facts.relations.filter((r) => r.type === 'in-subnet' && r.to === 'aws_subnet.s').map((r) => r.from));
+  assert.deepEqual(placed.map((r) => `${r.type}.x`).filter((id) => !inSubnet.has(id)), []);
+  const others = ['aws_glue_job', 'aws_glue_crawler', 'aws_athena_workgroup', 'aws_quicksight_data_source', 'aws_route53_zone', 'aws_globalaccelerator_accelerator', 'aws_vpn_gateway', 'aws_customer_gateway', 'aws_dx_gateway'];
+  const nodes = new Set(factsOf(...others.map((type) => resource(`${type}.x`))).resources.filter((r) => r.node).map((r) => r.type));
+  assert.deepEqual(others.filter((type) => !nodes.has(type)), []);
 });
 
 test('EKS のノードと Redshift のロールを、使う側の属性として読む', () => {
-  assert.ok(ROLE_ATTRIBUTES.node_role_arn);
-  assert.ok(ROLE_ATTRIBUTES.iam_roles);
+  const role = resource('aws_iam_role.r');
+  assert.deepEqual(relationsOf('runs-as', role, resource('aws_eks_cluster.c'), resource('aws_eks_node_group.n', { cluster_name: ref('aws_eks_cluster.c'), node_role_arn: ref('aws_iam_role.r') })), [['aws_eks_node_group.n', 'aws_iam_role.r']]);
+  assert.deepEqual(relationsOf('runs-as', role, resource('aws_redshift_cluster.c', { iam_roles: ref('aws_iam_role.r') })), [['aws_redshift_cluster.c', 'aws_iam_role.r']]);
 });
 
 test('Redshift Serverless のロールは namespace に付くので、workgroup が使う側になる', () => {
-  const plan = [
+  const runsAs = relationsOf(
+    'runs-as',
     resource('aws_iam_role.r'),
     resource('aws_redshiftserverless_namespace.n', { iam_roles: ref('aws_iam_role.r') }),
     resource('aws_redshiftserverless_workgroup.w', { namespace_name: ref('aws_redshiftserverless_namespace.n') }),
-  ];
-  const index = indexPlan({ configuration: { root_module: { resources: plan.map((r) => r.cfg) } }, planned_values: { root_module: { resources: plan.map((r) => r.val) } } });
-  assert.ok(roleBindings(index).some((b) => b.compute === 'aws_redshiftserverless_workgroup.w' && b.role === 'aws_iam_role.r'));
+  );
+  assert.ok(has(runsAs, 'aws_redshiftserverless_workgroup.w', 'aws_iam_role.r'));
 });
 
 test('既定のエンドポイントを切った API には、インターネットからの線を引かない', () => {
-  const api = { address: 'aws_apigatewayv2_api.a', type: 'aws_apigatewayv2_api', name: 'a', mode: 'managed' };
-  const plan = (disable) => ({
-    configuration: { root_module: { resources: [{ ...api, expressions: {} }] } },
-    planned_values: { root_module: { resources: [{ ...api, values: { protocol_type: 'HTTP', disable_execute_api_endpoint: disable } }] } },
-  });
-  const inbound = (disable) => explicitFlows(indexPlan(plan(disable))).filter((e) => e.source === 'internet').length;
+  const inbound = (disable) => flows(resource('aws_apigatewayv2_api.a', {}, { protocol_type: 'HTTP', disable_execute_api_endpoint: disable })).filter(([source]) => source === 'internet').length;
   assert.equal(inbound(false), 1);
   assert.equal(inbound(true), 0);
 });
