@@ -1,32 +1,30 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractFacts } from '../model/extract/facts.mjs';
 import { evaluate } from '../model/evaluate/evaluate.mjs';
-import { scanStack } from '../model/extract/terraform/source.mjs';
+import { factsOfPath } from './support/input.mjs';
 
 const DIR = fileURLToPath(new URL('./fixtures/style/', import.meta.url));
 
-function scanned(variant) {
+function factsOf(variant) {
   const stack = `${DIR}${variant}`;
-  if (!existsSync(`${stack}/modules.json`)) return scanStack(stack);
+  if (!existsSync(`${stack}/modules.json`)) return factsOfPath(`${stack}/plan.json`, stack);
   const dir = mkdtempSync(join(tmpdir(), 'infralens-style-'));
   try {
     cpSync(stack, dir, { recursive: true });
     mkdirSync(`${dir}/.terraform/modules`, { recursive: true });
     cpSync(`${stack}/modules.json`, `${dir}/.terraform/modules/modules.json`);
-    return scanStack(dir);
+    return factsOfPath(`${dir}/plan.json`, dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
 function resultOf(variant) {
-  const { sources, ...rest } = scanned(variant);
-  const facts = extractFacts(JSON.parse(readFileSync(`${DIR}${variant}/plan.json`, 'utf8')), sources, rest);
+  const facts = factsOf(variant);
   const nameOf = (id) => facts.resources.find((r) => r.id === id).displayName;
   return {
     findings: evaluate(facts).map((x) => `${x.severity} ${x.rule} ${nameOf(x.target)} ${x.message}`).sort(),

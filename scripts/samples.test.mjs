@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { buildModel } from '../model/model.mjs';
-import { scanStack } from '../model/extract/terraform/source.mjs';
+import { readStack } from '../model/extract/iac/load.mjs';
 import { coverageOf, recallOf } from './coverage.mjs';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
@@ -28,8 +28,8 @@ const stacks = MANIFEST.samples.flatMap((sample) =>
 for (const { sample, stack, plan, key } of stacks) {
   test(`サンプル ${key}: 正解の線がすべて出ていて、機密値が漏れていない`, { skip: !existsSync(plan) && 'plan がありません（npm run samples -- plan）' }, () => {
     const planJson = JSON.parse(readFileSync(plan, 'utf8'));
-    const { sources, ...scanned } = scanStack(join(srcDirOf(sample), stack.dir));
-    const model = buildModel(planJson, sources, scanned);
+    const { plan: read, sources, ...scanned } = readStack(plan, join(srcDirOf(sample), stack.dir));
+    const model = buildModel(read, sources, scanned);
     const missing = recallOf(model, EXPECTATIONS[key]).flatMap((r) => r.missing.map((m) => `${r.view}: ${m}`));
     assert.deepEqual(missing, []);
     assert.deepEqual(coverageOf(planJson, model).leaks, []);

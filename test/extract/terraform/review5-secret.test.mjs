@@ -1,25 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { extractFacts } from '../../../model/extract/facts.mjs';
 import { toPlan } from '../../../model/extract/iac/intermediate.mjs';
-import { readStack } from '../../../model/extract/iac/load.mjs';
-import { blockEnd, maskExpressions, scanSource } from '../../../model/extract/terraform/source.mjs';
+import { factsOfPath } from '../../support/input.mjs';
+import { factsWithSource } from '../../support/terraform.mjs';
 
 const fixture = (name) => fileURLToPath(new URL(`../../fixtures/review/fix5-rest/${name}`, import.meta.url));
 
-function factsOf(plan, dir) {
-  const { plan: read, sources, ...scanned } = readStack(plan, dir);
-  return extractFacts(read, sources, scanned);
-}
+const EMPTY_PLAN = { configuration: { root_module: {} }, planned_values: { root_module: {} } };
 
 test('手書き: sensitive の属性のあるコード片は、そばのコメントの前の値も残さない', () => {
   const code = 'resource "aws_ssm_parameter" "p" {\n  name  = "/p"\n  # value = "LEAK-comment"\n  value = "LEAK"\n}';
-  const masked = maskExpressions(code, [['value']]);
+  const codeOf = (sensitive) => factsWithSource(toPlan({ resources: [{ type: 'aws_ssm_parameter', name: 'p', values: { name: '/p' }, sensitive }] }), { 'main.tf': code }).sources['aws_ssm_parameter.p'].code;
+  const masked = codeOf({ value: true });
   assert.ok(!masked.includes('LEAK'));
   assert.ok(masked.includes('name  = "/p"'));
-  assert.equal(maskExpressions(code, []), code);
+  assert.equal(codeOf(undefined), code);
 });
 
 for (const [name, plan, dir] of [
@@ -27,7 +23,7 @@ for (const [name, plan, dir] of [
   ['手書きの CloudFormation の NoEcho と環境変数', fixture('noecho.yaml')],
 ]) {
   test(`${name}: 正本のどこにも値が残らない`, () => {
-    assert.deepEqual(JSON.stringify(factsOf(plan, dir)).match(/LEAK(?!-env|-ecs)[\w-]*/g), null);
+    assert.deepEqual(JSON.stringify(factsOfPath(plan, dir)).match(/LEAK(?!-env|-ecs)[\w-]*/g), null);
   });
 }
 
@@ -40,25 +36,28 @@ test('手書き: sensitive の値が "*" でも、別のリソースの "*" を�
       resource('aws_iam_role', 'r', { name: 'r' }),
       { ...resource('aws_iam_role_policy', 'p', { name: 'p' }, { unknown: { policy: true } }), expressions: { role: { references: ['aws_iam_role.r.id', 'aws_iam_role.r'] }, policy: { references: [] } } },
     ],
-    generatedFrom: 'test',
   });
   const code = 'resource "aws_iam_role_policy" "p" {\n  policy = jsonencode({ Statement = [{ Effect = "Allow", Action = "s3:GetObject", Resource = "*", Sid = "LEAK-other" }] })\n}';
-  const facts = extractFacts(plan, { 'aws_iam_role_policy.p': { file: 'main.tf', line: 1, code } });
+  const facts = factsWithSource(plan, { 'main.tf': code });
   const grant = facts.relations.find((r) => r.type === 'grant' && r.from === 'aws_iam_role.r');
   assert.ok(grant, '権限が読めない');
   assert.equal(grant.detail.scope.targets, 'all');
   assert.ok(!JSON.stringify(facts).includes('LEAK-other'));
 });
 
-test('手書き: blockEnd は同じ配列の別の行からでも正しく、配列ごとに結果が変わらない', () => {
-  const lines = ['a {', '}', 'b = [', '  1,', ']', 'c = "x"'];
-  assert.deepEqual([0, 2, 5].map((start) => blockEnd(lines, start)), [1, 4, 5]);
-  assert.equal(blockEnd(['a {', '  b'], 0), 1);
+test('手書き: 同じファイルの続くブロックも、それぞれの終わりまでをコード片にする。閉じないブロックはファイルの終わりまで', () => {
+  const code = ['resource "a" "x" {', '}', 'resource "a" "y" {', '  l = [', '    1,', '  ]', '}', 'resource "a" "z" {', '  b'].join('\n');
+  const { sources } = factsWithSource(EMPTY_PLAN, { 'main.tf': code });
+  assert.deepEqual(Object.fromEntries(Object.entries(sources).map(([address, s]) => [address, [s.line, s.code]])), {
+    'a.x': [1, 'resource "a" "x" {\n}'],
+    'a.y': [3, 'resource "a" "y" {\n  l = [\n    1,\n  ]\n}'],
+    'a.z': [8, 'resource "a" "z" {\n  b'],
+  });
 });
 
 test('手書き: 1 ファイル 4000 ブロックの読み取りが、ファイルの大きさの 2 乗にならない', () => {
   const text = Array.from({ length: 4000 }, (_, i) => `resource "aws_s3_bucket" "b${i}" {\n  bucket = "b${i}"\n  tags = {\n    Name = "x"\n    Env  = "y"\n  }\n}\n`).join('\n');
   const start = performance.now();
-  assert.equal(Object.keys(scanSource('main.tf', text)).length, 4000);
+  assert.equal(Object.keys(factsWithSource(EMPTY_PLAN, { 'main.tf': text }).sources).length, 4000);
   assert.ok(performance.now() - start < 3000);
 });

@@ -1,19 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { extractFacts } from '../model/extract/facts.mjs';
 import { FACTS_SCHEMA } from '../model/schema.mjs';
 import { deriveModel } from '../model/derive/model.mjs';
-import { scanStack } from '../model/extract/terraform/source.mjs';
+import { factsOfPath } from './support/input.mjs';
 
 const ROOT = new URL('../', import.meta.url).pathname;
 const BASES = new Set(['declared', 'resolved', 'inferred']);
 
-function infraFacts() {
-  const { sources, ...scanned } = scanStack(join(ROOT, 'infra'));
-  return extractFacts(JSON.parse(readFileSync(join(ROOT, 'infra/plan.json'), 'utf8')), sources, scanned);
-}
+const infraFacts = () => factsOfPath(join(ROOT, 'infra/plan.json'), join(ROOT, 'infra'));
 
 const allEdges = (model) => Object.values(model.views).flatMap((v) => v.edges);
 

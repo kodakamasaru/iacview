@@ -4,31 +4,27 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractFacts } from '../../model/extract/facts.mjs';
-import { arm } from '../../model/extract/iac/arm/index.mjs';
 import { reference, toPlan } from '../../model/extract/iac/intermediate.mjs';
 import { readStack } from '../../model/extract/iac/load.mjs';
-import { recordsToPlan } from '../../model/extract/iac/pulumi/stack.mjs';
-import { jsonToHcl } from '../../model/extract/terraform/json-syntax.mjs';
-import { stripComments } from '../../model/extract/terraform/source.mjs';
+import { factsOf, factsOfPath } from '../support/input.mjs';
+import { factsWithSource } from '../support/terraform.mjs';
 
 const FIXTURES = fileURLToPath(new URL('../../test/fixtures/', import.meta.url));
-const stackFacts = (path, dir) => {
-  const { plan, sources, ...rest } = readStack(path, dir);
-  return extractFacts(plan, sources, rest);
-};
+const stackFacts = factsOfPath;
 const tf2 = stackFacts(`${FIXTURES}review/fix2-tf/tf2/plan.json`, `${FIXTURES}review/fix2-tf/tf2`);
 const grants = (facts) => facts.relations.filter((r) => r.type === 'grant').map((r) => `${r.from} ${r.to} ${r.detail.scope.targets}/${r.detail.scope.actions}`).sort();
 const exposureOf = (facts, id) => facts.resources.find((r) => r.id === id).exposure;
 
 const role = { type: 'aws_iam_role', name: 'r', values: { name: 'r' } };
 const bucket = { type: 'aws_s3_bucket', name: 'b', values: { bucket: 'data' } };
-const handFacts = (resources, sources = {}, scanned = {}) => extractFacts(toPlan({ resources, generatedFrom: 'test' }), sources, scanned);
+const handFacts = (resources, files = {}) => factsWithSource(toPlan({ resources }), files);
 
-function policyFacts(statements, localTexts) {
-  const code = ['resource "aws_iam_role_policy" "p" {', '  policy = jsonencode({ Statement = [', ...statements, '  ] })', '}'].join('\n');
+const localsBlock = (locals) => `locals {\n${Object.entries(locals).map(([name, text]) => `  ${name} = ${text}`).join('\n')}\n}\n`;
+
+function policyFacts(statements, locals) {
+  const code = ['resource "aws_iam_role_policy" "p" {', '  policy = jsonencode({ Statement = [', ...statements, '  ] })', '}', ''].join('\n');
   const policy = { type: 'aws_iam_role_policy', name: 'p', unknown: { policy: true }, expressions: { role: reference('aws_iam_role.r'), policy: reference('aws_s3_bucket.b.arn') } };
-  return handFacts([role, bucket, policy], { 'aws_iam_role_policy.p': { file: 'main.tf', line: 1, code } }, localTexts ? { localTexts: { '': localTexts } } : {});
+  return handFacts([role, bucket, policy], { 'main.tf': `${code}${locals ? localsBlock(locals) : ''}` });
 }
 
 test('terraform の plan: 未確定の JSON の Action = "*" と Action = var.x の文を残す', () => {
@@ -80,7 +76,7 @@ test('手書き: Deny の文とコメントアウトした文は、許可にし�
 test('手書き: Deny の文だけのバケットポリシーは、公開にしない', () => {
   const code = 'resource "aws_s3_bucket_policy" "p" {\n  policy = jsonencode({ Statement = [{ Effect = "Deny", Principal = "*", Action = "s3:*", Resource = "${aws_s3_bucket.b.arn}/*" }] })\n}';
   const policy = { type: 'aws_s3_bucket_policy', name: 'p', unknown: { policy: true }, expressions: { bucket: reference('aws_s3_bucket.b'), policy: reference('aws_s3_bucket.b.arn') } };
-  assert.equal(exposureOf(handFacts([bucket, policy], { 'aws_s3_bucket_policy.p': { file: 'main.tf', line: 1, code } }), 'aws_s3_bucket.b'), undefined);
+  assert.equal(exposureOf(handFacts([bucket, policy], { 'main.tf': code }), 'aws_s3_bucket.b'), undefined);
 });
 
 test('手書き: モジュールの Action = s.actions は、呼び出し側の文の一覧を読めたら読めない文にしない', () => {
@@ -96,11 +92,11 @@ test('手書き: モジュールの Action = s.actions は、呼び出し側の�
       module: { resources: [{ address: 'aws_iam_role_policy.p', mode: 'managed', type: 'aws_iam_role_policy', name: 'p', expressions: { role: { references: ['var.role'] }, policy: { references: ['var.statements'] } } }], variables: { statements: {}, role: {} } },
     },
   };
-  const facts = extractFacts(plan, { 'module.m.aws_iam_role_policy.p': { file: 'main.tf', line: 1, code }, 'module.m': { file: 'main.tf', line: 1, code: call } });
+  const facts = factsWithSource(plan, { 'main.tf': call, 'm/main.tf': code });
   assert.deepEqual(grants(facts), ['aws_iam_role.r aws_s3_bucket.b listed/listed']);
 });
 
-function moduleStatementsFacts(statements, localTexts) {
+function moduleStatementsFacts(statements, { root = {}, inner = {} } = {}) {
   const code = 'resource "aws_iam_role_policy" "p" {\n  policy = jsonencode({ Statement = [for s in var.statements : { Effect = "Allow", Action = s.actions, Resource = s.resources }] })\n}';
   const call = `module "m" {\n  source = "./m"\n  statements = [\n    ${statements}\n  ]\n}`;
   const plan = toPlan({ resources: [role], generatedFrom: 'test' });
@@ -116,8 +112,8 @@ function moduleStatementsFacts(statements, localTexts) {
       module: { resources: [{ address: 'aws_iam_role_policy.p', mode: 'managed', type: 'aws_iam_role_policy', name: 'p', expressions: { role: { references: ['var.role'] }, policy: { references: ['var.statements'] } } }], variables: { statements: {}, role: {} } },
     },
   };
-  const sources = { 'module.m.aws_iam_role_policy.p': { file: 'main.tf', line: 1, code }, 'module.m': { file: 'main.tf', line: 1, code: call } };
-  return extractFacts(plan, sources, { localTexts });
+  const withLocals = (text, locals) => (Object.keys(locals).length ? `${text}\n${localsBlock(locals)}` : text);
+  return factsWithSource(plan, { 'main.tf': withLocals(call, root), 'm/main.tf': withLocals(code, inner) });
 }
 
 const grantsWithActions = (facts) => facts.relations.filter((r) => r.type === 'grant').map((r) => `${r.from} ${r.to} ${r.detail.scope.targets}/${r.detail.scope.actions} ${r.detail.actions}`).sort();
@@ -144,19 +140,19 @@ test('手書き: Action = local.x の値が操作名の一覧なら読む', () =
 });
 
 test('手書き: Resource の添字の文字列（q["a"] の "a"）を、図の外の相手にしない', () => {
-  const facts = moduleStatementsFacts('{ actions = ["sqs:ReceiveMessage"], resources = [aws_sqs_queue.q["a"].arn] },', {});
+  const facts = moduleStatementsFacts('{ actions = ["sqs:ReceiveMessage"], resources = [aws_sqs_queue.q["a"].arn] },');
   assert.deepEqual(grantDetails(facts), [['aws_sqs_queue.q["a"]', ['sqs:ReceiveMessage'], { 'sqs:ReceiveMessage': 'read' }]]);
 });
 
 test('手書き: 呼び出し側の actions = local.x は、その local の値を読む。値が無ければ読めないまま', () => {
   const statement = '{ actions = local.consume, resources = [aws_sqs_queue.q["a"].arn] },';
   const consume = ['sqs:ReceiveMessage', 'sqs:DeleteMessage'];
-  const read = moduleStatementsFacts(statement, { '': { consume: '["sqs:ReceiveMessage", "sqs:DeleteMessage"]' } });
+  const read = moduleStatementsFacts(statement, { root: { consume: '["sqs:ReceiveMessage", "sqs:DeleteMessage"]' } });
   assert.deepEqual(grantDetails(read), [['aws_sqs_queue.q["a"]', consume, { 'sqs:ReceiveMessage': 'read', 'sqs:DeleteMessage': 'write' }]]);
   assert.deepEqual(grants(read), ['aws_iam_role.r aws_sqs_queue.q["a"] listed/listed']);
-  const unread = moduleStatementsFacts(statement, {});
+  const unread = moduleStatementsFacts(statement);
   assert.deepEqual(grants(unread).filter((g) => g.includes('aws_sqs_queue')), ['aws_iam_role.r aws_sqs_queue.q["a"] listed/unknown']);
-  assert.deepEqual(grants(moduleStatementsFacts(statement, { 'module.m': { consume: '["sqs:ReceiveMessage"]' } })).filter((g) => g.includes('aws_sqs_queue')), ['aws_iam_role.r aws_sqs_queue.q["a"] listed/unknown']);
+  assert.deepEqual(grants(moduleStatementsFacts(statement, { inner: { consume: '["sqs:ReceiveMessage"]' } })).filter((g) => g.includes('aws_sqs_queue')), ['aws_iam_role.r aws_sqs_queue.q["a"] listed/unknown']);
 });
 
 test('terraform の plan: エイリアスに付けた関数 URL の公開を読む。未対応に数えない', () => {
@@ -259,29 +255,40 @@ test('手書きの ARM: 数値の機密も伏せる。真偽値は読める', ()
       { type: 'Microsoft.Web/sites', apiVersion: '2022-09-01', name: 'w', location: 'x', properties: { siteConfig: { appSettings: [{ name: 'DB_PASSWORD', value: 'plain-app-setting' }, { name: 'LOG_LEVEL', value: 'info' }] } } },
     ],
   };
-  const { plan, sources, ...scanned } = arm.read({ path: 't.json', doc });
-  const text = JSON.stringify(extractFacts(plan, sources, scanned));
+  const text = JSON.stringify(factsOf(doc, { name: 't.json' }));
   assert.ok(!text.includes('56565656'));
   assert.ok(text.includes('info'));
 });
 
 test('手書きの Pulumi: 目印の付いた秘密は、数値でも値を残さない', () => {
   const secret = { '4dabf18193072939515e22adb298388d': '1b47061264138c4ac30d75fd1eb44270', plaintext: '56565656' };
-  const plan = recordsToPlan([{ urn: 'urn:pulumi:d::p::aws:rds/instance:Instance::d', type: 'aws:rds/instance:Instance', custom: true, inputs: { port: secret }, outputs: { port: secret } }], { generatedFrom: 'test' });
-  assert.ok(!JSON.stringify(plan).includes('56565656'));
+  const doc = { deployment: { resources: [{ urn: 'urn:pulumi:d::p::aws:rds/instance:Instance::d', type: 'aws:rds/instance:Instance', custom: true, inputs: { port: secret }, outputs: { port: secret } }] } };
+  assert.ok(!JSON.stringify(factsOf(doc)).includes('56565656'));
 });
 
-test('コメントを除く。文字列とヒアドキュメントの中は残し、行の数は変えない', () => {
-  assert.equal(stripComments('a = 1 # b'), 'a = 1 ');
-  assert.equal(stripComments('a = 1 // b'), 'a = 1 ');
-  assert.equal(stripComments('a /* b */ = 1'), 'a  = 1');
-  assert.equal(stripComments('/* a\nb */ c = 1\nd'), '\n c = 1\nd');
-  assert.equal(stripComments('a = "x#y//z/*w" # c'), 'a = "x#y//z/*w" ');
-  assert.equal(stripComments('a = "x\\"#y" # c'), 'a = "x\\"#y" ');
-  assert.equal(stripComments('a = "${lookup(m, "#")}#x" # c'), 'a = "${lookup(m, "#")}#x" ');
-  assert.equal(stripComments('a = "${{ b = 1 }.b}#x" # c'), 'a = "${{ b = 1 }.b}#x" ');
-  assert.equal(stripComments('a = <<EOT\n# b\n{"u":"http://x"} // c\nEOT\nd = 1 # e'), 'a = <<EOT\n# b\n{"u":"http://x"} // c\nEOT\nd = 1 ');
-  assert.equal(stripComments('{"a": "b#c", "d": "http://e"}'), '{"a": "b#c", "d": "http://e"}');
+const grantsWithActionsOf = (statements, locals) => grantsWithActions(policyFacts(statements, locals));
+const READ_BUCKET = ['aws_iam_role.r aws_s3_bucket.b listed/listed s3:GetObject'];
+
+test('手書き: 文字列の中の #、//、/* はコメントにせず、その後ろの式も読む', () => {
+  for (const sid of ['x#y//z/*w', 'x\\"#y', '${lookup(m, "#")}#x', '${{ b = 1 }.b}#x']) {
+    assert.deepEqual(grantsWithActionsOf([`{ Sid = "${sid}", Effect = "Allow", Action = "s3:GetObject", Resource = aws_s3_bucket.b.arn }, # c`]), READ_BUCKET, sid);
+  }
+});
+
+test('手書き: locals の値の後ろの #、//、/* */ のコメントは、値として読まない', () => {
+  for (const read of ['["s3:GetObject"] # "s3:*"', '["s3:GetObject"] // "s3:*"', '/* "s3:*" */ ["s3:GetObject"]']) {
+    assert.deepEqual(grantsWithActionsOf(['{ Effect = "Allow", Action = local.read, Resource = aws_s3_bucket.b.arn },'], { read }), READ_BUCKET, read);
+  }
+});
+
+test('手書き: 複数行の /* */ の中の文は、許可にしない', () => {
+  assert.deepEqual(grantsWithActionsOf(['/* { Effect = "Allow", Action = "*",', ' Resource = "*" }, */ { Effect = "Allow", Action = "s3:GetObject", Resource = aws_s3_bucket.b.arn },']), READ_BUCKET);
+});
+
+test('手書き: ヒアドキュメントの中の # で始まる行は、コメントとして消さずに読む', () => {
+  const code = ['resource "aws_iam_role_policy" "p" {', '  policy = <<EOT', '{"Statement": [{"Effect": "Allow", "Action": "s3:GetObject",', '# "Resource": "*"}]}', 'EOT', '}'].join('\n');
+  const policy = { type: 'aws_iam_role_policy', name: 'p', unknown: { policy: true }, expressions: { role: reference('aws_iam_role.r') } };
+  assert.ok(grantsWithActions(handFacts([role, bucket, policy], { 'main.tf': code })).includes('aws_iam_role.r any:* all/listed s3:GetObject'));
 });
 
 function withUnits(edit) {
@@ -361,11 +368,12 @@ test('手書き: x-vpc と x/vpc のユニットは名前が衝突しない', ()
 
 test('JSON 構文の dynamic は、オブジェクトでも配列でも同じブロックになる', () => {
   const doc = (dynamic) => JSON.stringify({ resource: { aws_security_group: { s: { dynamic } } } });
-  const body = { for_each: [22], content: { from_port: 22 } };
-  const expected = jsonToHcl(doc({ ingress: body }));
-  assert.match(expected, /dynamic "ingress" \{/);
-  assert.equal(jsonToHcl(doc([{ ingress: body }])), expected);
-  assert.equal(jsonToHcl(doc({ ingress: [body] })), expected);
+  const body = { for_each: [22], content: { from_port: 22, security_groups: ['${aws_security_group.peer.id}'] } };
+  const group = (name) => ({ type: 'aws_security_group', name, values: { name } });
+  const refsOf = (dynamic) => factsWithSource(toPlan({ resources: [group('s'), group('peer')] }), { 'main.tf.json': doc(dynamic) }).configs['aws_security_group.s'].refs;
+  assert.deepEqual(refsOf({ ingress: body }), ['aws_security_group.peer']);
+  assert.deepEqual(refsOf([{ ingress: body }]), ['aws_security_group.peer']);
+  assert.deepEqual(refsOf({ ingress: [body] }), ['aws_security_group.peer']);
 });
 
 test('terraform の plan（JSON 構文）: 配列の dynamic の firewall-allow を読む', () => {

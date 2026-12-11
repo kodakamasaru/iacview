@@ -2,18 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { maskText } from '../../../model/extract/config.mjs';
-import { extractFacts } from '../../../model/extract/facts.mjs';
+import { factsOf as factsOfInput } from '../../support/input.mjs';
 import { positions, valueOf } from '../../support/unread-invariant.mjs';
-import { sensitiveExpressions, sensitiveStrings } from '../../../model/extract/sensitive.mjs';
-import { blockEnd, maskExpressions, scanStack } from '../../../model/extract/terraform/source.mjs';
+import { factsWithSource } from '../../support/terraform.mjs';
 
 const fixture = (name) => fileURLToPath(new URL(`../../fixtures/${name}`, import.meta.url));
 const planOf = (dir) => JSON.parse(readFileSync(fixture(`${dir}/plan.json`), 'utf8'));
-const factsOf = (dir, plan = planOf(dir)) => {
-  const { sources, ...scanned } = scanStack(fixture(dir));
-  return extractFacts(plan, sources, scanned);
-};
+const factsOf = (dir, plan = planOf(dir)) => factsOfInput(plan, { dir: fixture(dir) });
 const CODE = 'review/fix4-secret/code';
 const facts = factsOf(CODE);
 const codeOf = (address) => facts.sources[address].code;
@@ -63,16 +58,35 @@ test('実 plan: 伏せた式の中も、公開の読み取りには使う', () =
   assert.deepEqual(hidden.relations.map((r) => r.id), facts.relations.map((r) => r.id));
 });
 
+const resource = (address, values, sensitive) => ({ address, type: address.split('.').at(-2), name: address.split('.').at(-1), mode: 'managed', values, ...(sensitive ? { sensitive_values: sensitive } : {}) });
+const planWith = (resources, configs = resources.map(({ address, type, name, mode }) => ({ address, type, name, mode, expressions: {} }))) => ({
+  configuration: { root_module: { resources: configs } },
+  planned_values: { root_module: { resources } },
+});
+const configValue = (facts, address, key) => facts.configs[address].config.find((e) => e.key === key)?.value;
+
 test('手書き: sensitive な map の中の文字列も、別の場所に書かれていたら伏せる', () => {
-  const plan = {
-    planned_values: { root_module: { resources: [{ address: 'x.y', values: { variables: { A: 'value-a', B: { C: ['value-c'] }, N: 1 } }, sensitive_values: { variables: true } }] } },
-  };
-  assert.deepEqual(sensitiveStrings(plan), ['value-a', 'value-c']);
+  const facts = factsWithSource(planWith([
+    resource('aws_lambda_function.f', { variables: { A: 'value-a', B: { C: ['value-c'] }, N: 1 } }, { variables: true }),
+    resource('aws_ssm_parameter.p', { name: 'value-a', description: 'value-c', type: 'String' }),
+  ]));
+  assert.equal(configValue(facts, 'aws_ssm_parameter.p', 'name'), '********');
+  assert.equal(configValue(facts, 'aws_ssm_parameter.p', 'description'), '********');
+  assert.equal(configValue(facts, 'aws_ssm_parameter.p', 'type'), 'String');
 });
 
 test('手書き: 短い文字列は、値の途中では伏せない', () => {
-  assert.equal(maskText('ap-northeast-1 secret-value', ['1', 'secret-value']), 'ap-northeast-1 ********');
+  const facts = factsWithSource(planWith([
+    resource('aws_ssm_parameter.secret', { value: 'secret-value', version: '1' }, { value: true, version: true }),
+    resource('aws_ssm_parameter.p', { description: 'ap-northeast-1 secret-value' }),
+  ]));
+  assert.equal(configValue(facts, 'aws_ssm_parameter.p', 'description'), 'ap-northeast-1 ********');
 });
+
+const codeMasked = (code, sensitive) => {
+  const [, type, name] = code.match(/^resource "([\w-]+)" "([\w-]+)"/);
+  return factsWithSource(planWith([resource(`${type}.${name}`, {}, sensitive)]), { 'main.tf': code }).sources[`${type}.${name}`].code;
+};
 
 test('手書き: 値のパスの属性の式の範囲を、構文で決める', () => {
   const code = `resource "a" "b" {
@@ -106,9 +120,9 @@ test('手書き: 値のパスの属性の式の範囲を、構文で決める', 
   }
   last = "keep"
 }`;
-  const paths = [['one'], ['map', 'k'], ['list', 1], ['text'], ['nested', 0, 'inner'], ['whole', 0], ['generated', 0, 'value'], ['absent']];
+  const sensitive = { one: true, map: { k: true }, list: [false, true], text: true, nested: [{ inner: true }, { inner: true }], whole: [true], generated: [{ value: true }], absent: true };
   assert.equal(
-    maskExpressions(code, paths),
+    codeMasked(code, sensitive),
     `resource "a" "b" {
   name = "keep"
   one = "********"
@@ -130,38 +144,45 @@ test('手書き: 値のパスの属性の式の範囲を、構文で決める', 
 });
 
 test('手書き: 1 行に書いたブロックと、引用符付きの属性名も伏せる', () => {
-  assert.equal(maskExpressions('resource "a" "b" { "key" = "x", other = 1 }', [['key']]), 'resource "a" "b" { "key" = "********", other = 1 }');
+  assert.equal(codeMasked('resource "a" "b" { "key" = "x", other = 1 }', { key: true }), 'resource "a" "b" { "key" = "********", other = 1 }');
 });
 
-test('手書き: Terraform の形でないコード片と、パスの無いものは変えない', () => {
-  assert.equal(maskExpressions('Type: AWS::SSM::Parameter\nProperties:\n  value: x', [['value']]), 'Type: AWS::SSM::Parameter\nProperties:\n  value: x');
-  assert.equal(maskExpressions('resource "a" "b" {\n  x = 1\n}', []), 'resource "a" "b" {\n  x = 1\n}');
+test('手書き: 伏せる値の無いコード片は変えない', () => {
+  assert.equal(codeMasked('resource "a" "b" {\n  x = 1 # c\n}', undefined), 'resource "a" "b" {\n  x = 1 # c\n}');
 });
 
-test('手書き: ブロックの終わりは、文字列とコメントの中の括弧を数えない', () => {
-  const lines = ['resource "a" "b" {', '  x = "{" # {', '  /* } */', '  y = 1', '}', 'resource "c" "d" {', '}'];
-  assert.equal(blockEnd(lines, 0), 4);
-  assert.equal(blockEnd(['a = <<EOT', '{', 'EOT', 'b = 1'], 0), 2);
-  assert.equal(blockEnd(['a = 1', 'b = 2'], 0), 0);
+test('手書き: ブロックの終わりは、文字列とコメントとヒアドキュメントの中の括弧を数えない', () => {
+  const code = ['resource "a" "b" {', '  x = "{" # {', '  /* } */', '  y = <<EOT', '{', 'EOT', '}', 'resource "c" "d" {', '}'].join('\n');
+  const sources = factsWithSource(planWith([]), { 'main.tf': code }).sources;
+  assert.equal(sources['a.b'].code, code.split('\n').slice(0, 7).join('\n'));
+  assert.equal(sources['c.d'].code, 'resource "c" "d" {\n}');
 });
 
 test('手書き: sensitive = true の変数を受ける引数は、リソースに届かなくても伏せる', () => {
-  const plan = { configuration: { root_module: { module_calls: { m: { expressions: { pw: {} }, module: { variables: { pw: { sensitive: true }, open: {} } } } } } } };
-  assert.deepEqual([...sensitiveExpressions(plan)], [['module.m', [['pw']]]]);
+  const plan = {
+    configuration: { root_module: { module_calls: { m: { expressions: { pw: {}, open: {} }, module: { variables: { pw: { sensitive: true }, open: {} } } } } } },
+    planned_values: { root_module: {} },
+  };
+  const code = codeOfModule(plan, 'module "m" {\n  pw   = "hunter2"\n  open = "visible"\n}\n');
+  assert.equal(code, 'module "m" {\n  pw   = "********"\n  open = "visible"\n}');
 });
 
 test('手書き: locals を経由して引数を受けるリソースでも、引数を伏せる', () => {
-  const resource = { address: 'a.b', type: 'a', name: 'b', expressions: { secret: { references: ['local.x'] } } };
   const plan = {
-    configuration: { root_module: { module_calls: { m: { expressions: { pw: {}, open: {} }, module: { variables: { pw: {}, open: {} }, resources: [resource] } } } } },
-    planned_values: { root_module: { child_modules: [{ address: 'module.m', resources: [{ address: 'module.m.a.b', sensitive_values: { secret: true } }] }] } },
+    configuration: { root_module: { module_calls: { m: { expressions: { pw: {}, open: {} }, module: { variables: { pw: {}, open: {} }, resources: [{ address: 'a.b', type: 'a', name: 'b', mode: 'managed', expressions: { secret: { references: ['local.x'] } } }] } } } } },
+    planned_values: { root_module: { child_modules: [{ address: 'module.m', resources: [{ address: 'module.m.a.b', type: 'a', name: 'b', mode: 'managed', values: {}, sensitive_values: { secret: true } }] }] } },
   };
-  assert.deepEqual(sensitiveExpressions(plan, { 'module.m': { x: ['var.pw'] } }).get('module.m'), [['pw']]);
+  const files = { 'm/main.tf': 'locals {\n  x = var.pw\n}\nresource "a" "b" {\n  secret = local.x\n}\n' };
+  const code = codeOfModule(plan, 'module "m" {\n  source = "./m"\n  pw     = "hunter2"\n  open   = "visible"\n}\n', files);
+  assert.equal(code, 'module "m" {\n  source = "./m"\n  pw     = "********"\n  open   = "visible"\n}');
 });
+
+function codeOfModule(plan, call, files = {}) {
+  return factsWithSource(plan, { 'main.tf': call, ...files }).sources['module.m'].code;
+}
 
 function leftInCode(dir) {
   const plan = planOf(dir);
-  const { sources, ...scanned } = scanStack(fixture(dir));
   const left = [];
   let count = 0;
   for (const resource of plan.planned_values.root_module.resources) {
@@ -174,7 +195,7 @@ function leftInCode(dir) {
       count += 1;
       resource.sensitive_values = { ...original.resource, [attr]: true };
       change.change.after_sensitive = { ...original.change, [attr]: true };
-      const code = extractFacts(plan, sources, scanned).sources[resource.address]?.code ?? '';
+      const code = factsOf(dir, plan).sources[resource.address]?.code ?? '';
       const written = code.match(new RegExp(`^ {2}${attr}\\s*=\\s*(.*)`, 'm'))?.[1];
       if (written && written !== '"********"') left.push(`${resource.address}.${attr}: ${written}`);
       left.push(...strings.filter((v) => code.includes(`"${v}"`)).map((v) => `${resource.address}.${attr}: ${v}`));
