@@ -3,7 +3,9 @@
   "files": {
     "includes": [
       "model/**/*.mjs",
-      "viewer/src/**/*.js"
+      "viewer/src/**/*.js",
+      "test/**/*.mjs",
+      "!test/fixtures/**"
     ]
   },
   "formatter": {

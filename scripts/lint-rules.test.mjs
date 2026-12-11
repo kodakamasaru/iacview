@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
 const BIOME = join(ROOT, 'node_modules/.bin/biome');
 const COMMENTS = join(ROOT, 'scripts/lint/comments.mjs');
+const TEST_ENTRANCES = join(ROOT, 'scripts/lint/test-entrances.mjs');
 
 function lint(path, code) {
   const dir = mkdtempSync(join(tmpdir(), 'infralens-lint-'));
@@ -16,7 +17,7 @@ function lint(path, code) {
     cpSync(join(ROOT, 'biome'), join(dir, 'biome'), { recursive: true });
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), code);
-    const results = [spawnSync(BIOME, ['lint', path], { cwd: dir, encoding: 'utf8' }), spawnSync(process.execPath, [COMMENTS, path], { cwd: dir, encoding: 'utf8' })];
+    const results = [spawnSync(BIOME, ['lint', path], { cwd: dir, encoding: 'utf8' }), spawnSync(process.execPath, [COMMENTS, path], { cwd: dir, encoding: 'utf8' }), ...(/\.test\./.test(path) ? [spawnSync(process.execPath, [TEST_ENTRANCES, path], { cwd: dir, encoding: 'utf8' })] : [])];
     return { failed: results.some((res) => res.status !== 0), output: results.map((res) => `${res.stdout}${res.stderr}`).join('') };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -52,7 +53,13 @@ const VIOLATIONS = [
   ['URL に言い訳を添えたコメント', 'model/x.mjs', '// https://example.com/spec の制約なので回避する\nexport const a = 1;\n'],
   ['行末のコメント', 'viewer/src/x.js', 'export const a = 1; // 一時的な回避\n'],
   ['JSDoc', 'model/derive/x.mjs', '/** 説明 */\nexport const a = 1;\n'],
-  ['テストのコメント', 'model/x.test.mjs', '// 前提\nexport const a = 1;\n'],
+  ['テストのコメント', 'test/x.test.mjs', '// 前提\nexport const a = 1;\n'],
+  ['テストを実装の隣に置く', 'model/extract/x.test.mjs', "import { extractFacts } from './facts.mjs';\n"],
+  ['テストが抽出器の内部を読む', 'test/x.test.mjs', "import { indexPlan } from '../model/extract/plan.mjs';\n"],
+  ['テストが表示器の内部を読む', 'test/derive/x.test.mjs', "import { unified } from '../../model/derive/unified.mjs';\n"],
+  ['テストがビューアのモジュールを読む', 'test/viewer/x.test.mjs', "import { gridLayout } from '../../viewer/src/gridLayout.js';\n"],
+  ['テストが内部を再輸出で読む', 'test/x.test.mjs', "export { indexPlan } from '../model/extract/plan.mjs';\n"],
+  ['テストが内部を動的 import で読む', 'test/x.test.mjs', "await import('../model/extract/plan.mjs');\n"],
   ['CSS のコメント', 'viewer/src/x.css', '/* 余白 */\n.a { margin: 0; }\n'],
   ['文言が長い説明', 'viewer/src/x.js', "export const m = 'plan で未確定 → ソースの名前・ARN から呼び出し先を推定';\n"],
 ];
@@ -74,6 +81,7 @@ const ALLOWED = [
   ['英語の属性名は長さに数えない', 'model/extract/x.mjs', "export const m = 'Firehose の processing_configuration_of_the_stream';\n"],
   ['長い名詞', 'model/extract/x.mjs', "export const m = 'ロググループのサブスクリプションフィルター';\n"],
   ['出典の URL だけのコメント', 'model/extract/x.mjs', '// https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html\nexport const a = 1;\n'],
+  ['テストが入口と補助を読む', 'test/x.test.mjs', "import { extractFacts } from '../model/extract/facts.mjs';\nimport { evaluate } from '../model/evaluate/evaluate.mjs';\nimport { factsOf } from './support/input.mjs';\n"],
   ['shebang', 'model/x.mjs', '#!/usr/bin/env node\nexport const a = 1;\n'],
   ['文字列の中の //', 'model/x.mjs', "export const a = 'https://example.com // x';\n"],
 ];
