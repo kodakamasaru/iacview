@@ -6,20 +6,13 @@ import { fileURLToPath } from 'node:url';
 import { evaluate } from '../../../../model/evaluate/evaluate.mjs';
 import { deriveModel } from '../../../../model/derive/model.mjs';
 import { extractFacts } from '../../../../model/extract/facts.mjs';
-import { SERVICE_NODES, PART_TYPES } from '../../../../model/extract/azure/services.mjs';
-import { FRONTENDS, readStack } from '../../../../model/extract/iac/load.mjs';
-import { arm } from '../../../../model/extract/iac/arm/index.mjs';
-import { evaluateText, isOpen, Ref } from '../../../../model/extract/iac/arm/expressions.mjs';
-import { DERIVED_TYPES } from '../../../../model/extract/iac/arm/resources.mjs';
-import { BUILT_IN_ROLES } from '../../../../model/extract/iac/arm/roles.mjs';
-import { ARM_ROWS, VARIANT_TYPES, WITHOUT_ARM_ROW } from '../../../../model/extract/azure/arm-types.mjs';
+import { readStack } from '../../../../model/extract/iac/load.mjs';
+import { factsOfPath, readInput } from '../../../support/input.mjs';
+import { ARM_SCHEMA, armFacts as template, armRead } from '../../../support/azure.mjs';
 
 const FIXTURES = fileURLToPath(new URL('../../../../test/fixtures/', import.meta.url));
-const SCHEMA = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#';
 
-const factsOf = ({ plan, sources, ...scanned }) => extractFacts(plan, sources, scanned);
-const fixture = (name) => factsOf(readStack(`${FIXTURES}arm/${name}`));
-const template = (doc) => factsOf(arm.read({ path: 'template.json', doc: { $schema: SCHEMA, ...doc } }));
+const fixture = (name) => factsOfPath(`${FIXTURES}arm/${name}`);
 
 function resultOf(facts) {
   const nameOf = (id) => facts.resources.find((r) => r.id === id).displayName;
@@ -126,58 +119,194 @@ test('テンプレートの外の実体は、データソースと同じ形で�
 });
 
 test('手書き: 秘密の値は伏せる', () => {
-  const { plan } = arm.read({ path: 'x.json', doc: { $schema: SCHEMA, resources: [{ type: 'Microsoft.Sql/servers', name: 'db', properties: { administratorLoginPassword: 'literal-secret' } }] } });
+  const { plan } = armRead({ resources: [{ type: 'Microsoft.Sql/servers', name: 'db', properties: { administratorLoginPassword: 'literal-secret' } }] });
   assert.ok(!JSON.stringify(plan).includes('literal-secret'));
 });
 
-test('catalog の全種類が、ARM の行・分解・理由付きの除外のどれかに入る', () => {
-  const named = new Set(ARM_ROWS.map(([, type]) => type).filter((type) => typeof type === 'string'));
-  const covered = (type) => named.has(type) || VARIANT_TYPES.includes(type) || DERIVED_TYPES.includes(type) || type in WITHOUT_ARM_ROW || type.startsWith('azuread_');
-  assert.deepEqual([...Object.keys(SERVICE_NODES), ...PART_TYPES].filter((type) => !covered(type)), []);
+const ARM_TYPES = Object.entries({
+  'Microsoft.Network': ['virtualNetworks', 'virtualNetworks/subnets', 'virtualNetworks/virtualNetworkPeerings', 'natGateways', 'loadBalancers', 'loadBalancers/backendAddressPools', 'applicationGateways', 'bastionHosts', 'azureFirewalls', 'virtualNetworkGateways', 'connections', 'vpnGateways', 'p2svpnGateways', 'frontDoors', 'trafficManagerProfiles', 'trafficManagerProfiles/azureEndpoints', 'dnsZones', 'privateDnsZones', 'dnsResolvers', 'privateEndpoints', 'privateLinkServices', 'localNetworkGateways', 'expressRouteCircuits', 'expressRouteGateways', 'ExpressRoutePorts', 'virtualWans', 'virtualHubs', 'vpnSites', 'ddosProtectionPlans', 'networkManagers', 'networkWatchers', 'networkWatchers/flowLogs', 'publicIPAddresses', 'publicIPPrefixes', 'customIpPrefixes', 'ipGroups', 'routeTables', 'routeTables/routes', 'networkSecurityGroups', 'networkSecurityGroups/securityRules', 'applicationSecurityGroups', 'networkInterfaces', 'firewallPolicies', 'ApplicationGatewayWebApplicationFirewallPolicies', 'FrontDoorWebApplicationFirewallPolicies'],
+  'Microsoft.ServiceNetworking': ['trafficControllers', 'trafficControllers/associations'],
+  'Microsoft.Cdn': ['profiles', 'profiles/endpoints', 'profiles/afdEndpoints', 'profiles/afdEndpoints/routes', 'profiles/originGroups', 'profiles/originGroups/origins'],
+  'Microsoft.ApiManagement': ['service', 'service/apis'],
+  'Microsoft.Web': ['staticSites', 'serverfarms', 'sites', 'sites/networkConfig', 'hostingEnvironments', 'certificates'],
+  'Microsoft.Compute': ['virtualMachines', 'virtualMachineScaleSets', 'hostGroups', 'hostGroups/hosts', 'availabilitySets', 'proximityPlacementGroups', 'capacityReservationGroups', 'disks', 'snapshots', 'images', 'galleries', 'galleries/images', 'diskEncryptionSets'],
+  'Microsoft.ContainerService': ['managedClusters', 'managedClusters/agentPools', 'fleets'],
+  'Microsoft.Kubernetes': ['connectedClusters'],
+  'Microsoft.RedHatOpenShift': ['openShiftClusters'],
+  'Microsoft.App': ['containerApps', 'managedEnvironments', 'jobs'],
+  'Microsoft.ContainerInstance': ['containerGroups'],
+  'Microsoft.Logic': ['workflows', 'integrationAccounts'],
+  'Microsoft.Batch': ['batchAccounts', 'batchAccounts/pools'],
+  'Microsoft.ServiceFabric': ['clusters'],
+  'Microsoft.AppPlatform': ['Spring', 'Spring/apps'],
+  'Microsoft.DesktopVirtualization': ['applicationGroups', 'hostPools', 'workspaces'],
+  'Microsoft.AVS': ['privateClouds'],
+  'Microsoft.Automation': ['automationAccounts'],
+  'Microsoft.DevCenter': ['devcenters'],
+  'Microsoft.DevTestLab': ['labs', 'labs/virtualMachines', 'labs/virtualNetworks'],
+  'Microsoft.LoadTestService': ['loadTests'],
+  'Microsoft.SqlVirtualMachine': ['sqlVirtualMachines'],
+  'Microsoft.Sql': ['servers', 'servers/databases', 'servers/elasticPools', 'servers/firewallRules', 'managedInstances'],
+  'Microsoft.DBforPostgreSQL': ['flexibleServers', 'flexibleServers/firewallRules', 'servers', 'servers/firewallRules', 'serverGroupsv2', 'serverGroupsv2/firewallRules'],
+  'Microsoft.DBforMySQL': ['flexibleServers', 'flexibleServers/firewallRules', 'servers', 'servers/firewallRules'],
+  'Microsoft.DBforMariaDB': ['servers', 'servers/firewallRules'],
+  'Microsoft.Cache': ['redis', 'redis/firewallRules', 'redisEnterprise'],
+  'Microsoft.DocumentDB': ['databaseAccounts', 'mongoClusters', 'mongoClusters/firewallRules'],
+  'Microsoft.Storage': ['storageAccounts', 'storageAccounts/blobServices/containers', 'storageAccounts/fileServices/shares', 'storageAccounts/queueServices/queues', 'storageAccounts/tableServices/tables'],
+  'Microsoft.DataLakeStore': ['accounts'],
+  'Microsoft.NetApp': ['netAppAccounts', 'netAppAccounts/capacityPools/volumes'],
+  'Microsoft.StorageSync': ['storageSyncServices'],
+  'Microsoft.ElasticSan': ['elasticSans'],
+  'Microsoft.Kusto': ['clusters'],
+  'Microsoft.Synapse': ['workspaces', 'workspaces/bigDataPools', 'workspaces/sqlPools', 'workspaces/firewallRules'],
+  'Microsoft.Databricks': ['workspaces'],
+  'Microsoft.HDInsight': ['clusters'],
+  'Microsoft.DataFactory': ['factories', 'factories/pipelines'],
+  'Microsoft.DataShare': ['accounts'],
+  'Microsoft.AnalysisServices': ['servers'],
+  'Microsoft.PowerBIDedicated': ['capacities'],
+  'Microsoft.Purview': ['accounts'],
+  'Microsoft.StreamAnalytics': ['streamingjobs'],
+  'Microsoft.DataMigration': ['services', 'services/projects'],
+  'Microsoft.ConfidentialLedger': ['ledgers'],
+  'Microsoft.ServiceBus': ['namespaces', 'namespaces/queues', 'namespaces/topics'],
+  'Microsoft.EventHub': ['namespaces', 'namespaces/eventhubs', 'clusters'],
+  'Microsoft.EventGrid': ['domains', 'namespaces', 'systemTopics', 'systemTopics/eventSubscriptions', 'topics', 'eventSubscriptions'],
+  'Microsoft.NotificationHubs': ['namespaces', 'namespaces/notificationHubs'],
+  'Microsoft.Relay': ['namespaces'],
+  'Microsoft.SignalRService': ['signalR', 'webPubSub'],
+  'Microsoft.Devices': ['IotHubs', 'provisioningServices'],
+  'Microsoft.DeviceUpdate': ['accounts'],
+  'Microsoft.IoTCentral': ['iotApps'],
+  'Microsoft.DigitalTwins': ['digitalTwinsInstances'],
+  'Microsoft.Communication': ['communicationServices', 'emailServices'],
+  'Microsoft.ManagedIdentity': ['userAssignedIdentities'],
+  'Microsoft.AzureActiveDirectory': ['b2cDirectories'],
+  'Microsoft.AAD': ['domainServices'],
+  'Microsoft.KeyVault': ['vaults', 'vaults/keys', 'vaults/secrets', 'managedHSMs'],
+  'Microsoft.Attestation': ['attestationProviders'],
+  'Microsoft.SecurityInsights': ['onboardingStates'],
+  'Microsoft.RecoveryServices': ['vaults', 'vaults/replicationFabrics', 'vaults/replicationFabrics/replicationProtectionContainers/replicationProtectedItems'],
+  'Microsoft.DataProtection': ['backupVaults'],
+  'Microsoft.Authorization': ['roleAssignments', 'roleDefinitions', 'policyAssignments', 'policyDefinitions'],
+  'Microsoft.Security': ['securityContacts', 'pricings'],
+  'Microsoft.Resources': ['resourceGroups'],
+  'Microsoft.Subscription': ['subscriptions'],
+  'Microsoft.Management': ['managementGroups'],
+  'Microsoft.MachineLearningServices': ['workspaces', 'workspaces/computes'],
+  'Microsoft.CognitiveServices': ['accounts'],
+  'Microsoft.Search': ['searchServices'],
+  'Microsoft.BotService': ['botServices'],
+  'Microsoft.HealthBot': ['healthBots'],
+  'Microsoft.HealthcareApis': ['services'],
+  'Microsoft.VideoIndexer': ['accounts'],
+  'Microsoft.Media': ['mediaservices'],
+  'Microsoft.Maps': ['accounts'],
+  'Microsoft.Insights': ['components', 'workbooks', 'actionGroups', 'activityLogAlerts', 'autoscalesettings', 'diagnosticSettings', 'metricAlerts'],
+  'Microsoft.OperationalInsights': ['workspaces'],
+  'Microsoft.Monitor': ['accounts'],
+  'Microsoft.Dashboard': ['grafana'],
+  'Microsoft.AppConfiguration': ['configurationStores'],
+  'Microsoft.Portal': ['dashboards'],
+  'Microsoft.ContainerRegistry': ['registries'],
+}).flatMap(([namespace, types]) => types.map((type) => `${namespace}/${type}`));
+
+const VARIANTS = [
+  ['Microsoft.Compute/virtualMachines', { properties: { osProfile: { linuxConfiguration: {} } } }],
+  ['Microsoft.Compute/virtualMachines', { properties: { osProfile: { windowsConfiguration: {} } } }],
+  ['Microsoft.Compute/virtualMachineScaleSets', { properties: { orchestrationMode: 'Flexible' } }],
+  ['Microsoft.Compute/virtualMachineScaleSets', { properties: { virtualMachineProfile: { osProfile: { linuxConfiguration: {} } } } }],
+  ['Microsoft.Compute/virtualMachineScaleSets', { properties: { virtualMachineProfile: { osProfile: { windowsConfiguration: {} } } } }],
+  ['Microsoft.Web/sites', { kind: 'app,linux' }],
+  ['Microsoft.Web/sites', { kind: 'functionapp,linux' }],
+  ['Microsoft.Web/sites', { kind: 'functionapp' }],
+  ['Microsoft.Web/sites', { kind: 'functionapp,workflowapp' }],
+  ['Microsoft.Web/sites', { kind: 'functionapp,linux', properties: { functionAppConfig: {} } }],
+  ['Microsoft.Web/hostingEnvironments', { kind: 'ASEV2' }],
+  ['Microsoft.Cdn/profiles', { sku: { name: 'Standard_AzureFrontDoor' } }],
+  ['Microsoft.Network/FrontDoorWebApplicationFirewallPolicies', { sku: { name: 'Premium_AzureFrontDoor' } }],
+  ['Microsoft.Network/virtualHubs', { properties: { virtualWan: { id: 'w' } } }],
+  ['Microsoft.DevTestLab/labs/virtualMachines', { properties: { osType: 'Windows' } }],
+  ['Microsoft.MachineLearningServices/workspaces', { kind: 'Hub' }],
+  ['Microsoft.MachineLearningServices/workspaces', { kind: 'Project' }],
+  ['Microsoft.MachineLearningServices/workspaces/computes', { properties: { computeType: 'ComputeInstance' } }],
+  ...['hbase', 'interactivehive', 'kafka', 'spark'].map((kind) => ['Microsoft.HDInsight/clusters', { properties: { clusterDefinition: { kind } } }]),
+];
+
+const WITHOUT_ARM_TYPE = [
+  'azurerm_app_service', 'azurerm_app_service_plan', 'azurerm_function_app', 'azurerm_virtual_machine_scale_set', 'azurerm_sql_server', 'azurerm_sql_database',
+  'azurerm_static_site', 'azurerm_logic_app_action_custom', 'azurerm_storage_blob', 'azurerm_storage_data_lake_gen2_filesystem',
+];
+const NOT_IN_PROVIDER = [
+  'azurerm_app_service_mobile', 'azurerm_backup_vault', 'azurerm_blockchain_member', 'azurerm_cloud_service', 'azurerm_data_catalog', 'azurerm_devtest_lab',
+  'azurerm_devtest_virtual_network', 'azurerm_group', 'azurerm_monitor', 'azurerm_sentinel_alert_rule', 'azurerm_sentinel_data_connector', 'azurerm_virtual_machine_appliance',
+];
+
+const nameFor = (type, i) => type.split('/').slice(2).map((_, k, all) => (k === all.length - 1 ? `r${i}` : 'p')).join('/');
+const everyArmType = () => armRead({ resources: [...ARM_TYPES.map((type) => [type, {}]), ...VARIANTS].map(([type, fields], i) => ({ properties: {}, ...fields, type, name: nameFor(type, i) })) });
+
+test('表の ARM の種類は、どれも未対応の件数に出ない', () => {
+  const { plan, sources, ...scanned } = everyArmType();
+  assert.deepEqual(extractFacts(plan, sources, scanned).meta.unsupported, {});
 });
 
-test('表の Terraform の種類はすべて catalog にある', () => {
-  const catalog = new Set([...Object.keys(SERVICE_NODES), ...PART_TYPES]);
-  const listed = [...ARM_ROWS.map(([, type]) => type).filter((type) => typeof type === 'string'), ...VARIANT_TYPES, ...DERIVED_TYPES, ...Object.keys(WITHOUT_ARM_ROW)];
-  assert.deepEqual(listed.filter((type) => !catalog.has(type)), []);
+test('一覧の Azure の種類は、ARM に無い種類と実在しない種類を除き、ARM から作れる', () => {
+  const produced = new Set(everyArmType().plan.planned_values.root_module.resources.map((r) => r.type));
+  const listed = readFileSync(`${FIXTURES}coverage/azure.txt`, 'utf8').trim().split('\n');
+  const missing = listed.filter((type) => !produced.has(type) && !type.startsWith('azuread_'));
+  assert.deepEqual(missing.toSorted(), [...WITHOUT_ARM_TYPE, ...NOT_IN_PROVIDER].toSorted());
+});
+
+const roleAssignment = (guid) => ({
+  type: 'Microsoft.Authorization/roleAssignments',
+  name: 'ra',
+  properties: { roleDefinitionId: `[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '${guid}')]`, principalId: "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'id')).principalId]" },
 });
 
 test('組み込みロールの GUID から名前を引く', () => {
-  assert.equal(BUILT_IN_ROLES['8e3af657-a8ff-443c-a75c-2fe8c4bcb635'], 'Owner');
-  assert.equal(BUILT_IN_ROLES['b24988ac-6180-42a0-ab88-20f7382dd24c'], 'Contributor');
-  assert.equal(BUILT_IN_ROLES['acdd72a7-3385-48ef-bd42-f606fba81ae7'], 'Reader');
+  const roleOf = (guid) => template({ resources: [{ type: 'Microsoft.ManagedIdentity/userAssignedIdentities', name: 'id' }, roleAssignment(guid)] }).relations.find((r) => r.type === 'grant').detail.policy;
+  assert.deepEqual(roleOf('8e3af657-a8ff-443c-a75c-2fe8c4bcb635'), { name: 'Owner', builtin: true });
+  assert.deepEqual(roleOf('b24988ac-6180-42a0-ab88-20f7382dd24c'), { name: 'Contributor', builtin: true });
+  assert.deepEqual(roleOf('acdd72a7-3385-48ef-bd42-f606fba81ae7'), { name: 'Reader', builtin: true });
 });
 
-const context = { scope: '', copies: {}, parameter: () => 'p', variable: () => 'v' };
+const tagsOf = (tags) => {
+  const facts = template({ parameters: { x: { type: 'string', defaultValue: 'p' } }, variables: { x: 'v' }, resources: [{ type: 'Microsoft.Storage/storageAccounts', name: 's', tags }] });
+  return Object.fromEntries(facts.configs['azurerm_storage_account.s'].config.find((c) => c.key === 'tags').children.map((c) => [c.key, c.value]));
+};
 
 test('手書き: 確定する式を定数にする', () => {
-  const cases = [
-    ["[concat('a', 'b')]", 'ab'],
-    ["[format('{0}-{1}', 'a', 1)]", 'a-1'],
-    ["[if(equals('A', 'a'), 'yes', 'no')]", 'yes'],
-    ["[parameters('x')]", 'p'],
-    ["[variables('x')]", 'v'],
-    ["[toLower('AB')]", 'ab'],
-    ["[length(createArray(1, 2))]", 2],
-    ["[createObject('a', 1).a]", 1],
-    ["[createArray('a', 'b')[1]]", 'b'],
-    ["[[literal]", '[literal]'],
-    ['plain', 'plain'],
-    ["['it''s']", "it's"],
-  ];
-  for (const [text, value] of cases) assert.deepEqual(evaluateText(text, context), value, text);
+  const cases = {
+    concat: ["[concat('a', 'b')]", 'ab'],
+    format: ["[format('{0}-{1}', 'a', 1)]", 'a-1'],
+    if: ["[if(equals('A', 'a'), 'yes', 'no')]", 'yes'],
+    parameters: ["[parameters('x')]", 'p'],
+    variables: ["[variables('x')]", 'v'],
+    toLower: ["[toLower('AB')]", 'ab'],
+    length: ['[length(createArray(1, 2))]', '2'],
+    createObject: ["[createObject('a', 1).a]", '1'],
+    createArray: ["[createArray('a', 'b')[1]]", 'b'],
+    escaped: ['[[literal]', '[literal]'],
+    plain: ['plain', 'plain'],
+    quote: ["['it''s']", "it's"],
+  };
+  const tags = tagsOf(Object.fromEntries(Object.entries(cases).map(([key, [text]]) => [key, text])));
+  assert.deepEqual(tags, Object.fromEntries(Object.entries(cases).map(([key, [, value]]) => [key, value])));
 });
 
-test('手書き: 読めない式は未確定にして、参照を残す', () => {
-  const id = evaluateText("[resourceId('Microsoft.Network/virtualNetworks', 'a')]", context);
-  assert.ok(id instanceof Ref);
-  assert.deepEqual(id.names, ['a']);
-  assert.ok(isOpen(evaluateText("[uniqueString('a')]", context)));
-  assert.ok(isOpen(evaluateText('[unknownFunction(1)]', context)));
-  assert.ok(isOpen(evaluateText('[broken(]', context)));
-  const joined = evaluateText("[concat(resourceId('Microsoft.Network/virtualNetworks', 'a'), '/subnets/b')]", context);
-  assert.equal(joined.text, `${id.text}/subnets/b`);
-  assert.equal(joined.refs.length, 1);
+test('手書き: 読めない式は値にしない', () => {
+  assert.deepEqual(tagsOf({ unique: "[uniqueString('a')]", unknown: '[unknownFunction(1)]', broken: '[broken(]', known: 'k' }), { known: 'k' });
+});
+
+test('手書き: 式で組んだ ID も、参照した実体を指す', () => {
+  const facts = template({
+    resources: [
+      { type: 'Microsoft.Network/virtualNetworks', name: 'a', properties: { subnets: [{ name: 'b', properties: { addressPrefix: '10.0.0.0/24' } }] } },
+      { type: 'Microsoft.Network/networkInterfaces', name: 'n', properties: { ipConfigurations: [{ name: 'c', properties: { subnet: { id: "[concat(resourceId('Microsoft.Network/virtualNetworks', 'a'), '/subnets/b')]" } } }] } },
+      { type: 'Microsoft.Compute/virtualMachines', name: 'vm', properties: { osProfile: { linuxConfiguration: {} }, networkProfile: { networkInterfaces: [{ id: "[resourceId('Microsoft.Network/networkInterfaces', 'n')]" }] } } },
+    ],
+  });
+  assert.ok(facts.relations.some((r) => r.type === 'in-subnet' && r.from === 'azurerm_linux_virtual_machine.vm' && r.to === 'azurerm_subnet.a_b'));
 });
 
 const VNET = { type: 'Microsoft.Network/virtualNetworks', apiVersion: '2024-05-01', location: 'japaneast' };
@@ -195,7 +324,7 @@ test('手書き: copy はインスタンスごとの実体にする', () => {
 });
 
 test('手書き: properties の copy を配列にする', () => {
-  const { plan } = arm.read({ path: 't.json', doc: { $schema: SCHEMA, resources: [{ ...VNET, name: 'v', properties: { copy: [{ name: 'subnets', count: 2, input: { name: "[concat('s', copyIndex('subnets'))]", properties: { addressPrefix: '10.0.0.0/24' } } }] } }] } });
+  const { plan } = armRead({ resources: [{ ...VNET, name: 'v', properties: { copy: [{ name: 'subnets', count: 2, input: { name: "[concat('s', copyIndex('subnets'))]", properties: { addressPrefix: '10.0.0.0/24' } } }] } }] });
   assert.deepEqual(plan.planned_values.root_module.resources.filter((r) => r.type === 'azurerm_subnet').map((r) => r.values.name), ['s0', 's1']);
 });
 
@@ -216,7 +345,7 @@ test('手書き: 件数の読めない copy と、読めないネストと条件
 test('手書き: 既定のスコープ（outer）のネストは親の変数を読む', () => {
   const facts = template({
     variables: { name: 'outer-vnet' },
-    resources: [{ type: 'Microsoft.Resources/deployments', name: 'n', properties: { template: { $schema: SCHEMA, resources: [{ ...VNET, name: "[variables('name')]" }] } } }],
+    resources: [{ type: 'Microsoft.Resources/deployments', name: 'n', properties: { template: { $schema: ARM_SCHEMA, resources: [{ ...VNET, name: "[variables('name')]" }] } } }],
   });
   assert.equal(facts.resources[0].displayName, 'outer-vnet');
 });
@@ -288,19 +417,25 @@ test('手書き: Web App の設定は子リソースでも同じ', () => {
   assert.equal(exposureOf('w', child), 'private');
 });
 
-const detected = (path, doc) => FRONTENDS.find((frontend) => frontend.detect({ path, text: JSON.stringify(doc ?? ''), doc }))?.id;
+const frontendOf = (name, doc) => {
+  try {
+    return readInput(doc, { name }).plan.generated_from;
+  } catch {
+    return undefined;
+  }
+};
 
 test('判別: スコープごとのスキーマを ARM と読む', () => {
   for (const schema of ['deploymentTemplate', 'subscriptionDeploymentTemplate', 'managementGroupDeploymentTemplate', 'tenantDeploymentTemplate']) {
-    assert.equal(detected('t.json', { $schema: `https://schema.management.azure.com/schemas/2018-05-01/${schema}.json#`, resources: [] }), 'arm');
+    assert.equal(frontendOf('t.json', { $schema: `https://schema.management.azure.com/schemas/2018-05-01/${schema}.json#`, resources: [] }), 'arm template');
   }
 });
 
 test('判別: ほかの入口と取り違えない', () => {
-  assert.equal(detected('plan.json', { format_version: '1.2', configuration: {} }), 'terraform');
-  assert.equal(detected('t.json', { AWSTemplateFormatVersion: '2010-09-09', Resources: {} }) === 'arm', false);
-  assert.equal(detected('stack.json', { deployment: { resources: [] } }) === 'arm', false);
-  assert.equal(detected('params.json', { $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#', parameters: {} }) === 'arm', false);
+  assert.equal(frontendOf('plan.json', { format_version: '1.2', configuration: {} }), 'terraform show -json');
+  assert.equal(frontendOf('t.json', { AWSTemplateFormatVersion: '2010-09-09', Resources: {} }), 'cloudformation');
+  assert.equal(frontendOf('stack.json', { deployment: { resources: [] } }), 'pulumi stack export');
+  assert.throws(() => readInput({ $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#', parameters: {} }, { name: 'params.json' }), /対応していない入力/);
 });
 
 test('.bicep は build の手順を示す', () => {

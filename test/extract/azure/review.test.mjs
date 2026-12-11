@@ -1,9 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from '../../../model/extract/facts.mjs';
-import { arm } from '../../../model/extract/iac/arm/index.mjs';
+import { armFacts as armTemplateFacts } from '../../support/azure.mjs';
 import { constant, reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
-import { unreadNsgs } from '../../../model/extract/azure/network.mjs';
 
 const factsOf = (resources) => extractFacts(toPlan({ resources, generatedFrom: '手書き' }));
 const exposure = (facts, id) => facts.resources.find((r) => r.id === id).exposure;
@@ -92,11 +91,8 @@ test('手書き: 名前で親を書いた規則は、別のリソースグルー
   assert.equal(exposure(factsOf([server(mysql), fw]), `${mysql}.d`), 'private');
 });
 
-const armDoc = (parameters, resources) => ({ $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', parameters, resources });
-const armFacts = (doc) => {
-  const { plan, sources, ...scanned } = arm.read({ path: 't.json', doc });
-  return extractFacts(plan, sources, scanned);
-};
+const armDoc = (parameters, resources) => ({ contentVersion: '1.0.0.0', parameters, resources });
+const armFacts = (fields) => armTemplateFacts(fields, 't.json');
 
 function armVm(ruleProperties) {
   const id = (type, ...names) => ({ id: `[resourceId('${type}',${names.map((n) => `'${n}'`).join(',')})]` });
@@ -289,12 +285,16 @@ test('手書き: どの NSG か読めない別のリソースの規則は、許�
   assert.equal(exposure(factsOf(vmWith(nsg({ security_rule: RULES }), orphan)), VM), 'unknown');
 });
 
-test('手書き: 作られるか読めない規則と関連付けは、確定の扱いにしない', () => {
-  const resource = (address, type, values, expressions = {}, conditional = false) => [address, { address, type, mode: 'managed', values, unknown: {}, expressions, ...(conditional ? { conditional } : {}) }];
-  const nsgRow = resource('azurerm_network_security_group.g', 'azurerm_network_security_group', { name: 'g' });
-  const denyRow = (conditional) => resource('azurerm_network_security_rule.d', 'azurerm_network_security_rule', { ...OPEN_RULE, access: 'Deny', priority: 50 }, { network_security_group_name: { resolved: ['azurerm_network_security_group.g'] } }, conditional);
-  assert.deepEqual([...unreadNsgs(new Map([nsgRow, denyRow(true)]))], ['azurerm_network_security_group.g']);
-  assert.deepEqual([...unreadNsgs(new Map([nsgRow, denyRow(false)]))], []);
+test('手書き: 作られるか読めない拒否の規則は、確定の扱いにしない', () => {
+  const deny = (conditional) => ({
+    type: 'azurerm_network_security_rule',
+    name: 'd',
+    values: { ...OPEN_RULE, access: 'Deny', priority: 50, network_security_group_name: 'g', resource_group_name: 'rg' },
+    expressions: { network_security_group_name: reference('azurerm_network_security_group.g.name') },
+    conditional,
+  });
+  assert.equal(exposure(factsOf(vmWith(nsg({ security_rule: RULES }), deny(true))), VM), 'unknown');
+  assert.equal(exposure(factsOf(vmWith(nsg({ security_rule: RULES }), deny(false))), VM), 'private');
 });
 
 const SQL_ID = (group, name) => `/subscriptions/s/resourceGroups/${group}/providers/Microsoft.Sql/servers/${name}`;

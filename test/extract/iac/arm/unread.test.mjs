@@ -2,9 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { extractFacts } from '../../../../model/extract/facts.mjs';
+import { factsOf as factsOfInput } from '../../../support/input.mjs';
 import { summaryOf, weakened } from '../../../support/unread-invariant.mjs';
-import { arm } from '../../../../model/extract/iac/arm/index.mjs';
 
 const fixture = (name) => fileURLToPath(new URL(`../../../fixtures/arm/${name}`, import.meta.url));
 const UNREAD = "[parameters('unread')]";
@@ -39,10 +38,7 @@ function replaced(tree, path, value) {
   return copy;
 }
 
-function factsOf(doc) {
-  const { plan, sources, unreadModules } = arm.read({ path: 'main.json', doc });
-  return sameEntity(extractFacts(plan, sources, { unreadModules }));
-}
+const factsOf = (doc) => sameEntity(factsOfInput(doc, { name: 'main.json' }));
 
 for (const [name, atLeast] of [['main.json', 200], ['paas.json', 200], ['modular/main.json', 200], ['../review/fix6-azure/1vm-2nics.json', 100]]) {
   test(`実 Bicep の build ${name}: どの位置を読めなくしても落ちず、結果が弱まらない`, () => {

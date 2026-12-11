@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { extractFacts } from '../../../model/extract/facts.mjs';
-import { arm } from '../../../model/extract/iac/arm/index.mjs';
+import { armRead } from '../../support/azure.mjs';
 import { toPlan } from '../../../model/extract/iac/intermediate.mjs';
 import { summaryOf, weakened } from '../../support/unread-invariant.mjs';
 import { planPositions } from '../../support/plan-positions.mjs';
@@ -60,8 +60,8 @@ test('手書き: 古い azapi の body は JSON の文字列', () => {
 });
 
 test('同じ実体は IaC が違っても同じ事実: ARM と azapi のストレージ', () => {
-  const doc = { resources: [{ type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-01-01', name: 'azapiopen', location: 'japaneast', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: { allowBlobPublicAccess: true } }] };
-  const armFacts = extractFacts(arm.read({ path: 'main.json', doc }).plan);
+  const fields = { resources: [{ type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-01-01', name: 'azapiopen', location: 'japaneast', kind: 'StorageV2', sku: { name: 'Standard_LRS' }, properties: { allowBlobPublicAccess: true } }] };
+  const armFacts = extractFacts(armRead(fields, 'main.json').plan);
   const fromArm = armFacts.resources[0];
   const fromAzapi = resource(facts, 'azapi_resource.open_storage');
   assert.deepEqual([fromAzapi.type, fromAzapi.exposure, configValue(facts, fromAzapi.id, 'account_tier'), configValue(facts, fromAzapi.id, 'account_replication_type'), configValue(facts, fromAzapi.id, 'account_kind')], [fromArm.type, fromArm.exposure, configValue(armFacts, fromArm.id, 'account_tier'), configValue(armFacts, fromArm.id, 'account_replication_type'), configValue(armFacts, fromArm.id, 'account_kind')]);

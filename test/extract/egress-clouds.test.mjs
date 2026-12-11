@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { extractFacts } from '../../model/extract/facts.mjs';
 import { deriveModel } from '../../model/derive/model.mjs';
-import { operationOf, operationOfName } from '../../model/extract/azure/identity.mjs';
-import { permissionOperation, roleOperation } from '../../model/extract/gcp/iam.mjs';
+import { reference, toPlan } from '../../model/extract/iac/intermediate.mjs';
 
 const fixture = (cloud) => JSON.parse(readFileSync(new URL(`../fixtures/${cloud}/plan.json`, import.meta.url), 'utf8'));
 
@@ -163,14 +162,25 @@ test('GCP の番号のプロトコルも名前と同じに読む', () => {
   assert.ok(extractFacts(plan).relations.filter((r) => r.type === 'firewall-egress').every((r) => r.detail.ports.protocol === 'tcp'));
 });
 
-test('読み書きの役割と、権限を変える操作を分ける', () => {
-  assert.equal(roleOperation('roles/editor'), 'read+write');
-  assert.equal(roleOperation('roles/storage.objectCreator'), 'write');
-  assert.equal(permissionOperation('resourcemanager:projects.setIamPolicy'), 'permission');
-  assert.equal(operationOfName('Contributor'), 'read+write');
-  assert.equal(operationOfName('Storage Blob Data Contributor'), 'read+write');
-  assert.equal(operationOf('Microsoft.Authorization/roleAssignments/write'), 'permission');
-  assert.equal(operationOf('Microsoft.Authorization/roleAssignments/read'), 'read');
+const grantsOf = (resources) => extractFacts(toPlan({ resources, generatedFrom: '手書き' })).relations.filter((r) => r.type === 'grant');
+const gcpMember = (values, expressions) => ({ type: 'google_project_iam_member', name: 'm', values: { project: 'p', member: 'serviceAccount:a@p.iam.gserviceaccount.com', ...values }, expressions });
+const azureAssignment = (values, expressions) => ({ type: 'azurerm_role_assignment', name: 'a', values: { principal_id: 'p', ...values }, expressions });
+
+test('GCP の読み書きの役割と、権限を変える操作を分ける', () => {
+  assert.equal(grantsOf([gcpMember({ role: 'roles/editor' })])[0].detail.operation, 'read+write');
+  assert.equal(grantsOf([gcpMember({ role: 'roles/storage.objectCreator' })])[0].detail.operation, 'write');
+  const custom = { type: 'google_project_iam_custom_role', name: 'c', values: { role_id: 'c', project: 'p', permissions: ['resourcemanager.projects.setIamPolicy'] } };
+  assert.deepEqual(grantsOf([custom, gcpMember({}, { role: reference('google_project_iam_custom_role.c.id') })])[0].detail.operations, { 'resourcemanager:projects.setIamPolicy': 'permission' });
+});
+
+test('Azure の読み書きの役割と、権限を変える操作を分ける', () => {
+  const named = (role_definition_name) => grantsOf([azureAssignment({ scope: '/subscriptions/s', role_definition_name })])[0].detail.operation;
+  assert.equal(named('Contributor'), 'read+write');
+  assert.equal(named('Storage Blob Data Contributor'), 'read+write');
+  const account = { type: 'azurerm_storage_account', name: 's', values: { name: 's', resource_group_name: 'rg' } };
+  const definition = { type: 'azurerm_role_definition', name: 'd', values: { name: 'd', scope: '/subscriptions/s', permissions: [{ actions: ['Microsoft.Authorization/roleAssignments/write', 'Microsoft.Authorization/roleAssignments/read'] }] } };
+  const [grant] = grantsOf([account, definition, azureAssignment({}, { scope: reference('azurerm_storage_account.s.id'), role_definition_id: reference('azurerm_role_definition.d.role_definition_resource_id') })]);
+  assert.deepEqual(grant.detail.operations, { 'Microsoft.Authorization/roleAssignments/write': 'permission', 'Microsoft.Authorization/roleAssignments/read': 'read' });
 });
 
 test('Azure の CIDR の拒否は、相手のサブネットを含めば止まる', () => {

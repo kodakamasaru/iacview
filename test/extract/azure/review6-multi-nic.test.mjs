@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { extractFacts } from '../../../model/extract/facts.mjs';
-import { arm } from '../../../model/extract/iac/arm/index.mjs';
+import { factsOf } from '../../support/input.mjs';
 import { reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
 import { checkAll } from '../../support/unread-invariant.mjs';
 import { planPositions } from '../../support/plan-positions.mjs';
@@ -16,7 +16,7 @@ const access = (f, id) => f.relations.filter((r) => r.type === 'internet-access'
 const RDP = [{ protocol: 'tcp', from: 3389, to: 3389 }];
 
 test('ARM の 1vm-2nics: 公開 IP の NIC の NSG が開き、もう 1 つの NIC のサブネットの NSG が閉じていても公開', () => {
-  const f = extractFacts(arm.read({ path: 'main.json', doc: JSON.parse(readFileSync(fixture('1vm-2nics.json'), 'utf8')) }).plan);
+  const f = factsOf(readFileSync(fixture('1vm-2nics.json'), 'utf8'), { name: 'main.json' });
   const vm = 'azurerm_windows_virtual_machine.VM-MultiNic';
   assert.equal(exposure(f, vm), 'public');
   assert.deepEqual(access(f, vm).map((r) => r.detail.ports), [RDP]);

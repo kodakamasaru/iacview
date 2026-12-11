@@ -5,16 +5,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractFacts } from '../../../../model/extract/facts.mjs';
-import { arm } from '../../../../model/extract/iac/arm/index.mjs';
+import { factsOf as factsOfInput } from '../../../support/input.mjs';
 
 const CLI = fileURLToPath(new URL('../../../../model/cli.mjs', import.meta.url));
 const template = (fields) => ({ $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#', contentVersion: '1.0.0.0', ...fields });
 const account = (fields = {}) => ({ type: 'Microsoft.Storage/storageAccounts', apiVersion: '2023-01-01', name: 's', location: 'x', sku: { name: 'Standard_LRS' }, properties: {}, ...fields });
-const factsOf = (doc) => {
-  const { plan, sources, ...scanned } = arm.read({ path: 't.json', doc });
-  return extractFacts(plan, sources, scanned);
-};
+const factsOf = (doc) => factsOfInput(doc, { name: 't.json' });
 
 function extractIsolated(doc) {
   const dir = mkdtempSync(join(tmpdir(), 'infralens-arm-'));

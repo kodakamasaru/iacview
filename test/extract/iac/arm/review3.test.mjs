@@ -1,15 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { extractFacts } from '../../../../model/extract/facts.mjs';
 import { readStack } from '../../../../model/extract/iac/load.mjs';
-import { arm } from '../../../../model/extract/iac/arm/index.mjs';
+import { factsOfPath } from '../../../support/input.mjs';
+import { ARM_SCHEMA as SCHEMA, armFacts } from '../../../support/azure.mjs';
 
-const SCHEMA = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#';
 const fixture = (name) => fileURLToPath(new URL(`../../../fixtures/review/fix3-arm/${name}.json`, import.meta.url));
-const factsOfRead = ({ plan, sources, ...scanned }) => extractFacts(plan, sources, scanned);
-const factsOf = (name) => factsOfRead(readStack(fixture(name)));
-const template = (resources) => factsOfRead(arm.read({ path: 'template.json', doc: { $schema: SCHEMA, resources } }));
+const factsOf = (name) => factsOfPath(fixture(name));
+const template = (resources) => armFacts({ resources });
 const exposures = (facts) => facts.resources.filter((r) => r.exposure).map((r) => r.exposure);
 const relationsOf = (facts, type) => facts.relations.filter((r) => r.type === type);
 
