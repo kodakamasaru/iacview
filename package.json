@@ -25,7 +25,7 @@
     "prepack": "npm run build",
     "preview": "vite preview",
     "prepare": "node scripts/setup-hooks.mjs",
-    "lint": "biome lint && node scripts/lint/comments.mjs",
+    "lint": "biome lint && node scripts/lint/comments.mjs && node scripts/lint/test-entrances.mjs",
     "check": "npm run lint && npm test && npm run build",
     "test": "node --test 'test/**/*.test.mjs' 'scripts/*.test.mjs'",
     "record": "node scripts/record-demo.mjs",

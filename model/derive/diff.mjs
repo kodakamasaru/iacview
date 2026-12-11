@@ -4,27 +4,6 @@ const DIFF_STATUS = Object.freeze({ added: 'added', removed: 'removed', changed:
 
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-function compareById(before, after, signature) {
-  const beforeById = new Map(before.map((x) => [x.id, x]));
-  const afterIds = new Set(after.map((x) => x.id));
-  const statusOf = (x) => {
-    const prev = beforeById.get(x.id);
-    if (!prev) return DIFF_STATUS.added;
-    return sameJson(signature(prev), signature(x)) ? DIFF_STATUS.unchanged : DIFF_STATUS.changed;
-  };
-  return new Map([...after.map((x) => [x.id, statusOf(x)]), ...before.filter((x) => !afterIds.has(x.id)).map((x) => [x.id, DIFF_STATUS.removed])]);
-}
-
-const relationSignature = (r) => ({ from: r.from, to: r.to, basis: r.basis, rule: r.rule, detail: r.detail });
-const resourceSignature = (r) => ({ type: r.type, role: r.role, variant: r.variant, values: r.values, summary: r.summary, settings: r.settings });
-
-export function diffFacts(before, after) {
-  return {
-    relations: compareById(before.relations, after.relations, relationSignature),
-    resources: compareById(before.resources, after.resources, resourceSignature),
-  };
-}
-
 const PLACEMENT = new Set(['in-network', 'in-subnet', 'route-table']);
 
 function unionFacts(before, after) {

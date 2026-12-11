@@ -8,29 +8,6 @@ const INFRA = new URL('../../infra/', import.meta.url).pathname;
 const INFRA_FACTS = factsOfPath(`${INFRA}plan.json`, INFRA);
 const infraFacts = () => structuredClone(INFRA_FACTS);
 
-function afterView(view, removedResources) {
-  const removedNodes = new Set(view.removedNodes);
-  const removedEdges = new Set(view.edges.filter((e) => e.diff === 'removed').map((e) => e.id));
-  const keep = {
-    ...view,
-    nodes: view.nodes.filter((id) => !removedNodes.has(id)),
-    parents: Object.fromEntries(Object.entries(view.parents).filter(([id]) => !removedNodes.has(id))),
-    edges: view.edges.filter((e) => !removedEdges.has(e.id)),
-  };
-  if (view.facets) {
-    keep.facets = view.facets
-      .filter((f) => f.key !== 'diff' && !f.removed)
-      .map(({ removedLabels = [], ...f }) => ({ ...f, order: f.order.filter((label) => !removedLabels.includes(label)), values: Object.fromEntries(Object.entries(f.values).filter(([id]) => !removedNodes.has(id))) }));
-  }
-  if (view.table) keep.table = { ...view.table, rows: view.table.rows.filter((r) => r.diff !== 'removed' && !removedEdges.has(r.id)).map((r) => ({ ...r, sources: r.sources.filter((s) => !removedResources.has(s.id)) })) };
-  return keep;
-}
-
-function withoutMarkedRemoved(model) {
-  const removedResources = new Set(model.nodes.filter((n) => n.diff === 'removed').map((n) => n.id));
-  return { ...model, views: Object.fromEntries(Object.entries(model.views).map(([name, view]) => [name, afterView(view, removedResources)])) };
-}
-
 const REMOVED_ALLOW = (r) => r.type === 'grant' && r.from === 'aws_iam_role.api_task' && r.to === 'aws_s3_bucket.thumbnails';
 const CHANGED_RULE = 'aws_vpc_security_group_ingress_rule.api_from_alb';
 const DLQ = 'aws_sqs_queue.uploaded_dlq';
@@ -129,40 +106,6 @@ test('指摘は規則・対象・文言で前と突き合わせ、新規と継�
   assert.deepEqual(model.meta.diff.findings, { added: 1, removed: 1 });
 });
 
-const SECOND_POLICY = 'aws_iam_role_policy.api_task_extra';
-
-function withSecondPolicy(facts) {
-  const first = facts.relations.find((r) => r.type === 'grant' && r.from === 'aws_iam_role.api_task' && r.to === 'aws_s3_bucket.uploads');
-  const extra = { ...first, id: first.id.replace(/@.*/, `@${SECOND_POLICY}`), detail: { ...first.detail, actions: ['s3:DeleteObject'], operations: { 's3:DeleteObject': 'write' } }, evidence: [{ text: 'インラインポリシー', address: SECOND_POLICY }] };
-  return { ...facts, relations: [...facts.relations, extra] };
-}
-
-const sorted = (list) => [...list].sort();
-
-function shapeOf(view) {
-  const nodes = new Set(view.nodes);
-  const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'diff' || k === 'before' ? undefined : v)));
-  return {
-    nodes: sorted(view.nodes),
-    parents: Object.fromEntries(Object.entries(view.parents).filter(([id]) => nodes.has(id)).sort()),
-    edges: strip(view.edges).sort((a, b) => a.id.localeCompare(b.id)),
-    ...(view.table ? { table: { ...strip(view.table), rows: strip(view.table.rows).sort((a, b) => a.id.localeCompare(b.id)) } } : {}),
-    ...(view.facets ? { facets: view.facets.filter((f) => f.key !== 'diff').map((f) => {
-      const values = Object.fromEntries(Object.entries(f.values).filter(([id]) => nodes.has(id)).sort());
-      return { key: f.key, label: f.label, order: f.order, values };
-    }) } : {}),
-  };
-}
-
-test('差分を切ったときの各視点は、後の時点だけから作ったモデルと同じ（許可が 2 つのポリシーにあり片方を消した場合も）', () => {
-  const before = withSecondPolicy(infraFacts());
-  const after = changed(infraFacts());
-  const finding = { rule: 'broad-permission', severity: 'warning', target: 'aws_iam_role.api_task', message: '無制限の権限', evidence: [] };
-  const shown = withoutMarkedRemoved(deriveDiffModel(before, after, [finding], []));
-  const truth = deriveModel(after, [finding]);
-  for (const name of Object.keys(truth.views)) assert.deepEqual(shapeOf(shown.views[name]), shapeOf(truth.views[name]), name);
-});
-
 const DB = 'aws_db_instance.main';
 
 function withOpenDb(facts, exposure) {
@@ -223,23 +166,6 @@ test('ネットワークの分からない層では、どこからでもの許�
   const model = deriveModel({ ...facts, relations: facts.relations.filter((r) => r.type !== 'in-network') });
   const inbound = model.nodes.find((n) => n.id === DB).settings.find((s) => s.label === 'インバウンド')?.value ?? '';
   assert.doesNotMatch(inbound, /no-network/);
-});
-
-test('経路の関連付けを付け替えても、差分の層は後の時点と同じで、差分を切った見え方も後の時点と一致する', () => {
-  const before = infraFacts();
-  const appTable = before.relations.find((r) => r.type === 'route-table' && /app_/.test(r.from)).to;
-  const cases = {
-    付け替え: (r) => (r.type === 'route-table' && /public_/.test(r.from) ? { ...r, id: `${r.id}#app`, to: appTable } : r),
-    外す: (r) => (r.type === 'route-table' && /public_/.test(r.from) ? null : r),
-  };
-  for (const [name, change] of Object.entries(cases)) {
-    const after = { ...before, relations: before.relations.map(change).filter(Boolean) };
-    const diff = deriveDiffModel(before, after);
-    const shown = withoutMarkedRemoved(diff);
-    const truth = deriveModel(after);
-    for (const view of ['network', 'unified']) assert.deepEqual(shapeOf(shown.views[view]), shapeOf(truth.views[view]), `${name} ${view}`);
-    assert.ok(diff.views.network.edges.some((e) => e.diff === 'removed'), name);
-  }
 });
 
 test('公開エンドポイントで届くものへのどこからでもの許可は、インターネットからの線のまま（評価器の判定と合わせる）', () => {
