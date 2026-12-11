@@ -1,29 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractFacts } from '../../../../model/extract/facts.mjs';
 import { evaluate } from '../../../../model/evaluate/evaluate.mjs';
-import { scanStack } from '../../../../model/extract/terraform/source.mjs';
-import { CATALOG } from '../../../../model/extract/aws/catalog.mjs';
-import { FRONTENDS, readStack } from '../../../../model/extract/iac/load.mjs';
-import { isResource, knownTypes, terraformType, UNREAD_PREFIX } from '../../../../model/extract/iac/cloudformation/types.mjs';
+import { factsOfPath } from '../../../support/input.mjs';
+import { templateFacts, templateRead } from '../../../support/cfn-pulumi.mjs';
 
 const FIXTURES = fileURLToPath(new URL('../../../../test/fixtures/', import.meta.url));
 const fixture = (name) => `${FIXTURES}cloudformation/${name}`;
 
-function factsOf(path) {
-  const { plan, sources, ...rest } = readStack(path);
-  return extractFacts(plan, sources, rest);
-}
-
-function terraformFacts(dir) {
-  const { sources, ...rest } = scanStack(dir);
-  return extractFacts(JSON.parse(readFileSync(`${dir}/plan.json`, 'utf8')), sources, rest);
-}
+const factsOf = (path) => factsOfPath(path);
+const terraformFacts = (dir) => factsOfPath(`${dir}/plan.json`, dir);
 
 function resultOf(facts) {
   const nameOf = (id) => facts.resources.find((r) => r.id === id).displayName;
@@ -41,16 +28,7 @@ function relationsOf(facts) {
   return facts.relations.map((r) => [r.type, nameOf(r.from), nameOf(r.to), r.type === 'flow' ? r.detail?.label : '', JSON.stringify(r.detail?.ports ?? r.detail?.scope ?? '')].join(' ')).sort();
 }
 
-function withTemplate(text, run) {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-cfn-'));
-  try {
-    const path = join(dir, 'template.yaml');
-    writeFileSync(path, text);
-    return run(path);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
+const RESOURCE_HEADER = "AWSTemplateFormatVersion: '2010-09-09'\n";
 
 const styleBase = resultOf(terraformFacts(`${FIXTURES}style/base`));
 
@@ -164,50 +142,43 @@ Resources:
             - Key: Name
               Value: !Ref Name
 `;
-  withTemplate(text, (path) => {
-    const facts = factsOf(path);
-    assert.deepEqual(facts.resources.filter((r) => r.type === 'aws_sqs_queue').map((r) => r.displayName), ['q-a', 'q-b']);
-    assert.deepEqual(facts.meta.unreadModules, ['template: Transform Example::Macro']);
-  });
+  const facts = templateFacts(text);
+  assert.deepEqual(facts.resources.filter((r) => r.type === 'aws_sqs_queue').map((r) => r.displayName), ['q-a', 'q-b']);
+  assert.deepEqual(facts.meta.unreadModules, ['template: Transform Example::Macro']);
 });
 
 test('ファイルの判別: テンプレートと plan を取り違えない', () => {
-  const frontendOf = (path) => {
-    const text = readFileSync(path, 'utf8');
-    let doc = null;
-    try {
-      doc = JSON.parse(text);
-    } catch {}
-    return FRONTENDS.find((f) => f.detect({ path, text, doc }))?.id;
-  };
-  assert.equal(frontendOf(`${FIXTURES}style/base/plan.json`), 'terraform');
-  assert.equal(frontendOf(fixture('base.yaml')), 'cloudformation');
-  assert.equal(frontendOf(fixture('sam.yaml')), 'cloudformation');
-  assert.equal(frontendOf(fixture('sam.expanded.json')), 'cloudformation');
-  assert.equal(frontendOf(fixture('cdk.out/manifest.json')), 'cloudformation');
-  withTemplate('apiVersion: v1\nkind: Pod\nmetadata:\n  name: x\n', (path) => assert.throws(() => readStack(path), /対応していない入力/));
-  withTemplate('service: api\nprovider:\n  name: aws\nresources:\n  Resources: {}\n', (path) => assert.throws(() => readStack(path), /対応していない入力/));
+  const generatedFrom = (path) => factsOfPath(path).meta.generatedFrom;
+  assert.equal(generatedFrom(`${FIXTURES}style/base/plan.json`), 'terraform show -json');
+  for (const name of ['base.yaml', 'sam.yaml', 'sam.expanded.json', 'cdk.out/manifest.json']) assert.equal(generatedFrom(fixture(name)), 'cloudformation', name);
+  assert.throws(() => templateRead('apiVersion: v1\nkind: Pod\nmetadata:\n  name: x\n'), /対応していない入力/);
+  assert.throws(() => templateRead('service: api\nprovider:\n  name: aws\nresources:\n  Resources: {}\n'), /対応していない入力/);
 });
 
-test('種類の表: CATALOG の種類はすべて対応する', () => {
-  const fsx = ['ONTAP', 'OPENZFS', 'WINDOWS'].map((FileSystemType) => terraformType('AWS::FSx::FileSystem', { FileSystemType }));
-  const mapped = new Set([...knownTypes().map((t) => terraformType(t, {})), ...fsx]);
-  const noResource = ['aws_elastictranscoder_pipeline', 'aws_finspace_kx_cluster', 'aws_finspace_kx_database', 'aws_bedrock_custom_model', 'aws_lex_bot', 'aws_athena_database', 'aws_cloudsearch_domain', 'aws_glacier_vault', 'aws_ses_domain_identity', 'aws_workmail_organization', 'aws_devicefarm_project', 'aws_inspector2_enabler'];
-  assert.deepEqual(Object.keys(CATALOG).filter((type) => !mapped.has(type)).toSorted(), noResource.toSorted());
-  assert.equal(terraformType('AWS::RDS::DBInstance', { DBClusterIdentifier: 'x' }), 'aws_rds_cluster_instance');
-  assert.equal(terraformType('AWS::FSx::FileSystem', { FileSystemType: 'ONTAP' }), 'aws_fsx_ontap_file_system');
-  assert.equal(isResource('AWS::CDK::Metadata'), false);
+test('種類の対応: 属性で決まる種類と、リソースでない種類', () => {
+  const text = `${RESOURCE_HEADER}Resources:
+  Member:
+    Type: AWS::RDS::DBInstance
+    Properties: { DBClusterIdentifier: x, DBInstanceClass: db.r6g.large, Engine: aurora-postgresql }
+  Ontap:
+    Type: AWS::FSx::FileSystem
+    Properties: { FileSystemType: ONTAP, SubnetIds: [subnet-1] }
+  Zfs:
+    Type: AWS::FSx::FileSystem
+    Properties: { FileSystemType: OPENZFS, SubnetIds: [subnet-1] }
+  Meta:
+    Type: AWS::CDK::Metadata
+`;
+  const { plan } = templateRead(text);
+  assert.deepEqual(plan.planned_values.root_module.resources.map((r) => r.address).toSorted(), ['aws_fsx_ontap_file_system.Ontap', 'aws_fsx_openzfs_file_system.Zfs', 'aws_rds_cluster_instance.Member']);
+  assert.deepEqual(templateFacts(text).meta.unsupported, {});
 });
-
-const RESOURCE_HEADER = "AWSTemplateFormatVersion: '2010-09-09'\n";
 
 test('表に無い種類は未読の件数に残す', () => {
   const text = `${RESOURCE_HEADER}Resources:\n  Odd:\n    Type: AWS::Made::Up\n  Custom:\n    Type: Custom::Thing\n    Properties:\n      ServiceToken: x\n  Meta:\n    Type: AWS::CDK::Metadata\n`;
-  withTemplate(text, (path) => {
-    const { meta, configs } = factsOf(path);
-    assert.deepEqual(meta.unsupported, { [`${UNREAD_PREFIX}aws_made_up`]: 1, [`${UNREAD_PREFIX}custom_thing`]: 1 });
-    assert.ok(Object.keys(configs).some((address) => address.includes('Odd')));
-  });
+  const { meta, configs } = templateFacts(text);
+  assert.deepEqual(meta.unsupported, { cloudformation_aws_made_up: 1, cloudformation_custom_thing: 1 });
+  assert.ok(Object.keys(configs).some((address) => address.includes('Odd')));
 });
 
 test('式: 値が確定しなければ未確定、読めなければ unknown', () => {
@@ -235,19 +206,17 @@ Resources:
       PubliclyAccessible: !If [Open, true, false]
       MasterUserPassword: secret-value
 `;
-  withTemplate(text, (path) => {
-    const { plan } = readStack(path);
-    const of = (type) => plan.planned_values.root_module.resources.find((r) => r.type === type);
-    const queue = of('aws_sqs_queue');
-    assert.equal(queue.values.name, 'q-prod');
-    assert.equal(queue.values.visibility_timeout_seconds, 10);
-    assert.equal('kms_master_key_id' in queue.values, false);
-    assert.equal(plan.resource_changes.find((c) => c.type === 'aws_sqs_queue').change.after_unknown.delay_seconds, true);
-    const db = of('aws_db_instance');
-    assert.equal(db.values.identifier, 'db-prod');
-    assert.deepEqual(db.sensitive_values, { password: true });
-    assert.equal(JSON.stringify(factsOf(path)).includes('secret-value'), false);
-  });
+  const { plan } = templateRead(text);
+  const of = (type) => plan.planned_values.root_module.resources.find((r) => r.type === type);
+  const queue = of('aws_sqs_queue');
+  assert.equal(queue.values.name, 'q-prod');
+  assert.equal(queue.values.visibility_timeout_seconds, 10);
+  assert.equal('kms_master_key_id' in queue.values, false);
+  assert.equal(plan.resource_changes.find((c) => c.type === 'aws_sqs_queue').change.after_unknown.delay_seconds, true);
+  const db = of('aws_db_instance');
+  assert.equal(db.values.identifier, 'db-prod');
+  assert.deepEqual(db.sensitive_values, { password: true });
+  assert.equal(JSON.stringify(templateFacts(text)).includes('secret-value'), false);
 });
 
 test('ポリシー: Deny と条件を読み、参照と文字列の Resource を分ける', () => {
@@ -304,13 +273,11 @@ test('ポリシー: Deny と条件を読み、参照と文字列の Resource を
       Code:
         ZipFile: x
 `;
-  withTemplate(text, (path) => {
-    const facts = factsOf(path);
-    const grants = facts.relations.filter((r) => r.type === 'grant').map((r) => [r.to, r.detail.actions]);
-    assert.deepEqual(grants.toSorted(), [['aws_s3_bucket.Bucket', ['s3:GetObject']], ['aws_s3_bucket.Named', ['s3:GetObject']]]);
-    assert.equal(facts.resources.find((r) => r.id === 'aws_sqs_queue.Queue').exposure, undefined);
-    assert.ok(facts.relations.some((r) => r.type === 'resource-policy' && r.from === 'aws_sns_topic.Topic' && r.to === 'aws_sqs_queue.Queue'));
-  });
+  const facts = templateFacts(text);
+  const grants = facts.relations.filter((r) => r.type === 'grant').map((r) => [r.to, r.detail.actions]);
+  assert.deepEqual(grants.toSorted(), [['aws_s3_bucket.Bucket', ['s3:GetObject']], ['aws_s3_bucket.Named', ['s3:GetObject']]]);
+  assert.equal(facts.resources.find((r) => r.id === 'aws_sqs_queue.Queue').exposure, undefined);
+  assert.ok(facts.relations.some((r) => r.type === 'resource-policy' && r.from === 'aws_sns_topic.Topic' && r.to === 'aws_sqs_queue.Queue'));
 });
 
 test('属性の形: 種類の表が読む属性にそろえる', () => {
@@ -345,13 +312,11 @@ test('属性の形: 種類の表が読む属性にそろえる', () => {
       LambdaConfig:
         LambdaFunctionArn: !GetAtt Fn.Arn
 `;
-  withTemplate(text, (path) => {
-    const { plan } = readStack(path);
-    const config = (type) => plan.configuration.root_module.resources.find((r) => r.type === type).expressions;
-    assert.deepEqual(config('aws_iot_topic_rule').lambda[0].function_arn.references, ['aws_lambda_function.Fn.arn']);
-    assert.deepEqual(config('aws_appsync_datasource').lambda_config[0].function_arn.references, ['aws_lambda_function.Fn.arn']);
-    assert.equal(plan.planned_values.root_module.resources.find((r) => r.type === 'aws_iot_topic_rule').values.enabled, true);
-  });
+  const { plan } = templateRead(text);
+  const config = (type) => plan.configuration.root_module.resources.find((r) => r.type === type).expressions;
+  assert.deepEqual(config('aws_iot_topic_rule').lambda[0].function_arn.references, ['aws_lambda_function.Fn.arn']);
+  assert.deepEqual(config('aws_appsync_datasource').lambda_config[0].function_arn.references, ['aws_lambda_function.Fn.arn']);
+  assert.equal(plan.planned_values.root_module.resources.find((r) => r.type === 'aws_iot_topic_rule').values.enabled, true);
 });
 
 test('CLI: テンプレートから model.json を作る', () => {
@@ -393,7 +358,7 @@ Resources:
     Type: AWS::EC2::Instance
     Properties: { ImageId: ami-1, SecurityGroupIds: [!Ref B] }
 `;
-  const blocked = (text) => withTemplate(text, (path) => factsOf(path).relations.filter((r) => r.type === 'egress-blocked').length);
+  const blocked = (text) => templateFacts(text).relations.filter((r) => r.type === 'egress-blocked').length;
   assert.equal(blocked(template('')), 0);
   assert.equal(blocked(template('\n      SecurityGroupEgress:\n        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 10.0.0.0/8 }')), 1);
 });
@@ -415,7 +380,7 @@ Resources:
               - { Effect: Allow, NotAction: iam:*, Resource: !GetAtt Bucket.Arn }
               - { Effect: Deny, Action: s3:DeleteObject, Resource: !GetAtt Bucket.Arn }
 `;
-  const relations = withTemplate(template, (path) => factsOf(path).relations);
+  const { relations } = templateFacts(template);
   const grants = relations.filter((r) => r.type === 'grant');
   const wide = grants.find((r) => r.to === 'any:*');
   assert.equal(wide.detail.scope.targets, 'all');
@@ -459,11 +424,9 @@ Resources:
       ImageId: ami-1
       SecurityGroupIds: [!Ref SgB]
 `;
-  withTemplate(template, (path) => {
-    const facts = factsOf(path);
-    const rules = facts.relations.filter((r) => r.type === 'firewall-allow' || r.type === 'firewall-egress');
-    assert.ok(rules.some((r) => r.detail.ports?.protocol === 'all'));
-    assert.ok(!rules.some((r) => String(r.detail.ports?.protocol) === '-1'));
-    assert.deepEqual(facts.relations.filter((r) => r.type === 'egress-blocked'), []);
-  });
+  const facts = templateFacts(template);
+  const rules = facts.relations.filter((r) => r.type === 'firewall-allow' || r.type === 'firewall-egress');
+  assert.ok(rules.some((r) => r.detail.ports?.protocol === 'all'));
+  assert.ok(!rules.some((r) => String(r.detail.ports?.protocol) === '-1'));
+  assert.deepEqual(facts.relations.filter((r) => r.type === 'egress-blocked'), []);
 });

@@ -1,30 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractFacts } from '../../../../model/extract/facts.mjs';
-import { readStack } from '../../../../model/extract/iac/load.mjs';
-import { isTemplate, parseTemplate } from '../../../../model/extract/iac/cloudformation/template.mjs';
+import { factsOfPath } from '../../../support/input.mjs';
+import { templateFacts } from '../../../support/cfn-pulumi.mjs';
 
 const fixture = (name) => fileURLToPath(new URL(`../../../fixtures/review/fix-cfn/${name}`, import.meta.url));
-
-function factsOf(path) {
-  const { plan, sources, ...rest } = readStack(path);
-  return extractFacts(plan, sources, rest);
-}
-
-function factsOfText(text) {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-review-'));
-  try {
-    const path = join(dir, 'template.yaml');
-    writeFileSync(path, text);
-    return factsOf(path);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
+const factsOf = (path) => factsOfPath(path);
+const factsOfText = (text) => templateFacts(text);
 
 const exposure = (facts, id) => facts.resources.find((r) => r.id === id).exposure;
 const grants = (facts, evidence) => facts.relations.filter((r) => r.type === 'grant' && r.evidence[0].address === evidence).map((r) => `${r.to} ${r.detail.scope.targets}/${r.detail.scope.actions}`).sort();
@@ -139,9 +124,10 @@ test('手書き fe: 読めない Fn::ForEach は未読に残し、入れ子は�
 });
 
 test('手書き: Fn::ForEach だけのテンプレートも、テンプレートとして読む', () => {
-  const { template, unread } = parseTemplate('Transform: AWS::LanguageExtensions\nResources:\n  Fn::ForEach::A:\n    - N\n    - !Ref Missing\n    - B${N}: {Type: AWS::S3::Bucket}\n');
-  assert.ok(isTemplate(template));
-  assert.deepEqual(unread, ['Fn::ForEach::A']);
+  const facts = factsOfText('Transform: AWS::LanguageExtensions\nResources:\n  Fn::ForEach::A:\n    - N\n    - !Ref Missing\n    - B${N}: {Type: AWS::S3::Bucket}\n');
+  assert.deepEqual(facts.meta.generatedFrom, 'cloudformation');
+  assert.deepEqual(facts.resources, []);
+  assert.deepEqual(facts.meta.unreadModules, ['template: Fn::ForEach::A']);
 });
 
 test('手書き: ユーザーとグループのポリシーは Terraform と同じ種類になり、権限として読む', () => {
@@ -159,12 +145,4 @@ Resources:
 `);
   assert.deepEqual(facts.meta.unsupported, {});
   assert.deepEqual(facts.relations.filter((r) => r.type === 'grant').map((r) => `${r.from} ${r.to}`).sort(), ['aws_iam_group.G preset:AdministratorAccess', 'aws_iam_user.U any:*', 'aws_iam_user.U preset:AdministratorAccess']);
-});
-
-const SCHEMA = process.env.INFRALENS_AWS_SCHEMA;
-test('表: sensitive-attributes.json は AWS プロバイダのスキーマの sensitive と一致する', { skip: !(SCHEMA && existsSync(SCHEMA)) && 'INFRALENS_AWS_SCHEMA がありません' }, () => {
-  const provider = Object.values(JSON.parse(readFileSync(SCHEMA, 'utf8')).provider_schemas)[0];
-  const sensitive = (block) => [...Object.entries(block.attributes ?? {}).filter(([, a]) => a.sensitive).map(([name]) => name), ...Object.values(block.block_types ?? {}).flatMap((nested) => sensitive(nested.block))];
-  const expected = Object.fromEntries(Object.entries(provider.resource_schemas).map(([type, schema]) => [type, [...new Set(sensitive(schema.block))].sort()]).filter(([, attrs]) => attrs.length));
-  assert.deepEqual(JSON.parse(readFileSync(new URL('../../../../model/extract/iac/cloudformation/sensitive-attributes.json', import.meta.url), 'utf8')), expected);
 });

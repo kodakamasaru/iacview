@@ -2,9 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { extractFacts } from '../../../../model/extract/facts.mjs';
 import { checkAll, positions, setAt, valueOf } from '../../../support/unread-invariant.mjs';
-import { pulumi } from '../../../../model/extract/iac/pulumi/index.mjs';
+import { pulumiFacts } from '../../../support/cfn-pulumi.mjs';
 
 const fixture = fileURLToPath(new URL('../../../fixtures/pulumi/base/export.json', import.meta.url));
 const SIGNATURE = '4dabf18193072939515e22adb298388d';
@@ -13,10 +12,7 @@ const REPLACEMENTS = Object.freeze({
   秘密: { [SIGNATURE]: '1b47061264138c4ac30d75fd1eb44270', ciphertext: 'v1:x' },
 });
 
-const factsOf = (doc) => {
-  const { plan, sources } = pulumi.read({ doc });
-  return extractFacts(plan, sources);
-};
+const factsOf = (doc) => pulumiFacts(doc);
 
 const isMarker = (node) => SIGNATURE in node;
 

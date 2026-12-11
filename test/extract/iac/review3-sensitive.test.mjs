@@ -2,21 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { extractFacts } from '../../../model/extract/facts.mjs';
-import { indexPlan, UNKNOWN, valueAt } from '../../../model/extract/plan.mjs';
-import { readStack } from '../../../model/extract/iac/load.mjs';
-import { pulumi } from '../../../model/extract/iac/pulumi/index.mjs';
-import { recordsToPlan } from '../../../model/extract/iac/pulumi/stack.mjs';
+import { factsOf, factsOfPath, planDocument } from '../../support/input.mjs';
+import { PULUMI_SECRET, PULUMI_UNKNOWN, pulumiExport, pulumiFacts, pulumiRead } from '../../support/cfn-pulumi.mjs';
 import { positions, setAt, valueOf } from '../../support/unread-invariant.mjs';
 
 const fixture = (name) => fileURLToPath(new URL(`../../fixtures/${name}`, import.meta.url));
 const json = (name) => JSON.parse(readFileSync(fixture(name), 'utf8'));
 const review = (name) => fixture(`review/fix3-sensitive/${name}`);
-const factsOfFile = (path) => {
-  const { plan, sources, ...scanned } = readStack(path);
-  return extractFacts(plan, sources, scanned);
-};
-const factsOfPlan = (doc) => extractFacts({ ...doc, generated_from: 'terraform show -json' }, {}, {});
+const factsOfFile = (path) => factsOfPath(path);
+const factsOfPlan = (doc) => factsOf(doc);
 const exposure = (facts, id) => facts.resources.find((r) => r.id === id)?.exposure;
 
 function hide(doc, address, mask) {
@@ -34,13 +28,12 @@ function makeUnknown(doc, address, attr) {
   return doc;
 }
 
-const secret = { '4dabf18193072939515e22adb298388d': '1b47061264138c4ac30d75fd1eb44270', ciphertext: 'v1:x' };
+const secret = PULUMI_SECRET;
 
 function pulumiWith(change) {
   const doc = json('pulumi/base/export.json');
   change(doc.deployment.resources);
-  const { plan, sources } = pulumi.read({ doc });
-  return extractFacts(plan, sources);
+  return pulumiFacts(doc);
 }
 
 const setSecret = (resource, name) => {
@@ -50,22 +43,17 @@ const setSecret = (resource, name) => {
 
 test('伏せた値は判定では未確定と同じで、表示だけ (sensitive) になる', () => {
   const resource = { address: 'aws_db_instance.d', type: 'aws_db_instance', name: 'd', mode: 'managed' };
-  const plan = {
-    configuration: { root_module: { resources: [{ ...resource, expressions: {} }] } },
-    planned_values: { root_module: { resources: [{ ...resource, values: { password: 'hunter22', publicly_accessible: true, none: null, list: ['a', 'b'], block: [{ open: 'x', closed: 'y' }] }, sensitive_values: { password: true, publicly_accessible: true, none: true, list: [true, false], block: [{ open: true }] } }] } },
-    resource_changes: [],
-  };
-  const indexed = indexPlan(plan).get(resource.address);
-  assert.equal(valueAt(indexed, 'password'), UNKNOWN);
-  assert.equal(valueAt(indexed, 'publicly_accessible'), UNKNOWN);
-  assert.equal(valueAt(indexed, 'list.0'), UNKNOWN);
-  assert.equal(valueAt(indexed, 'list.1'), 'b');
-  assert.equal(valueAt(indexed, 'block.0.open'), UNKNOWN);
-  assert.equal(valueAt(indexed, 'block.0.closed'), 'y');
-  assert.equal(valueAt(indexed, 'none'), null);
-  assert.equal(JSON.stringify(indexed.values).includes('hunter22'), false);
-  assert.equal(indexed.shown.values.password, '(sensitive)');
-  assert.equal(indexed.shown.values.none, null);
+  const facts = factsOf(
+    planDocument({
+      configuration: { root_module: { resources: [{ ...resource, expressions: {} }] } },
+      planned_values: { root_module: { resources: [{ ...resource, values: { password: 'hunter22', publicly_accessible: true, none: null, list: ['a', 'b'], block: [{ open: 'x', closed: 'y' }] }, sensitive_values: { password: true, publicly_accessible: true, none: true, list: [true, false], block: [{ open: true }] } }] } },
+      resource_changes: [],
+    }),
+  );
+  assert.equal(exposure(facts, 'aws_db_instance.d'), 'unknown');
+  assert.equal(JSON.stringify(facts).includes('hunter22'), false);
+  const shown = Object.fromEntries(facts.configs['aws_db_instance.d'].config.map((entry) => [entry.key, entry.value ?? Object.fromEntries(entry.children.map((c) => [c.key, c.value]))]));
+  assert.deepEqual(shown, { password: '(sensitive)', publicly_accessible: '(sensitive)', list: '(sensitive), b', block: { open: '(sensitive)', closed: 'y' } });
 });
 
 test('設定の一覧の伏せた値は (sensitive) のまま出る', () => {
@@ -100,7 +88,7 @@ test('Pulumi の秘密は、SG、RDS、EC2、ポリシーのどれでも unknown
 
 test('Pulumi の秘密は式の定数にも入らない', () => {
   const urn = 'urn:pulumi:d::p::aws:rds/instance:Instance::d';
-  const plan = recordsToPlan([{ urn, type: 'aws:rds/instance:Instance', custom: true, inputs: { publiclyAccessible: secret, vpcSecurityGroupIds: [secret, 'sg-1'] } }], { generatedFrom: 'test' });
+  const { plan } = pulumiRead(pulumiExport([{ urn, type: 'aws:rds/instance:Instance', custom: true, inputs: { publiclyAccessible: secret, vpcSecurityGroupIds: [secret, 'sg-1'] } }]));
   const { expressions } = plan.configuration.root_module.resources[0];
   assert.equal('constant_value' in expressions.publicly_accessible, false);
   assert.deepEqual(expressions.vpc_security_group_ids.constant_value, ['sg-1']);
@@ -117,8 +105,7 @@ test('Pulumi の秘密の subscriptionId で、サブスクリプションをま
   const provider = (name) => ({ urn: `urn:pulumi:d::p::pulumi:providers:azure::${name}`, custom: true, id: name, type: 'pulumi:providers:azure', inputs: { subscriptionId: secret } });
   const account = (name, via) => ({ urn: `urn:pulumi:d::p::azure:storage/account:Account::${name}`, custom: true, id: name, type: 'azure:storage/account:Account', inputs: { name, resourceGroupName: 'r', location: 'japaneast' }, outputs: { id: name, name, resourceGroupName: 'r', location: 'japaneast' }, provider: `urn:pulumi:d::p::pulumi:providers:azure::${via}::${via}` });
   const doc = { version: 3, deployment: { resources: [provider('s1'), provider('s2'), account('a1', 's1'), account('a2', 's2')] } };
-  const { plan, sources } = pulumi.read({ doc });
-  const facts = extractFacts(plan, sources);
+  const facts = pulumiFacts(doc);
   const accounts = facts.resources.map((r) => r.account);
   assert.equal(new Set(accounts).size, 2);
   assert.equal(accounts.includes('(sensitive)'), false);
@@ -163,7 +150,7 @@ test('書かれた未確定の associate_public_ip_address は unknown。書か�
 });
 
 test('Pulumi の preview の未確定の associatePublicIpAddress も unknown になる', () => {
-  const unknown = '04da6b54-80e4-46f7-96ec-b56ff0331ba9';
+  const unknown = PULUMI_UNKNOWN;
   const facts = pulumiWith((list) => {
     const vm = list.find((r) => /ec2\/instance/.test(r.urn));
     vm.inputs.associatePublicIpAddress = unknown;

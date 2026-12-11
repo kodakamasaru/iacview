@@ -1,34 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractFacts } from '../../../../model/extract/facts.mjs';
 import { readStack } from '../../../../model/extract/iac/load.mjs';
-import { Whole } from '../../../../model/extract/iac/cloudformation/attributes.mjs';
-import { Expr, unknownExpr } from '../../../../model/extract/iac/cloudformation/intrinsics.mjs';
-import { RESOURCES, shapeResource } from '../../../../model/extract/iac/cloudformation/resources.mjs';
-import { expandSam } from '../../../../model/extract/iac/cloudformation/sam.mjs';
-import { parseTemplate } from '../../../../model/extract/iac/cloudformation/template.mjs';
+import { factsOfPath } from '../../../support/input.mjs';
+import { templateFacts, templateObject, templateRead } from '../../../support/cfn-pulumi.mjs';
 
 const fixture = (name) => fileURLToPath(new URL(`../../../fixtures/review/fix2-cfn/${name}`, import.meta.url));
-
-function factsOf(path) {
-  const { plan, sources, ...rest } = readStack(path);
-  return extractFacts(plan, sources, rest);
-}
-
-function factsOfText(text, name = 'template.yaml') {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-review2-'));
-  try {
-    const path = join(dir, name);
-    writeFileSync(path, text);
-    return factsOf(path);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
+const factsOf = (path) => factsOfPath(path);
+const factsOfText = (text, name) => templateFacts(text, name);
 
 const exposure = (facts, id) => facts.resources.find((r) => r.id === id).exposure;
 const grants = (facts, role) => facts.relations.filter((r) => r.type === 'grant' && r.from === role).map((r) => `${r.to} ${r.detail.scope.targets}/${r.detail.scope.actions}`).sort();
@@ -95,31 +74,70 @@ test('手書き if-role: PublicAccessBlockConfiguration の未確定の If は p
   assert.equal(exposure(factsOf(fixture('if-role.yaml')), 'aws_s3_bucket.Bk'), 'unknown');
 });
 
-test('表: すべての shape は、未確定の式を中身のあるオブジェクトとして読まない', () => {
-  const source = readFileSync(new URL('../../../../model/extract/iac/cloudformation/resources.mjs', import.meta.url), 'utf8');
-  const names = [...new Set(source.match(/\bp\.[A-Z]\w+/g).map((text) => text.slice(2)))];
-  const open = unknownExpr();
-  const leaked = (tree) => {
-    if (tree instanceof Whole) return leaked(tree.tree);
-    if (tree == null || typeof tree !== 'object' || tree instanceof Expr) return false;
-    return Object.entries(tree).some(([key, value]) => ['known', 'refs', 'text', 'open', 'inferred'].includes(key) || leaked(value));
-  };
-  const reaches = (tree) => {
-    if (tree === open) return true;
-    if (tree instanceof Whole) return reaches(tree.tree);
-    return tree != null && typeof tree === 'object' && !(tree instanceof Expr) && Object.values(tree).some(reaches);
-  };
-  Object.entries(RESOURCES).filter(([, row]) => row.shape).forEach(([type, row]) => {
-    for (const name of row.omit === 'all' ? names : [...new Set([...(row.omit ?? []), ...names])]) {
-      for (const value of [open, [open]]) {
-        const emitted = [];
-        const context = { id: 'X', emit: (_, __, attrs) => emitted.push(attrs), self: () => 'self', policy: (doc) => doc, emitted: () => 'e', zoneNamed: () => undefined, unread: () => {} };
-        const attrs = shapeResource(type, { Queues: ['q'], Topics: ['t'], Roles: ['r'], DefinitionString: 'x', [name]: value }, context);
-        assert.ok(!leaked(attrs) && !leaked(emitted), `${type}.${name}`);
-        if (value === open && row.omit !== 'all' && row.omit?.includes(name)) assert.ok(reaches(attrs) || reaches(emitted), `${type}.${name} が消えた`);
+const INTERNAL_KEYS = new Set(['known', 'refs', 'text', 'open', 'inferred']);
+const leakedKeys = (node, path = []) => {
+  if (node == null || typeof node !== 'object') return [];
+  return Object.entries(node).flatMap(([key, value]) => [...(INTERNAL_KEYS.has(key) && !Array.isArray(node) ? [[...path, key].join('.')] : []), ...leakedKeys(value, [...path, key])]);
+};
+
+for (const name of ['../../cloudformation/base.yaml', '../fix5-rest/sam-domain.yaml']) {
+  test(`${name}: どの属性を未確定の式にしても、式の中身を値として読まない`, () => {
+    const original = templateObject(fixture(name));
+    const template = { ...original, Parameters: { ...original.Parameters, Unread: { Type: 'String' } } };
+    const problems = [];
+    let count = 0;
+    for (const [id, resource] of Object.entries(template.Resources)) {
+      for (const property of Object.keys(resource.Properties ?? {})) {
+        const written = resource.Properties[property];
+        for (const value of Array.isArray(written) ? [{ Ref: 'Unread' }, [{ Ref: 'Unread' }]] : [{ Ref: 'Unread' }]) {
+          const copy = structuredClone(template);
+          copy.Resources[id].Properties[property] = value;
+          const { plan } = templateRead(JSON.stringify(copy, null, 1), fixture(name));
+          const found = leakedKeys(plan.planned_values.root_module.resources.map((r) => r.values));
+          count += 1;
+          if (found.length) problems.push(`${id}.${property}: ${found.join(', ')}`);
+        }
       }
     }
+    assert.ok(count > 10);
+    assert.deepEqual(problems, []);
   });
+}
+
+test('手書き: 入れ子の属性を Terraform のブロックの形にする（CodeBuild、EMR、Glue、VPN の添付）', () => {
+  const { plan } = templateRead(`
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties: { CidrBlock: 10.0.0.0/16 }
+  Build:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Environment: { ComputeType: BUILD_GENERAL1_SMALL, Image: img, Type: LINUX_CONTAINER, EnvironmentVariables: [{ Name: STAGE, Value: prod }] }
+  Emr:
+    Type: AWS::EMR::Cluster
+    Properties:
+      Name: emr
+      JobFlowRole: profile
+      Instances: { Ec2SubnetId: subnet-1, EmrManagedMasterSecurityGroup: sg-1, EmrManagedSlaveSecurityGroup: sg-2, AdditionalMasterSecurityGroups: [sg-3] }
+  Crawler:
+    Type: AWS::Glue::Crawler
+    Properties:
+      Role: r
+      Targets: { S3Targets: [{ Path: s3://b/p }], DynamoDBTargets: [{ Path: t }] }
+  Vgw:
+    Type: AWS::EC2::VPNGateway
+    Properties: { Type: ipsec.1 }
+  Attach:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: { VpcId: !Ref Vpc, VpnGatewayId: !Ref Vgw }
+`);
+  const values = (address) => plan.planned_values.root_module.resources.find((r) => r.address === address)?.values;
+  assert.deepEqual(values('aws_codebuild_project.Build').environment[0].environment_variable, [{ name: 'STAGE', value: 'prod' }]);
+  assert.deepEqual(values('aws_emr_cluster.Emr').ec2_attributes, [{ subnet_id: 'subnet-1', emr_managed_master_security_group: 'sg-1', emr_managed_slave_security_group: 'sg-2', additional_master_security_groups: ['sg-3'], instance_profile: 'profile' }]);
+  assert.deepEqual(values('aws_glue_crawler.Crawler'), { role: 'r', s3_target: [{ path: 's3://b/p' }], dynamodb_target: [{ path: 't' }] });
+  const attachment = plan.configuration.root_module.resources.find((r) => r.type === 'aws_vpn_gateway_attachment');
+  assert.deepEqual([attachment.expressions.vpc_id.references, attachment.expressions.vpn_gateway_id.references], [['aws_vpc.Vpc.id'], ['aws_vpn_gateway.Vgw.id']]);
 });
 
 test('手書き: 読めない Body の統合は消さず、関数への参照を残す', () => {
@@ -151,16 +169,9 @@ test('手書き: ServiceToken は機密にせず、真偽値は伏せない', ()
   const { plan } = readStack(fixture('num-secret.yaml'));
   const custom = plan.planned_values.root_module.resources.find((r) => r.name === 'C');
   assert.equal(custom.sensitive_values?.service_token, undefined);
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-review2-'));
-  try {
-    const path = join(dir, 'template.yaml');
-    writeFileSync(path, 'Resources:\n  Db: {Type: AWS::RDS::DBInstance, Properties: {DBInstanceClass: db.t3.micro, Engine: mysql, ManageMasterUserPassword: true}}\n');
-    const db = readStack(path).plan.planned_values.root_module.resources.find((r) => r.name === 'Db');
-    assert.equal(db.values.manage_master_user_password, true);
-    assert.equal(db.sensitive_values?.manage_master_user_password, undefined);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const db = templateRead('Resources:\n  Db: {Type: AWS::RDS::DBInstance, Properties: {DBInstanceClass: db.t3.micro, Engine: mysql, ManageMasterUserPassword: true}}\n').plan.planned_values.root_module.resources.find((r) => r.name === 'Db');
+  assert.equal(db.values.manage_master_user_password, true);
+  assert.equal(db.sensitive_values?.manage_master_user_password, undefined);
 });
 
 test('実展開 t16: 埋め込みの Connectors は実際の展開と同じ権限になる', () => {
@@ -243,8 +254,8 @@ test('手書き t5: SqsSubscription のキューを作り、Schedule の Enabled
   const facts = factsOf(fixture('t5-events.yaml'));
   assert.ok(facts.relations.some((r) => r.type === 'flow' && r.from === 'aws_sns_topic.T' && r.to === 'aws_sqs_queue.FnNQueue'));
   assert.ok(facts.relations.some((r) => r.type === 'flow' && r.from === 'aws_sqs_queue.FnNQueue' && r.to === 'aws_lambda_function.Fn'));
-  const { template } = expandSam(parseTemplate(readFileSync(fixture('t5-events.yaml'), 'utf8')).template);
-  assert.equal(template.Resources.FnSch2.Properties.State, 'DISABLED');
+  const rule = readStack(fixture('t5-events.yaml')).plan.planned_values.root_module.resources.find((r) => r.address === 'aws_cloudwatch_event_rule.FnSch2');
+  assert.equal(rule.values.state, 'DISABLED');
   assert.equal(grants(facts, 'aws_iam_role.FnRole').filter((g) => g.startsWith('preset:AWSLambdaSQSQueueExecutionRole')).length, 1);
 });
 

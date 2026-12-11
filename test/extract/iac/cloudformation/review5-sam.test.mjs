@@ -1,33 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractFacts } from '../../../../model/extract/facts.mjs';
-import { readStack } from '../../../../model/extract/iac/load.mjs';
-import { expandSam } from '../../../../model/extract/iac/cloudformation/sam.mjs';
-import { parseTemplate } from '../../../../model/extract/iac/cloudformation/template.mjs';
+import { factsOfPath } from '../../../support/input.mjs';
+import { templateFacts, templateRead } from '../../../support/cfn-pulumi.mjs';
 
 const fixture = (name) => fileURLToPath(new URL(`../../../fixtures/review/fix5-rest/${name}`, import.meta.url));
+const SAM = 'Transform: AWS::Serverless-2016-10-31\n';
+const factsOf = (body) => templateFacts(`${SAM}${body}`);
 
-function factsOfPath(path) {
-  const { plan, sources, ...scanned } = readStack(path);
-  return extractFacts(plan, sources, scanned);
+function expanded(body) {
+  const { plan } = templateRead(`${SAM}${body}`);
+  return Object.fromEntries(plan.planned_values.root_module.resources.map((r) => [r.address, r.values]));
 }
-
-function factsOf(body) {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-sam-'));
-  try {
-    const path = join(dir, 'template.yaml');
-    writeFileSync(path, `Transform: AWS::Serverless-2016-10-31\n${body}`);
-    return factsOfPath(path);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-const expanded = (body) => expandSam(parseTemplate(`Transform: AWS::Serverless-2016-10-31\n${body}`).template).template.Resources;
 const exposures = (facts) => Object.fromEntries(facts.resources.filter((r) => r.exposure).map((r) => [r.id, r.exposure]));
 const resourceKeys = (facts) => facts.resources.map((r) => `${r.id} ${r.exposure ?? ''}`).sort();
 const relationKeys = (facts) => facts.relations.map((r) => `${r.type} ${r.from} ${r.to}`).sort();
@@ -136,10 +120,11 @@ Resources:
       PermissionsBoundary: arn:aws:iam::111111111111:policy/b
       Definition: {}
 `);
-  assert.equal(resources.FnRole.Properties.AssumeRolePolicyDocument.Statement[0].Principal.AWS, 'arn:aws:iam::222222222222:root');
-  assert.equal(resources.FnRole.Properties.PermissionsBoundary, 'arn:aws:iam::111111111111:policy/b');
-  assert.equal(resources.FnRole.Properties.Path, '/app/');
-  assert.equal(resources.SmRole.Properties.PermissionsBoundary, 'arn:aws:iam::111111111111:policy/b');
+  const role = resources['aws_iam_role.FnRole'];
+  assert.equal(JSON.parse(role.assume_role_policy).Statement[0].Principal.AWS, 'arn:aws:iam::222222222222:root');
+  assert.equal(role.permissions_boundary, 'arn:aws:iam::111111111111:policy/b');
+  assert.equal(role.path, '/app/');
+  assert.equal(resources['aws_iam_role.SmRole'].permissions_boundary, 'arn:aws:iam::111111111111:policy/b');
 });
 
 test('手書き: HTTP API のルートの認証は、イベント、API の既定の順に読む', () => {
@@ -164,9 +149,9 @@ Resources:
         B: { Type: HttpApi, Properties: { ApiId: !Ref Http, Path: /b, Method: get, Auth: { Authorizer: NONE } } }
         C: { Type: HttpApi, Properties: { ApiId: !Ref Http, Path: /c, Method: get, Auth: { Authorizer: Fn } } }
 `);
-  assert.equal(resources.FnARoute.Properties.AuthorizationType, 'JWT');
-  assert.equal(resources.FnBRoute.Properties.AuthorizationType, 'NONE');
-  assert.equal(resources.FnCRoute.Properties.AuthorizationType, 'CUSTOM');
+  assert.equal(resources['aws_apigatewayv2_route.FnARoute'].authorization_type, 'JWT');
+  assert.equal(resources['aws_apigatewayv2_route.FnBRoute'].authorization_type, 'NONE');
+  assert.equal(resources['aws_apigatewayv2_route.FnCRoute'].authorization_type, 'CUSTOM');
 });
 
 test('手書き: EndpointConfiguration の VPC エンドポイントを残す', () => {
@@ -178,5 +163,5 @@ Resources:
       StageName: prod
       EndpointConfiguration: { Type: PRIVATE, VPCEndpointIds: [vpce-1] }
 `);
-  assert.deepEqual(resources.Api.Properties.EndpointConfiguration, { Types: ['PRIVATE'], VpcEndpointIds: ['vpce-1'] });
+  assert.deepEqual(resources['aws_api_gateway_rest_api.Api'].endpoint_configuration, [{ types: ['PRIVATE'], vpc_endpoint_ids: ['vpce-1'] }]);
 });

@@ -1,26 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { extractFacts } from '../../../../model/extract/facts.mjs';
-import { mergeStacks } from '../../../../model/extract/iac/load.mjs';
 import { checkAll, positions, setAt, valueOf } from '../../../support/unread-invariant.mjs';
-import { buildStacks } from '../../../../model/extract/iac/cloudformation/stacks.mjs';
-import { parseTemplate } from '../../../../model/extract/iac/cloudformation/template.mjs';
+import { templateFacts, templateObject } from '../../../support/cfn-pulumi.mjs';
 
 const fixture = (name) => fileURLToPath(new URL(`../../../fixtures/cloudformation/${name}`, import.meta.url));
 
 function prepared(name) {
-  const parsed = parseTemplate(readFileSync(fixture(name), 'utf8'));
-  const template = { ...parsed.template, Parameters: { ...parsed.template.Parameters, Unread: { Type: 'String' } }, Conditions: { ...parsed.template.Conditions, Open: { 'Fn::Equals': [{ Ref: 'Unread' }, 'x'] } } };
-  return { ...parsed, template };
+  const template = templateObject(fixture(name));
+  return { template: { ...template, Parameters: { ...template.Parameters, Unread: { Type: 'String' } }, Conditions: { ...template.Conditions, Open: { 'Fn::Equals': [{ Ref: 'Unread' }, 'x'] } } } };
 }
 
-function factsOf(name, parsed) {
-  const { stacks, unread } = buildStacks([{ name: 'stack', file: fixture(name), parsed: { ...parsed, sources: {} } }]);
-  const { plan, sources, ...scanned } = mergeStacks(stacks);
-  return extractFacts(plan, sources, { ...scanned, unreadModules: [...(scanned.unreadModules ?? []), ...unread] });
-}
+const factsOf = (name, parsed) => templateFacts(JSON.stringify(parsed.template, null, 1), fixture(name));
 
 const isIntrinsic = (node) => {
   const keys = Object.keys(node);
