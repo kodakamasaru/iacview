@@ -1,184 +1,217 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { axisGroups, itemDiff, mergedDiff, permissionGraph, realNodeId, rowsOf, sharedColumns, tableLines } from '../../viewer/src/permissionTable.js';
+import { click, clickNode, closeBrowser, contains, hashOf, openViewer, press, renderedBoxes, settled, texts } from '../support/viewer.mjs';
+import { factsOf, factsOfPath, modelOf, planDocument } from '../support/input.mjs';
+import { reference, toPlan } from '../../model/extract/iac/intermediate.mjs';
 
-const row = (id, role, target, operations, source = 'fn', extra = {}) => ({ id, role, sources: [{ id: source, kind: 'Function' }], target, targetKind: 'Table', operations, actions: ['db:Get'], basis: 'resolved', ...extra });
-const model = {
-  nodes: [{ id: 'fn', name: 'orders', kind: 'Function' }, { id: 'r', name: 'order-role', kind: 'Role' }, { id: 't', name: 'items', kind: 'Table' }, { id: 'u', name: 'users', kind: 'Table' }],
-  views: {
-    permission: {
-      nodes: ['fn', 'r', 't', 'u', 'x', 'all:db'],
-      edges: [{ id: 'a', kind: 'runs-as', source: 'fn', target: 'r' }, { id: 'g', kind: 'allow', source: 'r', target: 't' }, { id: 'h', kind: 'allow', source: 'r', target: 'u' }, { id: 'w', kind: 'allow-broad', source: 'x', target: 'all:db' }, { id: 'b', kind: 'managed', source: 'r', target: 'preset:B' }],
-      table: {
-        rows: [row('g', 'r', 't', ['読み取り']), row('h', 'r', 'u', ['読み取り']), row('w', 'x', 'all:db', ['書き込み'], 'other', { targetKind: '全リソース' }), row('b', 'r', 'preset:B', ['ログ出力'], 'fn', { serviceOperation: true, targetKind: '管理ポリシー' })],
-        scopes: { t: ['all:db'] },
-      },
-    },
-  },
+after(closeBrowser);
+
+const fixture = (path) => {
+  const url = new URL(path, import.meta.url).pathname;
+  return modelOf(factsOfPath(`${url}plan.json`, url));
 };
 
-test('軸ごとに項目を種類でまとめる', () => {
-  assert.deepEqual(axisGroups(model, 'target', '').find((g) => g.group === 'Table').items.map((i) => i.name), ['items', 'users']);
-  assert.ok(!axisGroups(model, 'target', '').flatMap((g) => g.items).some((i) => i.key === 'preset:B'), '用途の分かるポリシーは許可先に出さない');
+const r = (type, name, values = {}, expressions = {}) => ({ type, name, values, expressions });
+const ref = (address, attribute = 'id') => reference(`${address}.${attribute}`, address);
+const trust = (service) => JSON.stringify({ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Principal: { Service: service }, Action: 'sts:AssumeRole' }] });
+const allow = (actions, resources) => JSON.stringify({ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: actions, Resource: resources }] });
+const bucket = (name) => r('aws_s3_bucket', name, { bucket: name, arn: `arn:aws:s3:::${name}` });
+const role = (name, service, actions, resources) => [
+  r('aws_iam_role', name, { name, ...(service ? { assume_role_policy: trust(service) } : {}) }),
+  r('aws_iam_role_policy', name, { name, policy: allow(actions, resources) }, { role: ref(`aws_iam_role.${name}`) }),
+];
+
+const grants = () =>
+  modelOf(
+    factsOf(
+      planDocument(
+        toPlan({
+          resources: [
+            bucket('photos'),
+            bucket('logs'),
+            ...role('reader', 'lambda.amazonaws.com', ['s3:GetObject'], ['arn:aws:s3:::photos/*', 'arn:aws:s3:::logs/*']),
+            r('aws_lambda_function', 'reader', { function_name: 'reader' }, { role: ref('aws_iam_role.reader', 'arn') }),
+            ...role('orphan', null, ['s3:PutObject'], ['arn:aws:s3:::logs/*']),
+            ...role('task', 'ecs-tasks.amazonaws.com', ['s3:PutObject'], ['arn:aws:s3:::photos/*']),
+            ...role('exec', 'ecs-tasks.amazonaws.com', ['s3:DeleteObject'], ['arn:aws:s3:::photos/*']),
+            r('aws_ecs_task_definition', 'app', { family: 'app' }, { task_role_arn: ref('aws_iam_role.task', 'arn'), execution_role_arn: ref('aws_iam_role.exec', 'arn') }),
+            r('aws_ecs_service', 'app', { name: 'app' }, { task_definition: ref('aws_ecs_task_definition.app', 'arn') }),
+          ],
+        }),
+      ),
+    ),
+  );
+
+const listItems = (page) => texts(page, '#perm-list .perm-item .perm-item-name');
+const groupHeads = (page) => page.locator('#perm-list .perm-group-head').evaluateAll((els) => els.map((e) => [e.querySelector('.perm-item-name').textContent, e.getAttribute('aria-expanded')]));
+const columns = (page) => texts(page, '#perm-body .perm-table th');
+const tableRows = (page) => page.locator('#perm-body .perm-table tbody tr').evaluateAll((rows) => rows.map((row) => [...row.cells].map((cell) => [...cell.querySelectorAll('.perm-name, .perm-operation, .perm-none, .perm-except, .perm-policy, .perm-deny')].map((e) => e.textContent))));
+const common = (page) => page.locator('#perm-body .perm-common-row').evaluateAll((rows) => rows.map((row) => [row.querySelector('.perm-common-label').textContent, row.querySelector('.perm-common-value').innerText]));
+
+test('権限の表: 軸ごとの一覧は種類でまとめて畳み、項目を押すとその行を出す。ロールの一覧は塊に分けない', async () => {
+  const { page, errors, close } = await openViewer(fixture('../../infra/'), { hash: 'view=permission' });
+  assert.equal(await page.locator('#perm-body').innerText(), '未選択');
+  assert.deepEqual(await groupHeads(page), [['ECS Service', 'false'], ['Lambda', 'false'], ['S3', 'false']]);
+  assert.deepEqual(await listItems(page), []);
+  await click(page, '#perm-list .perm-group-head:has-text("ECS Service")');
+  await click(page, '#perm-list .perm-item:has-text("api")');
+  const hash = await hashOf(page);
+  assert.deepEqual([hash.mode, hash.axis, hash.item], ['table', 'source', 'aws_ecs_service.api']);
+  assert.equal(await page.locator('#perm-list .perm-item[aria-current="true"] .perm-item-name').innerText(), 'api');
+  assert.deepEqual(await columns(page), ['操作対象', 'ロール', '許可内容', 'ポリシー']);
+  assert.equal((await tableRows(page)).length, 4);
+  const inferred = page.locator('#perm-body td.perm-inferred').first();
+  assert.ok((await inferred.getAttribute('title')).includes(':'), '推定した許可内容には、元のアクションを添える');
+
+  await click(page, '#perm-axes .perm-axis:has-text("ロール")');
+  assert.deepEqual([(await hashOf(page)).axis, (await hashOf(page)).item], ['role', undefined]);
+  assert.equal(await page.locator('#perm-list .perm-group').count(), 0);
+  assert.deepEqual(await listItems(page), ['api-exec', 'api-task', 'thumbnail']);
+  assert.deepEqual(errors, []);
+  await close();
 });
 
-test('どの軸でも、関係する行の文字で引ける', () => {
-  assert.deepEqual(axisGroups(model, 'source', 'items').flatMap((g) => g.items.map((i) => i.key)), ['fn']);
-  assert.deepEqual(axisGroups(model, 'source', '書き込み').flatMap((g) => g.items.map((i) => i.key)), ['other']);
+test('全行で同じになるリソース・ロール・ポリシーは列から外して上にまとめ、ポリシーを押すと中身を開く', async () => {
+  const { page, close } = await openViewer(fixture('../../infra/'), { hash: 'view=permission&axis=role&item=aws_iam_role.api_task' });
+  assert.deepEqual(await common(page), [['操作者', 'apiECS Service'], ['ポリシー', 'api_task']]);
+  assert.deepEqual(await columns(page), ['操作対象', '許可内容']);
+  assert.deepEqual(await tableRows(page), [[['uploads'], ['書き込み']], [['photos'], ['読み取り']], [['thumbnails'], ['読み取り']]]);
+  await click(page, '#perm-body .perm-policy');
+  assert.equal(await page.locator('#perm-body .perm-policy').getAttribute('aria-expanded'), 'true');
+  assert.match(await page.locator('#perm-body .perm-policy-open').innerText(), /s3:PutObject/);
+
+  await click(page, '#perm-body .perm-ref:has-text("photos")');
+  const hash = await hashOf(page);
+  assert.deepEqual([hash.axis, hash.item], ['target', 'aws_dynamodb_table.photos']);
+  assert.deepEqual(await groupHeads(page).then((heads) => heads.find(([name]) => name === 'DynamoDB')), ['DynamoDB', 'true']);
+  await close();
 });
 
-test('許可先で選ぶと、そのリソースを含む全リソース許可も行に入る', () => {
-  assert.deepEqual(rowsOf(model, 'target', 't').map((r) => r.id), ['g', 'w']);
+test('許可先で選ぶとロールの無い許可も行に出し、条件付きの許可は操作対象に呼び方を添える', async () => {
+  const { page, close } = await openViewer(fixture('../../infra/'), { hash: 'view=permission&axis=target&item=aws_sqs_queue.uploaded' });
+  assert.deepEqual(await tableRows(page), [
+    [['thumbnail'], ['thumbnail'], ['書き込み', '読み取り'], ['thumbnail']],
+    [['uploads'], [], ['書き込み'], ['uploaded']],
+  ]);
+  await click(page, '#perm-body .perm-ref:has-text("uploads")');
+  assert.equal((await hashOf(page)).axis, 'source');
+  assert.deepEqual((await tableRows(page))[0][0], ['uploaded', '条件付き']);
+  await close();
 });
 
-test('ロールで選ぶ', () => {
-  assert.deepEqual(rowsOf(model, 'role', 'r').map((r) => r.id), ['g', 'h', 'b']);
+test('同じロールで同じ許可内容の相手は 1 行にまとめ、使うものが読めないロールは不明と出し、操作者の一覧には出さない', async () => {
+  const model = grants();
+  const { page, close } = await openViewer(model, { hash: 'view=permission&axis=source&item=aws_lambda_function.reader' });
+  const rows = await tableRows(page);
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0][0].toSorted(), rows[0][1]], [['logs', 'photos'], ['読み取り']]);
+  const sources = await page.evaluate(() => [...document.querySelectorAll('#perm-list .perm-group-head .perm-item-name')].map((e) => e.textContent));
+  assert.ok(!sources.includes('不明'));
+  await click(page, '#perm-axes .perm-axis:has-text("ロール")');
+  await click(page, '#perm-list .perm-item:has-text("orphan")');
+  assert.deepEqual(await common(page), [['操作者', '不明'], ['ポリシー', 'orphan']]);
+  await close();
 });
 
-test('同じロールで同じ許可内容の相手は 1 行にまとめ、用途の分かるポリシーは許可内容だけの行にする', () => {
-  const lines = tableLines(rowsOf(model, 'source', 'fn'), 'source', 'fn');
-  assert.deepEqual(lines.map((l) => [l.targets, l.operations]), [[['t', 'u'], ['読み取り']], [[], ['ログ出力']]]);
+test('図: ロールで選ぶとロールの枠の中にリソースを置き、枠から許可先へ線を引く。リソースで選ぶとロールを通さない', async () => {
+  const model = fixture('../fixtures/style/base/');
+  const byRole = await openViewer(model, { hash: 'view=permission&mode=graph&axis=role&item=aws_iam_role.web' });
+  const boxes = await renderedBoxes(byRole.page);
+  assert.ok(contains(boxes['aws_iam_role.web'], boxes['aws_instance.web']));
+  const edges = await byRole.page.evaluate(() => window.__infralens.cy.edges().map((e) => [e.source().id(), e.target().id(), e.data('label')]));
+  assert.deepEqual(edges, [['aws_iam_role.web', 'aws_s3_bucket.b', 'すべて']]);
+  const named = await byRole.page.evaluate(() => window.__infralens.cy.nodes().map((n) => n.data('name')));
+  assert.ok(named.includes('すべての EC2'), 'リソース名だけの相手もノードにする');
+  assert.equal(await byRole.page.locator('#perm-head .detail-step[aria-pressed="true"]').innerText(), '図');
+  await byRole.close();
+
+  const bySource = await openViewer(model, { hash: 'view=permission&mode=graph&axis=source&item=aws_lambda_function.fn' });
+  const sourceIds = await bySource.page.evaluate(() => window.__infralens.cy.nodes().map((n) => n.id()));
+  assert.ok(!sourceIds.includes('aws_iam_role.fn'));
+  assert.ok((await bySource.page.evaluate(() => window.__infralens.cy.edges().map((e) => e.source().id()))).every((id) => id === 'aws_lambda_function.fn'));
+  await click(bySource.page, '#perm-head .detail-step:has-text("表")');
+  assert.equal((await hashOf(bySource.page)).mode, 'table');
+  assert.equal(await bySource.page.locator('#perm-body .perm-table').count(), 1);
+  await bySource.close();
 });
 
-test('ロールの一覧はロールだけで、塊に分けない', () => {
-  const noRole = structuredClone(model);
-  noRole.views.permission.table.rows.push(row('d', null, 't', ['実行'], 'api'));
-  assert.deepEqual(axisGroups(noRole, 'role', '').map((g) => [g.group, g.items.map((i) => i.key)]), [[null, ['r', 'x']]]);
+test('許可先で選ぶと、そのリソースを含む全リソース許可も行に入り、図ではその線を選んだリソースへ直接つなぐ', async () => {
+  const model = fixture('../fixtures/style/base/');
+  const { page, close } = await openViewer(model, { hash: 'view=permission&axis=target&item=aws_s3_bucket.b' });
+  assert.deepEqual((await tableRows(page)).map((row) => row[0]), [['web', 'すべての EC2'], ['worker'], ['すべての相手']]);
+  await click(page, '#perm-head .detail-step:has-text("図")');
+  const edges = await page.evaluate(() => window.__infralens.cy.edges().map((e) => [e.source().id(), e.target().id()]));
+  assert.ok(edges.some(([source, target]) => source === 'aws_iam_role.fn' && target === 'aws_s3_bucket.b'));
+  assert.ok(!(await page.evaluate(() => window.__infralens.cy.nodes().map((n) => n.id()))).some((id) => id.startsWith('all:')));
+  await close();
 });
 
-test('使うものが読めないロールの空欄は、リソースの一覧に出さない', () => {
-  const unresolved = structuredClone(model);
-  unresolved.views.permission.table.rows.push(row('n', 'r', 't', ['読み取り'], 'fn', { sources: [] }));
-  assert.ok(!axisGroups(unresolved, 'source', '').flatMap((g) => g.items).some((i) => i.key === '不明'));
+test('操作対象をリソースで言えない許可は、操作対象の一覧に出さず、行では呼び方で出す', async () => {
+  const { page, close } = await openViewer(fixture('../fixtures/terragrunt/whole/'), { hash: 'view=permission&axis=target' });
+  assert.equal(await page.locator('#perm-list > *').count(), 0);
+  await click(page, '#perm-axes .perm-axis:has-text("操作者")');
+  await click(page, '#perm-list .perm-group-head');
+  await click(page, '#perm-list .perm-item');
+  assert.deepEqual(await columns(page), ['操作対象', '許可内容']);
+  assert.deepEqual(await tableRows(page), [[['なし'], ['なし']]]);
+  await close();
 });
 
-test('まとめた行の差分は、全部同じならその状態、混ざれば変更', () => {
-  const rows = [row('1', 'r', 'a', ['読み取り']), row('2', 'r', 'b', ['読み取り']), row('3', 'r', 'c', ['書き込み'])];
-  const status = { 1: 'added', 2: 'removed', 3: 'added' };
-  assert.deepEqual(tableLines(rows, 'role', 'r', (id) => status[id]).map((l) => l.diff), ['changed', 'added']);
+test('同じリソースが複数のロールを使うときは、それぞれのロールの枠に写しを置く', async () => {
+  const { page, close } = await openViewer(grants(), { hash: 'view=permission&mode=graph&axis=target&item=aws_s3_bucket.photos' });
+  const placed = await page.evaluate(() => window.__infralens.cy.nodes().filter((n) => n.data('name') === 'app').map((n) => n.parent().id()));
+  assert.deepEqual(placed.toSorted(), ['aws_iam_role.exec', 'aws_iam_role.task']);
+  const boxes = await renderedBoxes(page, 'node:parent');
+  assert.ok(!Object.values(boxes).some((a, i, all) => all.slice(i + 1).some((b) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2)), 'ロールの枠どうしは重ならない');
+  const copies = await page.evaluate(() => window.__infralens.cy.nodes().filter((n) => n.data('name') === 'app').map((n) => n.id()));
+  assert.ok(copies.some((id) => id !== 'aws_ecs_service.app'));
+  await clickNode(page, copies.find((id) => id !== 'aws_ecs_service.app'));
+  assert.equal((await hashOf(page)).node, 'aws_ecs_service.app', '写しを選ぶと元のリソースを選ぶ');
+  await close();
 });
 
-test('全行で同じになるリソースとロールは、列から外す', () => {
-  const lines = tableLines(rowsOf(model, 'role', 'r'), 'role', 'r');
-  assert.deepEqual(sharedColumns(lines, 'role'), ['source', 'policy']);
-  const mixed = tableLines(rowsOf(model, 'target', 't'), 'target', 't');
-  assert.ok(!sharedColumns(mixed, 'target').includes('source'));
+test('範囲の読めない許可はどのリソースの行にも出し、図の外の相手は操作対象の項目になる', async () => {
+  const opaque = fixture('../fixtures/review/fix2-tf/tf2/');
+  const row = opaque.views.permission.table.rows.find((x) => x.opaque);
+  const resource = opaque.views.permission.table.resources.find((id) => id !== row.target);
+  const first = await openViewer(opaque, { hash: `view=permission&axis=target&item=${encodeURIComponent(resource)}` });
+  assert.equal((await hashOf(first.page)).item, resource);
+  assert.ok((await tableRows(first.page)).length > 0);
+  await first.close();
+
+  const outside = fixture('../fixtures/review/fix6-aws/tf/');
+  const label = outside.views.permission.table.rows.find((x) => x.outside).targetLabel;
+  const second = await openViewer(outside, { hash: 'view=permission&axis=target' });
+  await click(second.page, '#perm-list .perm-group-head:has-text("図の外")');
+  assert.ok((await listItems(second.page)).includes(label));
+  await click(second.page, `#perm-list .perm-item[title="${label}"]`);
+  assert.equal((await hashOf(second.page)).item, label);
+  assert.equal(await second.page.locator('#perm-head h2').innerText(), label);
+  assert.ok((await tableRows(second.page)).length > 0);
+  await second.close();
 });
 
-test('同じポリシーでも、行ごとに違えば列に残す', () => {
-  const lines = [{ sources: [], role: 'r', policies: [{ name: 'a' }] }, { sources: [], role: 'r', policies: [{ name: 'b' }] }];
-  assert.deepEqual(sharedColumns(lines, 'role'), ['source']);
+test('検索は一覧を、関係する行の文字で絞る。/ で検索欄に移る', async () => {
+  const { page, close } = await openViewer(fixture('../../infra/'), { hash: 'view=permission&axis=role' });
+  await press(page, '/');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'perm-query');
+  await page.keyboard.type('dynamodb:PutItem');
+  await settled(page);
+  assert.deepEqual(await listItems(page), ['thumbnail']);
+  await page.locator('#perm-query').fill('SECRETSMANAGER 読み取り');
+  await settled(page);
+  assert.deepEqual(await listItems(page), ['api-exec']);
+  await close();
 });
 
-test('操作対象をリソースで言えない行は、呼び方を持つ', () => {
-  const base = row('b', 'r', null, ['ログ出力'], 'fn', { serviceOperation: true, targetLabel: 'すべてのリソース', targetKind: null });
-  const [line] = tableLines([base], 'role', 'r');
-  assert.deepEqual([line.targets, line.targetLabel], [[], 'すべてのリソース']);
-});
-
-test('ロールで選ぶと、ロールの枠の中にリソースを置き、枠から許可先へ線を引く', () => {
-  const { view } = permissionGraph(model, rowsOf(model, 'role', 'r'), 'role', 'r');
-  assert.equal(view.parents.fn, 'r');
-  assert.deepEqual(view.edges.map((e) => [e.source, e.target, e.label]), [['r', 't', '読み取り'], ['r', 'u', '読み取り']]);
-});
-
-test('リソースで選ぶと、ロールを通さず、そのリソースから線を引く', () => {
-  const { view } = permissionGraph(model, rowsOf(model, 'source', 'fn'), 'source', 'fn');
-  assert.deepEqual(view.parents, {});
-  assert.deepEqual(view.edges.map((e) => [e.source, e.target]), [['fn', 't'], ['fn', 'u']]);
-  assert.ok(!view.nodes.includes('r'));
-});
-
-test('全リソース許可の線は、選んだリソースへ直接つなぐ', () => {
-  const { view } = permissionGraph(model, rowsOf(model, 'target', 't'), 'target', 't');
-  assert.deepEqual(view.edges.map((e) => [e.source, e.target]), [['r', 't'], ['x', 't']]);
-  assert.ok(!view.nodes.includes('all:db'));
-});
-
-test('同じリソースが複数のロールを使うときは、それぞれの枠に写しを置く', () => {
-  const twoRoles = structuredClone(model);
-  twoRoles.views.permission.table.rows = [row('g', 'r', 't', ['読み取り']), row('w', 'x', 't', ['書き込み'])];
-  const { view, nodes } = permissionGraph(twoRoles, rowsOf(twoRoles, 'target', 't'), 'target', 't');
-  const copy = nodes.find((n) => view.parents[n.id] === 'x');
-  assert.equal(realNodeId(copy.id), 'fn');
-  assert.equal(view.parents.fn, 'r');
-});
-
-test('リソース名だけの相手は、図のノードを足す', () => {
-  const named = structuredClone(model);
-  named.views.permission.table.rows = [row('g', 'r', 't', ['読み取り'], 'fn', { sources: [{ name: 'すべての EKS', kind: 'EKS', icon: 'aws-eks' }] })];
-  const { nodes, view } = permissionGraph(named, rowsOf(named, 'source', 'すべての EKS'), 'source', 'すべての EKS');
-  assert.equal(nodes[0].kind, 'EKS');
-  assert.deepEqual(view.edges.map((e) => e.source), [nodes[0].id]);
-});
-
-test('図に無い相手への許可は、操作対象の項目になる', () => {
-  const rows = [{ ...row('e', 'r', null, ['すべて'], 'fn', { targetKind: null }), outside: true, targetLabel: 'arn:other' }];
-  const m = { ...model, views: { permission: { ...model.views.permission, table: { rows, scopes: {} } } } };
-  assert.deepEqual(axisGroups(m, 'target', '').flatMap((g) => g.items.map((i) => i.key)), ['arn:other']);
-  assert.deepEqual(rowsOf(m, 'target', 'arn:other').map((r) => r.id), ['e']);
-});
-
-test('全リソースの許可しかないリソースも、操作対象の項目になる', () => {
-  const rows = [row('w', 'r', 'all:*', ['すべて'])];
-  const m = { ...model, views: { permission: { ...model.views.permission, table: { rows, scopes: { u: ['all:*'], 'preset:Odd': ['all:*'] }, resources: ['u'] } } } };
-  const keys = axisGroups(m, 'target', '').flatMap((g) => g.items.map((i) => i.key));
-  assert.ok(keys.includes('u'));
-  assert.ok(!keys.includes('preset:Odd'), '定義済みの権限はリソースではない');
-  assert.deepEqual(rowsOf(m, 'target', 'u').map((r) => r.id), ['w']);
-});
-
-test('範囲の読めない許可は、どのリソースの行にも出す', () => {
-  const rows = [row('o', 'r', 'preset:Odd', ['不明'], 'fn', { opaque: true })];
-  const m = { ...model, views: { permission: { ...model.views.permission, table: { rows, scopes: {}, resources: ['u'] } } } };
-  assert.ok(axisGroups(m, 'target', '').flatMap((g) => g.items).some((i) => i.key === 'u'));
-  assert.deepEqual(rowsOf(m, 'target', 'u').map((r) => r.id), ['o']);
-});
-
-test('確定と推定が混ざる行は、推定にする。操作の種類の推定も推定', () => {
-  const lines = tableLines([row('a', 'r', 't', ['読み取り'], 'fn', { basis: 'resolved' }), row('b', 'r', 'u', ['読み取り'], 'fn', { basis: 'inferred' })], 'role', 'r');
-  assert.equal(lines[0].inferred, true);
-  assert.equal(tableLines([row('a', 'r', 't', ['読み取り'], 'fn', { basis: 'resolved', operationsInferred: true })], 'role', 'r')[0].inferred, true);
-});
-
-test('写しの ID は、:: を含むアドレスも元に戻せる', () => {
-  const m = { nodes: [{ id: 'urn::fn', name: 'fn', kind: 'Function' }, { id: 'r', name: 'r', kind: 'Role' }], views: { permission: { edges: [{ id: 'g', kind: 'allow', source: 'r', target: 'urn::fn' }], table: { rows: [], scopes: {} } } } };
-  const rows = [{ id: 'g', role: 'r', sources: [{ id: 'urn::fn', kind: 'Function' }], target: 'urn::fn', operations: [] }];
-  const copy = permissionGraph(m, rows, 'role', 'r').nodes[0];
-  assert.equal(realNodeId(copy.id), 'urn::fn');
-});
-
-test('範囲の読めない許可は、図の外の相手や定義済みの権限の項目には出さない', () => {
-  const rows = [row('o', 'r', 'preset:Odd', ['不明'], 'fn', { opaque: true }), { ...row('e', 'r', null, ['すべて'], 'fn', { targetKind: null }), outside: true, targetLabel: 'arn:other' }];
-  const m = { ...model, views: { permission: { ...model.views.permission, table: { rows, scopes: {}, resources: ['u'] } } } };
-  assert.deepEqual(rowsOf(m, 'target', 'arn:other').map((r) => r.id), ['e']);
-});
-
-test('除く対象の項目でも行は隠さない。バケットと中身のように一部だけのことがある', () => {
-  const rows = [row('w', 'r', 'all:db', ['すべて'], 'fn', { except: ['items'] })];
-  const m = { ...model, views: { permission: { ...model.views.permission, table: { rows, scopes: { t: ['all:db'] }, resources: ['t'] } } } };
-  assert.deepEqual(rowsOf(m, 'target', 't').map((r) => r.id), ['w']);
-  assert.deepEqual(tableLines(rows, 'role', 'r')[0].except, ['items']);
-});
-
-test('条件付きの行は、呼び方を保つ', () => {
-  assert.equal(tableLines([row('w', 'r', 't', ['読み取り'], 'fn', { qualifier: '条件付き' })], 'role', 'r')[0].qualifier, '条件付き');
-});
-
-test('項目の差分の状態: 変わった行だけを見て、種類が混ざれば変更', () => {
-  const rows = [row('p', 'r', 't', ['read']), row('q', 'r', 'u', ['read'])];
-  const diffModel = { ...model, views: { ...model.views, permission: { ...model.views.permission, table: { ...model.views.permission.table, rows } } } };
-  const statuses = (map) => (id) => map[id];
-  assert.equal(itemDiff(diffModel, 'role', 'r', statuses({ p: 'unchanged', q: 'unchanged' })), undefined);
-  assert.equal(itemDiff(diffModel, 'role', 'r', statuses({ p: 'unchanged', q: 'added' })), 'added');
-  assert.equal(itemDiff(diffModel, 'role', 'r', statuses({ p: 'removed', q: 'added' })), 'changed');
-  assert.equal(mergedDiff([undefined, 'added']), 'added');
-});
-
-test('権限の持ち主が操作者のときは、枠を自分の親にしない', () => {
-  const rows = [row('g', 'u', 't', ['読み取り'], 'u')];
-  const owner = { ...model, views: { permission: { ...model.views.permission, edges: [{ id: 'g', kind: 'allow', source: 'u', target: 't' }], table: { rows, scopes: {} } } } };
-  const { view } = permissionGraph(owner, rows, 'role', 'u');
-  assert.equal(view.parents.u, undefined);
-  assert.ok(view.nodes.includes('u'));
+test('権限の持ち主が操作者のときは、自分を自分の枠に入れない', async () => {
+  const model = fixture('../fixtures/azure/');
+  const row = model.views.permission.table.rows.find((x) => x.role && x.sources.some((s) => s.id === x.role));
+  const { page, close } = await openViewer(model, { hash: `view=permission&mode=graph&axis=role&item=${encodeURIComponent(row.role)}` });
+  const node = await page.evaluate((id) => {
+    const found = window.__infralens.cy.getElementById(id);
+    return { exists: found.nonempty(), parent: found.parent().id() ?? null, isParent: found.isParent() };
+  }, row.role);
+  assert.deepEqual(node, { exists: true, parent: null, isParent: false });
+  await close();
 });

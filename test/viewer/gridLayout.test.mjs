@@ -1,178 +1,122 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gridLayout } from '../../viewer/src/gridLayout.js';
-import { withDisplay } from '../../model/derive/display.mjs';
-import { NODE_BOX, GROUP_PADDING } from '../../viewer/src/cyStyle.js';
+import { closeBrowser, contains, leafBoxes, openViewer, overlaps, press, renderedBoxes } from '../support/viewer.mjs';
+import { factsOf, factsOfPath, modelOf, planDocument } from '../support/input.mjs';
+import { reference, toPlan } from '../../model/extract/iac/intermediate.mjs';
 
-const n = (id, type, parent, extra = {}) => {
-  const category = extra.category ?? 'compute';
-  const { stage, plumbing } = withDisplay({ type, category });
-  return { group: 'nodes', data: { id, type, parent, category, stage, plumbing, role: extra.role ?? 'leaf' } };
+after(closeBrowser);
+
+const center = (b) => ({ x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2 });
+const near = (a, b) => Math.abs(a - b) < 1;
+
+async function layoutOf(model) {
+  const viewer = await openViewer(model, { hash: 'view=unified', width: 2400, height: 1400 });
+  await press(viewer.page, ']');
+  const frames = await renderedBoxes(viewer.page, 'node:parent');
+  const leaves = await renderedBoxes(viewer.page, 'node:childless');
+  const withCaptions = await leafBoxes(viewer.page);
+  const parents = await viewer.page.evaluate(() => Object.fromEntries(window.__infralens.cy.nodes().map((n) => [n.id(), n.parent().id() ?? null])));
+  await viewer.close();
+  return { frames, leaves, withCaptions, parents, y: (id) => center(leaves[id]).y, x: (id) => center(leaves[id]).x };
+}
+
+function siblingOverlaps({ frames, withCaptions, parents }) {
+  const boxes = { ...withCaptions, ...frames };
+  const siblings = Map.groupBy(Object.keys(boxes), (id) => parents[id]);
+  return [...siblings.values()].flatMap((ids) => ids.flatMap((a, i) => ids.slice(i + 1).filter((b) => overlaps(boxes[a], boxes[b])).map((b) => `${a}/${b}`)));
+}
+
+const fixture = (path) => {
+  const url = new URL(path, import.meta.url).pathname;
+  return modelOf(factsOfPath(`${url}plan.json`, url));
 };
-const group = (id, type, parent, category = 'group') => n(id, type, parent, { role: 'group', category });
-const flow = (source, target) => ({ group: 'edges', data: { id: `${source}->${target}`, source, target }, classes: 'flow layer-data' });
 
-function elements() {
-  return [
-    n('internet', 'internet', undefined, { category: 'external' }),
-    group('region', 'region'),
-    n('cf', 'aws_cloudfront_distribution', 'region', { category: 'network' }),
-    n('queue', 'aws_sqs_queue', 'region', { category: 'messaging' }),
-    group('svc:region:aws_lambda_function', 'aws_lambda_function', 'region', 'compute'),
-    n('fn-a', 'aws_lambda_function', 'svc:region:aws_lambda_function'),
-    n('fn-b', 'aws_lambda_function', 'svc:region:aws_lambda_function'),
-    n('table', 'aws_dynamodb_table', 'region', { category: 'database' }),
-    group('vpc', 'aws_vpc', 'region', 'network'),
-    group('tier:public', 'public-subnet', 'vpc'),
-    group('tier:app', 'private-subnet', 'vpc'),
-    group('tier:data', 'private-subnet', 'vpc'),
-    n('alb', 'aws_lb.application', 'tier:public', { category: 'network' }),
-    n('fn-vpc', 'aws_lambda_function', 'tier:app'),
-    n('svc', 'aws_ecs_service', 'tier:app'),
-    n('db', 'aws_db_instance', 'tier:data', { category: 'database' }),
-    flow('queue', 'fn-a'),
-  ];
-}
+let infra;
+const infraLayout = () => {
+  infra ??= layoutOf(fixture('../../infra/'));
+  return infra;
+};
 
-const CELL = { w: NODE_BOX.captionWidth, h: NODE_BOX.icon + 60 };
-function boxes(els, pos) {
-  const nodes = els.filter((e) => e.group === 'nodes').map((e) => e.data);
-  const childrenOf = Map.groupBy(nodes.filter((d) => d.parent), (d) => d.parent);
-  const box = (id) => {
-    if (!childrenOf.has(id)) {
-      const p = pos[id];
-      return { x1: p.x - CELL.w / 2, x2: p.x + CELL.w / 2, y1: p.y - NODE_BOX.icon / 2, y2: p.y - NODE_BOX.icon / 2 + CELL.h };
-    }
-    const bs = childrenOf.get(id).map((c) => box(c.id));
-    return {
-      x1: Math.min(...bs.map((b) => b.x1)) - GROUP_PADDING,
-      x2: Math.max(...bs.map((b) => b.x2)) + GROUP_PADDING,
-      y1: Math.min(...bs.map((b) => b.y1)) - GROUP_PADDING,
-      y2: Math.max(...bs.map((b) => b.y2)) + GROUP_PADDING,
-    };
-  };
-  return { box, childrenOf };
-}
-const intersects = (a, b) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
-
-function siblingOverlaps(els, pos) {
-  const { box, childrenOf } = boxes(els, pos);
-  return [...childrenOf.values()].flatMap((kids) =>
-    kids.flatMap((a, i) => kids.slice(i + 1).filter((b) => intersects(box(a.id), box(b.id))).map((b) => `${a.id}/${b.id}`)),
-  );
-}
-
-test('行 = 分類。VPC の中でも外でも、同じ分類は同じ高さ（入口 < 起動・連携 < 処理 < 保存）', () => {
-  const pos = gridLayout(elements());
-  assert.equal(pos.cf.y, pos.alb.y, '入口: CloudFront と ALB');
-  assert.equal(pos['fn-a'].y, pos['fn-vpc'].y, '処理: VPC の外の Lambda と VPC の中の Lambda');
-  assert.equal(pos.table.y, pos.db.y, '保存: DynamoDB と RDS');
-  assert.ok(pos.cf.y < pos.queue.y && pos.queue.y < pos['fn-a'].y && pos['fn-a'].y < pos.table.y);
-  assert.ok(Object.entries(pos).every(([id, p]) => id === 'internet' || pos.internet.y < p.y), 'インターネットは一番上');
+test('行 = 分類。VPC の中でも外でも同じ分類は同じ高さで、入口 < 起動・連携 < 処理 < 保存、インターネットは一番上', async () => {
+  const layout = await infraLayout();
+  const { y } = layout;
+  assert.ok(near(y('aws_ecs_service.api'), y('aws_lambda_function.thumbnail')), '処理: VPC の中の ECS と外の Lambda');
+  assert.ok(near(y('aws_db_instance.main'), y('aws_dynamodb_table.photos')), '保存: RDS と DynamoDB');
+  assert.ok(near(y('aws_s3_bucket.uploads'), y('aws_dynamodb_table.photos')), '保存: サービスの枠の中の S3 も同じ行');
+  assert.ok(y('aws_lb.public') < y('aws_sqs_queue.uploaded') && y('aws_sqs_queue.uploaded') < y('aws_lambda_function.thumbnail') && y('aws_lambda_function.thumbnail') < y('aws_dynamodb_table.photos'));
+  assert.ok(Object.keys(layout.leaves).every((id) => id === 'internet' || y('internet') < y(id)));
 });
 
-test('枠はブロック: 兄弟の枠どうしは重ならず、使う行が重ならない枠（public と private）は同じ x に縦に積む', () => {
-  const els = elements();
-  const pos = gridLayout(els);
-  assert.deepEqual(siblingOverlaps(els, pos), []);
-  const { box } = boxes(els, pos);
-  assert.equal(box('tier:public').x1, box('tier:app').x1);
-  assert.equal(box('tier:app').x1, box('tier:data').x1);
-  assert.ok(box('svc:region:aws_lambda_function').x2 <= box('vpc').x1);
+test('枠はブロック: 兄弟どうし（枠もノードもキャプションも）重ならず、使う行が重ならないサブネットは縦に積み、子は親の枠の中に収まる', async () => {
+  const layout = await infraLayout();
+  const { frames, withCaptions, parents } = layout;
+  assert.deepEqual(siblingOverlaps(layout), []);
+  const tiers = Object.keys(frames).filter((id) => id.startsWith('tier:'));
+  assert.equal(tiers.length, 3);
+  const ordered = tiers.toSorted((a, b) => frames[a].y1 - frames[b].y1);
+  ordered.slice(1).forEach((id, i) => assert.ok(frames[ordered[i]].y2 <= frames[id].y1, `${ordered[i]} と ${id} の行が重なる`));
+  const escaped = Object.entries(parents).filter(([id, parent]) => parent && !contains(frames[parent], frames[id] ?? withCaptions[id]));
+  assert.deepEqual(escaped, []);
+  assert.ok(frames['svc:region:ap-northeast-1:aws_sqs_queue'].y2 <= layout.leaves['aws_lambda_function.thumbnail'].y1, '起動・連携の枠は、処理の行より上で閉じる');
 });
 
-test('サービスの枠の中は格子に並べ、葉どうしは重ならない', () => {
-  const pos = gridLayout(elements());
-  assert.equal(pos['fn-a'].y, pos['fn-b'].y);
-  const ids = Object.keys(pos);
-  const overlaps = ids.flatMap((a, i) => ids.slice(i + 1).filter((b) => Math.abs(pos[a].x - pos[b].x) < CELL.w && Math.abs(pos[a].y - pos[b].y) < CELL.h).map((b) => `${a}/${b}`));
-  assert.deepEqual(overlaps, []);
-  assert.equal(pos['svc:region:aws_lambda_function'], undefined);
-  assert.equal(pos.vpc, undefined);
+test('処理と保存が同居するサブネットは 2 行にまたがり、ほかの枠と重ならない', async () => {
+  const layout = await layoutOf(fixture('../fixtures/services/'));
+  const { y, parents } = layout;
+  assert.equal(parents['aws_instance.app'], parents['aws_docdb_cluster.main']);
+  assert.ok(y('aws_instance.app') < y('aws_docdb_cluster.main'));
+  assert.ok(near(y('aws_docdb_cluster.main'), y('aws_ebs_volume.main')));
+  assert.deepEqual(siblingOverlaps(layout), []);
 });
 
-test('処理と保存が同居するサブネットは 2 行にまたがり、ほかの枠と重ならない', () => {
-  const els = [
-    group('region', 'region'),
-    group('vpc', 'aws_vpc', 'region', 'network'),
-    group('tier:public', 'public-subnet', 'vpc'),
-    group('tier:private', 'private-subnet', 'vpc'),
-    n('nat', 'aws_nat_gateway', 'tier:public', { category: 'network' }),
-    n('svc', 'aws_ecs_service', 'tier:private'),
-    n('db', 'aws_db_instance', 'tier:private', { category: 'database' }),
-    n('table', 'aws_dynamodb_table', 'region', { category: 'database' }),
-  ];
-  const pos = gridLayout(els);
-  assert.ok(pos.svc.y < pos.db.y);
-  assert.equal(pos.db.y, pos.table.y);
-  assert.deepEqual(siblingOverlaps(els, pos), []);
+const r = (type, name, values = {}, expressions = {}) => ({ type, name, values, expressions });
+const ref = (address, attribute = 'id') => reference(`${address}.${attribute}`, address);
+const vpc = (k) => [
+  r('aws_vpc', `v${k}`, { cidr_block: `10.${k}.0.0/16` }),
+  r('aws_subnet', `s${k}`, { cidr_block: `10.${k}.1.0/24` }, { vpc_id: ref(`aws_vpc.v${k}`) }),
+  r('aws_instance', `app${k}`, {}, { subnet_id: ref(`aws_subnet.s${k}`) }),
+  r('aws_db_subnet_group', `g${k}`, {}, { subnet_ids: ref(`aws_subnet.s${k}`) }),
+  r('aws_db_instance', `db${k}`, { identifier: `db${k}` }, { db_subnet_group_name: ref(`aws_db_subnet_group.g${k}`, 'name') }),
+  ...['s3', 'sqs'].map((service) => r('aws_vpc_endpoint', `${service}${k}`, { service_name: `com.amazonaws.ap-northeast-1.${service}`, vpc_endpoint_type: 'Interface' }, { vpc_id: ref(`aws_vpc.v${k}`), subnet_ids: ref(`aws_subnet.s${k}`) })),
+];
+const modelWith = (resources) => modelOf(factsOf(planDocument(toPlan({ resources }))));
+const chain = () =>
+  modelWith([
+    r('aws_cloudwatch_event_rule', 'tick', { name: 'tick', schedule_expression: 'rate(1 hour)' }),
+    r('aws_cloudwatch_event_target', 'tick', {}, { rule: ref('aws_cloudwatch_event_rule.tick', 'name'), arn: ref('aws_sns_topic.news', 'arn') }),
+    r('aws_sns_topic', 'news', { name: 'news' }),
+    r('aws_sns_topic_subscription', 'news', { protocol: 'sqs' }, { topic_arn: ref('aws_sns_topic.news', 'arn'), endpoint: ref('aws_sqs_queue.inbox', 'arn') }),
+    r('aws_sqs_queue', 'inbox', { name: 'inbox' }),
+  ]);
+const crossing = () =>
+  modelWith([
+    r('aws_sqs_queue', 'inbox', { name: 'inbox' }),
+    r('aws_lambda_function', 'fn', { function_name: 'fn' }),
+    r('aws_lambda_event_source_mapping', 'inbox', {}, { event_source_arn: ref('aws_sqs_queue.inbox', 'arn'), function_name: ref('aws_lambda_function.fn', 'arn') }),
+    r('aws_batch_job_queue', 'jobs', { name: 'jobs' }, { compute_environment_order: [{ compute_environment: ref('aws_batch_compute_environment.env', 'arn') }] }),
+    r('aws_batch_compute_environment', 'env', { name: 'env' }),
+  ]);
+
+test('VPC が 2 つでも同じ規則で横に並んで重ならず、サービスの枠に入った VPC エンドポイントはサブネットの中身の行に置く', async () => {
+  const layout = await layoutOf(modelWith([...vpc(1), ...vpc(2)]));
+  const { y, x, frames } = layout;
+  assert.ok(near(y('aws_instance.app1'), y('aws_instance.app2')));
+  assert.ok(frames['aws_vpc.v1'].x2 <= frames['aws_vpc.v2'].x1 || frames['aws_vpc.v2'].x2 <= frames['aws_vpc.v1'].x1);
+  assert.ok(near(y('aws_vpc_endpoint.s31'), y('aws_instance.app1')));
+  assert.ok(near(y('aws_vpc_endpoint.sqs1'), y('aws_vpc_endpoint.s31')) && x('aws_vpc_endpoint.s31') !== x('aws_vpc_endpoint.sqs1'));
+  assert.deepEqual(siblingOverlaps(layout), []);
 });
 
-test('VPC が 2 つでも、同じ規則で横に並び重ならない', () => {
-  const vpc = (k) => [
-    group(`vpc${k}`, 'aws_vpc', 'region', 'network'),
-    group(`tier:${k}`, 'private-subnet', `vpc${k}`),
-    n(`svc${k}`, 'aws_ecs_service', `tier:${k}`),
-    n(`db${k}`, 'aws_db_instance', `tier:${k}`, { category: 'database' }),
-  ];
-  const els = [group('region', 'region'), ...vpc(1), ...vpc(2), n('table', 'aws_dynamodb_table', 'region', { category: 'database' })];
-  const pos = gridLayout(els);
-  assert.equal(pos.svc1.y, pos.svc2.y);
-  assert.deepEqual(siblingOverlaps(els, pos), []);
+test('同じ行の中は、依存の上流から左に並べる（EventBridge → SNS → SQS）', async () => {
+  const { x, y } = await layoutOf(chain());
+  const ids = ['aws_cloudwatch_event_rule.tick', 'aws_sns_topic.news', 'aws_sqs_queue.inbox'];
+  assert.ok(ids.every((id) => near(y(id), y(ids[0]))));
+  assert.ok(x(ids[0]) < x(ids[1]) && x(ids[1]) < x(ids[2]));
 });
 
-test('行と行の間は、閉じる枠と開く枠の余白ぶん空ける（上下の行の枠が重ならない）', () => {
-  const els = elements();
-  const pos = gridLayout(els);
-  const { box } = boxes(els, pos);
-  assert.ok(!intersects(box('tier:app'), box('tier:data')));
-  assert.ok(!intersects(box('tier:public'), box('tier:app')));
-  assert.ok(box('svc:region:aws_lambda_function').y2 <= pos.table.y - NODE_BOX.icon / 2);
-});
-
-test('同じ行の中は、依存の上流から左に並べる（CodePipeline → CodeBuild → ECR）', () => {
-  const els = [
-    group('region', 'region'),
-    n('ecr', 'aws_ecr_repository', 'region'),
-    n('pipeline', 'aws_codepipeline', 'region'),
-    n('build', 'aws_codebuild_project', 'region'),
-    flow('pipeline', 'build'),
-    flow('build', 'ecr'),
-  ];
-  const pos = gridLayout(els);
-  assert.equal(pos.pipeline.y, pos.ecr.y);
-  assert.ok(pos.pipeline.x < pos.build.x && pos.build.x < pos.ecr.x);
-});
-
-test('配管（VPC エンドポイント）がサービスの枠に入っていても、サブネットの中身の行に置く', () => {
-  const els = [
-    group('region', 'region'),
-    group('vpc', 'aws_vpc', 'region', 'network'),
-    group('tier:public', 'public-subnet', 'vpc'),
-    group('tier:app', 'private-subnet', 'vpc'),
-    n('alb', 'aws_lb.application', 'tier:public', { category: 'network' }),
-    n('svc', 'aws_ecs_service', 'tier:app'),
-    group('svc:app:aws_vpc_endpoint', 'aws_vpc_endpoint', 'tier:app', 'network'),
-    n('ep-1', 'aws_vpc_endpoint', 'svc:app:aws_vpc_endpoint', { category: 'network' }),
-    n('ep-2', 'aws_vpc_endpoint', 'svc:app:aws_vpc_endpoint', { category: 'network' }),
-  ];
-  const pos = gridLayout(els);
-  assert.equal(pos['ep-1'].y, pos.svc.y);
-  assert.ok(pos.alb.y < pos.svc.y);
-  assert.deepEqual(siblingOverlaps(els, pos), []);
-});
-
-test('行の中の並び順は、つながっている相手の位置に寄せる（交差しない順に並ぶ）', () => {
-  const els = [
-    group('region', 'region'),
-    n('a1', 'aws_cloudfront_distribution', 'region', { category: 'network' }),
-    n('a2', 'aws_apigatewayv2_api', 'region', { category: 'network' }),
-    n('b1', 'aws_lambda_function', 'region'),
-    n('b2', 'aws_ecs_service', 'region'),
-    flow('a1', 'b2'),
-    flow('a2', 'b1'),
-  ];
-  const pos = gridLayout(els);
-  const order = (x, y) => Math.sign(pos[x].x - pos[y].x);
-  assert.equal(order('a1', 'a2'), order('b2', 'b1'), JSON.stringify(pos));
+test('行の中の並び順は、つながる相手の並びに寄せる（線が交差しない順に並ぶ）', async () => {
+  const { x, y } = await layoutOf(crossing());
+  assert.ok(near(y('aws_batch_job_queue.jobs'), y('aws_sqs_queue.inbox')) && near(y('aws_lambda_function.fn'), y('aws_batch_compute_environment.env')));
+  const order = (a, b) => Math.sign(x(a) - x(b));
+  assert.equal(order('aws_sqs_queue.inbox', 'aws_batch_job_queue.jobs'), order('aws_lambda_function.fn', 'aws_batch_compute_environment.env'));
 });

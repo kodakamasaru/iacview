@@ -1,44 +1,64 @@
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { edgeCurves, curvePoints } from '../../viewer/src/edgeRouting.js';
+import { closeBrowser, openViewer, press } from '../support/viewer.mjs';
+import { factsOfPath, modelOf } from '../support/input.mjs';
 
-const box = (p) => ({ x1: p.x - 88, y1: p.y - 26, x2: p.x + 88, y2: p.y + 86 });
-const inBox = (b, p) => p.x > b.x1 && p.x < b.x2 && p.y > b.y1 && p.y < b.y2;
+after(closeBrowser);
 
-test('ほかのノード（アイコンとキャプション）の上を通る線だけ曲げる', () => {
-  const centers = { a: { x: 0, y: 0 }, b: { x: 300, y: -40 }, c: { x: 600, y: 0 }, d: { x: 0, y: 400 } };
-  const boxes = Object.fromEntries(Object.entries(centers).map(([id, p]) => [id, box(p)]));
-  const edges = [
-    { id: 'a-c', source: 'a', target: 'c' },
-    { id: 'a-d', source: 'a', target: 'd' },
-  ];
-  const curves = edgeCurves(centers, boxes, edges);
-  assert.ok(Math.abs(curves['a-c'] ?? 0) > 0);
-  assert.equal(curves['a-d'] ?? 0, 0);
-  assert.ok(curvePoints(centers.a, centers.c, curves['a-c']).every((p) => !inBox(boxes.b, p)));
+const INFRA = new URL('../../infra/', import.meta.url).pathname;
+let viewer;
+
+before(async () => {
+  viewer = await openViewer(modelOf(factsOfPath(`${INFRA}plan.json`, INFRA)), { hash: 'view=unified', width: 2400, height: 1400 });
+  await press(viewer.page, ']');
+  await press(viewer.page, 'Shift+Digit3');
 });
 
-test('同じ両端の線が重なるときは、別々の曲がり方にする', () => {
-  const centers = { a: { x: 0, y: 0 }, c: { x: 400, y: 0 } };
-  const boxes = Object.fromEntries(Object.entries(centers).map(([id, p]) => [id, box(p)]));
-  const edges = [
-    { id: 'net', source: 'a', target: 'c' },
-    { id: 'data', source: 'a', target: 'c' },
-  ];
-  const curves = edgeCurves(centers, boxes, edges);
-  assert.notEqual(curves.net ?? 0, curves.data ?? 0);
+after(() => viewer.close());
+
+const routes = (page) =>
+  page.evaluate(() => {
+    const { cy } = window.__infralens;
+    const leaves = cy.nodes().filter((n) => !n.isParent() && n.visible());
+    const icons = Object.fromEntries(leaves.map((n) => [n.id(), n.renderedBoundingBox({ includeLabels: false })]));
+    const along = (a, c, b) =>
+      Array.from({ length: 49 }, (_, i) => {
+        const t = i / 48;
+        const u = 1 - t;
+        return { x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y };
+      });
+    return cy
+      .edges()
+      .filter((e) => e.visible())
+      .map((e) => {
+        const a = e.renderedSourceEndpoint();
+        const b = e.renderedTargetEndpoint();
+        const [c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }] = e.hasClass('curved') ? e.renderedControlPoints() : [];
+        const straight = along(a, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, b);
+        const drawn = along(a, c, b);
+        const ends = [e.source().id(), e.target().id()];
+        const hits = (points) =>
+          Object.entries(icons)
+            .filter(([id]) => !ends.includes(id))
+            .filter(([, box]) => points.slice(2, -2).some((p) => p.x > box.x1 && p.x < box.x2 && p.y > box.y1 && p.y < box.y2))
+            .map(([id]) => id);
+        return { id: e.id(), ends, curved: e.hasClass('curved'), mid: e.renderedMidpoint(), straightHits: hits(straight), drawnHits: hits(drawn) };
+      });
+  });
+
+test('ほかのノードのアイコンの上を通る線だけを曲げ、曲げた線はアイコンを避けて描く', async () => {
+  const edges = await routes(viewer.page);
+  const blocked = edges.filter((e) => e.straightHits.length > 0);
+  assert.ok(blocked.length > 0, '真っすぐ引くとアイコンに重なる線がある');
+  assert.deepEqual(blocked.filter((e) => !e.curved).map((e) => e.id), []);
+  assert.deepEqual(edges.filter((e) => e.drawnHits.length > 0).map((e) => [e.id, e.drawnHits]), []);
+  const free = edges.filter((e) => e.straightHits.length === 0 && !edges.some((o) => o !== e && o.ends.toSorted().join() === e.ends.toSorted().join()));
+  assert.ok(free.length > 0 && free.every((e) => !e.curved), '何にも重ならない線は真っすぐ');
 });
 
-test('線が多くても速い（150 本・120 ノードで 300ms 以内）', () => {
-  const centers = Object.fromEntries(Array.from({ length: 120 }, (_, i) => [`n${i}`, { x: (i % 12) * 200, y: Math.floor(i / 12) * 160 }]));
-  const boxes = Object.fromEntries(Object.entries(centers).map(([id, p]) => [id, box(p)]));
-  const edges = Array.from({ length: 150 }, (_, i) => ({ id: `e${i}`, source: `n${(i * 7) % 120}`, target: `n${(i * 13 + 5) % 120}` }));
-  const fastest = Math.min(
-    ...Array.from({ length: 3 }, () => {
-      const t0 = performance.now();
-      edgeCurves(centers, boxes, edges);
-      return performance.now() - t0;
-    }),
-  );
-  assert.ok(fastest < 300, `${Math.round(fastest)}ms`);
+test('同じ両端を結ぶ線が重なるときは、別々の曲がり方で描く', async () => {
+  const edges = await routes(viewer.page);
+  const pairs = [...Map.groupBy(edges, (e) => e.ends.toSorted().join()).values()].filter((list) => list.length > 1);
+  assert.ok(pairs.length > 0);
+  pairs.forEach(([a, b]) => assert.ok(Math.hypot(a.mid.x - b.mid.x, a.mid.y - b.mid.y) > 8, `${a.id} と ${b.id} が重なる`));
 });

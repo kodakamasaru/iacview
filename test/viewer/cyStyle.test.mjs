@@ -1,55 +1,61 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cyStyle } from '../../viewer/src/cyStyle.js';
-import { VIEW_NAMES } from '../../viewer/src/views.js';
+import { WORKER, closeBrowser, clickNode, edgesOf, openViewer, press, workerPlan } from '../support/viewer.mjs';
+import { factsOf, factsOfPath, modelOf } from '../support/input.mjs';
 
-const color = 'rgb(0, 0, 0)';
-const TOKENS = Object.freeze({
-  canvas: color,
-  ink: color,
-  inkSoft: color,
-  edge: color,
-  font: 'sans-serif',
-  views: { network: color, permission: color, data: color, unified: color },
-  diff: { added: 'rgb(0, 128, 0)', removed: 'rgb(200, 0, 0)', changed: 'rgb(200, 140, 0)', unchanged: 'rgb(180, 180, 180)' },
-  frame: { region: color, network: color, publicLine: color, publicFill: color, privateLine: color, privateFill: color, warning: color },
+after(closeBrowser);
+
+const WORKER_FRAME = 'svc:region:リージョン不明:aws_sqs_queue';
+
+test('線種は事実か推定かだけを表す。推定の線は破線、まとめた線は全部が推定のときだけ破線', async () => {
+  const model = modelOf(factsOf(workerPlan()));
+  const { page, close } = await openViewer(model, { hash: 'view=unified' });
+  await press(page, ']');
+  await press(page, 'Shift+Digit3');
+  const opened = (await edgesOf(page)).filter((e) => e.visible);
+  const inferred = opened.filter((e) => e.target === WORKER && ['aws_sqs_queue.left', 'aws_sqs_queue.right'].includes(e.source));
+  assert.equal(inferred.length, 2);
+  assert.ok(inferred.every((e) => e.lineStyle === 'dashed'));
+  assert.ok(opened.filter((e) => !inferred.includes(e)).every((e) => e.lineStyle === 'solid'));
+
+  await press(page, '[');
+  const merged = (await edgesOf(page)).find((e) => e.classes.includes('layer-data') && [e.source, e.target].sort().join() === [WORKER, WORKER_FRAME].sort().join());
+  assert.equal(merged.lineStyle, 'solid', '事実の線とまとめた推定の線は実線');
+
+  await press(page, '3');
+  const flow = await edgesOf(page);
+  assert.deepEqual(flow.filter((e) => e.lineStyle === 'dashed').map((e) => e.source).sort(), ['aws_sqs_queue.left', 'aws_sqs_queue.right']);
+  assert.ok(flow.filter((e) => e.lineStyle !== 'dashed').every((e) => e.lineStyle === 'solid'));
+  await close();
 });
 
-const edgeRules = (view, options) => cyStyle(TOKENS, view, options).filter((r) => r.selector.split(',').some((s) => s.trim().startsWith('edge')));
+test('事実の線はどのレイヤーでも実線。線の太さは、選んだ線もつながる線も 1 種類だけ', async () => {
+  const model = modelOf(factsOfPath(new URL('../../infra/plan.json', import.meta.url).pathname, new URL('../../infra/', import.meta.url).pathname));
+  const { page, close } = await openViewer(model, { hash: 'view=unified' });
+  await press(page, ']');
+  await press(page, 'Shift+Digit3');
+  await clickNode(page, 'aws_ecs_service.api');
+  const edges = await edgesOf(page);
+  assert.ok(edges.some((e) => e.classes.includes('neighbor')) && edges.some((e) => e.classes.includes('faded')));
+  assert.deepEqual([...new Set(edges.map((e) => e.width))], ['1.3px']);
+  const layers = new Set(edges.filter((e) => e.visible).flatMap((e) => e.classes.filter((c) => c.startsWith('layer-'))));
+  assert.deepEqual([...layers].sort(), ['layer-data', 'layer-network', 'layer-permission']);
+  assert.deepEqual([...new Set(edges.map((e) => e.lineStyle))], ['solid']);
+  await close();
+});
 
-test('線種（実線/破線）は事実か推定かだけを表し、依存の種類やレイヤーでは変えない', () => {
-  for (const [view, options] of [...VIEW_NAMES, 'network', 'data'].flatMap((v) => [[v, {}], [v, { diff: true }]])) {
-    const dashedBy = edgeRules(view, options).filter((r) => 'line-style' in r.style && r.style['line-style'] !== 'solid');
-    assert.deepEqual(
-      dashedBy.filter((r) => !r.selector.includes('.inferred')).map((r) => r.selector),
-      [],
-      `${view}: 推定以外のセレクタが線種を変えている`,
-    );
-    assert.ok(dashedBy.some((r) => r.selector === 'edge.inferred'), `${view}: 推定の辺が破線になっていない`);
+test('矢じりの形は線の種類で変えない（権限の図の、利用・許可・全リソース許可・リソース側の許可）', async () => {
+  const base = new URL('../fixtures/style/base/', import.meta.url).pathname;
+  const model = modelOf(factsOfPath(`${base}plan.json`, base));
+  const kinds = new Set(model.views.permission.edges.map((e) => e.kind));
+  assert.deepEqual([...kinds].sort(), ['allow', 'allow-broad', 'resource-policy', 'runs-as']);
+  const edges = [];
+  for (const [axis, item] of [['role', 'aws_iam_role.web'], ['role', 'aws_iam_role.fn'], ['target', 'aws_s3_bucket.b']]) {
+    const viewer = await openViewer(model, { hash: `view=permission&mode=graph&axis=${axis}&item=${item}` });
+    edges.push(...(await edgesOf(viewer.page)));
+    await viewer.close();
   }
+  assert.ok(new Set(edges.flatMap((e) => e.classes.filter((c) => kinds.has(c)))).size >= 3);
+  assert.deepEqual([...new Set(edges.map((e) => e.targetArrow))], ['triangle']);
+  assert.deepEqual([...new Set(edges.map((e) => e.width))], ['1.3px']);
 });
-
-test('差分のほかは、選択中も線の太さが 1 種類だけ', () => {
-  const rules = cyStyle(TOKENS, 'unified').filter((r) => r.selector.startsWith('edge') && !/diff-/.test(r.selector));
-  assert.deepEqual([...new Set(rules.map((r) => r.style.width).filter(Boolean))], [1.3]);
-});
-
-test('矢じりの形と太さは線の種類で変えない', () => {
-  const rules = edgeRules('permission');
-  assert.deepEqual([...new Set(rules.map((r) => r.style['target-arrow-shape']).filter(Boolean))], ['triangle']);
-  assert.deepEqual([...new Set(rules.map((r) => r.style['source-arrow-shape']).filter(Boolean))], ['triangle']);
-  assert.ok(!rules.some((r) => /allow-broad|runs-as|resource-policy|route/.test(r.selector)));
-});
-
-test('差分モードでは色を差分の状態に使い、後ろに置いてレイヤーの色より優先する。選んでいないものは薄くしたまま', () => {
-  const rules = cyStyle(TOKENS, 'unified', { diff: true });
-  const colorOf = (selector) => rules.findLast((r) => r.selector === selector)?.style['line-color'];
-  assert.equal(colorOf('edge.diff-added'), TOKENS.diff.added);
-  assert.equal(colorOf('edge.diff-removed'), TOKENS.diff.removed);
-  assert.equal(colorOf('edge.diff-changed'), TOKENS.diff.changed);
-  const index = (selector) => rules.findLastIndex((r) => r.selector === selector);
-  assert.ok(index('edge.diff-added') > index('edge.layer-data.neighbor'), 'レイヤーの色が差分の色を上書きしてしまう');
-  assert.ok(index('.faded') > index('edge.diff-unchanged'), '選択したときに、ほかの線が薄くならない');
-  assert.ok(cyStyle(TOKENS, 'unified').every((r) => !r.selector.includes('diff-')), '差分モードでないのに差分のスタイルがある');
-});
-

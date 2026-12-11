@@ -1,349 +1,252 @@
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { runsAsNeighbors, connectionRows, connectionView, edgeSummary, edgesBetween, orderByOrigin, ownersOf, projectView, rangeOf, selectableOn, withinRange, visibleOwner, viewsContaining } from '../../viewer/src/graph.js';
-import { cyStyle } from '../../viewer/src/cyStyle.js';
-import { LAYERS, VIEWS, VIEW_NAMES } from '../../viewer/src/views.js';
-import { extractFacts } from '../../model/extract/facts.mjs';
-import { readStack } from '../../model/extract/iac/load.mjs';
+import { JOBS, WORKER, closeBrowser, click, clickEdge, clickNode, contains, edgesOf, hashOf, nodeIds, openViewer, press, renderedBoxes, settled, texts, workerPlan } from '../support/viewer.mjs';
+import { factsOf, factsOfPath, modelOf } from '../support/input.mjs';
 import { deriveModel } from '../../model/derive/model.mjs';
 
-const model = JSON.parse(readFileSync(new URL('../../viewer/public/model.json', import.meta.url), 'utf8'));
-const ids = (els, group) => els.filter((e) => e.group === group).map((e) => e.data.id);
+after(closeBrowser);
 
-test('connectionRows は同じ相手への線を 1 行に、同じラベルの線を 1 つにまとめる', () => {
-  const edge = (id, target, label, layer) => ({ id, source: 'a', target, label, layer });
-  const views = { v: { edges: [edge('1', 'db', 'tcp/5432', 'network'), edge('2', 'db', 'tcp/5432', 'data'), edge('3', 'db', 'rds:Connect', 'iam'), edge('4', 's3', 's3:GetObject', 'iam')] } };
-  const { incoming, outgoing } = connectionRows({ views }, 'v', 'a');
-  assert.deepEqual(incoming, []);
-  assert.deepEqual(outgoing.map((r) => r.other), ['db', 's3']);
-  assert.deepEqual(outgoing[0].labels.map((l) => [l.label, l.edges.map((e) => e.layer)]), [['tcp/5432', ['network', 'data']], ['rds:Connect', ['iam']]]);
+const INFRA = new URL('../../infra/', import.meta.url).pathname;
+const S3_FRAME = 'svc:region:ap-northeast-1:aws_s3_bucket';
+const API = 'aws_ecs_service.api';
+let infra;
+
+before(() => {
+  infra = modelOf(factsOfPath(`${INFRA}plan.json`, INFRA));
 });
 
-test('edgesBetween は選んだ線を先頭に、同じ 2 点を結ぶ線を集める', () => {
-  const edge = (id, source, target) => ({ id, source, target });
-  const views = { v: { edges: [edge('net', 'a', 'b'), edge('dep', 'a', 'b'), edge('back', 'b', 'a'), edge('other', 'a', 'c')] } };
-  assert.deepEqual(edgesBetween({ views }, 'v', ['dep']).map((e) => e.id), ['dep', 'net', 'back']);
-  assert.deepEqual(edgesBetween({ views }, 'v', ['none']), []);
+const between = (edges, a, b) => edges.filter((e) => [e.source, e.target].sort().join() === [a, b].sort().join());
+
+test('NW の図: 畳んだサービスの枠に中の線を付け替え、開くと中身が枠の中に収まる', async () => {
+  const { page, errors, close } = await openViewer(infra, { hash: 'view=unified', width: 2400, height: 1400 });
+  const shown = await nodeIds(page);
+  assert.ok(shown.includes(S3_FRAME) && !shown.includes('aws_s3_bucket.uploads'));
+  const edges = await edgesOf(page);
+  assert.ok(edges.some((e) => e.source === API && e.target === S3_FRAME && e.visible));
+  assert.ok(edges.every((e) => e.source !== e.target));
+
+  await click(page, '.ov-toggle[aria-label="S3 2 個 を開く"]');
+  assert.equal((await hashOf(page)).node, S3_FRAME);
+  const boxes = await renderedBoxes(page);
+  assert.ok(contains(boxes[S3_FRAME], boxes['aws_s3_bucket.uploads']));
+  assert.ok(contains(boxes[S3_FRAME], boxes['aws_s3_bucket.thumbnails']));
+  const opened = await edgesOf(page);
+  assert.ok(opened.some((e) => e.source === API && e.target === 'aws_s3_bucket.uploads'));
+  assert.ok(!opened.some((e) => e.target === S3_FRAME || e.source === S3_FRAME));
+
+  await click(page, '.ov-toggle[aria-label="S3 2 個 を畳む"]');
+  assert.ok(!(await nodeIds(page)).includes('aws_s3_bucket.uploads'));
+  assert.deepEqual(errors, []);
+  await close();
 });
 
-test('edgeSummary は同じ中身の線を 1 行に、同じリソースの根拠を 1 つにまとめる', () => {
-  const rule = { text: 'SG ルール tcp/5432', address: 'rule' };
-  const edges = [
-    { source: 'a', target: 'b', label: 'tcp/5432', layer: 'data', evidence: [{ text: '参照', address: 'task' }, rule] },
-    { source: 'a', target: 'b', label: 'tcp/5432', layer: 'network', evidence: [rule] },
-    { source: 'b', target: 'a', label: 'tcp/5432', layer: 'network', evidence: [rule] },
-  ];
-  const { lines, evidence } = edgeSummary(edges);
-  assert.deepEqual(lines.map((l) => [l.label, l.reversed, l.edges.length]), [['tcp/5432', false, 2], ['tcp/5432', true, 1]]);
-  assert.deepEqual(evidence.map((ev) => ev.address), ['task', 'rule']);
+test('NW の図: VPC をダブルクリックで畳むと、中どうしの線は消え、外との線は VPC に付く', async () => {
+  const { page, close } = await openViewer(infra, { hash: 'view=unified' });
+  const vpc = (await renderedBoxes(page))['aws_vpc.main'];
+  const { x, y } = await page.evaluate(() => window.__infralens.cy.container().getBoundingClientRect().toJSON());
+  await page.mouse.dblclick(x + vpc.x1 + 4, y + vpc.y2 - 4);
+  await settled(page);
+  const shown = await nodeIds(page);
+  assert.ok(shown.includes('aws_vpc.main') && !shown.includes(API));
+  const edges = await edgesOf(page);
+  assert.deepEqual(edges.filter((e) => e.source === e.target), []);
+  assert.ok(between(edges, 'aws_vpc.main', 'internet').length > 0);
+  await close();
 });
 
-test('edgeSummary は図でまとめた線の相手を行ごとに分ける', () => {
-  const edges = [
-    { source: 'api', target: 'uploads', label: 's3:PutObject', evidence: [] },
-    { source: 'api', target: 'thumbnails', label: 's3:GetObject', evidence: [] },
-  ];
-  const { sources, targets, lines } = edgeSummary(edges);
-  assert.deepEqual([sources, targets], [['api'], ['uploads', 'thumbnails']]);
-  assert.deepEqual(lines.map((l) => [l.other, l.label]), [['uploads', 's3:PutObject'], ['thumbnails', 's3:GetObject']]);
+test('葉のノードには要約を出さず、開いた枠の見出しには要約を出す', async () => {
+  const { page, close } = await openViewer(infra, { hash: 'view=unified' });
+  assert.equal(await page.locator('.ov-caption .ov-summary').count(), 0);
+  const vpcHead = page.locator('.ov-group', { hasText: '10.0.0.0/16' });
+  assert.equal(await vpcHead.count(), 1);
+  const head = await vpcHead.boundingBox();
+  const vpc = (await renderedBoxes(page))['aws_vpc.main'];
+  const origin = await page.evaluate(() => window.__infralens.cy.container().getBoundingClientRect().toJSON());
+  assert.ok(Math.abs(head.x - (origin.x + vpc.x1)) < 2 && Math.abs(head.y - (origin.y + vpc.y1)) < 2, '見出しは VPC の枠の左上');
+  await close();
 });
 
-test('ownersOf はリソースだけで持ち主を決める', () => {
-  const m = {
-    nodes: [{ id: 'svc', uses: ['task', 'sg'] }, { id: 'db' }, { id: 'role' }],
-    configs: { task: { refs: ['db', 'role'] }, sg: { refs: [] }, rule: { refs: ['sg'] }, policy: { refs: ['role', 'doc'] }, doc: { refs: [] } },
-    views: { unified: { nodes: ['svc', 'db'] }, permission: { nodes: ['svc', 'role'], edges: [{ kind: 'runs-as', source: 'svc', target: 'role' }] } },
-  };
-  assert.deepEqual(ownersOf(m, 'task'), ['svc']);
-  assert.deepEqual(ownersOf(m, 'rule'), ['svc']);
-  assert.deepEqual(ownersOf(m, 'policy'), ['role']);
-  assert.deepEqual(ownersOf(m, 'doc'), ['role']);
-  assert.deepEqual(ownersOf(m, 'role'), ['svc']);
-  assert.deepEqual(runsAsNeighbors(m, 'svc'), ['role']);
+test('ノードを選ぶと、つながる線だけを残してほかを薄くし、つながりを相手ごとに 1 行・同じラベルを 1 つにまとめて出す', async () => {
+  const { page, close } = await openViewer(infra, { hash: 'view=unified' });
+  await clickNode(page, API);
+  assert.equal((await hashOf(page)).node, API);
+  const edges = await edgesOf(page);
+  const touching = edges.filter((e) => e.visible && (e.source === API || e.target === API));
+  assert.ok(touching.length > 0 && touching.every((e) => e.classes.includes('neighbor') && e.opacity === 1));
+  const far = edges.filter((e) => e.visible && e.source !== API && e.target !== API);
+  assert.ok(far.length > 0 && far.every((e) => e.classes.includes('faded') && e.opacity < 1));
+
+  const row = (service) => page.locator('#panel .conn-row').filter({ has: page.locator('.conn-service', { hasText: new RegExp(`^${service}$`) }) });
+  const db = row('RDS');
+  assert.equal(await db.count(), 1);
+  assert.deepEqual(await db.locator('.what').allInnerTexts(), ['tcp/5432']);
+  assert.deepEqual(await db.locator('.conn-kind').allInnerTexts(), ['ネットワーク', '依存']);
+  const table = row('DynamoDB');
+  assert.deepEqual(await table.locator('.conn-kind').allInnerTexts(), ['依存', '権限']);
+
+  await db.click();
+  await settled(page);
+  assert.equal((await hashOf(page)).node, 'aws_db_instance.main');
+  await press(page, 'Escape');
+  assert.equal((await hashOf(page)).node, undefined);
+  assert.ok((await edgesOf(page)).every((e) => !e.classes.includes('faded')));
+  await close();
 });
 
-test('selectableOn は今の視点に出ているものを、自分 → 持ち主 → 持ち主の持ち主の順に探す', () => {
-  const m = {
-    nodes: [{ id: 'svc', uses: ['task'] }, { id: 'role' }],
-    configs: { task: { refs: [] }, policy: { refs: ['role'] } },
-    views: { unified: { nodes: ['svc'] }, permission: { nodes: ['svc', 'role'], edges: [{ kind: 'runs-as', source: 'svc', target: 'role' }] } },
-  };
-  assert.deepEqual(selectableOn(m, 'unified', 'svc'), ['svc']);
-  assert.deepEqual(selectableOn(m, 'unified', 'task'), ['svc']);
-  assert.deepEqual(selectableOn(m, 'unified', 'role'), ['svc']);
-  assert.deepEqual(selectableOn(m, 'unified', 'policy'), ['svc']);
-  assert.deepEqual(selectableOn(m, 'permission', 'policy'), ['role']);
-  assert.deepEqual(selectableOn(m, 'unified', 'none'), []);
+test('図に無いロールを選ぶと、それを使うサービスを選び、つながりは権限の視点から出す', async () => {
+  const { page, close } = await openViewer(infra, { hash: 'view=unified&node=aws_iam_role.api_task' });
+  const selected = await page.evaluate(() => window.__infralens.cy.$('.selected').map((n) => n.id()));
+  assert.deepEqual(selected, [API]);
+  assert.deepEqual(await texts(page, '#panel .back-link'), ['← ECS Service api']);
+  const views = await page.locator('#panel .view-jump button').evaluateAll((bs) => bs.map((b) => [b.textContent, !b.disabled]));
+  assert.deepEqual(views, [['索引', true], ['NW', false], ['処理フロー', false], ['デプロイ', false], ['権限', true]]);
+  assert.ok((await texts(page, '#panel .conn-head')).some((t) => t.startsWith('入力')));
+  assert.ok((await texts(page, '#panel .conn-kind')).includes('権限の利用'));
+
+  await click(page, '#panel .back-link');
+  assert.equal((await hashOf(page)).node, API);
+  await click(page, '#panel .view-jump button:has-text("権限")');
+  const hash = await hashOf(page);
+  assert.deepEqual([hash.view, hash.item], ['permission', API]);
+  await close();
 });
 
-test('connectionView は今の視点に無いノードの線を、出ている視点から取る', () => {
-  const line = { source: 'svc', target: 'role' };
-  const m = { views: { index: { edges: [] }, unified: { edges: [] }, permission: { edges: [line] } } };
-  assert.equal(connectionView(m, ['index', 'unified', 'permission'], 'unified', 'role'), 'permission');
-  assert.equal(connectionView(m, ['index', 'unified', 'permission'], 'index', 'svc'), 'permission');
-  assert.equal(connectionView(m, ['index', 'unified', 'permission'], 'index', 'other'), 'index');
+test('線を選ぶと、同じ 2 点を結ぶ同じラベルの線を 1 行にまとめ、根拠を出す', async () => {
+  const { page, close } = await openViewer(infra, { hash: 'view=unified' });
+  await press(page, ']');
+  const edge = (await edgesOf(page)).find((e) => e.source === API && e.target === 'aws_s3_bucket.uploads');
+  await clickEdge(page, edge.id);
+  assert.deepEqual(await texts(page, '#panel .title .edge-end'), ['api', 'uploads']);
+  assert.deepEqual(await texts(page, '#panel .edge-label'), ['s3:PutObject\n依存\n権限']);
+  assert.ok((await texts(page, '#panel .section h3')).some((t) => t.startsWith('根拠')));
+  const selected = (await edgesOf(page)).filter((e) => e.classes.includes('selected')).map((e) => e.id);
+  assert.deepEqual(selected, [edge.id]);
+  await close();
 });
 
-test('図のノードには要約を出さず、枠の要約は出す', () => {
-  const m = { nodes: [{ id: 'vpc', name: 'vpc', summary: '10.0.0.0/16' }, { id: 'db', name: 'db', summary: 'PK: id' }], views: { v: { nodes: ['vpc', 'db'], parents: { db: 'vpc' }, edges: [] } } };
-  const data = Object.fromEntries(projectView(m, 'v').map((e) => [e.data.id, e.data]));
-  assert.equal(data.db.summary, '');
-  assert.equal(data.vpc.summary, '10.0.0.0/16');
-});
-
-test('orderByOrigin は起点の種類が同じ塊を隣り合わせる', () => {
-  const node = (id, kind) => ({ group: 'nodes', data: { id, kind } });
-  const edge = (source, target) => ({ group: 'edges', data: { id: `${source}-${target}`, source, target } });
-  const els = [node('s1', 'Scheduler'), node('l1', 'Lambda'), node('a', 'API'), node('l2', 'Lambda'), node('s2', 'Scheduler'), node('l3', 'Lambda'), edge('s1', 'l1'), edge('a', 'l2'), edge('s2', 'l3')];
-  const order = orderByOrigin(els).filter((e) => e.group === 'nodes').map((e) => e.data.id);
-  assert.deepEqual(order.slice(0, 2).toSorted(), ['a', 'l2']);
-  assert.ok(Math.abs(order.indexOf('s1') - order.indexOf('s2')) < 4 && order.indexOf('s1') >= 2 && order.indexOf('s2') >= 2);
-});
-
-test('rangeOf は上流と下流だけをたどり、横の枝や別の塊には広げない', () => {
-  const edge = (source, target) => ({ id: `${source}-${target}`, source, target });
-  const edges = [edge('a', 'b'), edge('b', 'c'), edge('x', 'b'), edge('b', 'd'), edge('p', 'q')];
-  const { nodes, edges: lines } = rangeOf(edges, ['c']);
-  assert.deepEqual(nodes.toSorted(), ['a', 'b', 'c', 'x']);
-  assert.deepEqual(lines.toSorted(), ['a-b', 'b-c', 'x-b']);
-});
-
-test('withinRange は範囲の中のノードと線だけを残す', () => {
-  const els = [
-    { group: 'nodes', data: { id: 'a' } },
-    { group: 'nodes', data: { id: 'b' } },
-    { group: 'nodes', data: { id: 'c' } },
-    { group: 'edges', data: { id: 'x', edgeIds: ['1'] } },
-    { group: 'edges', data: { id: 'y', edgeIds: ['2'] } },
-  ];
-  assert.deepEqual(withinRange(els, { nodes: ['a', 'b'], edges: ['1'] }).map((e) => e.data.id), ['a', 'b', 'x']);
-});
-
-test('rangeOf は循環でも止まる', () => {
-  const edges = [{ id: '1', source: 'a', target: 'b' }, { id: '2', source: 'b', target: 'a' }];
-  assert.deepEqual(rangeOf(edges, ['a']).nodes.toSorted(), ['a', 'b']);
-});
-
-test('visibleOwner は一番外側の折りたたまれた祖先を返す', () => {
-  const parents = { leaf: 'tier', tier: 'vpc' };
-  assert.equal(visibleOwner('leaf', parents, new Set()), 'leaf');
-  assert.equal(visibleOwner('leaf', parents, new Set(['tier'])), 'tier');
-  assert.equal(visibleOwner('leaf', parents, new Set(['tier', 'vpc'])), 'vpc');
-});
-
-test('projectView は折りたたむとグループの中身を隠し、エッジをグループに付け替える', () => {
-  const tier = 'tier:aws_vpc.main:nat';
-  const els = projectView(model, 'network', new Set([tier]));
-  const nodes = ids(els, 'nodes');
-  assert.ok(nodes.includes(tier));
-  assert.ok(!nodes.includes('aws_ecs_service.api'));
-  const edges = els.filter((e) => e.group === 'edges').map((e) => `${e.data.source}->${e.data.target}`);
-  assert.ok(edges.includes(`aws_lb.public->${tier}`));
-  assert.ok(edges.includes(`${tier}->aws_db_instance.main`));
-});
-
-test('projectView は VPC ごと折りたたむと、中のエッジ同士の自己ループを出さない', () => {
-  const els = projectView(model, 'network', new Set(['aws_vpc.main']));
-  const loops = els.filter((e) => e.group === 'edges' && e.data.source === e.data.target);
-  assert.deepEqual(loops, []);
-  assert.ok(ids(els, 'edges').some((id) => id.includes('aws_vpc.main->internet') || id.includes('internet->aws_vpc.main')));
-});
-
-test('projectView は推定エッジに inferred クラスを付け、事実の線には付けない', () => {
-  const edges = edgeEls(projectView(pairModel(), 'unified', new Set(), { focus: 'fn' }));
-  assert.match(edges.find((e) => e.data.edgeIds.includes('w')).classes, /\binferred\b/);
-  assert.match(edges.find((e) => e.data.edgeIds.includes('q')).classes, /\bexplicit\b/);
-});
-
-test('viewsContaining はノードが出てくる視点を返す', () => {
-  assert.deepEqual(viewsContaining(model, 'aws_ecs_service.api'), ['index', 'network', 'permission', 'data', 'flow', 'deploy', 'unified']);
-  assert.deepEqual(viewsContaining(model, 'aws_iam_role.api_task'), ['index', 'permission']);
-});
-
-function pairModel() {
-  const node = (id) => ({ id, type: 'aws_lambda_function', kind: 'Lambda', name: id, category: 'compute' });
-  const edge = (id, source, target, label, extra = {}) => ({ id, source, target, label, kind: 'flow', layer: 'data', ...extra });
-  return {
-    nodes: [node('fn'), node('table'), node('queue')],
-    views: {
-      unified: {
-        nodes: ['fn', 'table', 'queue'],
-        parents: {},
-        edges: [edge('w', 'fn', 'table', 'dynamodb:PutItem', { inferred: true }), edge('r', 'table', 'fn', 'dynamodb:GetItem', { inferred: true }), edge('q', 'queue', 'fn', 'poll')],
-      },
-    },
-  };
-}
-
-const edgeEls = (els) => els.filter((e) => e.group === 'edges');
-
-test('projectView は往復の線を両向きの矢印の1本にまとめ、まとめた線にはラベルを付けない', () => {
-  const edges = edgeEls(projectView(pairModel(), 'unified'));
-  const pair = edges.filter((e) => [e.data.source, e.data.target].sort().join() === 'fn,table');
+test('往復の線は両向きの矢印 1 本にまとめてラベルを外し、端のノードを選ぶと向きごとに分けて出す', async () => {
+  const model = modelOf(factsOf(workerPlan()));
+  const { page, close } = await openViewer(model, { hash: 'view=unified' });
+  await press(page, ']');
+  const pair = between(await edgesOf(page), WORKER, JOBS).filter((e) => e.classes.includes('layer-data'));
   assert.equal(pair.length, 1);
-  assert.match(pair[0].classes, /bidirectional/);
-  assert.deepEqual([...pair[0].data.edgeIds].sort(), ['r', 'w']);
-  assert.equal(pair[0].data.label, '');
-  assert.equal(edges.find((e) => e.data.source === 'queue').data.label, 'poll');
+  assert.ok(pair[0].classes.includes('bidirectional'));
+  assert.deepEqual([pair[0].sourceArrow, pair[0].targetArrow, pair[0].label], ['triangle', 'triangle', '']);
+
+  await clickNode(page, WORKER);
+  const split = between(await edgesOf(page), WORKER, JOBS).filter((e) => e.classes.includes('layer-data'));
+  assert.deepEqual(split.map((e) => e.label).sort(), ['sqs:ReceiveMessage', 'sqs:SendMessage']);
+  assert.ok(split.every((e) => e.sourceArrow === 'none'));
+  await close();
 });
 
-test('projectView は選んだノードにつながる往復の線だけ、向きごとに分けて出す', () => {
-  const edges = edgeEls(projectView(pairModel(), 'unified', new Set(), { focus: 'fn' }));
-  const pair = edges.filter((e) => [e.data.source, e.data.target].sort().join() === 'fn,table');
-  assert.equal(pair.length, 2);
-  assert.deepEqual(pair.map((e) => e.data.label).sort(), ['dynamodb:GetItem', 'dynamodb:PutItem']);
+test('依存に含まれる権限の線は、依存を出している間は隠す。Shift + 数字でレイヤーを切り替え、URL に残す', async () => {
+  const model = modelOf(factsOf(workerPlan()));
+  const { page, close } = await openViewer(model, { hash: 'view=unified' });
+  await press(page, ']');
+  const permission = async () => (await edgesOf(page)).filter((e) => e.classes.includes('layer-permission'));
+  assert.ok((await permission()).every((e) => !e.visible));
+  await press(page, 'Shift+Digit3');
+  assert.equal((await hashOf(page)).layers, 'network,data,permission');
+  const covered = (await permission()).find((e) => e.classes.includes('covered'));
+  assert.equal(covered.visible, false);
+  await press(page, 'Shift+Digit2');
+  assert.equal((await hashOf(page)).layers, 'network,permission');
+  assert.equal((await permission()).find((e) => e.id === covered.id).visible, true);
+  assert.ok((await edgesOf(page)).filter((e) => e.classes.includes('layer-data')).every((e) => !e.visible));
+  assert.deepEqual(await page.locator('.layer-toggle').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-pressed'))), ['true', 'false', 'true']);
+  await close();
 });
 
-function diffModel() {
-  const node = (id, diff) => ({ id, type: 'aws_lambda_function', kind: 'Lambda', name: id, category: 'compute', diff });
-  const edge = (id, source, target, label, diff, extra = {}) => ({ id, source, target, label, kind: 'flow', layer: 'data', diff, ...extra });
-  return {
-    nodes: [node('fn', 'changed'), node('table', 'unchanged'), node('queue', 'removed'), node('topic', 'added')],
-    views: {
-      unified: {
-        nodes: ['fn', 'table', 'queue', 'topic'],
-        parents: {},
-        edges: [
-          edge('w', 'fn', 'table', 'tcp/9090', 'changed', { before: { label: 'tcp/8080' } }),
-          edge('r', 'table', 'fn', 'dynamodb:GetItem', 'unchanged'),
-          edge('q', 'queue', 'fn', 'poll', 'removed'),
-          edge('p', 'fn', 'topic', 'sns:Publish', 'added', { inferred: true }),
-        ],
-      },
-    },
-  };
-}
-
-const byIds = (edges, ...ids) => edges.find((e) => [...e.data.edgeIds].sort().join() === ids.sort().join());
-
-test('差分モードでは、線とノードに状態のクラスを付け、ラベルに + / − / 前 → 後 を出す', () => {
-  const els = projectView(diffModel(), 'unified', new Set(), { focus: 'fn', diff: true });
-  const edges = edgeEls(els);
-  assert.match(byIds(edges, 'w').classes, /diff-changed/);
-  assert.equal(byIds(edges, 'w').data.label, 'tcp/8080 → tcp/9090');
-  assert.equal(byIds(edges, 'q').data.label, '− poll');
-  assert.match(byIds(edges, 'p').classes, /diff-added/);
-  assert.match(byIds(edges, 'p').classes, /inferred/);
-  assert.equal(byIds(edges, 'p').data.label, '+ sns:Publish');
-  const nodeClasses = Object.fromEntries(els.filter((e) => e.group === 'nodes').map((e) => [e.data.id, e.classes]));
-  assert.match(nodeClasses.queue, /diff-removed/);
-  assert.match(nodeClasses.topic, /diff-added/);
+test('ノードの左上に、自分への指摘を error と warning に分けた件数を出し、畳んだ枠には中の件数をまとめて出す', async () => {
+  const model = modelOf(factsOfPath(new URL('../fixtures/gcp/deep/plan.json', import.meta.url).pathname));
+  const { parents, serviceFrames } = model.views.unified;
+  const frame = serviceFrames.find((f) => model.findings.some((x) => parents[x.target] === f && x.severity === 'warning'));
+  const inside = model.findings.filter((x) => parents[x.target] === frame && x.severity === 'warning').length;
+  const { page, close } = await openViewer(model, { hash: 'view=unified' });
+  const marks = await page.locator('.ov-marks').evaluateAll((els) => els.map((e) => ({ text: e.textContent, box: e.getBoundingClientRect().toJSON() })));
+  const origin = await page.evaluate(() => window.__infralens.cy.container().getBoundingClientRect().toJSON());
+  const box = (await renderedBoxes(page))[frame];
+  const mark = marks.find((m) => Math.abs(m.box.right - (origin.x + box.x1)) < 4 && Math.abs(m.box.top + m.box.height / 2 - (origin.y + box.y1)) < 2);
+  assert.equal(mark?.text, `▲ ${inside}`);
+  await close();
 });
 
-test('状態の違う線を1本にまとめたら変更として扱う。差分モードでなければラベルもクラスも付けない', () => {
-  const merged = byIds(edgeEls(projectView(diffModel(), 'unified', new Set(), { diff: true })), 'w', 'r');
-  assert.match(merged.classes, /diff-changed/);
-  const plain = edgeEls(projectView(diffModel(), 'unified', new Set(), { focus: 'fn' }));
-  assert.equal(byIds(plain, 'q').data.label, 'poll');
-  assert.doesNotMatch(byIds(plain, 'q').classes, /diff-/);
+test('評価しなかったモデルには、指摘の印を出さない', async () => {
+  const { page, close } = await openViewer(deriveModel(factsOfPath(`${INFRA}plan.json`, INFRA)), { hash: 'view=unified' });
+  assert.equal(await page.locator('.ov-mark').count(), 0);
+  assert.equal(await page.locator('#finding-count button').count(), 0);
+  await close();
 });
 
-test('差分モードで、開いている枠には印を付けない。畳んだ枠は中身の状態をまとめる', () => {
-  const m = diffModel();
-  const framed = {
-    ...m,
-    nodes: [...m.nodes, { id: 'svc', type: 'aws_sqs_queue', kind: 'SQS', name: '2 個', category: 'messaging', diff: 'removed' }],
-    views: { unified: { ...m.views.unified, nodes: [...m.views.unified.nodes, 'svc'], parents: { queue: 'svc', table: 'svc' } } },
-  };
-  const classOf = (els, id) => els.find((e) => e.group === 'nodes' && e.data.id === id).classes;
-  assert.doesNotMatch(classOf(projectView(framed, 'unified', new Set(), { diff: true }), 'svc'), /diff-/);
-  assert.match(classOf(projectView(framed, 'unified', new Set(['svc']), { diff: true }), 'svc'), /diff-removed/);
-  const mixed = { ...framed, views: { unified: { ...framed.views.unified, parents: { queue: 'svc', topic: 'svc' } } } };
-  assert.match(classOf(projectView(mixed, 'unified', new Set(['svc']), { diff: true }), 'svc'), /diff-changed/);
+test('処理フロー: 選んだノードの上流と下流だけを濃く出し、範囲だけ表示で横の枝を外し、全体を表示で戻す', async () => {
+  const { page, close } = await openViewer(infra, { hash: 'view=unified' });
+  await press(page, '3');
+  assert.equal((await hashOf(page)).view, 'flow');
+  assert.equal(await page.locator('.view-tab[aria-selected="true"] .ja').innerText(), '処理フロー');
+  const all = await nodeIds(page);
+  await clickNode(page, 'aws_sqs_queue.uploaded');
+  const faded = await page.evaluate(() => window.__infralens.cy.nodes('.faded').map((n) => n.id()).sort());
+  assert.ok(faded.includes('aws_secretsmanager_secret.db') && faded.includes('aws_db_instance.main'));
+  assert.ok(!faded.includes('aws_s3_bucket.uploads') && !faded.includes('aws_sqs_queue.uploaded_dlq'));
+
+  const before = await page.evaluate(() => ({ zoom: window.__infralens.cy.zoom(), pan: window.__infralens.cy.pan() }));
+  await click(page, '#panel .range-toggle');
+  assert.deepEqual(await nodeIds(page), all.filter((id) => !faded.includes(id)));
+  assert.equal(await page.locator('#panel .range-toggle').innerText(), '全体を表示');
+  await click(page, '#panel .range-toggle');
+  assert.deepEqual(await nodeIds(page), all);
+  const restored = await page.evaluate(() => ({ zoom: window.__infralens.cy.zoom(), pan: window.__infralens.cy.pan() }));
+  assert.deepEqual(restored, before);
+  await close();
 });
 
-test('追加と変更なしの線をまとめた線は、追加として見せる（上部の線の件数と同じく、変更なしは数えない）', () => {
-  const m = diffModel();
-  const twin = { ...m, views: { unified: { ...m.views.unified, edges: [...m.views.unified.edges, { id: 'p2', source: 'fn', target: 'topic', label: 'sns:Publish', kind: 'flow', layer: 'data', diff: 'unchanged' }] } } };
-  assert.match(byIds(edgeEls(projectView(twin, 'unified', new Set(), { diff: true })), 'p', 'p2').classes, /diff-added/);
-});
-
-test('データの流れの線に含まれる線（coveredBy）には covered を付ける。まとめた線は、全部が含まれるときだけ', () => {
-  const m = pairModel();
-  const withCovered = {
-    ...m,
-    views: {
-      unified: {
-        ...m.views.unified,
-        edges: [
-          ...m.views.unified.edges,
-          { id: 'perm', source: 'fn', target: 'table', label: 'dynamodb:PutItem', kind: 'allow', layer: 'permission', coveredBy: ['w'] },
-          { id: 'sg1', source: 'fn', target: 'queue', label: 'tcp/443', kind: 'firewall', layer: 'network', coveredBy: ['x'] },
-          { id: 'sg2', source: 'queue', target: 'fn', label: 'tcp/80', kind: 'firewall', layer: 'network' },
-        ],
-      },
-    },
-  };
-  const edges = edgeEls(projectView(withCovered, 'unified'));
-  assert.match(byIds(edges, 'perm').classes, /\bcovered\b/);
-  assert.doesNotMatch(byIds(edges, 'sg1', 'sg2').classes, /\bcovered\b/);
-});
-
-const findingsModel = {
-  nodes: [
-    { id: 'region', type: 'region', kind: 'Region', name: 'r', category: 'group' },
-    { id: 'svc', type: 'aws_lambda_function', kind: 'Lambda', name: 'Lambda', category: 'compute' },
-    { id: 'a', type: 'aws_lambda_function', kind: 'Lambda', name: 'a', category: 'compute' },
-    { id: 'b', type: 'aws_lambda_function', kind: 'Lambda', name: 'b', category: 'compute' },
-  ],
-  findings: [
-    { severity: 'warning', target: 'a' },
-    { severity: 'error', target: 'b' },
-    { severity: 'warning', target: 'b' },
-  ],
-  views: { unified: { nodes: ['region', 'svc', 'a', 'b'], parents: { svc: 'region', a: 'svc', b: 'svc' }, edges: [] } },
-};
-const dataOf = (els, id) => els.find((e) => e.data.id === id).data;
-
-test('ノードには、自分への指摘の件数を error と warning に分けて付ける', () => {
-  const els = projectView(findingsModel, 'unified');
-  assert.deepEqual([dataOf(els, 'a').errors, dataOf(els, 'a').warnings], [0, 1]);
-  assert.deepEqual([dataOf(els, 'b').errors, dataOf(els, 'b').warnings], [1, 1]);
-});
-
-test('畳んだ枠には、中のノードへの指摘の件数をまとめて付ける。開いた枠には付けない', () => {
-  const closed = projectView(findingsModel, 'unified', new Set(['svc']));
-  assert.deepEqual([dataOf(closed, 'svc').errors, dataOf(closed, 'svc').warnings], [1, 2]);
-  assert.equal(dataOf(projectView(findingsModel, 'unified'), 'svc').errors, undefined);
-});
-
-test('評価しなかったモデルには、指摘の件数は 0 になる', () => {
-  const { findings, ...withoutFindings } = findingsModel;
-  assert.equal(dataOf(projectView(withoutFindings, 'unified'), 'a').errors, 0);
-});
-
-test('枠の種類はクラスになり、cyStyle の枠の選択子がすべて効く', () => {
-  const nodes = [
-    { id: 'acc', type: 'account', kind: 'Account', name: 'a', category: 'group' },
-    { id: 'reg', type: 'region', kind: 'Region', name: 'r', category: 'group' },
-    { id: 'net', type: 'net_type', role: 'network', kind: 'VPC', name: 'n', category: 'network' },
-    { id: 'pub', type: 'public-subnet', kind: 'Public subnet', name: 'p', category: 'group' },
-    { id: 'pri', type: 'private-subnet', kind: 'Private subnet', name: 'q', category: 'group' },
-    { id: 'a', type: 'res_type', kind: 'A', name: 'a', category: 'compute' },
-    { id: 'b', type: 'res_type', kind: 'A', name: 'b', category: 'compute' },
-  ];
-  const parents = { reg: 'acc', net: 'reg', pub: 'net', pri: 'net', a: 'pub', b: 'pri' };
-  const view = { nodes: nodes.map((n) => n.id), parents, edges: [] };
-  const els = projectView({ nodes, views: { v: view } }, 'v');
-  const classes = els.map((e) => e.classes.split(' '));
-  const tokens = { frame: {}, views: {}, diff: {} };
-  const frameRules = cyStyle(tokens, 'v').map((s) => s.selector).filter((s) => s.startsWith('node.group.'));
-  assert.equal(frameRules.length, 5);
-  frameRules.forEach((selector) => {
-    const wanted = selector.split('.').slice(1);
-    assert.ok(classes.some((list) => wanted.every((c) => list.includes(c))), selector);
+test('処理フローは、起点の種類が同じ塊を続けて並べる', async () => {
+  const model = modelOf(factsOfPath(new URL('../fixtures/services/plan.json', import.meta.url).pathname));
+  const { page, close } = await openViewer(model, { hash: 'view=flow' });
+  const order = await page.evaluate(() => {
+    const { cy } = window.__infralens;
+    const origins = (component) => component.nodes().filter((n) => n.indegree(false) === 0).map((n) => n.data('kind')).sort()[0];
+    return cy.elements().components().map((c) => ({ first: cy.nodes().indexOf(c.nodes()[0]), kind: origins(c) ?? c.nodes()[0].data('kind') })).sort((a, b) => a.first - b.first).map((c) => c.kind);
   });
-  assert.doesNotMatch(els.find((e) => e.data.id === 'a').classes, /res_type/);
+  assert.ok(order.length > 2);
+  assert.deepEqual(order, order.toSorted((a, b) => a.localeCompare(b)));
+  await close();
 });
 
-test('どの視点の線の種類にも画面の呼び方がある', () => {
-  const { plan, sources, ...scanned } = readStack(new URL('../fixtures/gcp/deep/plan.json', import.meta.url).pathname);
-  const samples = [deriveModel(extractFacts(plan, sources, scanned)), model];
-  samples.forEach((m) => {
-    VIEW_NAMES.forEach((name) => {
-      m.views[name].edges.forEach((e) => assert.ok(LAYERS[e.layer]?.label ?? VIEWS[name].kinds?.[e.kind], `${name}: ${e.kind}`));
-    });
-  });
-  assert.ok(samples[0].views.permission.edges.some((e) => e.kind === 'preset'));
+test('検索で名前を選ぶと、そのノードを選んで画面の中に寄せる。/ で検索欄に移り、Esc で抜けても選択は残す', async () => {
+  const { page, close } = await openViewer(infra, { hash: 'view=unified' });
+  await press(page, '/');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'search');
+  await page.locator('#search').fill('thumbnail');
+  await press(page, 'Enter');
+  assert.equal((await hashOf(page)).node, 'aws_lambda_function.thumbnail');
+  const box = (await renderedBoxes(page))['aws_lambda_function.thumbnail'];
+  const canvas = await page.evaluate(() => ({ w: window.__infralens.cy.width(), h: window.__infralens.cy.height() }));
+  assert.ok(box.x1 >= 0 && box.y1 >= 0 && box.x2 <= canvas.w && box.y2 <= canvas.h);
+  await press(page, 'Escape');
+  await press(page, 'Escape');
+  assert.equal(await page.evaluate(() => document.activeElement.id), '');
+  assert.equal((await hashOf(page)).node, 'aws_lambda_function.thumbnail');
+  await close();
+});
+
+test('どの視点の線の種類も、画面の呼び方で出す', async () => {
+  const model = modelOf(factsOfPath(new URL('../fixtures/gcp/deep/plan.json', import.meta.url).pathname));
+  const edges = ['unified', 'flow', 'deploy', 'permission'].flatMap((v) => model.views[v].edges);
+  const raw = new Set(edges.map((e) => e.kind));
+  assert.ok(raw.has('preset'));
+  const oneNodePerKind = [...new Set([...Map.groupBy(edges, (e) => e.kind).values()].map(([e]) => e.source))];
+  const { page, close } = await openViewer(model, { hash: 'view=index' });
+  const tags = new Set();
+  for (const id of oneNodePerKind) {
+    await page.evaluate((node) => new Promise((done) => {
+      window.addEventListener('hashchange', () => requestAnimationFrame(done), { once: true });
+      location.hash = new URLSearchParams({ view: 'index', node }).toString();
+    }), id);
+    (await texts(page, '#panel .conn-line .what, #panel .conn-kind')).forEach((t) => tags.add(t));
+  }
+  assert.ok(tags.has('定義済みの権限'));
+  assert.deepEqual([...tags].filter((t) => raw.has(t)), []);
+  await close();
 });
