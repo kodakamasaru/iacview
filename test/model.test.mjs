@@ -1,72 +1,79 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { toAddress, allRefsOf, indexPlan } from '../model/extract/plan.mjs';
-import { commonPrefix, mergeEdges, edge } from '../model/derive/edges.mjs';
-import { compactActions } from '../model/labels.mjs';
-import { classifyActions } from '../model/derive/dataflow.mjs';
-import { scanSource } from '../model/extract/terraform/source.mjs';
+import { extractFacts } from '../model/extract/facts.mjs';
 import { buildModel } from '../model/model.mjs';
-import { scanSourceDir } from '../model/extract/terraform/source.mjs';
-import { envFromSource } from '../model/extract/aws/settings.mjs';
-import { isOffPath } from '../model/extract/aws/catalog.mjs';
+import { factsOf, factsOfPath, modelOf } from './support/input.mjs';
+import { cfg, factsWithSource, makePlan, pairsOf, refs, val } from './support/model.mjs';
 
+const INFRA = new URL('../infra/', import.meta.url).pathname;
 const plan = JSON.parse(readFileSync(new URL('../infra/plan.json', import.meta.url), 'utf8'));
-const model = buildModel(plan, scanSourceDir(new URL('../infra/', import.meta.url).pathname));
+const model = modelOf(factsOfPath(`${INFRA}plan.json`, INFRA));
 const nodeOf = (id) => model.nodes.find((n) => n.id === id);
 const settingOf = (id, label) => nodeOf(id).settings.find((s) => s.label === label)?.value;
 const edgesOf = (view) => model.views[view].edges.map((e) => `${e.source} -> ${e.target}`);
 
-test('toAddress は属性とインデックスを落としてリソースアドレスにする', () => {
-  assert.equal(toAddress('aws_s3_bucket.uploads.arn'), 'aws_s3_bucket.uploads');
-  assert.equal(toAddress('aws_subnet.app[0].id'), 'aws_subnet.app');
-  assert.equal(toAddress('data.aws_iam_policy_document.api.json'), 'data.aws_iam_policy_document.api');
+test('参照は属性・インデックスを落としてリソースにし、ネストしたブロックの中も集め、リソースでないものは捨てる', () => {
+  const plan = makePlan({
+    root: {
+      resources: [
+        cfg('aws_lambda_function.f', 'aws_lambda_function', { environment: [{ variables: refs('aws_s3_bucket.a.bucket', 'local.name', 'aws_subnet.app[0].id', 'aws_subnet.app', 'data.aws_iam_policy_document.api.json') }] }),
+        cfg('aws_s3_bucket.a', 'aws_s3_bucket'),
+        cfg('aws_subnet.app', 'aws_subnet', {}, { count_expression: { constant_value: 1 } }),
+      ],
+    },
+    planned: [val('aws_lambda_function.f', 'aws_lambda_function'), val('aws_s3_bucket.a', 'aws_s3_bucket'), val('aws_subnet.app[0]', 'aws_subnet')],
+  });
+  assert.deepEqual(pairsOf(extractFacts(plan), 'references').sort(), ['aws_lambda_function.f -> aws_s3_bucket.a', 'aws_lambda_function.f -> aws_subnet.app[0]']);
 });
 
-test('allRefsOf はネストしたブロックの中の参照も集め、存在しないアドレスは捨てる', () => {
-  const index = new Map([['aws_s3_bucket.a', {}], ['aws_sqs_queue.q', {}]]);
-  const expr = { env: [{ variables: { references: ['aws_s3_bucket.a.bucket', 'local.name'] } }], q: { references: ['aws_sqs_queue.q.arn'] } };
-  assert.deepEqual(allRefsOf(expr, index).sort(), ['aws_s3_bucket.a', 'aws_sqs_queue.q']);
+test('中間形でない入力には、分かるエラーを投げる', () => {
+  assert.throws(() => extractFacts({}), /中間形が必要/);
 });
 
-test('indexPlan は中間形以外を渡すと分かるエラーを投げる', () => {
-  assert.throws(() => indexPlan({}), /中間形が必要/);
+test('過半数の名前に共通する接頭辞は、ノードの名前から落とす', () => {
+  assert.equal(nodeOf('aws_sqs_queue.uploaded').name, 'uploaded');
+  assert.equal(nodeOf('aws_sqs_queue.uploaded_dlq').name, 'uploaded-dlq');
+  const pair = buildModel(makePlan({ root: { resources: [cfg('aws_s3_bucket.a', 'aws_s3_bucket'), cfg('aws_s3_bucket.b', 'aws_s3_bucket')] }, planned: [val('aws_s3_bucket.a', 'aws_s3_bucket', { bucket: 'a' }), val('aws_s3_bucket.b', 'aws_s3_bucket', { bucket: 'b' })] }));
+  assert.deepEqual(['aws_s3_bucket.a', 'aws_s3_bucket.b'].map((id) => pair.nodes.find((n) => n.id === id).name), ['a', 'b']);
 });
 
-test('commonPrefix は過半数の名前に共通する接頭辞を返す', () => {
-  assert.equal(commonPrefix(['photo-share-api', 'photo-share-db', 'main']), 'photo-share-');
-  assert.equal(commonPrefix(['a', 'b']), '');
+test('メタデータの取得だけの権限は、データの流れにしない', () => {
+  const policy = JSON.stringify({ Statement: [{ Effect: 'Allow', Action: ['sqs:GetQueueAttributes', 's3:ListBucket', 's3:GetBucketLocation'], Resource: ['arn:aws:sqs:*:*:q', 'arn:aws:s3:::b'] }] });
+  const plan = makePlan({
+    root: {
+      resources: [
+        cfg('aws_iam_role.r', 'aws_iam_role'),
+        cfg('aws_iam_role_policy.p', 'aws_iam_role_policy', { role: refs('aws_iam_role.r.id', 'aws_iam_role.r') }),
+        cfg('aws_lambda_function.fn', 'aws_lambda_function', { role: refs('aws_iam_role.r.arn', 'aws_iam_role.r'), environment: [{ variables: refs('aws_sqs_queue.q.url', 'aws_sqs_queue.q', 'aws_s3_bucket.b.bucket', 'aws_s3_bucket.b') }] }),
+        cfg('aws_sqs_queue.q', 'aws_sqs_queue'),
+        cfg('aws_s3_bucket.b', 'aws_s3_bucket'),
+      ],
+    },
+    planned: [
+      val('aws_iam_role.r', 'aws_iam_role', { name: 'r' }),
+      val('aws_iam_role_policy.p', 'aws_iam_role_policy', { policy }),
+      val('aws_lambda_function.fn', 'aws_lambda_function', { function_name: 'fn' }),
+      val('aws_sqs_queue.q', 'aws_sqs_queue', { name: 'q' }),
+      val('aws_s3_bucket.b', 'aws_s3_bucket', { bucket: 'b' }),
+    ],
+  });
+  const m = buildModel(plan);
+  assert.ok(m.views.permission.edges.some((e) => e.target === 'aws_sqs_queue.q'));
+  assert.deepEqual(m.views.data.edges.filter((e) => e.source === 'aws_lambda_function.fn' || e.target === 'aws_lambda_function.fn'), []);
 });
 
-test('compactActions はサービスごとに action をまとめる', () => {
-  assert.equal(compactActions(['dynamodb:PutItem', 'dynamodb:UpdateItem', 's3:GetObject']), 'dynamodb:PutItem/UpdateItem, s3:GetObject');
+test('同じ向き・種類の SG の許可は 1 本にまとめ、ラベルと根拠を結合する', () => {
+  const e = model.views.network.edges.find((x) => x.source === 'aws_internet_gateway.main' && x.target === 'aws_lb.public');
+  assert.equal(e.label, 'tcp/80, tcp/443');
+  assert.equal(model.views.network.edges.filter((x) => x.source === e.source && x.target === e.target).length, 1);
+  assert.ok(e.evidence.length >= 2);
 });
 
-test('classifyActions は動詞で読み取りと書き込みを分ける', () => {
-  assert.deepEqual(classifyActions(['s3:GetObject', 's3:PutObject', 'sts:AssumeRole'], 'aws_iam_role'), { reads: ['s3:GetObject'], writes: ['s3:PutObject'] });
-});
-
-test('classifyActions: メタデータの取得はデータの流れにせず、SQS の削除・可視性延長は受信側として扱う', () => {
-  assert.deepEqual(classifyActions(['sqs:GetQueueAttributes', 's3:ListBucket', 's3:GetBucketLocation'], 'aws_iam_role'), { reads: [], writes: [] });
-  assert.deepEqual(classifyActions(['sqs:ReceiveMessage', 'sqs:DeleteMessage', 'sqs:SendMessage'], 'aws_iam_role'), { reads: ['sqs:ReceiveMessage', 'sqs:DeleteMessage'], writes: ['sqs:SendMessage'] });
-});
-
-test('mergeEdges は同じ向き・種類のエッジのラベルと根拠を結合し、元の配列を変更しない', () => {
-  const input = [
-    edge({ source: 'a', target: 'b', kind: 'firewall', labels: ['tcp/80'], evidence: [{ text: 'x', address: 'r1' }] }),
-    edge({ source: 'a', target: 'b', kind: 'firewall', labels: ['tcp/443'], evidence: [{ text: 'y', address: 'r2' }] }),
-  ];
-  const snapshot = structuredClone(input);
-  const [merged, ...rest] = mergeEdges(input);
-  assert.equal(rest.length, 0);
-  assert.equal(merged.label, 'tcp/80, tcp/443');
-  assert.equal(merged.evidence.length, 2);
-  assert.deepEqual(input, snapshot);
-});
-
-test('scanSource はブロックの開始行とコード片を返す', () => {
-  const src = 'locals {}\n\nresource "aws_s3_bucket" "a" {\n  bucket = "${local.x}"\n}\n';
-  assert.deepEqual(scanSource('main.tf', src)['aws_s3_bucket.a'], {
+test('ソースのブロックの開始行とコード片を、リソースに結び付ける', () => {
+  const p = makePlan({ root: { resources: [cfg('aws_s3_bucket.a', 'aws_s3_bucket')] }, planned: [val('aws_s3_bucket.a', 'aws_s3_bucket', { bucket: 'a' })] });
+  const facts = factsWithSource(p, { 'main.tf': 'locals {}\n\nresource "aws_s3_bucket" "a" {\n  bucket = "${local.x}"\n}\n' });
+  assert.deepEqual(facts.sources['aws_s3_bucket.a'], {
     file: 'main.tf',
     line: 3,
     code: 'resource "aws_s3_bucket" "a" {\n  bucket = "${local.x}"\n}',
@@ -95,7 +102,7 @@ test('ECS への転送のポートは、ターゲットグループの port で�
   const tg = (m) => m.resources.find((r) => r.type === 'aws_lb_target_group');
   tg(edited.planned_values.root_module).values.port = 3000;
   for (const r of edited.resource_changes ?? []) if (r.type === 'aws_lb_target_group' && r.change.after) r.change.after.port = 3000;
-  const m = buildModel(edited, scanSourceDir(new URL('../infra/', import.meta.url).pathname));
+  const m = modelOf(factsOf(edited, { dir: INFRA }));
   const flow = m.views.unified.edges.find((e) => e.layer === 'data' && e.source === 'aws_lb.public' && e.target === 'aws_ecs_service.api');
   assert.equal(flow.label, 'HTTP :8080');
 });
@@ -167,15 +174,11 @@ test('データフロー視点: DLQ への redrive は明示的な流れとし�
   assert.ok(edgesOf('data').includes('aws_sqs_queue.uploaded -> aws_sqs_queue.uploaded_dlq'));
 });
 
-test('envFromSource はコンテナ定義の環境変数とシークレットの名前を拾う', () => {
-  const code = '{ name = "A", value = aws_s3_bucket.x.bucket },\n{ name = "B", valueFrom = aws_secretsmanager_secret.y.arn }';
-  assert.deepEqual(envFromSource(code).map((e) => [e.name, e.secret]), [['A', false], ['B', true]]);
-});
-
 test('主要な設定: 関連リソースの値も集める（ECS ならタスク定義とターゲットグループ）', () => {
   assert.equal(settingOf('aws_ecs_service.api', 'CPU / メモリ'), '0.5 vCPU / 1 GB（ARM64）');
   assert.equal(settingOf('aws_ecs_service.api', 'ヘルスチェック'), 'HTTP /healthz → 200（15秒ごと、3回失敗で除外）');
   assert.ok(settingOf('aws_ecs_service.api', '環境変数').startsWith('UPLOAD_BUCKET = aws_s3_bucket.uploads'));
+  assert.equal(settingOf('aws_ecs_service.api', 'シークレット'), 'DB_PASSWORD = aws_secretsmanager_secret.db.arn');
   assert.equal(settingOf('aws_s3_bucket.uploads', 'パブリックアクセス'), 'すべてブロック');
   assert.equal(settingOf('aws_sqs_queue.uploaded', 'DLQ'), 'photo-share-uploaded-dlq（5回失敗で移動）');
 });
@@ -193,6 +196,7 @@ test('主要な設定: ノードの下に出す要約を作る', () => {
 test('処理フローは Internet と、実行時にリクエストが通らないリソースを出さない', () => {
   assert.ok(edgesOf('data').some((e) => e.startsWith('internet ->')));
   assert.ok(!model.views.flow.nodes.includes('internet'));
-  ['aws_codepipeline', 'aws_codebuild_project', 'aws_ecr_repository', 'aws_route53_zone'].forEach((type) => assert.equal(isOffPath({ type }), true));
-  assert.equal(isOffPath({ type: 'aws_lb' }), false);
+  const types = ['aws_codepipeline', 'aws_codebuild_project', 'aws_ecr_repository', 'aws_route53_zone', 'aws_lb'];
+  const offPath = extractFacts(makePlan({ root: { resources: types.map((t) => cfg(`${t}.x`, t)) }, planned: types.map((t) => val(`${t}.x`, t)) })).resources.map((r) => [r.type, r.offPath === true]);
+  assert.deepEqual(offPath, [['aws_codepipeline', true], ['aws_codebuild_project', true], ['aws_ecr_repository', true], ['aws_route53_zone', true], ['aws_lb', false]]);
 });

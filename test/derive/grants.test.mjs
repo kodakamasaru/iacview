@@ -1,53 +1,54 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lookup } from '../../model/facts/lookup.mjs';
-import { broadGrants } from '../../model/derive/grants.mjs';
+import { deriveModel } from '../../model/derive/model.mjs';
+import { fact, factsDocument, relation } from '../support/model.mjs';
 
-const rel = (type, from, to, detail = {}) => ({ id: `${type}:${from}->${to}`, type, from, to, basis: 'resolved', detail, evidence: [{ address: from }] });
-const facts = (relations) => ({ resources: [...new Set(relations.map((r) => r.from))].map((id) => ({ id, type: 'aws_iam_role' })), relations });
-const allow = (role, target, actions) => rel('grant', role, target, { scope: { targets: target === 'any:*' ? 'all' : 'listed', actions: 'listed' }, actions, services: [] });
-const preset = (role, name, services, access) => rel('grant', role, `preset:${name}`, { scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services, access, known: services.length > 0 });
+const allow = (role, target, actions) => relation('grant', role, target, { scope: { targets: target === 'any:*' ? 'all' : 'listed', actions: 'listed' }, actions, services: [] });
+const preset = (role, name, services, access) => relation('grant', role, `preset:${name}`, { scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services, access, known: services.length > 0 });
+
+function broadEdges(relations) {
+  const roles = [...new Set(relations.map((r) => r.from))].map((id) => fact(id, 'aws_iam_role'));
+  const model = deriveModel(factsDocument({ resources: roles, relations: relations.map((r, i) => ({ ...r, id: `${r.id}#${i}` })) }));
+  return model.views.permission.edges.filter((e) => e.kind === 'allow-broad');
+}
 
 test('全リソースへの許可を、ロールごと・サービスごとにまとめる', () => {
-  const f = lookup(facts([allow('role', 'any:*', ['s3:GetObject', 's3:PutObject']), allow('role', 'any:*', ['sqs:SendMessage'])]));
-  const grants = broadGrants(f);
+  const edges = broadEdges([allow('aws_iam_role.role', 'any:*', ['s3:GetObject', 's3:PutObject']), allow('aws_iam_role.role', 'any:*', ['sqs:SendMessage'])]);
   assert.deepEqual(
-    grants.map((g) => [g.role, g.service, g.label]),
+    edges.map((e) => [e.source, e.label]),
     [
-      ['role', 's3', 's3:GetObject/PutObject'],
-      ['role', 'sqs', 'sqs:SendMessage'],
+      ['aws_iam_role.role', 's3:GetObject/PutObject'],
+      ['aws_iam_role.role', 'sqs:SendMessage'],
     ],
   );
-  assert.deepEqual(grants[0].via, ['grant:role->any:*']);
+  assert.notEqual(edges[0].target, edges[1].target);
+  assert.deepEqual(edges[0].via, ['grant:aws_iam_role.role->any:*#0']);
 });
 
 test('Action も Resource も * なら、すべてのサービスへの許可にする', () => {
-  const grants = broadGrants(lookup(facts([allow('role', 'any:*', ['*'])])));
-  assert.deepEqual(grants.map((g) => [g.service, g.label]), [['*', '*:*']]);
+  assert.deepEqual(broadEdges([allow('aws_iam_role.role', 'any:*', ['*'])]).map((e) => e.label), ['*:*']);
 });
 
 test('範囲が分かっている管理ポリシーだけを全リソースへの許可にする', () => {
-  const f = lookup(
-    facts([
-      preset('admin', 'AdministratorAccess', ['*'], 'all'),
-      preset('reader', 'AmazonS3ReadOnlyAccess', ['s3'], 'read'),
-      preset('fn', 'SomethingCustomByAws', []),
-    ]),
-  );
+  const edges = broadEdges([
+    preset('aws_iam_role.admin', 'AdministratorAccess', ['*'], 'all'),
+    preset('aws_iam_role.reader', 'AmazonS3ReadOnlyAccess', ['s3'], 'read'),
+    preset('aws_iam_role.fn', 'SomethingCustomByAws', []),
+  ]);
   assert.deepEqual(
-    broadGrants(f).map((g) => [g.role, g.service, g.label]),
+    edges.map((e) => [e.source, e.label]),
     [
-      ['admin', '*', '*:*（AdministratorAccess）'],
-      ['reader', 's3', 's3:読み取り（AmazonS3ReadOnlyAccess）'],
+      ['aws_iam_role.admin', '*:*（AdministratorAccess）'],
+      ['aws_iam_role.reader', 's3:読み取り（AmazonS3ReadOnlyAccess）'],
     ],
   );
 });
 
 test('基本の実行権限だけの全リソース許可は線にしない', () => {
-  assert.deepEqual(broadGrants(lookup(facts([allow('role', 'any:*', ['logs:PutLogEvents', 'ec2:CreateNetworkInterface'])]))), []);
+  assert.deepEqual(broadEdges([allow('aws_iam_role.role', 'any:*', ['logs:PutLogEvents', 'ec2:CreateNetworkInterface'])]), []);
 });
 
 test('対象の読めない許可は、全リソースへの線にしない', () => {
-  const unread = rel('grant', 'role', 'any:*', { scope: { targets: 'unknown', actions: 'listed' }, actions: ['s3:GetObject'], services: ['s3'] });
-  assert.deepEqual(broadGrants(lookup(facts([unread]))), []);
+  const unread = relation('grant', 'aws_iam_role.role', 'any:*', { scope: { targets: 'unknown', actions: 'listed' }, actions: ['s3:GetObject'], services: ['s3'] });
+  assert.deepEqual(broadEdges([unread]), []);
 });

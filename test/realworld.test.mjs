@@ -1,55 +1,38 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { indexPlan, refsOf, allRefsOf } from '../model/extract/plan.mjs';
-import { normalizeAws } from '../model/extract/aws/prepare.mjs';
-import { arnMatches, resourcesForValue } from '../model/extract/aws/arn.mjs';
-import { policyContext, statementsOf } from '../model/extract/aws/policy.mjs';
-import { resourcePolicies, rolePermissions, roleBindings } from '../model/extract/aws/iam.mjs';
-import { explicitFlows } from '../model/extract/aws/wiring.mjs';
-import { isNodeResource } from '../model/extract/aws/catalog.mjs';
-import { buildModel } from '../model/model.mjs';
 import { extractFacts } from '../model/extract/facts.mjs';
 import { deriveModel } from '../model/derive/model.mjs';
+import { buildModel } from '../model/model.mjs';
 import { evaluate } from '../model/evaluate/evaluate.mjs';
-import { parseLocals, parseDynamics, parseModuleMapArgs, parseLocalMaps } from '../model/extract/terraform/source.mjs';
-
-const refs = (...r) => ({ references: r });
-const cfg = (address, type, expressions = {}, extra = {}) => ({ address, type, name: address.split('.').at(-1), mode: 'managed', expressions, ...extra });
-const val = (address, type, values = {}, extra = {}) => ({ address, type, name: address.replace(/\[.*\]$/, '').split('.').at(-1), mode: 'managed', values, ...extra });
-
-function makePlan({ root, planned, changes = [], variables = {} }) {
-  return {
-    configuration: { root_module: root, provider_config: { aws: { expressions: { region: { constant_value: 'ap-northeast-1' } } } } },
-    planned_values: { root_module: { resources: planned } },
-    resource_changes: changes,
-    variables,
-  };
-}
-
-const edgesOf = (edges) => edges.map((e) => `${e.source} -> ${e.target}`);
+import { cfg, edgesOf, factsWithSource, makePlan, pairsOf, refs, relationsOf, val } from './support/model.mjs';
 
 test('module の output と var をたどって、モジュールの外と中のリソースを結ぶ', () => {
   const plan = makePlan({
     root: {
       resources: [
-        cfg('aws_s3_bucket_notification.n', 'aws_s3_bucket_notification', { queue: [{ queue_arn: refs('module.q.arn', 'module.q') }] }),
+        cfg('aws_s3_bucket_notification.n', 'aws_s3_bucket_notification', { bucket: refs('aws_s3_bucket.b.id', 'aws_s3_bucket.b'), queue: [{ queue_arn: refs('module.q.arn', 'module.q') }] }),
         cfg('aws_s3_bucket.b', 'aws_s3_bucket'),
       ],
       module_calls: {
         q: {
           expressions: { bucket_arn: refs('aws_s3_bucket.b.arn', 'aws_s3_bucket.b') },
           module: {
-            resources: [cfg('aws_sqs_queue.this', 'aws_sqs_queue', { policy: refs('var.bucket_arn') })],
+            resources: [cfg('aws_sqs_queue.this', 'aws_sqs_queue'), cfg('aws_lambda_function.consumer', 'aws_lambda_function', { environment: [{ variables: refs('var.bucket_arn') }] })],
             outputs: { arn: { expression: refs('aws_sqs_queue.this[0].arn', 'aws_sqs_queue.this') } },
           },
         },
       },
     },
-    planned: [val('aws_s3_bucket_notification.n', 'aws_s3_bucket_notification'), val('module.q.aws_sqs_queue.this[0]', 'aws_sqs_queue'), val('aws_s3_bucket.b', 'aws_s3_bucket')],
+    planned: [
+      val('aws_s3_bucket_notification.n', 'aws_s3_bucket_notification', { queue: [{ events: ['s3:ObjectCreated:*'] }] }),
+      val('module.q.aws_sqs_queue.this[0]', 'aws_sqs_queue', { name: 'q' }),
+      val('module.q.aws_lambda_function.consumer', 'aws_lambda_function', { function_name: 'consumer' }),
+      val('aws_s3_bucket.b', 'aws_s3_bucket', { bucket: 'b' }),
+    ],
   });
-  const index = indexPlan(plan);
-  assert.deepEqual(refsOf(index.get('aws_s3_bucket_notification.n').expressions.queue[0].queue_arn, index), ['module.q.aws_sqs_queue.this[0]']);
-  assert.deepEqual(refsOf(index.get('module.q.aws_sqs_queue.this[0]').expressions.policy, index), ['aws_s3_bucket.b']);
+  const facts = extractFacts(plan);
+  assert.ok(pairsOf(facts, 'flow').includes('aws_s3_bucket.b -> module.q.aws_sqs_queue.this[0]'));
+  assert.deepEqual(pairsOf(facts, 'references'), ['module.q.aws_lambda_function.consumer -> aws_s3_bucket.b']);
 });
 
 test('locals をソースから読んで、local 経由の参照も解決する', () => {
@@ -57,8 +40,9 @@ test('locals をソースから読んで、local 経由の参照も解決する'
     root: { resources: [cfg('aws_lambda_function.f', 'aws_lambda_function', { environment: [{ variables: refs('local.table') }] }), cfg('aws_dynamodb_table.t', 'aws_dynamodb_table')] },
     planned: [val('aws_lambda_function.f', 'aws_lambda_function'), val('aws_dynamodb_table.t', 'aws_dynamodb_table')],
   });
-  const index = indexPlan(plan, { locals: { '': { table: ['aws_dynamodb_table.t'] } } });
-  assert.deepEqual(allRefsOf(index.get('aws_lambda_function.f').expressions.environment, index), ['aws_dynamodb_table.t']);
+  assert.deepEqual(pairsOf(extractFacts(plan), 'references'), []);
+  const facts = factsWithSource(plan, { 'main.tf': 'locals {\n  table = aws_dynamodb_table.t.name\n  other = {\n    d = var.x\n  }\n}\n' });
+  assert.deepEqual(pairsOf(facts, 'references'), ['aws_lambda_function.f -> aws_dynamodb_table.t']);
 });
 
 test('for_each の each.value は、モジュールに渡した map のうち自分のキーの分だけを引き継ぐ', () => {
@@ -74,10 +58,15 @@ test('for_each の each.value は、モジュールに渡した map のうち自
     },
     planned: [val('aws_security_group.a', 'aws_security_group'), val('aws_security_group.b', 'aws_security_group'), val('module.ep.aws_vpc_endpoint.this["s3"]', 'aws_vpc_endpoint'), val('module.ep.aws_vpc_endpoint.this["rds"]', 'aws_vpc_endpoint')],
   });
-  const moduleMapArgs = { 'module.ep': { endpoints: { s3: ['aws_security_group.a.id'], rds: ['aws_security_group.b.id'] } } };
-  const index = indexPlan(plan, { moduleMapArgs });
-  assert.deepEqual(refsOf(index.get('module.ep.aws_vpc_endpoint.this["s3"]').expressions.security_group_ids, index), ['aws_security_group.a']);
-  assert.deepEqual(refsOf(index.get('module.ep.aws_vpc_endpoint.this["rds"]').expressions.security_group_ids, index), ['aws_security_group.b']);
+  const facts = factsWithSource(plan, {
+    'main.tf': 'module "ep" {\n  source = "./ep"\n  endpoints = {\n    s3 = {\n      sgs = [aws_security_group.a.id]\n    }\n    rds = {\n      sgs = [aws_security_group.b.id]\n    }\n  }\n}\n',
+    'ep/main.tf': 'resource "aws_vpc_endpoint" "this" {\n  for_each           = var.endpoints\n  security_group_ids = each.value.sgs\n}\n',
+  });
+  const firewalls = pairsOf(facts, 'in-firewall');
+  assert.ok(firewalls.includes('module.ep.aws_vpc_endpoint.this["s3"] -> aws_security_group.a'));
+  assert.ok(firewalls.includes('module.ep.aws_vpc_endpoint.this["rds"] -> aws_security_group.b'));
+  assert.ok(!firewalls.includes('module.ep.aws_vpc_endpoint.this["s3"] -> aws_security_group.b'));
+  assert.ok(!firewalls.includes('module.ep.aws_vpc_endpoint.this["rds"] -> aws_security_group.a'));
 });
 
 test('インスタンスの指定: x["key"] はそのインスタンス、x[each.key] / x[count.index] は自分と同じキー・番号のインスタンス', () => {
@@ -88,8 +77,9 @@ test('インスタンスの指定: x["key"] はそのインスタンス、x[each
         cfg('aws_iam_role.task', 'aws_iam_role', {}, { for_each_expression: { constant_value: ['web', 'admin'] } }),
         cfg('aws_lambda_function.f', 'aws_lambda_function', { environment: [{ variables: refs('aws_s3_bucket.this["raw"].bucket', 'aws_s3_bucket.this["raw"]', 'aws_s3_bucket.this') }] }),
         cfg('aws_ecs_task_definition.td', 'aws_ecs_task_definition', { task_role_arn: refs('aws_iam_role.task', 'each.key') }, { for_each_expression: { constant_value: ['web', 'admin'] } }),
+        cfg('aws_ecs_service.svc', 'aws_ecs_service', { task_definition: refs('aws_ecs_task_definition.td', 'each.key') }, { for_each_expression: { constant_value: ['web', 'admin'] } }),
         cfg('aws_subnet.app', 'aws_subnet', {}, { count_expression: { constant_value: 2 } }),
-        cfg('aws_route_table_association.app', 'aws_route_table_association', { subnet_id: refs('aws_subnet.app', 'count.index') }, { count_expression: { constant_value: 2 } }),
+        cfg('aws_instance.app', 'aws_instance', { subnet_id: refs('aws_subnet.app', 'count.index') }, { count_expression: { constant_value: 2 } }),
       ],
     },
     planned: [
@@ -102,14 +92,16 @@ test('インスタンスの指定: x["key"] はそのインスタンス、x[each
       val('aws_ecs_task_definition.td["admin"]', 'aws_ecs_task_definition'),
       val('aws_subnet.app[0]', 'aws_subnet'),
       val('aws_subnet.app[1]', 'aws_subnet'),
-      val('aws_route_table_association.app[0]', 'aws_route_table_association'),
-      val('aws_route_table_association.app[1]', 'aws_route_table_association'),
+      val('aws_ecs_service.svc["web"]', 'aws_ecs_service'),
+      val('aws_ecs_service.svc["admin"]', 'aws_ecs_service'),
+      val('aws_instance.app[0]', 'aws_instance'),
+      val('aws_instance.app[1]', 'aws_instance'),
     ],
   });
-  const index = indexPlan(plan);
-  assert.deepEqual(allRefsOf(index.get('aws_lambda_function.f').expressions.environment, index), ['aws_s3_bucket.this["raw"]']);
-  assert.deepEqual(refsOf(index.get('aws_ecs_task_definition.td["admin"]').expressions.task_role_arn, index), ['aws_iam_role.task["admin"]']);
-  assert.deepEqual(refsOf(index.get('aws_route_table_association.app[1]').expressions.subnet_id, index), ['aws_subnet.app[1]']);
+  const facts = extractFacts(plan);
+  assert.deepEqual(pairsOf(facts, 'references'), ['aws_lambda_function.f -> aws_s3_bucket.this["raw"]']);
+  assert.deepEqual(pairsOf(facts, 'runs-as'), ['aws_ecs_service.svc["web"] -> aws_iam_role.task["web"]', 'aws_ecs_service.svc["admin"] -> aws_iam_role.task["admin"]']);
+  assert.deepEqual(pairsOf(facts, 'in-subnet'), ['aws_instance.app[0] -> aws_subnet.app[0]', 'aws_instance.app[1] -> aws_subnet.app[1]']);
 });
 
 test('for_each = local.map の each.value は、locals の map のうち自分のキーの分だけを引き継ぐ（キーは空白や記号を含んでもよい）', () => {
@@ -124,20 +116,24 @@ test('for_each = local.map の each.value は、locals の map のうち自分�
   const plan = makePlan({
     root: {
       resources: [
+        cfg('aws_apigatewayv2_api.api', 'aws_apigatewayv2_api'),
         cfg('aws_lambda_function.list', 'aws_lambda_function'),
         cfg('aws_lambda_function.detail', 'aws_lambda_function'),
-        cfg('aws_apigatewayv2_integration.route', 'aws_apigatewayv2_integration', { integration_uri: refs('each.value.fn.invoke_arn', 'each.value.fn', 'each.value') }, { for_each_expression: refs('local.routes') }),
+        cfg('aws_apigatewayv2_integration.route', 'aws_apigatewayv2_integration', { api_id: refs('aws_apigatewayv2_api.api.id', 'aws_apigatewayv2_api.api'), integration_uri: refs('each.value.fn.invoke_arn', 'each.value.fn', 'each.value') }, { for_each_expression: refs('local.routes') }),
       ],
     },
     planned: [
+      val('aws_apigatewayv2_api.api', 'aws_apigatewayv2_api'),
       val('aws_lambda_function.list', 'aws_lambda_function'),
       val('aws_lambda_function.detail', 'aws_lambda_function'),
       val('aws_apigatewayv2_integration.route["GET /products"]', 'aws_apigatewayv2_integration'),
       val('aws_apigatewayv2_integration.route["GET /products/{id}"]', 'aws_apigatewayv2_integration'),
     ],
   });
-  const index = indexPlan(plan, { localMaps: { '': parseLocalMaps(localsCode) } });
-  assert.deepEqual(refsOf(index.get('aws_apigatewayv2_integration.route["GET /products/{id}"]').expressions.integration_uri, index), ['aws_lambda_function.detail']);
+  const facts = factsWithSource(plan, { 'main.tf': localsCode });
+  const integrated = (address) => relationsOf(facts, 'flow').filter((r) => r.evidence.some((e) => e.address === address)).map((r) => r.to);
+  assert.deepEqual(integrated('aws_apigatewayv2_integration.route["GET /products/{id}"]'), ['aws_lambda_function.detail']);
+  assert.deepEqual(integrated('aws_apigatewayv2_integration.route["GET /products"]'), ['aws_lambda_function.list']);
 });
 
 test('var.x.key は、モジュールに渡したオブジェクトのそのキーの参照だけを引き継ぐ', () => {
@@ -147,24 +143,101 @@ test('var.x.key は、モジュールに渡したオブジェクトのそのキ�
       module_calls: {
         fn: {
           expressions: { cfg: refs('aws_api_gateway_rest_api.api.id', 'aws_api_gateway_rest_api.api', 'aws_sqs_queue.q.arn', 'aws_sqs_queue.q') },
-          module: { resources: [cfg('aws_lambda_permission.p', 'aws_lambda_permission', { source_arn: refs('var.cfg.api_id', 'var.cfg') })] },
+          module: {
+            resources: [
+              cfg('aws_lambda_function.f', 'aws_lambda_function'),
+              cfg('aws_lambda_permission.p', 'aws_lambda_permission', { function_name: refs('aws_lambda_function.f.function_name', 'aws_lambda_function.f'), source_arn: refs('var.cfg.api_id', 'var.cfg') }),
+            ],
+          },
         },
       },
     },
-    planned: [val('aws_api_gateway_rest_api.api', 'aws_api_gateway_rest_api'), val('aws_sqs_queue.q', 'aws_sqs_queue'), val('module.fn.aws_lambda_permission.p', 'aws_lambda_permission')],
+    planned: [
+      val('aws_api_gateway_rest_api.api', 'aws_api_gateway_rest_api'),
+      val('aws_sqs_queue.q', 'aws_sqs_queue'),
+      val('module.fn.aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f' }),
+      val('module.fn.aws_lambda_permission.p', 'aws_lambda_permission', { principal: 'apigateway.amazonaws.com', action: 'lambda:InvokeFunction' }),
+    ],
   });
-  const moduleMapArgs = { 'module.fn': { cfg: { api_id: ['aws_api_gateway_rest_api.api.id'], queue_arn: ['aws_sqs_queue.q.arn'] } } };
-  const index = indexPlan(plan, { moduleMapArgs });
-  assert.deepEqual(refsOf(index.get('module.fn.aws_lambda_permission.p').expressions.source_arn, index), ['aws_api_gateway_rest_api.api']);
+  const facts = factsWithSource(plan, {
+    'main.tf': 'module "fn" {\n  source = "./fn"\n  cfg = {\n    api_id    = aws_api_gateway_rest_api.api.id\n    queue_arn = aws_sqs_queue.q.arn\n    ids = [\n      aws_sqs_queue.q.id,\n    ]\n    name = "x"\n  }\n}\n',
+    'fn/main.tf': 'resource "aws_lambda_permission" "p" {\n  source_arn = var.cfg.api_id\n}\n',
+  });
+  assert.deepEqual(pairsOf(facts, 'resource-policy'), ['aws_api_gateway_rest_api.api -> module.fn.aws_lambda_function.f']);
 });
 
 test('dynamic ブロックの参照（configuration に出ない）をソースから補う', () => {
   const plan = makePlan({
-    root: { resources: [cfg('aws_ecs_service.s', 'aws_ecs_service'), cfg('aws_lb_target_group.tg', 'aws_lb_target_group')] },
-    planned: [val('aws_ecs_service.s', 'aws_ecs_service'), val('aws_lb_target_group.tg', 'aws_lb_target_group')],
+    root: {
+      resources: [
+        cfg('aws_lb.a', 'aws_lb'),
+        cfg('aws_lb_listener.l', 'aws_lb_listener', { load_balancer_arn: refs('aws_lb.a.arn', 'aws_lb.a'), default_action: [{ target_group_arn: refs('aws_lb_target_group.tg.arn', 'aws_lb_target_group.tg') }] }),
+        cfg('aws_ecs_service.s', 'aws_ecs_service'),
+        cfg('aws_lb_target_group.tg', 'aws_lb_target_group'),
+      ],
+    },
+    planned: [
+      val('aws_lb.a', 'aws_lb', { load_balancer_type: 'application' }),
+      val('aws_lb_listener.l', 'aws_lb_listener', { port: 80, protocol: 'HTTP' }),
+      val('aws_ecs_service.s', 'aws_ecs_service', { name: 's' }),
+      val('aws_lb_target_group.tg', 'aws_lb_target_group', { name: 'tg', port: 80 }),
+    ],
   });
-  const index = indexPlan(plan, { dynamics: { 'aws_ecs_service.s': { load_balancer: ['aws_lb_target_group.tg.arn'] } } });
-  assert.deepEqual(allRefsOf(index.get('aws_ecs_service.s').expressions.load_balancer, index), ['aws_lb_target_group.tg']);
+  const code = 'resource "aws_ecs_service" "s" {\n  dynamic "load_balancer" {\n    for_each = [aws_lb_target_group.tg.arn]\n    content {\n      target_group_arn = load_balancer.value\n    }\n  }\n}\n';
+  const without = extractFacts(plan);
+  const facts = factsWithSource(plan, { 'main.tf': code });
+  assert.ok(!pairsOf(without, 'flow').includes('aws_lb.a -> aws_ecs_service.s'));
+  assert.ok(pairsOf(facts, 'flow').includes('aws_lb.a -> aws_ecs_service.s'));
+});
+
+test('ARN の文字列（ワイルドカード可）を、名前でリソースと突き合わせる', () => {
+  const statement = (action, resource) => ({ Effect: 'Allow', Action: action, Resource: resource });
+  const policy = JSON.stringify({
+    Statement: [
+      statement('dynamodb:GetItem', 'arn:aws:dynamodb:*:*:table/Movies'),
+      statement('dynamodb:PutItem', 'arn:aws:dynamodb:*:*:table/Other'),
+      statement('sqs:SendMessage', 'arn:aws:sqs:*:*:Movies'),
+      statement('s3:GetObject', 'arn:aws:s3:::uploads/*'),
+      statement('secretsmanager:GetSecretValue', 'arn:aws:secretsmanager:us-east-1:123456789012:secret:db-*'),
+      statement('rds-db:connect', ['arn:aws:rds-db:*:*:dbuser:cluster-ABC/app', 'arn:aws:rds-db:*:*:dbuser:db-ABC/app']),
+    ],
+  });
+  const plan = makePlan({
+    root: { resources: [cfg('aws_iam_role.r', 'aws_iam_role'), cfg('aws_iam_role_policy.p', 'aws_iam_role_policy', { role: refs('aws_iam_role.r.id', 'aws_iam_role.r') })] },
+    planned: [
+      val('aws_iam_role.r', 'aws_iam_role', { name: 'r' }),
+      val('aws_iam_role_policy.p', 'aws_iam_role_policy', { policy }),
+      val('aws_dynamodb_table.t', 'aws_dynamodb_table', { name: 'Movies' }),
+      val('aws_s3_bucket.b', 'aws_s3_bucket', { bucket: 'uploads' }),
+      val('aws_secretsmanager_secret.s', 'aws_secretsmanager_secret', { name: 'db' }),
+      val('aws_rds_cluster.c', 'aws_rds_cluster', { cluster_resource_id: 'cluster-ABC' }),
+      val('aws_rds_cluster.other', 'aws_rds_cluster', { cluster_resource_id: 'cluster-OTHER' }),
+      val('aws_db_instance.d', 'aws_db_instance', { resource_id: 'db-ABC' }),
+    ],
+  });
+  const actionsTo = Object.fromEntries(relationsOf(extractFacts(plan), 'grant').map((r) => [r.to, r.detail.actions]));
+  assert.deepEqual(actionsTo['aws_dynamodb_table.t'], ['dynamodb:GetItem']);
+  assert.deepEqual(actionsTo['aws_s3_bucket.b'], ['s3:GetObject']);
+  assert.deepEqual(actionsTo['aws_secretsmanager_secret.s'], ['secretsmanager:GetSecretValue']);
+  assert.deepEqual(actionsTo['aws_rds_cluster.c'], ['rds-db:connect']);
+  assert.deepEqual(actionsTo['aws_db_instance.d'], ['rds-db:connect']);
+  assert.equal(actionsTo['aws_rds_cluster.other'], undefined);
+  assert.deepEqual(actionsTo['external:arn:aws:dynamodb:*:*:table/Other'], ['dynamodb:PutItem']);
+  assert.deepEqual(actionsTo['external:arn:aws:sqs:*:*:Movies'], ['sqs:SendMessage']);
+});
+
+test('環境変数の値（名前・キューの URL）からリソースを探す', () => {
+  const plan = makePlan({
+    root: { resources: [cfg('aws_lambda_function.by_url', 'aws_lambda_function'), cfg('aws_lambda_function.by_name', 'aws_lambda_function'), cfg('aws_lambda_function.unmatched', 'aws_lambda_function'), cfg('aws_sqs_queue.q', 'aws_sqs_queue'), cfg('aws_sqs_queue.other', 'aws_sqs_queue')] },
+    planned: [
+      val('aws_lambda_function.by_url', 'aws_lambda_function', { function_name: 'by-url', environment: [{ variables: { QUEUE_URL: 'https://sqs.us-east-1.amazonaws.com/123456789012/jobs' } }] }),
+      val('aws_lambda_function.by_name', 'aws_lambda_function', { function_name: 'by-name', environment: [{ variables: { QUEUE_NAME: 'jobs' } }] }),
+      val('aws_lambda_function.unmatched', 'aws_lambda_function', { function_name: 'unmatched', environment: [{ variables: { QUEUE_NAME: 'nothing' } }] }),
+      val('aws_sqs_queue.q', 'aws_sqs_queue', { name: 'jobs' }),
+      val('aws_sqs_queue.other', 'aws_sqs_queue', { name: 'other' }),
+    ],
+  });
+  assert.deepEqual(pairsOf(extractFacts(plan), 'references').sort(), ['aws_lambda_function.by_name -> aws_sqs_queue.q', 'aws_lambda_function.by_url -> aws_sqs_queue.q']);
 });
 
 test('sensitive な値はモデルに入れる前に伏せる', () => {
@@ -204,39 +277,25 @@ test('sensitive な文字列が別の値の途中に入っていても、設定�
   assert.deepEqual(fn.settings.find((s) => s.label === '環境変数').items, ['TARGET = arn:aws:states:ap-northeast-1:********:stateMachine:x']);
 });
 
-const res = (address, type, values) => ({ address, type, values, unknown: {}, expressions: {} });
-
-test('ARN の文字列（ワイルドカード可）を、名前でリソースと突き合わせる', () => {
-  assert.ok(arnMatches('arn:aws:dynamodb:*:*:table/Movies', res('t', 'aws_dynamodb_table', { name: 'Movies' })));
-  assert.ok(arnMatches('arn:aws:s3:::uploads/*', res('b', 'aws_s3_bucket', { bucket: 'uploads' })));
-  assert.ok(arnMatches('arn:aws:secretsmanager:us-east-1:123456789012:secret:db-*', res('s', 'aws_secretsmanager_secret', { name: 'db' })));
-  assert.ok(!arnMatches('arn:aws:dynamodb:*:*:table/Other', res('t', 'aws_dynamodb_table', { name: 'Movies' })));
-  assert.ok(!arnMatches('arn:aws:sqs:*:*:Movies', res('t', 'aws_dynamodb_table', { name: 'Movies' })));
-  assert.ok(arnMatches('arn:aws:rds-db:*:*:dbuser:cluster-ABC/app', res('c', 'aws_rds_cluster', { cluster_resource_id: 'cluster-ABC' })));
-  assert.ok(arnMatches('arn:aws:rds-db:*:*:dbuser:db-ABC/app', res('d', 'aws_db_instance', { resource_id: 'db-ABC' })));
-  assert.ok(!arnMatches('arn:aws:rds-db:*:*:dbuser:cluster-ABC/app', res('c', 'aws_rds_cluster', { cluster_resource_id: 'cluster-OTHER' })));
-  assert.ok(!arnMatches('arn:aws:rds-db:*:*:dbuser:cluster-ABC/app', res('t', 'aws_dynamodb_table', { name: 'Movies' })));
-});
-
-test('環境変数の値（名前・キューの URL）からリソースを探す', () => {
-  const q = res('q', 'aws_sqs_queue', { name: 'jobs' });
-  assert.deepEqual(resourcesForValue('https://sqs.us-east-1.amazonaws.com/123456789012/jobs', [q]), ['q']);
-  assert.deepEqual(resourcesForValue('jobs', [q]), ['q']);
-  assert.deepEqual(resourcesForValue('other', [q]), []);
-});
-
 test('値が確定したポリシー JSON（ヒアドキュメントや jsonencode）を読み、Resource を名前で突き合わせる', () => {
   const plan = makePlan({
-    root: { resources: [cfg('aws_iam_policy.p', 'aws_iam_policy'), cfg('aws_dynamodb_table.t', 'aws_dynamodb_table')] },
+    root: {
+      resources: [
+        cfg('aws_iam_role.r', 'aws_iam_role'),
+        cfg('aws_iam_policy.p', 'aws_iam_policy'),
+        cfg('aws_iam_role_policy_attachment.a', 'aws_iam_role_policy_attachment', { role: refs('aws_iam_role.r.name', 'aws_iam_role.r'), policy_arn: refs('aws_iam_policy.p.arn', 'aws_iam_policy.p') }),
+        cfg('aws_dynamodb_table.t', 'aws_dynamodb_table'),
+      ],
+    },
     planned: [
+      val('aws_iam_role.r', 'aws_iam_role', { name: 'r' }),
       val('aws_iam_policy.p', 'aws_iam_policy', { policy: JSON.stringify({ Statement: [{ Effect: 'Allow', Action: ['dynamodb:PutItem'], Resource: 'arn:aws:dynamodb:*:*:table/Movies' }] }) }),
+      val('aws_iam_role_policy_attachment.a', 'aws_iam_role_policy_attachment'),
       val('aws_dynamodb_table.t', 'aws_dynamodb_table', { name: 'Movies' }),
     ],
   });
-  const index = indexPlan(plan);
-  const [st] = statementsOf(index.get('aws_iam_policy.p'), 'policy', policyContext(index));
-  assert.deepEqual(st.actions, ['dynamodb:PutItem']);
-  assert.deepEqual(st.resources, ['aws_dynamodb_table.t']);
+  const grants = relationsOf(extractFacts(plan), 'grant');
+  assert.deepEqual(grants.map((g) => [g.from, g.to, g.detail.actions]), [['aws_iam_role.r', 'aws_dynamodb_table.t', ['dynamodb:PutItem']]]);
 });
 
 test('aws_iam_policy をロールにアタッチした権限と、AWS 管理ポリシーを読む', () => {
@@ -258,10 +317,9 @@ test('aws_iam_policy をロールにアタッチした権限と、AWS 管理ポ�
       val('aws_s3_bucket.b', 'aws_s3_bucket', { bucket: 'data' }),
     ],
   });
-  const index = indexPlan(plan);
-  const targets = rolePermissions(index, policyContext(index)).map((p) => p.target);
-  assert.ok(targets.includes('aws_s3_bucket.b'));
-  assert.ok(targets.includes('preset:AmazonS3ReadOnlyAccess'));
+  const targets = pairsOf(extractFacts(plan), 'grant');
+  assert.ok(targets.includes('aws_iam_role.r -> aws_s3_bucket.b'));
+  assert.ok(targets.includes('aws_iam_role.r -> preset:AmazonS3ReadOnlyAccess'));
 });
 
 test('ノードの要約に null / undefined を出さない（イメージの Lambda、キャパシティープロバイダーの ECS、データソースのタスク定義）', () => {
@@ -336,9 +394,8 @@ test('値が未確定のポリシーは文ごとに読む（モジュールの�
     'module.fn.aws_iam_role_policy.this': { file: 'modules/fn/main.tf', line: 1, code: policyCode },
     'module.fn': { file: 'main.tf', line: 1, code: callCode },
   };
-  const index = indexPlan(plan);
-  const perms = rolePermissions(index, policyContext(index, sources));
-  const actionsTo = (target) => perms.filter((p) => p.target === target).flatMap((p) => p.actions).sort();
+  const grants = relationsOf(extractFacts(plan, sources), 'grant');
+  const actionsTo = (target) => grants.filter((g) => g.to === target).flatMap((g) => g.detail.actions).sort();
   assert.deepEqual(actionsTo('aws_dynamodb_table.products'), ['dynamodb:GetItem']);
   assert.deepEqual(actionsTo('aws_kinesis_stream.clicks'), ['kinesis:PutRecord']);
 });
@@ -390,14 +447,11 @@ test('値が未確定のポリシーの var.x.field は、モジュールの呼�
     changes: [{ address: 'module.s3.aws_s3_bucket_policy.this', change: { after_unknown: { policy: true } } }],
   });
   const sources = { 'module.s3.aws_s3_bucket_policy.this': { file: 'modules/s3/main.tf', line: 1, code: policyCode }, 'module.s3': { file: 'main.tf', line: 1, code: callCode } };
-  const index = indexPlan(plan);
-  const [policy] = resourcePolicies(index, policyContext(index, sources));
-  assert.equal(policy.owner, 'module.s3.aws_s3_bucket.this');
-  assert.deepEqual(policy.callers, ['aws_cloudfront_distribution.main']);
-  assert.equal(policy.estimated, false);
+  const policies = relationsOf(extractFacts(plan, sources), 'resource-policy');
+  assert.deepEqual(policies.map((p) => [p.from, p.to, p.basis]), [['aws_cloudfront_distribution.main', 'module.s3.aws_s3_bucket.this', 'resolved']]);
 });
 
-function loopPermissionEstimated(resource, bucketForEach) {
+function loopGrantBasis(resource, bucketForEach) {
   const code = ['resource "aws_iam_role_policy" "p" {', `  policy = jsonencode({ Statement = [{ Effect = "Allow", Action = ["s3:GetObject"], Resource = ${resource} }] })`, '}'].join('\n');
   const bucketCode = ['resource "aws_s3_bucket" "b" {', `  for_each = ${bucketForEach}`, '}'].join('\n');
   const plan = makePlan({
@@ -411,13 +465,12 @@ function loopPermissionEstimated(resource, bucketForEach) {
     planned: [val('aws_s3_bucket.b["x"]', 'aws_s3_bucket', { bucket: 'x' }), val('aws_iam_role.r', 'aws_iam_role', { name: 'r' }), val('aws_iam_role_policy.p', 'aws_iam_role_policy')],
     changes: [{ address: 'aws_iam_role_policy.p', change: { after_unknown: { policy: true } } }],
   });
-  const index = indexPlan(plan);
   const sources = { 'aws_iam_role_policy.p': { file: 'main.tf', line: 1, code }, 'aws_s3_bucket.b': { file: 'main.tf', line: 1, code: bucketCode } };
-  return rolePermissions(index, policyContext(index, sources)).find((p) => p.target === 'aws_s3_bucket.b["x"]').estimated;
+  return relationsOf(extractFacts(plan, sources), 'grant').find((g) => g.to === 'aws_s3_bucket.b["x"]').basis;
 }
 
 test('Resource の for 式は、推定のまま', () => {
-  assert.equal(loopPermissionEstimated('[for b in aws_s3_bucket.b : b.arn]', 'local.names'), true);
+  assert.equal(loopGrantBasis('[for b in aws_s3_bucket.b : b.arn]', 'local.names'), 'inferred');
 });
 
 function queuePolicyOf(statement) {
@@ -433,34 +486,26 @@ function queuePolicyOf(statement) {
     planned: [val('aws_sqs_queue.q', 'aws_sqs_queue', { name: 'q' }), val('aws_sns_topic.t', 'aws_sns_topic', { name: 't' }), val('aws_sqs_queue_policy.p', 'aws_sqs_queue_policy')],
     changes: [{ address: 'aws_sqs_queue_policy.p', change: { after_unknown: { policy: true } } }],
   });
-  const index = indexPlan(plan);
-  return resourcePolicies(index, policyContext(index, { 'aws_sqs_queue_policy.p': { file: 'main.tf', line: 1, code } }))[0];
+  return relationsOf(extractFacts(plan, { 'aws_sqs_queue_policy.p': { file: 'main.tf', line: 1, code } }), 'resource-policy').map((r) => [r.from, r.to, r.basis]);
 }
 
 test('リソースポリシーの呼び出し元は、aws:SourceArn に書かれていれば確か', () => {
   const single = queuePolicyOf('{ Effect = "Allow", Action = "sqs:SendMessage", Resource = aws_sqs_queue.q.arn, Condition = { ArnEquals = { "aws:SourceArn" = aws_sns_topic.t.arn } } },');
   const list = queuePolicyOf('{ Effect = "Allow", Action = "sqs:SendMessage", Resource = aws_sqs_queue.q.arn, Condition = { ArnEquals = { "aws:SourceArn" = [aws_sns_topic.t.arn] } } },');
-  [single, list].forEach((policy) => {
-    assert.deepEqual(policy.callers, ['aws_sns_topic.t']);
-    assert.equal(policy.estimated, false);
-  });
+  [single, list].forEach((policies) => assert.deepEqual(policies, [['aws_sns_topic.t', 'aws_sqs_queue.q', 'resolved']]));
 });
 
 test('heredoc の JSON でも、HCL と同じように読む', () => {
   const statement = '{ "Effect": "Allow", "Action": "sqs:SendMessage", "Resource": "${aws_sqs_queue.q.arn}", "Condition": { "ArnEquals": { "aws:SourceArn": "${aws_sns_topic.t.arn}" } } }';
-  const policy = queuePolicyOf(statement);
-  assert.deepEqual(policy.callers, ['aws_sns_topic.t']);
-  assert.equal(policy.estimated, false);
-  assert.equal(bucketPermissionEstimated(['{ "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": "${aws_s3_bucket.b.arn}/*" }']), false);
+  assert.deepEqual(queuePolicyOf(statement), [['aws_sns_topic.t', 'aws_sqs_queue.q', 'resolved']]);
+  assert.equal(bucketGrantBasis(['{ "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": "${aws_s3_bucket.b.arn}/*" }']), 'resolved');
 });
 
 test('リソースポリシーの呼び出し元を参照からみなしたときは、推定にする', () => {
-  const policy = queuePolicyOf('{ Effect = "Allow", Action = "sqs:SendMessage", Resource = [aws_sqs_queue.q.arn, aws_sns_topic.t.arn] },');
-  assert.deepEqual(policy.callers, ['aws_sns_topic.t']);
-  assert.equal(policy.estimated, true);
+  assert.deepEqual(queuePolicyOf('{ Effect = "Allow", Action = "sqs:SendMessage", Resource = [aws_sqs_queue.q.arn, aws_sns_topic.t.arn] },'), [['aws_sns_topic.t', 'aws_sqs_queue.q', 'inferred']]);
 });
 
-function bucketPermissionEstimated(statements) {
+function bucketGrantBasis(statements) {
   const code = ['resource "aws_iam_role_policy" "p" {', '  policy = jsonencode({ Statement = [', ...statements, '  ] })', '}'].join('\n');
   const plan = makePlan({
     root: {
@@ -473,25 +518,23 @@ function bucketPermissionEstimated(statements) {
     planned: [val('aws_s3_bucket.b', 'aws_s3_bucket', { bucket: 'b' }), val('aws_iam_role.r', 'aws_iam_role', { name: 'r' }), val('aws_iam_role_policy.p', 'aws_iam_role_policy')],
     changes: [{ address: 'aws_iam_role_policy.p', change: { after_unknown: { policy: true } } }],
   });
-  const index = indexPlan(plan);
-  const perms = rolePermissions(index, policyContext(index, { 'aws_iam_role_policy.p': { file: 'main.tf', line: 1, code } }));
-  return perms.find((p) => p.target === 'aws_s3_bucket.b')?.estimated;
+  return relationsOf(extractFacts(plan, { 'aws_iam_role_policy.p': { file: 'main.tf', line: 1, code } }), 'grant').find((g) => g.to === 'aws_s3_bucket.b')?.basis;
 }
 
 test('値が未確定のポリシーでも、Resource が ARN そのものなら対象は確か', () => {
-  assert.equal(bucketPermissionEstimated(['{ Effect = "Allow", Action = ["s3:GetObject"], Resource = aws_s3_bucket.b.arn },']), false);
-  assert.equal(bucketPermissionEstimated(['{ Effect = "Allow", Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.b.arn}/*" },']), false);
-  assert.equal(bucketPermissionEstimated(['{ Effect = "Allow", Action = ["s3:GetObject"], Resource = [aws_s3_bucket.b.arn, "x"] },']), false);
+  assert.equal(bucketGrantBasis(['{ Effect = "Allow", Action = ["s3:GetObject"], Resource = aws_s3_bucket.b.arn },']), 'resolved');
+  assert.equal(bucketGrantBasis(['{ Effect = "Allow", Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.b.arn}/*" },']), 'resolved');
+  assert.equal(bucketGrantBasis(['{ Effect = "Allow", Action = ["s3:GetObject"], Resource = [aws_s3_bucket.b.arn, "x"] },']), 'resolved');
 });
 
 test('値が未確定のポリシーで、対象が ARN そのものでなければ推定のまま', () => {
   const inString = '{ Effect = "Allow", Action = ["ssm:GetParameter"], Resource = "arn:aws:ssm:*:*:parameter/${aws_s3_bucket.b.bucket}" },';
   const inCondition = '{ Effect = "Allow", Action = ["sns:Publish"], Resource = "*", Condition = { ArnEquals = { "aws:SourceArn" = aws_s3_bucket.b.arn } } },';
   const denied = '{ Effect = "Deny", Action = ["s3:GetObject"], Resource = aws_s3_bucket.b.arn },';
-  assert.equal(bucketPermissionEstimated([inString]), true);
-  assert.equal(bucketPermissionEstimated([inCondition]), true);
-  assert.equal(bucketPermissionEstimated([denied]), undefined, 'Deny の文は許可にしない');
-  assert.equal(bucketPermissionEstimated([denied, '{ Effect = "Allow", Action = ["s3:GetObject"], Resource = aws_s3_bucket.b.arn },']), true, 'Deny に打ち消されるかもしれない');
+  assert.equal(bucketGrantBasis([inString]), 'inferred');
+  assert.equal(bucketGrantBasis([inCondition]), 'inferred');
+  assert.equal(bucketGrantBasis([denied]), undefined, 'Deny の文は許可にしない');
+  assert.equal(bucketGrantBasis([denied, '{ Effect = "Allow", Action = ["s3:GetObject"], Resource = aws_s3_bucket.b.arn },']), 'inferred', 'Deny に打ち消されるかもしれない');
 });
 
 test('ロールの設定欄のマネージドポリシーは、ARN が未確定の自作ポリシーを名前で出す', () => {
@@ -527,10 +570,7 @@ test('Lambda の実行許可（aws_lambda_permission）から、誰が呼べる�
     },
     planned: [val('aws_lambda_function.f', 'aws_lambda_function'), val('aws_sns_topic.t', 'aws_sns_topic'), val('aws_lambda_permission.p', 'aws_lambda_permission', { principal: 'sns.amazonaws.com', action: 'lambda:InvokeFunction' })],
   });
-  const index = indexPlan(plan);
-  const [rp] = resourcePolicies(index, policyContext(index));
-  assert.equal(rp.owner, 'aws_lambda_function.f');
-  assert.deepEqual(rp.callers, ['aws_sns_topic.t']);
+  assert.deepEqual(pairsOf(extractFacts(plan), 'resource-policy'), ['aws_sns_topic.t -> aws_lambda_function.f']);
 });
 
 test('API Gateway の統合、SNS のサブスクリプション、EventBridge のターゲットを流れにする', () => {
@@ -550,7 +590,7 @@ test('API Gateway の統合、SNS のサブスクリプション、EventBridge �
       val(a, a.split('.')[0], a.includes('subscription') ? { protocol: 'lambda' } : {}),
     ),
   });
-  const edges = edgesOf(explicitFlows(indexPlan(plan)));
+  const edges = pairsOf(extractFacts(plan), 'flow');
   assert.ok(edges.includes('internet -> aws_apigatewayv2_api.api'));
   assert.ok(edges.includes('aws_apigatewayv2_api.api -> aws_lambda_function.f'));
   assert.ok(edges.includes('aws_sns_topic.t -> aws_lambda_function.f'));
@@ -570,12 +610,12 @@ test('EventBridge Scheduler のユニバーサルターゲットは、input に�
     root: { resources: [cfg('aws_db_instance.d', 'aws_db_instance'), cfg('aws_ecs_service.s', 'aws_ecs_service'), cfg('aws_instance.bastion', 'aws_instance'), stopDb[0], scaleIn[0], stopEc2[0]] },
     planned: [val('aws_db_instance.d', 'aws_db_instance', { identifier: 'main-db' }), val('aws_ecs_service.s', 'aws_ecs_service', { name: 'api' }), val('aws_instance.bastion', 'aws_instance'), stopDb[1], scaleIn[1], stopEc2[1]],
   });
-  const flows = explicitFlows(indexPlan(plan));
-  const edges = edgesOf(flows);
+  const flows = relationsOf(extractFacts(plan), 'flow');
+  const edges = flows.map((r) => `${r.from} -> ${r.to}`);
   assert.ok(edges.includes('aws_scheduler_schedule.stop_db -> aws_db_instance.d'));
   assert.ok(edges.includes('aws_scheduler_schedule.scale_in -> aws_ecs_service.s'));
   assert.ok(edges.includes('aws_scheduler_schedule.stop_ec2 -> aws_instance.bastion'));
-  assert.match(flows.find((e) => e.source === 'aws_scheduler_schedule.stop_db').label, /rds:stopDBInstance/);
+  assert.match(flows.find((r) => r.from === 'aws_scheduler_schedule.stop_db').detail.label, /rds:stopDBInstance/);
 });
 
 test('Step Functions の定義に文字列で書いた Lambda の ARN（:$LATEST 付き）をタスクの流れにする', () => {
@@ -591,7 +631,7 @@ test('Step Functions の定義に文字列で書いた Lambda の ARN（:$LATEST
       val('aws_sfn_state_machine.sm', 'aws_sfn_state_machine', { name: 'sm', definition }),
     ],
   });
-  const edges = edgesOf(explicitFlows(indexPlan(plan)));
+  const edges = pairsOf(extractFacts(plan), 'flow');
   assert.ok(edges.includes('aws_sfn_state_machine.sm -> aws_lambda_function.compress'));
   assert.ok(!edges.includes('aws_sfn_state_machine.sm -> aws_lambda_function.other'));
 });
@@ -648,13 +688,13 @@ test('jsonencode に未確定の値が混ざって plan で読めないときは
     'aws_sfn_state_machine.sm': { file: 'main.tf', line: 1, code: sfnCode },
     'aws_scheduler_schedule.scale_in': { file: 'main.tf', line: 20, code: schedCode },
   };
-  const flows = explicitFlows(indexPlan(plan), sources);
-  const edges = edgesOf(flows);
+  const flows = relationsOf(extractFacts(plan, sources), 'flow');
+  const edges = flows.map((r) => `${r.from} -> ${r.to}`);
   assert.ok(edges.includes('aws_sfn_state_machine.sm -> aws_lambda_function.compress'));
   assert.ok(!edges.includes('aws_sfn_state_machine.sm -> aws_lambda_function.notify'));
   assert.ok(edges.includes('aws_scheduler_schedule.scale_in -> aws_ecs_service.api'));
   assert.ok(!edges.includes('aws_scheduler_schedule.scale_in -> aws_lambda_function.api'));
-  assert.ok(flows.find((e) => e.target === 'aws_lambda_function.compress').evidence.some((ev) => /推定/.test(ev.text)));
+  assert.ok(flows.find((r) => r.to === 'aws_lambda_function.compress').evidence.some((ev) => /推定/.test(ev.text)));
 });
 
 test('ログのパイプライン: Lambda のロググループのサブスクリプション → Firehose（変換 Lambda）→ S3', () => {
@@ -686,7 +726,7 @@ test('ログのパイプライン: Lambda のロググループのサブスク�
       val('aws_cloudwatch_log_subscription_filter.audit', 'aws_cloudwatch_log_subscription_filter', { filter_pattern: 'audit_log' }),
     ],
   });
-  const edges = edgesOf(explicitFlows(indexPlan(plan)));
+  const edges = pairsOf(extractFacts(plan), 'flow');
   assert.ok(edges.includes('aws_lambda_function.api -> aws_kinesis_firehose_delivery_stream.f'));
   assert.ok(edges.includes('aws_kinesis_firehose_delivery_stream.f -> aws_lambda_function.transformer'));
   assert.ok(edges.includes('aws_kinesis_firehose_delivery_stream.f -> aws_s3_bucket.audit'));
@@ -721,13 +761,14 @@ test('コンテナイメージ: ECR → タスク定義 → サービスの順�
       }),
     ],
   });
-  const index = normalizeAws(indexPlan(plan));
-  assert.equal(isNodeResource(index.get('aws_ecs_task_definition.api')), false);
-  assert.equal(isNodeResource(index.get('aws_ecs_task_definition.migrator')), true);
-  const edges = edgesOf(explicitFlows(index));
+  const facts = extractFacts(plan);
+  const isNode = (id) => facts.resources.find((r) => r.id === id).node;
+  assert.equal(isNode('aws_ecs_task_definition.api'), false);
+  assert.equal(isNode('aws_ecs_task_definition.migrator'), true);
+  const edges = pairsOf(facts, 'flow');
   assert.ok(!edges.some((e) => e.endsWith('aws_ecr_repository.api')), 'イメージの取得が依存の線になっている');
   assert.ok(edges.includes('aws_sfn_state_machine.sm -> aws_ecs_task_definition.migrator'));
-  const model = deriveModel(extractFacts(plan));
+  const model = deriveModel(facts);
   const deploy = model.views.deploy.edges.map((e) => `${e.source} -> ${e.target}`);
   assert.ok(deploy.includes('aws_ecr_repository.fn -> aws_lambda_function.fn'));
   assert.ok(deploy.includes('aws_ecr_repository.api -> aws_ecs_task_definition.api'));
@@ -758,7 +799,7 @@ test('S3 のイベント通知の bucket が参照ではなくバケット名の
       val('aws_s3_bucket_notification.n', 'aws_s3_bucket_notification', { bucket: 'media-stg', lambda_function: [{ events: ['s3:ObjectCreated:*'] }] }),
     ],
   });
-  assert.ok(edgesOf(explicitFlows(indexPlan(plan))).includes('aws_s3_bucket.media -> aws_lambda_function.invoker'));
+  assert.ok(pairsOf(extractFacts(plan), 'flow').includes('aws_s3_bucket.media -> aws_lambda_function.invoker'));
 });
 
 test('Resource:* の許可でも、接続先を環境変数で参照していれば「参照あり」の推定線にする（参照が無ければ線にしない）', () => {
@@ -817,10 +858,11 @@ test('ロールを使う側: Scheduler の target.role_arn と、データソー
       val('aws_scheduler_schedule.s', 'aws_scheduler_schedule', { name: 's' }),
     ],
   });
-  const bindings = roleBindings(indexPlan(plan)).map((b) => `${b.compute} -> ${b.role}`);
+  const bindings = pairsOf(extractFacts(plan), 'runs-as');
   assert.ok(bindings.includes('aws_ecs_service.api -> aws_iam_role.task'));
   assert.ok(bindings.includes('aws_scheduler_schedule.s -> aws_iam_role.sched'));
 });
+
 
 test('経路の事実が無いサブネットは、名前が似ていてもまとめない', () => {
   const vpcRef = refs('aws_vpc.v.id', 'aws_vpc.v');
@@ -961,16 +1003,6 @@ test('参照先に SG が出てきても、plan の値が null と確定して�
   const model = buildModel(sgPlan([rule], [ruleValue]));
   const ssh = model.views.network.edges.filter((e) => e.label?.includes('tcp/22'));
   assert.deepEqual(ssh.map((e) => e.source), ['cidr:192.168.0.0/16']);
-});
-
-test('parseLocals / parseDynamics / parseModuleMapArgs がソースから参照を拾う', () => {
-  assert.deepEqual(parseLocals('locals {\n  a = aws_s3_bucket.b.arn\n  c = {\n    d = var.x\n  }\n}\n'), { a: ['aws_s3_bucket.b'], c: ['var.x'] });
-  const dyn = parseDynamics('resource "aws_ecs_service" "s" {\n  dynamic "load_balancer" {\n    for_each = var.lbs\n    content {\n      target_group_arn = load_balancer.value.arn\n    }\n  }\n}\n');
-  assert.deepEqual(dyn, { 'aws_ecs_service.s': { load_balancer: ['var.lbs'] } });
-  const args = parseModuleMapArgs('module "ep" {\n  endpoints = {\n    s3 = {\n      service = "s3"\n    }\n    rds = {\n      sgs = [module.sg.id]\n    }\n  }\n}\n');
-  assert.deepEqual(args, { ep: { endpoints: { s3: [], rds: ['module.sg.id'] } } });
-  const obj = parseModuleMapArgs('module "fn" {\n  cfg = {\n    role_arn = module.iam.arn\n    ids = [\n      module.a.id,\n      module.b.id,\n    ]\n    name = "x"\n  }\n}\n');
-  assert.deepEqual(obj, { fn: { cfg: { role_arn: ['module.iam.arn'], ids: ['module.a.id', 'module.b.id'], name: [] } } });
 });
 
 test('依存: 権限だけ（接続先として参照していない）の相手には、依存の線を引かない（権限のレイヤーにある事実なので二重に描かない）', () => {

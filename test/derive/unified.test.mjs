@@ -1,238 +1,176 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildUnifiedView } from '../../model/derive/unified.mjs';
+import { extractFacts } from '../../model/extract/facts.mjs';
+import { deriveModel } from '../../model/derive/model.mjs';
+import { cfg, makePlan, refs, relation, val } from '../support/model.mjs';
 
 const REGION = 'region:ap-northeast-1';
-const node = (id, type, extra = {}) => ({ id, type, kind: type, name: id, ...extra });
-const e = (kind, source, target, extra = {}) => {
-  const id = `${kind}:${source}->${target}`;
-  return { id, kind, source, target, label: kind, evidence: [{ text: kind, address: source }], basis: 'declared', inferred: false, via: [id], ...extra };
-};
+const TIER = 'tier:aws_vpc.v:aws_subnet.app';
+const FN = 'aws_lambda_function.fn';
+const DB = 'aws_db_instance.db';
+const BUCKET = 'aws_s3_bucket.bucket';
+const API = 'aws_apigatewayv2_api.api';
+const RUNS_AS = `runs-as:${FN}->aws_iam_role.role`;
+const GRANT = `grant:aws_iam_role.role->${BUCKET}@aws_iam_role_policy.role`;
 
-function fixture() {
-  const nodes = [
-    node(REGION, 'region'),
-    node('vpc', 'aws_vpc'),
-    node('tier:app', 'private-subnet'),
-    node('fn', 'aws_lambda_function'),
-    node('db', 'aws_db_instance'),
-    node('bucket', 'aws_s3_bucket', { kind: 'S3', category: 'storage' }),
-    node('api', 'aws_api_gateway_rest_api'),
-    node('role', 'aws_iam_role', { role: 'identity' }),
-    node('admin', 'aws_iam_role', { role: 'identity' }),
-    node('managed:ReadOnlyAccess', 'preset'),
-    node('internet', 'internet'),
-    node('repo', 'aws_ecr_repository', { kind: 'ECR', category: 'compute' }),
-    node('repo2', 'aws_ecr_repository', { kind: 'ECR', category: 'compute' }),
-    node('topic', 'aws_sns_topic', { kind: 'SNS', category: 'messaging' }),
-  ];
-  const views = {
-    network: {
-      nodes: [REGION, 'vpc', 'tier:app', 'fn', 'db', 'internet'],
-      parents: { vpc: REGION, 'tier:app': 'vpc', fn: 'tier:app', db: 'tier:app' },
-      edges: [e('sg', 'fn', 'db', { label: 'tcp/5432' })],
-    },
-    permission: {
-      nodes: ['fn', 'role', 'bucket', 'api', 'admin', 'managed:ReadOnlyAccess'],
-      parents: {},
-      edges: [
-        e('runs-as', 'fn', 'role', { label: '実行ロール' }),
-        e('allow', 'role', 'bucket', { label: 's3:PutObject', actions: ['s3:PutObject'] }),
-        e('managed', 'admin', 'managed:ReadOnlyAccess'),
-        e('resource-policy', 'api', 'fn', { label: 'lambda:InvokeFunction' }),
-      ],
-    },
-    data: {
-      nodes: ['internet', 'api', 'fn'],
-      parents: {},
-      edges: [e('flow', 'internet', 'api'), e('flow', 'api', 'fn')],
-    },
-  };
-  return { nodes, views };
+const sgRef = (name) => refs(`aws_security_group.${name}.id`, `aws_security_group.${name}`);
+const vpcRef = refs('aws_vpc.v.id', 'aws_vpc.v');
+const pair = (address, type, expressions = {}, values = {}) => [cfg(address, type, expressions), val(address, type, values)];
+const planOf = (...pairs) => makePlan({ root: { resources: pairs.map((p) => p[0]) }, planned: pairs.map((p) => p[1]) });
+const policyOf = (statements) => JSON.stringify({ Statement: statements.map(([Action, Resource]) => ({ Effect: 'Allow', Action, Resource })) });
+const roleFor = (name, statements) => [
+  pair(`aws_iam_role.${name}`, 'aws_iam_role', {}, { name, assume_role_policy: JSON.stringify({ Statement: [{ Effect: 'Allow', Principal: { Service: 'lambda.amazonaws.com' }, Action: 'sts:AssumeRole' }] }) }),
+  pair(`aws_iam_role_policy.${name}`, 'aws_iam_role_policy', { role: refs(`aws_iam_role.${name}.id`, `aws_iam_role.${name}`) }, { policy: policyOf(statements) }),
+];
+const inVpc = (sg) => ({ vpc_config: [{ subnet_ids: refs('aws_subnet.app.id', 'aws_subnet.app'), security_group_ids: sgRef(sg) }] });
+const network = [
+  pair('aws_vpc.v', 'aws_vpc', {}, { cidr_block: '10.0.0.0/16' }),
+  pair('aws_subnet.app', 'aws_subnet', { vpc_id: vpcRef }, { cidr_block: '10.0.1.0/24' }),
+];
+const sg = (name, extra = {}) => pair(`aws_security_group.${name}`, 'aws_security_group', { vpc_id: vpcRef }, { id: `sg-${name}`, name, egress: [{ protocol: '-1', from_port: 0, to_port: 0, cidr_blocks: ['0.0.0.0/0'], security_groups: [] }], ...extra });
+
+function mainPlan({ buckets = ['bucket'], broad = [], dbReference = true } = {}) {
+  return planOf(
+    ...network,
+    sg('fn'),
+    sg('db'),
+    pair('aws_vpc_security_group_ingress_rule.db', 'aws_vpc_security_group_ingress_rule', { security_group_id: sgRef('db'), referenced_security_group_id: sgRef('fn') }, { ip_protocol: 'tcp', from_port: 5432, to_port: 5432, referenced_security_group_id: 'sg-fn' }),
+    ...roleFor('role', [['s3:PutObject', buckets.map((b) => `arn:aws:s3:::${b}/*`)], ...broad.map((action) => [action, '*'])]),
+    pair('aws_lambda_function.fn', 'aws_lambda_function', { role: refs('aws_iam_role.role.arn', 'aws_iam_role.role'), environment: [{ variables: refs(...(dbReference ? ['aws_db_instance.db.address', 'aws_db_instance.db'] : []), ...buckets.flatMap((b) => [`aws_s3_bucket.${b}.bucket`, `aws_s3_bucket.${b}`])) }], ...inVpc('fn') }, { function_name: 'fn' }),
+    pair('aws_db_subnet_group.db', 'aws_db_subnet_group', { subnet_ids: refs('aws_subnet.app.id', 'aws_subnet.app') }),
+    pair('aws_db_instance.db', 'aws_db_instance', { db_subnet_group_name: refs('aws_db_subnet_group.db.name', 'aws_db_subnet_group.db'), vpc_security_group_ids: sgRef('db') }, { identifier: 'db' }),
+    ...buckets.map((b) => pair(`aws_s3_bucket.${b}`, 'aws_s3_bucket', {}, { bucket: b })),
+    pair('aws_apigatewayv2_api.api', 'aws_apigatewayv2_api', {}, { name: 'api' }),
+    pair('aws_apigatewayv2_integration.i', 'aws_apigatewayv2_integration', { api_id: refs('aws_apigatewayv2_api.api.id', 'aws_apigatewayv2_api.api'), integration_uri: refs('aws_lambda_function.fn.invoke_arn', 'aws_lambda_function.fn') }),
+    pair('aws_lambda_permission.api', 'aws_lambda_permission', { function_name: refs('aws_lambda_function.fn.function_name', 'aws_lambda_function.fn'), source_arn: refs('aws_apigatewayv2_api.api.execution_arn', 'aws_apigatewayv2_api.api') }, { principal: 'apigateway.amazonaws.com', action: 'lambda:InvokeFunction' }),
+    pair('aws_iam_role.admin', 'aws_iam_role', {}, { name: 'admin' }),
+    pair('aws_iam_role_policy_attachment.admin', 'aws_iam_role_policy_attachment', { role: refs('aws_iam_role.admin.name', 'aws_iam_role.admin') }, { policy_arn: 'arn:aws:iam::aws:policy/ReadOnlyAccess' }),
+    pair('aws_sns_topic.topic', 'aws_sns_topic', {}, { name: 'topic' }),
+    pair('aws_sns_topic.topic2', 'aws_sns_topic', {}, { name: 'topic2' }),
+    pair('aws_sqs_queue.queue', 'aws_sqs_queue', {}, { name: 'queue' }),
+  );
 }
 
+const unifiedOf = (facts) => deriveModel(facts).views.unified;
+const unified = unifiedOf(extractFacts(mainPlan()));
+const edgeOf = (u, id) => u.edges.find((e) => e.id === id);
+
 test('配置は NW の枠を使い、VPC の外のリソースは Region の枠に入れる', () => {
-  const { nodes, views } = fixture();
-  const u = buildUnifiedView(views, nodes, REGION);
-  assert.equal(u.parents.fn, 'tier:app');
-  assert.equal(u.parents.bucket, REGION);
-  assert.equal(u.parents.api, REGION);
-  assert.equal(u.parents.internet, undefined);
+  assert.equal(unified.parents[FN], TIER);
+  assert.equal(unified.parents[BUCKET], REGION);
+  assert.equal(unified.parents[API], REGION);
+  assert.equal(unified.parents.internet, undefined);
 });
 
 test('ロールと管理ポリシーはノードにせず、「使う側 → リソース」の権限の線に畳む', () => {
-  const { nodes, views } = fixture();
-  const u = buildUnifiedView(views, nodes, REGION);
-  assert.ok(!u.nodes.includes('role'));
-  assert.ok(!u.nodes.includes('admin'));
-  assert.ok(!u.nodes.includes('managed:ReadOnlyAccess'));
-  const perm = u.edges.find((x) => x.layer === 'permission' && x.source === 'fn' && x.target === 'bucket');
+  assert.ok(!unified.nodes.includes('aws_iam_role.role'));
+  assert.ok(!unified.nodes.includes('aws_iam_role.admin'));
+  assert.ok(!unified.nodes.some((id) => id.startsWith('preset:')));
+  const perm = unified.edges.find((x) => x.layer === 'permission' && x.source === FN && x.target === BUCKET);
   assert.ok(perm, 'fn -> bucket の権限の線');
   assert.equal(perm.label, 's3:PutObject');
-  assert.deepEqual(perm.evidence.map((ev) => ev.text), ['runs-as', 'allow']);
-  assert.ok(u.edges.some((x) => x.layer === 'permission' && x.source === 'api' && x.target === 'fn'));
+  assert.deepEqual(perm.via, [RUNS_AS, GRANT]);
+  assert.ok(unified.edges.some((x) => x.layer === 'permission' && x.source === API && x.target === FN));
 });
 
 test('線にはレイヤーが付き、ID は重複しない', () => {
-  const { nodes, views } = fixture();
-  const u = buildUnifiedView(views, nodes, REGION);
-  assert.deepEqual([...new Set(u.edges.map((x) => x.layer))].sort(), ['data', 'network', 'permission']);
-  assert.equal(new Set(u.edges.map((x) => x.id)).size, u.edges.length);
-  assert.ok(u.edges.every((x) => u.nodes.includes(x.source) && u.nodes.includes(x.target)));
+  assert.deepEqual([...new Set(unified.edges.map((x) => x.layer))].sort(), ['data', 'network', 'permission']);
+  assert.equal(new Set(unified.edges.map((x) => x.id)).size, unified.edges.length);
+  assert.ok(unified.edges.every((x) => unified.nodes.includes(x.source) && unified.nodes.includes(x.target)));
 });
 
 test('VPC の外のリソースは、同じ種類が複数あれば種類（サービス）ごとの枠にまとめる。中身がすべて孤立していれば最初は畳む', () => {
-  const { nodes, views } = fixture();
-  const u = buildUnifiedView(views, nodes, REGION);
-  const ecr = u.parents.repo;
-  assert.ok(u.nodes.includes('repo') && u.nodes.includes(ecr));
-  assert.equal(u.parents.repo2, ecr);
-  assert.equal(u.parents[ecr], REGION);
-  assert.deepEqual(u.collapsed, [ecr]);
-  const frame = u.extraNodes.find((n) => n.id === ecr);
-  assert.equal(frame.kind, 'ECR');
-  assert.equal(frame.type, 'aws_ecr_repository');
-  assert.deepEqual(frame.attrs, {});
-  assert.deepEqual(frame.settings, []);
-  assert.equal(u.parents.topic, REGION);
+  const model = deriveModel(extractFacts(mainPlan()));
+  const u = model.views.unified;
+  const sns = u.parents['aws_sns_topic.topic'];
+  assert.ok(u.nodes.includes('aws_sns_topic.topic') && u.nodes.includes(sns));
+  assert.equal(u.parents['aws_sns_topic.topic2'], sns);
+  assert.equal(u.parents[sns], REGION);
+  assert.deepEqual(u.collapsed, [sns]);
+  assert.deepEqual(u.serviceFrames, [sns]);
+  const frame = model.nodes.find((n) => n.id === sns);
+  assert.deepEqual([frame.kind, frame.type, frame.name, frame.attrs, frame.settings], ['SNS', 'aws_sns_topic', '2 個', {}, []]);
+  assert.equal(u.parents['aws_sqs_queue.queue'], REGION);
 });
 
 test('線でつながっているリソースも、種類ごとの枠に入れる（畳まない）', () => {
-  const { nodes, views } = fixture();
-  const more = [...nodes, { id: 'bucket2', type: 'aws_s3_bucket', kind: 'S3', name: 'bucket2', category: 'storage' }];
-  const u = buildUnifiedView(views, more, REGION);
-  const s3 = u.parents.bucket;
+  const u = unifiedOf(extractFacts(mainPlan({ buckets: ['bucket', 'bucket2'] })));
+  const s3 = u.parents[BUCKET];
   assert.notEqual(s3, REGION);
-  assert.equal(u.parents.bucket2, s3);
+  assert.equal(u.parents['aws_s3_bucket.bucket2'], s3);
   assert.ok(!u.collapsed.includes(s3));
 });
 
-function groupingFixture() {
-  const R = REGION;
-  const nodes = [
-    node(R, 'region'), node('vpc', 'aws_vpc'), node('tier:app', 'private-subnet'),
-    node('api', 'aws_lambda_function', { kind: 'Lambda', name: 'api' }),
-    node('worker', 'aws_lambda_function', { kind: 'Lambda', name: 'worker' }),
-    node('batch', 'aws_lambda_function', { kind: 'Lambda', name: 'batch' }),
-    node('db', 'aws_db_instance', { kind: 'RDS', name: 'db' }),
-    node('q', 'aws_sqs_queue', { kind: 'SQS', name: 'q' }),
-    node('gw', 'aws_api_gateway_rest_api', { kind: 'API Gateway', name: 'gw' }),
-    node('img', 'aws_s3_bucket', { kind: 'S3', name: 'img' }),
-    node('thumb', 'aws_lambda_function', { kind: 'Lambda', name: 'thumb' }),
-  ];
-  const views = {
-    network: {
-      nodes: [R, 'vpc', 'tier:app', 'api', 'worker', 'batch', 'db'],
-      parents: { vpc: R, 'tier:app': 'vpc', api: 'tier:app', worker: 'tier:app', batch: 'tier:app', db: 'tier:app' },
-      edges: [],
-    },
-    permission: { nodes: [], parents: {}, edges: [] },
-    data: {
-      nodes: [],
-      parents: {},
-      edges: [e('flow', 'gw', 'api'), e('flow', 'api', 'q'), e('flow', 'q', 'worker'), e('flow', 'img', 'thumb')],
-    },
-  };
-  const facets = {
-    firewalls: { api: ['sg-app'], worker: ['sg-app'], batch: ['sg-batch'], db: ['sg-db'] },
-    roles: { api: ['role-app'], worker: ['role-app'], batch: ['role-app'], thumb: ['role-thumb'] },
-  };
-  return { nodes, views, facets };
-}
-
 test('並び順: 置き場所とサービスの枠の中は、接続元 → SG → ロール → 名前 の順に並べる（枠は増やさない）', () => {
-  const { nodes, views, facets } = groupingFixture();
-  const u = buildUnifiedView(views, nodes, REGION, facets);
-  const lambdaFrame = u.parents.api;
-  assert.equal(u.parents.worker, lambdaFrame);
-  assert.equal(u.parents.batch, lambdaFrame);
+  const fn = (name, extra = {}) => pair(`aws_lambda_function.${name}`, 'aws_lambda_function', { ...inVpc(name === 'batch' ? 'batch' : 'app'), ...extra }, { function_name: name });
+  const plan = planOf(
+    ...network,
+    sg('app'),
+    sg('batch'),
+    ...roleFor('app', [['sqs:SendMessage', 'arn:aws:sqs:ap-northeast-1:123456789012:q']]),
+    fn('api', { role: refs('aws_iam_role.app.arn', 'aws_iam_role.app'), environment: [{ variables: refs('aws_sqs_queue.q.url', 'aws_sqs_queue.q') }] }),
+    fn('worker', { role: refs('aws_iam_role.app.arn', 'aws_iam_role.app') }),
+    fn('batch', { role: refs('aws_iam_role.app.arn', 'aws_iam_role.app') }),
+    fn('alpha', { role: refs('aws_iam_role.app.arn', 'aws_iam_role.app') }),
+    pair('aws_sqs_queue.q', 'aws_sqs_queue', {}, { name: 'q', arn: 'arn:aws:sqs:ap-northeast-1:123456789012:q' }),
+    pair('aws_lambda_event_source_mapping.worker', 'aws_lambda_event_source_mapping', { event_source_arn: refs('aws_sqs_queue.q.arn', 'aws_sqs_queue.q'), function_name: refs('aws_lambda_function.worker.arn', 'aws_lambda_function.worker') }),
+    pair('aws_apigatewayv2_api.gw', 'aws_apigatewayv2_api', {}, { name: 'gw' }),
+    pair('aws_apigatewayv2_integration.gw', 'aws_apigatewayv2_integration', { api_id: refs('aws_apigatewayv2_api.gw.id', 'aws_apigatewayv2_api.gw'), integration_uri: refs('aws_lambda_function.api.invoke_arn', 'aws_lambda_function.api') }),
+  );
+  const u = unifiedOf(extractFacts(plan));
+  const lambdas = ['api', 'worker', 'alpha', 'batch'].map((name) => `aws_lambda_function.${name}`);
+  const frame = u.parents['aws_lambda_function.api'];
+  assert.deepEqual(lambdas.map((id) => u.parents[id]), [frame, frame, frame, frame]);
+  assert.equal(u.parents[frame], TIER);
   assert.ok(!Object.values(u.parents).some((p) => /^(sg|role|flow):/.test(p)));
-  const order = u.nodes.filter((id) => ['api', 'worker', 'batch'].includes(id));
-  assert.deepEqual(order, ['api', 'worker', 'batch']);
+  assert.deepEqual(u.nodes.filter((id) => lambdas.includes(id)), lambdas);
 });
 
 test('権限の線は「使う側 → ロール」と「ロール → 相手」の両方を根拠に持ち、確度は不確かなほうに合わせる', () => {
-  const { nodes, views } = fixture();
-  const estimated = {
-    ...views,
-    permission: {
-      ...views.permission,
-      edges: views.permission.edges.map((x) => (x.kind === 'allow' ? { ...x, basis: 'inferred', inferred: true } : x)),
-    },
-  };
-  const perm = buildUnifiedView(estimated, nodes, REGION).edges.find((x) => x.id === 'perm:fn->bucket');
-  assert.deepEqual(perm.via, ['runs-as:fn->role', 'allow:role->bucket']);
+  const facts = extractFacts(mainPlan());
+  const estimated = { ...facts, relations: facts.relations.map((r) => (r.id === GRANT ? { ...r, basis: 'inferred' } : r)) };
+  const perm = edgeOf(unifiedOf(estimated), `perm:${FN}->${BUCKET}`);
+  assert.deepEqual(perm.via, [RUNS_AS, GRANT]);
   assert.equal(perm.basis, 'inferred');
   assert.equal(perm.inferred, true);
 });
 
 test('データの流れの線が、同じ2点間の権限・ネットワークの線の根拠をすべて含むときは、その線に coveredBy を付ける', () => {
-  const { nodes, views } = fixture();
-  const inferred = (id, source, target, via) => e('flow', source, target, { id, basis: 'inferred', inferred: true, via });
-  const withFlows = {
-    ...views,
-    data: {
-      ...views.data,
-      nodes: [...views.data.nodes, 'bucket', 'db'],
-      edges: [
-        ...views.data.edges,
-        inferred('flow:bucket->fn', 'bucket', 'fn', ['runs-as:fn->role', 'allow:role->bucket', 'references:fn->bucket']),
-        inferred('flow:fn->db', 'fn', 'db', ['references:fn->db', 'sg:fn->db']),
-      ],
-    },
-  };
-  const { edges } = buildUnifiedView(withFlows, nodes, REGION);
-  const byId = (id) => edges.find((x) => x.id === id);
-  assert.deepEqual(byId('perm:fn->bucket').coveredBy, ['flow:bucket->fn']);
-  assert.deepEqual(byId('sg:fn->db').coveredBy, ['flow:fn->db']);
-  assert.equal(byId('resource-policy:api->fn')?.coveredBy ?? byId('rp:api->fn')?.coveredBy, undefined);
-  assert.ok(edges.filter((x) => x.layer === 'data').every((x) => x.coveredBy === undefined));
+  assert.deepEqual(edgeOf(unified, `perm:${FN}->${BUCKET}`).coveredBy, [`flow:${FN}->${BUCKET}`]);
+  assert.deepEqual(edgeOf(unified, `firewall:${FN}->${DB}`).coveredBy, [`flow:${FN}->${DB}`]);
+  assert.equal(edgeOf(unified, `rp:${API}->${FN}`).coveredBy, undefined);
+  assert.ok(unified.edges.filter((x) => x.layer === 'data').every((x) => x.coveredBy === undefined));
 });
 
 test('通信許可の線は、同じ向きの流れが使うポートとちょうど同じときだけ含める。食い違い・許可が広い・逆向きは両方描く', () => {
-  const { nodes, views } = fixture();
-  const ports = { 'sg:fn->db': { protocol: 'tcp', from: 5432, to: 5432 } };
-  const coverage = (flowPorts, { source = 'fn', target = 'db', allowed = ports['sg:fn->db'] } = {}) => {
-    const flow = e('flow', source, target, { id: 'tg', via: ['tg'] });
-    const withFlow = { ...views, data: { ...views.data, nodes: [...views.data.nodes, 'db'], edges: [...views.data.edges, flow] } };
-    const portsOf = (id) => ({ 'sg:fn->db': allowed, tg: flowPorts })[id];
-    const { edges } = buildUnifiedView(withFlow, nodes, REGION, { portsOf });
-    return { allow: edges.find((x) => x.id === 'sg:fn->db'), flow: edges.find((x) => x.id === 'tg') };
+  const base = extractFacts(mainPlan({ dbReference: false }));
+  const tcp = (from, to = from) => ({ protocol: 'tcp', from, to });
+  const coverage = (flows, { allowed = tcp(5432) } = {}) => {
+    const relations = base.relations.map((r) => (r.type === 'firewall-allow' ? { ...r, detail: { ...r.detail, ports: allowed } } : r));
+    const added = flows.map(([source, target, ports], i) => ({ ...relation('flow', source, target, { label: 'TCP', ...(ports ? { ports } : {}) }), id: `flow:${source}->${target}#${i}` }));
+    const u = unifiedOf({ ...base, relations: [...relations, ...added] });
+    return { allow: edgeOf(u, `firewall:${FN}->${DB}`), flows: u.edges.filter((x) => x.layer === 'data' && [x.source, x.target].includes(DB)) };
   };
-  const same = coverage({ protocol: 'tcp', from: 5432, to: 5432 });
-  assert.deepEqual(same.allow.coveredBy, ['tg']);
-  assert.ok(same.flow.evidence.some((x) => x.text === 'sg'));
-  assert.equal(coverage({ protocol: 'tcp', from: 3306, to: 3306 }).allow.coveredBy, undefined);
-  assert.equal(coverage({ protocol: 'tcp', from: 5432, to: 5432 }, { allowed: { protocol: 'tcp', from: 0, to: 65535 } }).allow.coveredBy, undefined);
-  assert.equal(coverage({ protocol: 'tcp', from: 5432, to: 5432 }, { source: 'db', target: 'fn' }).allow.coveredBy, undefined);
-  assert.equal(coverage(undefined).allow.coveredBy, undefined);
-  const wider = { ...views, data: { ...views.data, nodes: [...views.data.nodes, 'db'], edges: [...views.data.edges, e('flow', 'fn', 'db', { id: 'tg', via: ['tg', 'tg2'] })] } };
-  const portsOf = (id) => ({ 'sg:fn->db': ports['sg:fn->db'], tg: ports['sg:fn->db'], tg2: { protocol: 'tcp', from: 9090, to: 9090 } })[id];
-  assert.equal(buildUnifiedView(wider, nodes, REGION, { portsOf }).edges.find((x) => x.id === 'sg:fn->db').coveredBy, undefined);
+  const same = coverage([[FN, DB, tcp(5432)]]);
+  assert.deepEqual(same.allow.coveredBy, same.flows.map((x) => x.id));
+  assert.ok(same.flows[0].evidence.some((x) => x.text?.includes('通信許可')));
+  assert.equal(coverage([[FN, DB, tcp(3306)]]).allow.coveredBy, undefined);
+  assert.equal(coverage([[FN, DB, tcp(5432)]], { allowed: tcp(0, 65535) }).allow.coveredBy, undefined);
+  assert.equal(coverage([[DB, FN, tcp(5432)]]).allow.coveredBy, undefined);
+  assert.equal(coverage([[FN, DB, undefined]]).allow.coveredBy, undefined);
+  assert.equal(coverage([[FN, DB, tcp(5432)], [FN, DB, tcp(9090)]]).allow.coveredBy, undefined);
 });
 
 test('全リソース許可は、枠があれば枠へ、1つだけならそのリソースへ線を引く。図に無いサービスと AWS 全体はノードにも線にもしない', () => {
-  const { nodes, views } = fixture();
-  const broad = (target, label) => e('allow-broad', 'role', target, { label, layer: undefined });
-  const withBroad = {
-    ...views,
-    permission: {
-      ...views.permission,
-      nodes: [...views.permission.nodes, 'all:ecr', 'all:s3', 'all:ses', 'all:*'],
-      edges: [...views.permission.edges, broad('all:ecr', 'ecr:*'), broad('all:s3', 's3:GetObject'), broad('all:ses', 'ses:SendEmail'), broad('all:*', '*:*')],
-    },
-  };
-  const scopes = ['all:ecr', 'all:s3', 'all:ses', 'all:*'].map((id) => node(id, 'all-scope'));
-  const services = { repo: 'ecr', repo2: 'ecr', bucket: 's3', fn: 'lambda' };
-  const u = buildUnifiedView(withBroad, [...nodes, ...scopes], REGION, { services });
+  const u = unifiedOf(extractFacts(mainPlan({ broad: ['sns:Publish', 's3:GetObject', 'ses:SendEmail', '*'] })));
   const broadEdges = u.edges.filter((x) => x.kind === 'allow-broad');
   assert.ok(broadEdges.every((x) => x.layer === 'permission'), 'IAM 許可と同じレイヤー');
-  const ecrFrame = u.parents.repo;
-  assert.ok(ecrFrame.startsWith('svc:'), 'ECR は2つあるので種類の枠に入る');
-  assert.deepEqual(broadEdges.map((x) => `${x.source} -> ${x.target}`).sort(), [`fn -> ${ecrFrame}`, 'fn -> bucket'].sort());
-  const toBucket = broadEdges.find((x) => x.target === 'bucket');
-  assert.equal(toBucket.kind, 'allow-broad');
-  assert.deepEqual(toBucket.via, ['runs-as:fn->role', 'allow-broad:role->all:s3']);
+  const snsFrame = u.parents['aws_sns_topic.topic'];
+  assert.ok(snsFrame.startsWith('svc:'), 'SNS は2つあるので種類の枠に入る');
+  assert.deepEqual(broadEdges.map((x) => `${x.source} -> ${x.target}`).sort(), [`${FN} -> ${snsFrame}`, `${FN} -> ${BUCKET}`].sort());
+  const toBucket = broadEdges.find((x) => x.target === BUCKET);
+  assert.equal(toBucket.via[0], RUNS_AS);
+  assert.ok(toBucket.via.slice(1).every((id) => id.startsWith('grant:aws_iam_role.role->any:*')));
   assert.deepEqual(u.nodes.filter((id) => id.startsWith('all:')), []);
   assert.deepEqual(Object.values(u.parents).filter((id) => id.startsWith('all:')), []);
 });

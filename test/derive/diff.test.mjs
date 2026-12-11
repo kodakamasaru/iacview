@@ -1,18 +1,34 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { extractFacts } from '../../model/extract/facts.mjs';
-import { scanStack } from '../../model/extract/terraform/source.mjs';
 import { deriveModel } from '../../model/derive/model.mjs';
-import { deriveDiffModel, diffFacts } from '../../model/derive/diff.mjs';
-import { withoutRemoved } from '../../viewer/src/diff.js';
+import { deriveDiffModel } from '../../model/derive/diff.mjs';
+import { factsOfPath } from '../support/input.mjs';
 
-const ROOT = new URL('../../', import.meta.url).pathname;
+const INFRA = new URL('../../infra/', import.meta.url).pathname;
+const INFRA_FACTS = factsOfPath(`${INFRA}plan.json`, INFRA);
+const infraFacts = () => structuredClone(INFRA_FACTS);
 
-function infraFacts() {
-  const { sources, ...scanned } = scanStack(join(ROOT, 'infra'));
-  return extractFacts(JSON.parse(readFileSync(join(ROOT, 'infra/plan.json'), 'utf8')), sources, scanned);
+function afterView(view, removedResources) {
+  const removedNodes = new Set(view.removedNodes);
+  const removedEdges = new Set(view.edges.filter((e) => e.diff === 'removed').map((e) => e.id));
+  const keep = {
+    ...view,
+    nodes: view.nodes.filter((id) => !removedNodes.has(id)),
+    parents: Object.fromEntries(Object.entries(view.parents).filter(([id]) => !removedNodes.has(id))),
+    edges: view.edges.filter((e) => !removedEdges.has(e.id)),
+  };
+  if (view.facets) {
+    keep.facets = view.facets
+      .filter((f) => f.key !== 'diff' && !f.removed)
+      .map(({ removedLabels = [], ...f }) => ({ ...f, order: f.order.filter((label) => !removedLabels.includes(label)), values: Object.fromEntries(Object.entries(f.values).filter(([id]) => !removedNodes.has(id))) }));
+  }
+  if (view.table) keep.table = { ...view.table, rows: view.table.rows.filter((r) => r.diff !== 'removed' && !removedEdges.has(r.id)).map((r) => ({ ...r, sources: r.sources.filter((s) => !removedResources.has(s.id)) })) };
+  return keep;
+}
+
+function withoutMarkedRemoved(model) {
+  const removedResources = new Set(model.nodes.filter((n) => n.diff === 'removed').map((n) => n.id));
+  return { ...model, views: Object.fromEntries(Object.entries(model.views).map(([name, view]) => [name, afterView(view, removedResources)])) };
 }
 
 const REMOVED_ALLOW = (r) => r.type === 'grant' && r.from === 'aws_iam_role.api_task' && r.to === 'aws_s3_bucket.thumbnails';
@@ -42,16 +58,6 @@ function changed(before) {
 const edgeIn = (model, view, id) => model.views[view].edges.find((e) => e.id === id);
 const nodeIn = (model, id) => model.nodes.find((n) => n.id === id);
 
-test('正本の関係とリソースを id で比べる（削除・追加・変更）', () => {
-  const before = infraFacts();
-  const diff = diffFacts(before, changed(before));
-  assert.equal(diff.relations.get(before.relations.find(REMOVED_ALLOW).id), 'removed');
-  assert.equal(diff.relations.get(before.relations.find((r) => r.detail.rule === CHANGED_RULE).id), 'changed');
-  assert.equal(diff.resources.get(AUDIT), 'added');
-  assert.equal(diff.resources.get(DLQ), 'removed');
-  assert.equal(diff.resources.get('aws_lb.public'), 'unchanged');
-});
-
 test('消えた線とノードも、削除として図に残す', () => {
   const before = infraFacts();
   const model = deriveDiffModel(before, changed(before));
@@ -60,6 +66,7 @@ test('消えた線とノードも、削除として図に残す', () => {
   assert.equal(edgeIn(model, 'unified', 'perm:aws_ecs_service.api->aws_s3_bucket.thumbnails')?.diff, 'removed');
   assert.equal(edgeIn(model, 'data', 'flow:aws_ecs_service.api->aws_s3_bucket.thumbnails')?.diff, 'removed');
   assert.equal(nodeIn(model, DLQ)?.diff, 'removed');
+  assert.equal(nodeIn(model, 'aws_lb.public')?.diff, 'unchanged');
   assert.ok(model.views.unified.nodes.includes(DLQ), '削除したノードが図から消えている');
 });
 
@@ -151,7 +158,7 @@ test('差分を切ったときの各視点は、後の時点だけから作っ�
   const before = withSecondPolicy(infraFacts());
   const after = changed(infraFacts());
   const finding = { rule: 'broad-permission', severity: 'warning', target: 'aws_iam_role.api_task', message: '無制限の権限', evidence: [] };
-  const shown = withoutRemoved(deriveDiffModel(before, after, [finding], []));
+  const shown = withoutMarkedRemoved(deriveDiffModel(before, after, [finding], []));
   const truth = deriveModel(after, [finding]);
   for (const name of Object.keys(truth.views)) assert.deepEqual(shapeOf(shown.views[name]), shapeOf(truth.views[name]), name);
 });
@@ -228,7 +235,7 @@ test('経路の関連付けを付け替えても、差分の層は後の時点�
   for (const [name, change] of Object.entries(cases)) {
     const after = { ...before, relations: before.relations.map(change).filter(Boolean) };
     const diff = deriveDiffModel(before, after);
-    const shown = withoutRemoved(diff);
+    const shown = withoutMarkedRemoved(diff);
     const truth = deriveModel(after);
     for (const view of ['network', 'unified']) assert.deepEqual(shapeOf(shown.views[view]), shapeOf(truth.views[view]), `${name} ${view}`);
     assert.ok(diff.views.network.edges.some((e) => e.diff === 'removed'), name);
