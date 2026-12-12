@@ -11,6 +11,7 @@ const ROLE_DEFINITION = 'azurerm_role_definition';
 const SYSTEM_IDENTITY = 'azurerm_system_assigned_identity';
 const EXTERNAL_PRINCIPAL = 'azurerm_external_principal';
 const RESOURCE_GROUP = 'azurerm_resource_group';
+// https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/role-based-access-control/built-in-roles/privileged.md
 const FULL_ROLES = new Set(['Owner', 'Contributor']);
 const FULL_ROLE_IDS = Object.freeze({ '8e3af657-a8ff-443c-a75c-2fe8c4bcb635': 'Owner', 'b24988ac-6180-42a0-ab88-20f7382dd24c': 'Contributor' });
 const WHOLE_SCOPE_TYPES = new Set(['azurerm_subscription', 'azurerm_management_group']);

@@ -48,10 +48,13 @@ export function toAttributes(props, translation, type, path = '') {
   );
 }
 
+// https://github.com/pulumi/pulumi-terraform-bridge/blob/master/pkg/tfbridge/schema.go
+const maxItemsOneBlockAsList = (block) => [block];
+
 function toAttribute(value, name, path, translation, type) {
   if (Array.isArray(value)) return value.map((v) => (isObject(v) ? toAttributes(v, translation, type, `${path}.`) : v));
   if (!isObject(value) || translation.isMap(type, path, name)) return value;
-  return [toAttributes(value, translation, type, `${path}.`)];
+  return maxItemsOneBlockAsList(toAttributes(value, translation, type, `${path}.`));
 }
 
 export function splitUnknown(value) {

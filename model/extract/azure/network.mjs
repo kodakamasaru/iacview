@@ -40,47 +40,50 @@ export function vnetsOf(resource, index) {
 
 const allNsgs = (index) => [...resourcesOfType(index, NSG), ...resourcesOfType(index, NSG, 'data')];
 
-function nsgAt(holder, path, index, required) {
+const NO_NSG = Object.freeze([]);
+const NSG_UNIDENTIFIED = null;
+
+function nsgAt(holder, path, index, { alwaysSet }) {
   const expr = exprAt(holder.expressions, path);
   const refs = refsOfType(expr, index, NSG);
   if (refs.length) return refs;
   const value = valueAt(holder, path);
-  if (value === '') return [];
-  if (typeof value !== 'string') return required || expr?.references ? null : [];
+  if (value === '') return NO_NSG;
+  if (typeof value !== 'string') return alwaysSet || expr?.references ? NSG_UNIDENTIFIED : NO_NSG;
   const found = allNsgs(index).filter((nsg) => idPointsAt(value, nsg) === true).map((nsg) => nsg.address);
-  return found.length ? found : null;
+  return found.length ? found : NSG_UNIDENTIFIED;
 }
 
 function associatedNsgs(target, type, attr, index) {
   return resourcesOfType(index, type).flatMap((association) => {
     const applies = pointsAt(association, attr, target, index);
     if (applies === false) return [];
-    return [applies === null || association.conditional ? null : nsgAt(association, 'network_security_group_id', index, true)];
+    return [applies === null || association.conditional ? NSG_UNIDENTIFIED : nsgAt(association, 'network_security_group_id', index, { alwaysSet: true })];
   });
 }
 
-const nicNsgs = (nic, index) => [...associatedNsgs(nic, 'azurerm_network_interface_security_group_association', 'network_interface_id', index), nsgAt(nic, 'network_security_group_id', index, false)];
+const nicNsgs = (nic, index) => [...associatedNsgs(nic, 'azurerm_network_interface_security_group_association', 'network_interface_id', index), nsgAt(nic, 'network_security_group_id', index, { alwaysSet: false })];
 
 const isBodyUnread = (subnet) => subnet.mode === 'managed' && !['address_prefixes', 'address_prefix'].some((attr) => attr in subnet.values || attr in subnet.unknown);
 
 function subnetNsgs(subnet, index) {
   const associated = associatedNsgs(subnet, 'azurerm_subnet_network_security_group_association', 'subnet_id', index);
-  return [...associated, nsgAt(subnet, 'network_security_group_id', index, subnet.mode === 'data'), ...(isBodyUnread(subnet) ? [null] : [])];
+  return [...associated, nsgAt(subnet, 'network_security_group_id', index, { alwaysSet: subnet.mode === 'data' }), ...(isBodyUnread(subnet) ? [NSG_UNIDENTIFIED] : [])];
 }
 
 const blockCount = (resource) => (Array.isArray(resource.values.network_interface) ? resource.values.network_interface.length : 0);
-const blockNsgs = (resource, i, index) => nsgAt(resource, `network_interface.${i}.network_security_group_id`, index, false);
+const blockNsgs = (resource, i, index) => nsgAt(resource, `network_interface.${i}.network_security_group_id`, index, { alwaysSet: false });
 
 function levelOf(found, unreadRules) {
   const nsgs = [...new Set(found.filter(Boolean).flat())];
-  const unread = found.includes(null) || nsgs.some((a) => unreadRules.has(a));
+  const unread = found.includes(NSG_UNIDENTIFIED) || nsgs.some((a) => unreadRules.has(a));
   return { state: unread ? 'unread' : nsgs.length ? 'read' : 'none', nsgs };
 }
 
 function levelsOf(nicFound, subnets, index, unreadRules) {
   return {
     nic: levelOf(nicFound, unreadRules),
-    subnet: levelOf(subnets.length ? subnets.flatMap((a) => subnetNsgs(index.get(a), index)) : [null], unreadRules),
+    subnet: levelOf(subnets.length ? subnets.flatMap((a) => subnetNsgs(index.get(a), index)) : [NSG_UNIDENTIFIED], unreadRules),
   };
 }
 

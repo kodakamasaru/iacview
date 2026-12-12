@@ -74,14 +74,16 @@ export function mergeStacks(stacks) {
     child_modules: (mod?.child_modules ?? []).map((c) => prefixModule(name, c)),
   });
   const providersOf = (s) => Object.entries(s.plan.configuration?.provider_config ?? {}).map(([key, p]) => [key, { ...p, expressions: inlineVariables(p.expressions, (name) => publicVariable(s.plan, name)) }]);
-  const first = stacks[0].plan;
+  const [primary] = stacks;
+  const unscopedForPrimaryRegion = providersOf(primary);
+  const scopedPerStack = stacks.flatMap((s) => providersOf(s).map(([key, p]) => [stackProviderKey(s.name, key), p]));
   const plan = {
-    ...first,
+    ...primary.plan,
     variables: {},
     sensitive_strings: stacks.flatMap((s) => sensitiveInputs(s.plan)),
     resource_changes: stacks.flatMap((s) => (s.plan.resource_changes ?? []).map((c) => prefixed(s.name, c))),
     configuration: {
-      provider_config: Object.fromEntries([...providersOf(stacks[0]), ...stacks.flatMap((s) => providersOf(s).map(([key, p]) => [stackProviderKey(s.name, key), p]))]),
+      provider_config: Object.fromEntries([...unscopedForPrimaryRegion, ...scopedPerStack]),
       root_module: { module_calls: Object.fromEntries(stacks.map((s) => [s.name, { expressions: s.inputs ?? {}, module: scopeProviders(s.name, s.plan.configuration?.root_module) }])) },
     },
     planned_values: { root_module: { child_modules: stacks.map((s) => prefixModule(s.name, s.plan.planned_values?.root_module)) } },

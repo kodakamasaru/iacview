@@ -105,6 +105,11 @@ function primaryRegions(nodeResources, plan, index) {
   return { main: mainCloud(nodeResources, index).primaryRegion(plan, index), of: new Map(clouds.map((cloud) => [cloud, cloud.primaryRegion(plan, index)])) };
 }
 
+function maskKeepingRelationIdsDistinct(facts, secrets, addresses) {
+  const masked = maskFacts(facts, secrets, addresses);
+  return { ...masked, relations: uniqueIds(masked.relations) };
+}
+
 const alwaysMarkedAttrsOf = (type, values) => cloudOf(type).alwaysMarkedSensitive?.(type, values) ?? [];
 
 export function extractFacts(plan, rawSources = {}, scanned = {}) {
@@ -132,7 +137,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
     .filter((r) => nodeIds.has(r.address) || mentioned.has(r.address) || (r.mode === 'managed' && cloudOf(r.type).structural.has(r.type)))
     .map((r) => resourceFact(r, { index, ctxs, sources, isNode: nodeIds.has(r.address), plan, exposure: states, regions, peripheral }));
 
-  const facts = maskFacts({
+  return maskKeepingRelationIdsDistinct({
     schema: FACTS_SCHEMA,
     meta: {
       region: regions.main,
@@ -149,5 +154,4 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
     sourceAliases: sourceAliases(index, sources),
     configs: Object.fromEntries([...index.values()].map((r) => [r.address, { type: r.type, name: displayNameOf(r), config: configOf(r, secrets), refs: allRefsOf(r.expressions, index) }])),
   }, secrets, new Set([...index.keys()].flatMap((address) => [address, stripIndex(address)])));
-  return { ...facts, relations: uniqueIds(facts.relations) };
 }

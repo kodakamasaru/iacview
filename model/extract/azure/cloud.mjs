@@ -1,5 +1,5 @@
 import { subnetRanges } from '../subnet-ranges.mjs';
-import { denyBlockedPaths } from '../egress.mjs';
+import { denyBlockedPaths, egressRule, unreadEgressRule } from '../egress.mjs';
 import { resourcesOfType } from '../plan.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { referenceFlows, tableFlows } from '../links.mjs';
@@ -10,7 +10,7 @@ import { identityBindings, roleGrants, withAzureFacts } from './identity.mjs';
 import { exposureOf } from './exposure.mjs';
 import { wiringFlows } from './wiring.mjs';
 import { settingsOf } from './settings.mjs';
-import { ALL_PROTOCOLS, ANY_TARGET, CIDR } from '../../schema.mjs';
+import { CIDR } from '../../schema.mjs';
 
 const STRUCTURAL_TYPES = new Set(['azurerm_subnet', 'azurerm_network_security_group', 'azurerm_application_security_group']);
 
@@ -42,13 +42,12 @@ function firewallWithEgress(index, nodes) {
 }
 
 function egressRelations(index) {
-  const unread = (nsg, address, key) => relation({ type: 'firewall-egress', from: nsg, to: ANY_TARGET, detail: { rule: key, ports: { protocol: ALL_PROTOCOLS }, unread: true }, evidence: [{ address }], key });
+  const unread = (nsg, address, key) => unreadEgressRule({ ruleSet: nsg, rule: key, evidence: [{ address }], key });
   const rules = normalizeNsgEgress(index).flatMap((rule) => {
-    const common = { type: 'firewall-egress', from: rule.nsg, evidence: [{ address: rule.address }] };
-    const detail = { rule: rule.key, access: rule.access === 'Deny' ? 'deny' : 'allow', priority: rule.priority, ...(rule.sourceAsgs.length ? { sources: rule.sourceAsgs } : {}), ...(rule.sourceCidrs ? { sourceCidrs: rule.sourceCidrs } : {}) };
+    const common = { ruleSet: rule.nsg, rule: rule.key, access: rule.access === 'Deny' ? 'deny' : 'allow', priority: rule.priority, sources: rule.sourceAsgs, sourceCidrs: rule.sourceCidrs, evidence: [{ address: rule.address }] };
     const read = rule.ports.flatMap((ports, n) => [
-      ...rule.destinations.map((cidr) => relation({ ...common, to: CIDR.of(cidr), detail: { ...detail, ports, cidr, wide: rule.wide, ...(rule.outside ? { outside: true } : {}) }, key: `${rule.key}:${n}` })),
-      ...rule.targetAsgs.map((asg) => relation({ ...common, to: asg, detail: { ...detail, ports, wide: false }, key: `${rule.key}:${n}` })),
+      ...rule.destinations.map((cidr) => egressRule({ ...common, to: CIDR.of(cidr), ports, cidr, wide: rule.wide, outsideOnly: rule.outside, key: `${rule.key}:${n}` })),
+      ...rule.targetAsgs.map((asg) => egressRule({ ...common, to: asg, ports, wide: false, key: `${rule.key}:${n}` })),
     ]);
     return rule.unread ? [...read, unread(rule.nsg, rule.address, rule.key)] : read;
   });

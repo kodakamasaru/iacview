@@ -4,7 +4,43 @@ import { datadogCloud } from './datadog/cloud.mjs';
 import { gcpCloud } from './gcp/cloud.mjs';
 import { isToolType } from './iac/tools.mjs';
 
-export const CLOUDS = Object.freeze([awsCloud, gcpCloud, azureCloud, datadogCloud]);
+const REQUIRED = 'required';
+const OPTIONAL = 'optional';
+
+const CLOUD_KEYS = Object.freeze({
+  owns: REQUIRED,
+  reads: REQUIRED,
+  isNode: REQUIRED,
+  role: REQUIRED,
+  variant: REQUIRED,
+  networkOnly: REQUIRED,
+  offPath: REQUIRED,
+  displayName: REQUIRED,
+  service: REQUIRED,
+  factValues: REQUIRED,
+  structural: REQUIRED,
+  region: REQUIRED,
+  account: REQUIRED,
+  accountAliases: REQUIRED,
+  primaryRegion: REQUIRED,
+  settings: REQUIRED,
+  prepare: REQUIRED,
+  context: REQUIRED,
+  relations: REQUIRED,
+  exposure: REQUIRED,
+  identifierAttrs: OPTIONAL,
+  alwaysMarkedSensitive: OPTIONAL,
+  detached: OPTIONAL,
+});
+
+function registered(cloud, n) {
+  const missing = Object.keys(CLOUD_KEYS).filter((key) => CLOUD_KEYS[key] === REQUIRED && cloud[key] === undefined);
+  const unknown = Object.keys(cloud).filter((key) => !Object.hasOwn(CLOUD_KEYS, key));
+  if (missing.length || unknown.length) throw new Error(`クラウドの形の不一致 ${JSON.stringify({ cloud: n, missing, unknown })}`);
+  return cloud;
+}
+
+export const CLOUDS = Object.freeze([awsCloud, gcpCloud, azureCloud, datadogCloud].map(registered));
 
 export const NO_CLOUD = Object.freeze({
   reads: isToolType,
