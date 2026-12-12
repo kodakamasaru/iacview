@@ -52,10 +52,15 @@ function routeRelations(index) {
   return [...tables, ...routes];
 }
 
+function withoutConditionalSelf(rule) {
+  const others = rule.sourceSgs.filter((sg) => sg !== rule.target);
+  if (!others.length) return rule.sourceSgs;
+  return rule.self ? [...others, rule.target] : others;
+}
+
 function sgRelations(index) {
   return normalizeSgRules(index).flatMap((rule) => {
-    const others = rule.sourceSgs.filter((sg) => sg !== rule.target);
-    const sourceSgs = others.length ? [...others, ...(rule.self ? [rule.target] : [])] : rule.sourceSgs;
+    const sourceSgs = withoutConditionalSelf(rule);
     const common = { type: 'firewall-allow', to: rule.target, evidence: [{ address: rule.address }], key: rule.key };
     return [
       ...sourceSgs.map((sg) => relation({ ...common, from: sg, detail: { rule: rule.key, ports: rule.ports } })),
@@ -75,10 +80,12 @@ function egressRelations(rules) {
   });
 }
 
-const IMPLICIT_SG = new Set(['aws_eks_cluster']);
+// https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/eks_cluster.html.markdown
+const SG_ADDED_BY_AWS = new Set(['aws_eks_cluster']);
 
 const opensTo = (rule, targetSgs, targetRanges, ports) => rule.unread || (samePorts(rule.ports, ports) && (rule.cidrs.some((cidr) => cidrRelation(cidr, targetRanges) !== 'apart') || rule.sourceSgs.some((sg) => targetSgs.includes(sg))));
 
+// https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/security_group.html.markdown
 function blockedPaths(index, rules, relations, nodes) {
   if (hasUnplacedEgress(index)) return [];
   const bySg = Map.groupBy(rules, (rule) => rule.target);
@@ -87,7 +94,7 @@ function blockedPaths(index, rules, relations, nodes) {
   const members = Map.groupBy(placed, (r) => r.to);
   const sgsOfNode = Map.groupBy(placed, (r) => r.from);
   const sgsOf = (node) => (sgsOfNode.get(node) ?? []).map((r) => r.to);
-  const outside = new Set(nodes.filter((r) => hasSgOutside(r, index) || IMPLICIT_SG.has(r.type)).map((r) => r.address));
+  const outside = new Set(nodes.filter((r) => hasSgOutside(r, index) || SG_ADDED_BY_AWS.has(r.type)).map((r) => r.address));
   const subnetOutside = new Set(nodes.filter((r) => hasSubnetOutside(r, index)).map((r) => r.address));
   const placedRanges = subnetRanges(relations, (subnet) => [index.get(subnet)?.values.cidr_block ?? []].flat());
   const rangesOf = (node) => (subnetOutside.has(node) ? [] : placedRanges(node));
@@ -236,7 +243,7 @@ function regionOf(plan, index) {
 
 const PLAIN_SSM_TYPES = Object.freeze(['String', 'StringList']);
 
-// https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ssm_parameter
+// https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/ssm_parameter.html.markdown
 const alwaysMarkedSensitive = (type, values) => (type === 'aws_ssm_parameter' && PLAIN_SSM_TYPES.includes(values.type) ? ['value'] : []);
 
 export const awsCloud = Object.freeze({

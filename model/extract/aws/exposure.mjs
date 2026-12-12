@@ -1,4 +1,4 @@
-import { allRefsOf, exprAt, referencing, refsOf, refsOfType, resourcesOfType, UNKNOWN, unreadText, valueAt } from '../plan.mjs';
+import { allRefsOf, exprAt, referencing, refsOf, refsOfType, resourcesOfType, UNKNOWN, unreadText, valueAt, writtenButUnknown } from '../plan.mjs';
 import { hasSgOutside, hasSubnetOutside, subnetsOf, unreadRouteTables, unreadSgs } from './network.mjs';
 import { SERVICE_NODES } from './services.mjs';
 import { ATTACHED_POLICIES } from './iam.mjs';
@@ -15,7 +15,7 @@ function read(r, path) {
 function readWritten(r, path) {
   const at = unknownPath(r, path);
   if (!at) return valueAt(r, path);
-  return exprAt(r.expressions, at) === undefined ? undefined : UNKNOWN;
+  return writtenButUnknown(r, at) ? UNKNOWN : undefined;
 }
 
 const whenRead = (value, test) => (value === UNKNOWN ? null : test(value));
@@ -46,6 +46,7 @@ function clusterAddress(r, index) {
   return instances.length ? anyOf(instances.map((i) => flag(i, 'publicly_accessible'))) : null;
 }
 
+// https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/lb.html.markdown
 function loadBalancerAddress(r) {
   return whenRead(readWritten(r, 'internal'), (internal) => internal !== true);
 }
@@ -68,16 +69,18 @@ const PUBLIC_ADDRESS = Object.freeze({
   aws_rds_cluster: clusterAddress,
 });
 
-function cidrsOpen(cidrs) {
+function publicAccessCidrsOpen(cidrs) {
   const list = cidrs ?? [];
   if (list.some(isEverywhere)) return true;
   if (list.includes(null)) return null;
-  return !list.length;
+  const unspecifiedMeansEverywhere = list.length === 0;
+  return unspecifiedMeansEverywhere;
 }
 
+// https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/eks_cluster.html.markdown
 function clusterEndpointOpen(r) {
   const enabled = whenRead(readWritten(r, 'vpc_config.0.endpoint_public_access'), (v) => v !== false);
-  return allOf([enabled, whenRead(readWritten(r, 'vpc_config.0.public_access_cidrs'), cidrsOpen)]);
+  return allOf([enabled, whenRead(readWritten(r, 'vpc_config.0.public_access_cidrs'), publicAccessCidrsOpen)]);
 }
 
 function notPrivate(types) {
@@ -100,6 +103,8 @@ function mappingOpen(mapping, index) {
 
 const customDomainOpen = (r, index) => anyOf(API_MAPPINGS.flatMap((type) => referencing(index, r.address, type)).map((mapping) => mappingOpen(mapping, index)));
 
+// https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/apigatewayv2_api.html.markdown
+// https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/api_gateway_rest_api.html.markdown
 const apiOpen = (r, index) => anyOf([whenRead(readWritten(r, 'disable_execute_api_endpoint'), (v) => v !== true), customDomainOpen(r, index)]);
 
 const restApiOpen = (r, index) => allOf([apiOpen(r, index), whenRead(readWritten(r, 'endpoint_configuration.0.types'), notPrivate)]);
@@ -211,7 +216,7 @@ function notBlocked(owner, index, attrs) {
 const POLICY_BLOCKS = ['block_public_policy', 'restrict_public_buckets'];
 
 function policyOpen(p, index) {
-  const granted = p.principals.includes('*') && !p.callers.length ? true : p.unread ? null : false;
+  const granted = p.principals.includes('*') && !p.callers.length ? true : p.principalsUnread ? null : false;
   return allOf([granted, notBlocked(p.owner, index, POLICY_BLOCKS)]);
 }
 
@@ -223,6 +228,7 @@ function policyAccess(policies, index) {
 }
 
 const PUBLIC_ACLS = new Set(['public-read', 'public-read-write', 'authenticated-read']);
+// https://github.com/awsdocs/amazon-s3-developer-guide/blob/master/doc_source/acl-overview.md
 const PUBLIC_GRANTEES = new Set(['AllUsers', 'AuthenticatedUsers'].map((group) => `http://acs.amazonaws.com/groups/global/${group}`));
 
 function grantsOpen(r, path, uri) {
@@ -277,7 +283,7 @@ function mappingOwnerLost(mapping, index) {
 
 const OWN_NAMES = Object.freeze(['name', 'bucket', 'function_name']);
 
-const nameUnread = (r) => OWN_NAMES.some((attr) => r.expressions[attr] !== undefined && valueAt(r, attr) === UNKNOWN);
+const nameUnread = (r) => OWN_NAMES.some((attr) => writtenButUnknown(r, attr));
 
 function ownerlessTargets(index) {
   return ATTACHED_RULES.flatMap(([type, attr, owner]) => {

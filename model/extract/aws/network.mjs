@@ -1,4 +1,4 @@
-import { blocksOf, refsOf, refsOfType, constOf, resourcesOfType, allRefsOf, exprAt, unreadText, valueAt } from '../plan.mjs';
+import { blocksOf, refsOf, refsOfType, constOf, resourcesOfType, allRefsOf, exprAt, unreadText, valueAt, writtenButUnknown } from '../plan.mjs';
 import { protocolName } from '../protocol.mjs';
 import { ALL_PROTOCOLS } from '../../schema.mjs';
 import { CATALOG, isGenericNode } from './catalog.mjs';
@@ -10,41 +10,39 @@ function placementOf(resource) {
   return { subnets: attrs, sgs: attrs };
 }
 
-function refsUnder(expressions, path, index, type) {
-  const top = path.split('.')[0];
-  return allRefsOf(expressions?.[top], index).filter((a) => index.get(a).type === type);
+const topAttribute = (path) => path.split('.')[0];
+
+function refsUnderTopAttribute(expressions, path, index, type) {
+  return allRefsOf(expressions?.[topAttribute(path)], index).filter((a) => index.get(a).type === type);
 }
 
-function matchingValue(candidates, resource, path, index) {
-  const values = new Set([valueAt(resource, path)].flat());
-  const matched = candidates.filter((a) => values.has(index.get(a).values.id));
+function narrowedByAppliedId(candidates, resource, path, index) {
+  const ids = new Set([valueAt(resource, path)].flat());
+  const matched = candidates.filter((a) => ids.has(index.get(a).values.id));
   return matched.length ? matched : candidates;
+}
+
+function attachmentsOf(resource, { attachments }, index) {
+  if (!attachments) return [];
+  return resourcesOfType(index, attachments.type).filter((a) => refsOf(a.expressions[attachments.ownerAttr], index).includes(resource.address));
+}
+
+function subnetsViaGroup(resource, { subnetGroup }, index) {
+  if (!subnetGroup) return [];
+  return refsOfType(resource.expressions[subnetGroup.attr], index, subnetGroup.type).flatMap((g) => refsOf(index.get(g).expressions.subnet_ids, index));
 }
 
 export function subnetsOf(resource, index) {
   const p = placementOf(resource);
-  const direct = (p.subnets ?? []).flatMap((path) => matchingValue(refsUnder(resource.expressions, path, index, 'aws_subnet'), resource, path, index));
-  const viaGroup = p.subnetGroup
-    ? refsOf(resource.expressions[p.subnetGroup[0]], index)
-        .filter((g) => index.get(g).type === p.subnetGroup[1])
-        .flatMap((g) => refsOf(index.get(g).expressions.subnet_ids, index))
-    : [];
-  const viaAttachments = p.attachments
-    ? resourcesOfType(index, p.attachments[0])
-        .filter((a) => refsOf(a.expressions[p.attachments[1]], index).includes(resource.address))
-        .flatMap((a) => refsOf(a.expressions.subnet_id, index))
-    : [];
-  return [...new Set([...direct, ...viaGroup, ...viaAttachments])].filter((a) => index.get(a).type === 'aws_subnet');
+  const direct = (p.subnets ?? []).flatMap((path) => narrowedByAppliedId(refsUnderTopAttribute(resource.expressions, path, index, 'aws_subnet'), resource, path, index));
+  const viaAttachments = attachmentsOf(resource, p, index).flatMap((a) => refsOf(a.expressions.subnet_id, index));
+  return [...new Set([...direct, ...subnetsViaGroup(resource, p, index), ...viaAttachments])].filter((a) => index.get(a).type === 'aws_subnet');
 }
 
 export function securityGroupsOf(resource, index) {
   const p = placementOf(resource);
-  const direct = (p.sgs ?? []).flatMap((path) => refsUnder(resource.expressions, path, index, 'aws_security_group'));
-  const viaAttachments = p.attachments
-    ? resourcesOfType(index, p.attachments[0])
-        .filter((a) => refsOf(a.expressions[p.attachments[1]], index).includes(resource.address))
-        .flatMap((a) => refsOf(a.expressions.security_groups, index))
-    : [];
+  const direct = (p.sgs ?? []).flatMap((path) => refsUnderTopAttribute(resource.expressions, path, index, 'aws_security_group'));
+  const viaAttachments = attachmentsOf(resource, p, index).flatMap((a) => refsOf(a.expressions.security_groups, index));
   return [...new Set([...direct, ...viaAttachments])].filter((a) => index.get(a).type === 'aws_security_group');
 }
 
@@ -57,7 +55,7 @@ function leavesPlan(index, { value, unknown, refs }) {
 function placedOutside(resource, paths = [], index, type) {
   return paths.some((path) => {
     if (exprAt(resource.expressions, path) === undefined) return false;
-    return leavesPlan(index, { value: exprAt(resource.values, path), unknown: exprAt(resource.unknown, path), refs: refsUnder(resource.expressions, path, index, type) });
+    return leavesPlan(index, { value: exprAt(resource.values, path), unknown: exprAt(resource.unknown, path), refs: refsUnderTopAttribute(resource.expressions, path, index, type) });
   });
 }
 
@@ -76,19 +74,23 @@ export function subnetTables(index) {
     return table ? refsOfType(assoc.expressions.subnet_id, index, 'aws_subnet').map((subnet) => [subnet, { table, via: assoc.address }]) : [];
   });
   const associated = new Set(associations.flatMap((assoc) => refsOfType(assoc.expressions.subnet_id, index, 'aws_subnet')));
-  const implicit = resourcesOfType(index, 'aws_subnet')
+  // https://github.com/awsdocs/amazon-vpc-user-guide/blob/master/doc_source/VPC_Route_Tables.md
+  const onMainTable = resourcesOfType(index, 'aws_subnet')
     .filter((sn) => !associated.has(sn.address))
     .flatMap((sn) => {
       const table = defaultTableOf.get(refsOfType(sn.expressions.vpc_id, index, 'aws_vpc')[0]);
       return table ? [[sn.address, { table, via: null }]] : [];
     });
-  return new Map([...explicit, ...implicit]);
+  return new Map([...explicit, ...onMainTable]);
 }
 
-const ALL_TRAFFIC = '-1';
+// https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/vpc_security_group_ingress_rule.html.markdown
+const ALL_PROTOCOLS_NUMBER = -1;
+
+const isAllProtocols = (protocol) => String(protocol) === String(ALL_PROTOCOLS_NUMBER);
 
 function portsOf(protocol, from, to) {
-  return { protocol: String(protocol) === ALL_TRAFFIC ? ALL_PROTOCOLS : protocolName(protocol), from, to };
+  return { protocol: isAllProtocols(protocol) ? ALL_PROTOCOLS : protocolName(protocol), from, to };
 }
 
 function usesSgSource(rule, attr) {
@@ -160,7 +162,7 @@ export function unreadSgs(index) {
 
 function inlineRules(index, direction) {
   return resourcesOfType(index, 'aws_security_group').flatMap((sg) => {
-    if (sg.unknown[direction] === true && sg.expressions[direction] !== undefined) return [{ address: sg.address, target: sg.address, sourceSgs: [], cidrs: [], key: `${sg.address}#unread`, ports: portsOf(), unread: true }];
+    if (writtenButUnknown(sg, direction)) return [{ address: sg.address, target: sg.address, sourceSgs: [], cidrs: [], key: `${sg.address}#unread`, ports: portsOf(), unread: true }];
     const entries = Array.isArray(sg.values[direction]) ? sg.values[direction] : [];
     const referenced = allRefsOf(sg.expressions[direction], index).filter((a) => index.get(a).type === 'aws_security_group' && a !== sg.address);
     return entries.map((entry, i) => {
@@ -180,26 +182,37 @@ function inlineRules(index, direction) {
 }
 
 const ROUTE_TARGET_KEYS = ['gateway_id', 'nat_gateway_id', 'transit_gateway_id', 'vpc_endpoint_id', 'egress_only_gateway_id', 'network_interface_id'];
-const ROUTE_TARGET_TYPES = new Set(['aws_internet_gateway', 'aws_nat_gateway', 'aws_ec2_transit_gateway', 'aws_vpc_endpoint', 'aws_egress_only_internet_gateway', 'aws_instance', 'aws_network_interface']);
+// https://github.com/awsdocs/amazon-vpc-user-guide/blob/master/doc_source/VPC_NAT_Instance.md
+const NAT_INSTANCE_TYPES = ['aws_instance', 'aws_network_interface'];
+const ROUTE_TARGET_TYPES = new Set(['aws_internet_gateway', 'aws_nat_gateway', 'aws_ec2_transit_gateway', 'aws_vpc_endpoint', 'aws_egress_only_internet_gateway', ...NAT_INSTANCE_TYPES]);
 
+const isRouteTarget = (address, index) => ROUTE_TARGET_TYPES.has(index.get(address).type);
+
+// https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/route_table.html.markdown
 export function routesOf(rt, index) {
   const expr = rt.expressions.route;
-  const isTarget = (a) => ROUTE_TARGET_TYPES.has(index.get(a).type);
-  const inline = Array.isArray(expr)
-    ? expr.map((route) => ({ cidr: constOf(route.cidr_block), targets: ROUTE_TARGET_KEYS.flatMap((k) => refsOf(route[k], index)), via: rt.address }))
-    : (() => {
-        const cidrs = blocksOf(rt.values.route).map((r) => r.cidr_block).filter(Boolean);
-        const targets = refsOf(expr, index).filter(isTarget);
-        return targets.length ? [{ cidr: cidrs.join(', ') || null, targets, via: rt.address }] : [];
-      })();
-  const standalone = resourcesOfType(index, 'aws_route')
+  const inline = Array.isArray(expr) ? routeBlocks(rt, expr, index) : routesInOneExpression(rt, expr, index);
+  return [...inline, ...standaloneRoutes(rt, index)].filter((route) => route.targets.length);
+}
+
+function routeBlocks(rt, blocks, index) {
+  return blocks.map((route) => ({ cidr: constOf(route.cidr_block), targets: ROUTE_TARGET_KEYS.flatMap((k) => refsOf(route[k], index)), via: rt.address }));
+}
+
+function routesInOneExpression(rt, expr, index) {
+  const cidrs = blocksOf(rt.values.route).map((r) => r.cidr_block).filter(Boolean);
+  const targets = refsOf(expr, index).filter((a) => isRouteTarget(a, index));
+  return targets.length ? [{ cidr: cidrs.join(', ') || null, targets, via: rt.address }] : [];
+}
+
+function standaloneRoutes(rt, index) {
+  return resourcesOfType(index, 'aws_route')
     .filter((r) => refsOf(r.expressions.route_table_id, index).includes(rt.address))
     .map((r) => ({
       cidr: r.values.destination_cidr_block ?? r.values.destination_ipv6_cidr_block ?? null,
-      targets: ROUTE_TARGET_KEYS.flatMap((k) => refsOf(r.expressions[k], index)).filter(isTarget),
+      targets: ROUTE_TARGET_KEYS.flatMap((k) => refsOf(r.expressions[k], index)).filter((a) => isRouteTarget(a, index)),
       via: r.address,
     }));
-  return [...inline, ...standalone].filter((route) => route.targets.length);
 }
 
 const external = (gateway) => (gateway === 'local' ? undefined : gateway);

@@ -1,4 +1,4 @@
-import { allRefsOf, exprAt, referencing, refsOfType, resourcesOfType, sameStack, valueAt } from '../plan.mjs';
+import { allRefsOf, exprAt, referencing, refsOfType, resourcesOfType, sameStack, valueAt, writtenButUnknown } from '../plan.mjs';
 import { idPointsAt, pointsAt } from './resource-id.mjs';
 import { ALL_PROTOCOLS, isAllPorts } from '../../schema.mjs';
 
@@ -219,4 +219,4 @@ export function unreadNsgs(index) {
   return new Set([...wholeUnreadNsgs(index), ...allRules(index).filter((rule) => rule.unread || !rule.attached).map((rule) => rule.nsg)]);
 }
 
-export const wholeUnreadNsgs = (index) => allNsgs(index).filter((nsg) => (nsg.unknown.security_rule === true && 'security_rule' in nsg.expressions) || nsg.conditional || (nsg.mode === 'data' && !Array.isArray(nsg.values.security_rule))).map((nsg) => nsg.address);
+export const wholeUnreadNsgs = (index) => allNsgs(index).filter((nsg) => writtenButUnknown(nsg, 'security_rule') || nsg.conditional || (nsg.mode === 'data' && !Array.isArray(nsg.values.security_rule))).map((nsg) => nsg.address);

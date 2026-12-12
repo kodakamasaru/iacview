@@ -23,3 +23,23 @@ test('シークレットの値に接続先が書かれていれば、そのシ�
 test('シークレットの値の参照も、直接の参照と同じくそろえる（ロールは参照にしない）', () => {
   assert.deepEqual(refsOfFn(secretFacts(['aws_iam_role.r.arn', 'aws_iam_role.r'])), ['aws_secretsmanager_secret.s']);
 });
+
+test('シークレットの ARN は名前のあとに - と 6 文字が付くので、6 文字の違う ARN も同じシークレット、名前の続く ARN は別のシークレット', () => {
+  const grantsTo = (resource) => {
+    const policy = JSON.stringify({ Statement: [{ Effect: 'Allow', Action: 'secretsmanager:GetSecretValue', Resource: resource }] });
+    const facts = extractFacts(toPlan({
+      generatedFrom: 'test',
+      resources: [
+        { type: 'aws_iam_role', name: 'r', values: { name: 'r' } },
+        { type: 'aws_secretsmanager_secret', name: 's', values: { name: 'app' } },
+        { type: 'aws_iam_role_policy', name: 'p', values: { policy }, expressions: { role: reference('aws_iam_role.r') } },
+      ],
+    }));
+    return facts.relations.filter((r) => r.type === 'grant').map((r) => r.to);
+  };
+  const arn = (suffix) => `arn:aws:secretsmanager:ap-northeast-1:111122223333:secret:${suffix}`;
+  assert.deepEqual(grantsTo(arn('app-AbCdEf')), ['aws_secretsmanager_secret.s']);
+  assert.deepEqual(grantsTo(arn('app-??????')), ['aws_secretsmanager_secret.s']);
+  assert.deepEqual(grantsTo(arn('app-*')), ['aws_secretsmanager_secret.s']);
+  assert.deepEqual(grantsTo(arn('app-db-AbCdEf')), [`external:${arn('app-db-AbCdEf')}`]);
+});

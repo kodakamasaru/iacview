@@ -1,4 +1,4 @@
-import { allRefsOf, referencing, refsOf, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
+import { allRefsOf, referencing, refsOf, resourcesOfType, sameStack, valueAt, writtenButUnknown } from '../plan.mjs';
 import { withAzapiResources } from './azapi.mjs';
 import { displayName, isNodeResource, roleOf } from './catalog.mjs';
 import { matchesId, parseResourceId, sameText } from './resource-id.mjs';
@@ -172,7 +172,7 @@ function resourceGrant(role, target, targets) {
 
 function isConditional(assignment) {
   const value = valueAt(assignment, 'condition');
-  return value === UNKNOWN ? 'condition' in assignment.expressions : typeof value === 'string' && value !== '';
+  return writtenButUnknown(assignment, 'condition') || (typeof value === 'string' && value !== '');
 }
 
 function conditionalGrants(role, scope, index, assignment) {

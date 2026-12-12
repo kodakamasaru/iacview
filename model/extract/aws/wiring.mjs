@@ -14,13 +14,21 @@ const allNodeRefs = (expr, index) => allRefsOf(expr, index).filter((a) => isNode
 
 const TRANSPORT_OF = Object.freeze({ HTTP: 'tcp', HTTPS: 'tcp', TCP: 'tcp', TLS: 'tcp', UDP: 'udp' });
 
-function containerPortOf(svc, tg, index) {
-  const blocks = [svc.expressions.load_balancer].flat().filter(Boolean);
-  const values = [svc.values.load_balancer].flat().filter(Boolean);
-  const tgArn = index.get(tg)?.values?.arn;
-  const value = blocks.length === 1 && values.length === 1 && allRefsOf(blocks[0].target_group_arn, index).includes(tg) ? values[0] : tgArn ? values.find((v) => v.target_group_arn === tgArn) : undefined;
-  return Number.isInteger(value?.container_port) ? value.container_port : null;
+function portEcsRegisters(svc, tg, index) {
+  const block = loadBalancerBlockFor(svc, tg, index);
+  return Number.isInteger(block?.container_port) ? block.container_port : null;
 }
+
+// https://github.com/hashicorp/terraform-provider-aws/blob/main/internal/service/ecs/service.go
+function loadBalancerBlockFor(svc, tg, index) {
+  const written = [svc.expressions.load_balancer].flat().filter(Boolean);
+  const planned = [svc.values.load_balancer].flat().filter(Boolean);
+  const soleBlock = written.length === 1 && planned.length === 1;
+  if (soleBlock && allRefsOf(written[0].target_group_arn, index).includes(tg)) return planned[0];
+  return blockWithTargetGroupArn(planned, index.get(tg)?.values?.arn);
+}
+
+const blockWithTargetGroupArn = (blocks, arn) => (arn ? blocks.find((block) => block.target_group_arn === arn) : undefined);
 
 function forwardPorts(protocol, port) {
   const transport = TRANSPORT_OF[protocol];
@@ -47,7 +55,7 @@ function loadBalancerFlows(index) {
         .filter((a) => tgs.includes(a))
         .map((tg) => {
           const t = index.get(tg).values;
-          const port = containerPortOf(svc, tg, index);
+          const port = portEcsRegisters(svc, tg, index);
           return flow(lb.address, svc.address, `${t.protocol ?? ''} :${port ?? t.port ?? ''}`.trim(), [{ text: 'ターゲットグループ', address: tg }, { text: 'サービスの load_balancer', address: svc.address }], 'declared', forwardPorts(t.protocol, port));
         }),
     );
@@ -169,7 +177,8 @@ function eventSourceMappings(index) {
     const sources = refsOfType(m.expressions.event_source_arn, index, 'aws_sqs_queue', 'aws_kinesis_stream', 'aws_dynamodb_table', 'aws_msk_cluster', 'aws_msk_serverless_cluster', 'aws_mq_broker', 'aws_docdb_cluster');
     const fns = refsOfType(m.expressions.function_name, index, 'aws_lambda_function');
     const batch = m.values.batch_size ? ` (batch ${m.values.batch_size})` : '';
-    const toEdge = sources.length * fns.length === 1 ? flow : estimatedFlow;
+    const pairIsCertain = sources.length === 1 && fns.length === 1;
+    const toEdge = pairIsCertain ? flow : estimatedFlow;
     return sources.flatMap((source) => fns.map((fn) => toEdge(source, fn, `poll${batch}`, [{ text: 'Event Source Mapping', address: m.address }])));
   });
 }

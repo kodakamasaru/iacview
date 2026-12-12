@@ -1,8 +1,8 @@
 import { resourcesOfType } from '../plan.mjs';
 
 const DATA_LOOKUP = Object.freeze({
-  aws_ecs_task_definition: ['task_definition', 'family'],
-  aws_batch_job_definition: ['name', 'name'],
+  aws_ecs_task_definition: { dataKey: 'task_definition', managedKey: 'family' },
+  aws_batch_job_definition: { dataKey: 'name', managedKey: 'name' },
 });
 
 export function withManagedTwins(addresses, index) {
@@ -10,8 +10,8 @@ export function withManagedTwins(addresses, index) {
     const r = index.get(a);
     const lookup = r?.mode === 'data' ? DATA_LOOKUP[r.type] : null;
     if (!lookup) return [a];
-    const key = r.values?.[lookup[0]];
-    const twins = resourcesOfType(index, r.type).filter((m) => typeof key === 'string' && m.values?.[lookup[1]] === key).map((m) => m.address);
+    const key = r.values?.[lookup.dataKey];
+    const twins = resourcesOfType(index, r.type).filter((m) => typeof key === 'string' && m.values?.[lookup.managedKey] === key).map((m) => m.address);
     return twins.length ? twins : [a];
   }))];
 }

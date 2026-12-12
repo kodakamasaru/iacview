@@ -228,3 +228,63 @@ test('参照の一部だけ local で未確定なら、読めなかった参照�
   );
   assert.equal(extractFacts(plan).meta.unreadReferences, 1);
 });
+
+test('prior_state にだけあるデータソースも拾い、同じアドレスは planned_values の値を prior_state より優先する', () => {
+  const plan = {
+    configuration: {
+      root_module: {
+        resources: [cfg('aws_vpc.main', 'aws_vpc'), cfg('data.aws_vpc.shared', 'aws_vpc', {}, { mode: 'data' }), cfg('aws_subnet.a', 'aws_subnet', { vpc_id: refs('data.aws_vpc.shared.id', 'data.aws_vpc.shared') })],
+      },
+      provider_config: { aws: { expressions: { region: { constant_value: 'ap-northeast-1' } } } },
+    },
+    prior_state: { values: { root_module: { resources: [val('aws_vpc.main', 'aws_vpc', { id: 'vpc-1', cidr_block: '10.0.0.0/16' }), { ...val('data.aws_vpc.shared', 'aws_vpc', { id: 'vpc-2', cidr_block: '10.9.0.0/16' }), mode: 'data' }] } } },
+    planned_values: { root_module: { resources: [val('aws_vpc.main', 'aws_vpc', { id: 'vpc-1', cidr_block: '10.1.0.0/16' }), val('aws_subnet.a', 'aws_subnet', { cidr_block: '10.9.1.0/24' })] } },
+  };
+  const facts = extractFacts(plan);
+  const cidrOf = (id) => facts.resources.find((r) => r.id === id)?.values.cidr;
+  assert.equal(cidrOf('aws_vpc.main'), '10.1.0.0/16');
+  assert.equal(cidrOf('data.aws_vpc.shared'), '10.9.0.0/16');
+  assert.deepEqual(targets(facts, 'in-network'), ['data.aws_vpc.shared']);
+});
+
+const flowsOf = (facts) => relationsOf(facts, 'flow').map((r) => `${r.from} -> ${r.to} ${r.basis}`).sort();
+
+test('流れの向きはメッセージかリクエストの進む向き: キュー → 取りに行く Lambda、RDS Proxy → 認証情報のシークレット', () => {
+  const plan = planOf(
+    [
+      cfg('aws_sqs_queue.q', 'aws_sqs_queue'),
+      cfg('aws_lambda_function.f', 'aws_lambda_function'),
+      cfg('aws_lambda_event_source_mapping.m', 'aws_lambda_event_source_mapping', { event_source_arn: refs('aws_sqs_queue.q.arn', 'aws_sqs_queue.q'), function_name: refs('aws_lambda_function.f.arn', 'aws_lambda_function.f') }),
+      cfg('aws_secretsmanager_secret.s', 'aws_secretsmanager_secret'),
+      cfg('aws_db_proxy.p', 'aws_db_proxy', { auth: [{ secret_arn: refs('aws_secretsmanager_secret.s.arn', 'aws_secretsmanager_secret.s') }] }),
+    ],
+    [val('aws_sqs_queue.q', 'aws_sqs_queue', { name: 'q' }), val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f' }), val('aws_lambda_event_source_mapping.m', 'aws_lambda_event_source_mapping'), val('aws_secretsmanager_secret.s', 'aws_secretsmanager_secret', { name: 's' }), val('aws_db_proxy.p', 'aws_db_proxy', { name: 'p' })],
+  );
+  assert.deepEqual(flowsOf(extractFacts(plan)), ['aws_db_proxy.p -> aws_secretsmanager_secret.s declared', 'aws_sqs_queue.q -> aws_lambda_function.f declared']);
+});
+
+test('event source mapping の相手を 1 組に絞れないときは、候補すべてを推定として出す', () => {
+  const plan = planOf(
+    [
+      cfg('aws_sqs_queue.q', 'aws_sqs_queue'),
+      cfg('aws_lambda_function.a', 'aws_lambda_function'),
+      cfg('aws_lambda_function.b', 'aws_lambda_function'),
+      cfg('aws_lambda_event_source_mapping.m', 'aws_lambda_event_source_mapping', { event_source_arn: refs('aws_sqs_queue.q.arn', 'aws_sqs_queue.q'), function_name: refs('aws_lambda_function.a.arn', 'aws_lambda_function.a', 'aws_lambda_function.b.arn', 'aws_lambda_function.b') }),
+    ],
+    [val('aws_sqs_queue.q', 'aws_sqs_queue', { name: 'q' }), val('aws_lambda_function.a', 'aws_lambda_function', { function_name: 'a' }), val('aws_lambda_function.b', 'aws_lambda_function', { function_name: 'b' }), val('aws_lambda_event_source_mapping.m', 'aws_lambda_event_source_mapping')],
+  );
+  assert.deepEqual(flowsOf(extractFacts(plan)), ['aws_sqs_queue.q -> aws_lambda_function.a inferred', 'aws_sqs_queue.q -> aws_lambda_function.b inferred']);
+});
+
+test('「self なら自分の SG、そうでなければ指定の SG」と書いたルールは、自分以外の候補があれば自分を送信元にしない', () => {
+  const ruleOf = (references) => cfg('aws_security_group_rule.r', 'aws_security_group_rule', { security_group_id: refs('aws_security_group.a.id', 'aws_security_group.a'), source_security_group_id: refs(...references) });
+  const planWith = (references) =>
+    planOf(
+      [cfg('aws_security_group.a', 'aws_security_group'), cfg('aws_security_group.b', 'aws_security_group'), ruleOf(references)],
+      [val('aws_security_group.a', 'aws_security_group'), val('aws_security_group.b', 'aws_security_group'), val('aws_security_group_rule.r', 'aws_security_group_rule', { type: 'ingress', protocol: 'tcp', from_port: 443, to_port: 443 })],
+      { 'aws_security_group_rule.r': { security_group_id: true, source_security_group_id: true } },
+    );
+  const sources = (facts) => relationsOf(facts, 'firewall-allow').map((r) => r.from).sort();
+  assert.deepEqual(sources(extractFacts(planWith(['aws_security_group.a.id', 'aws_security_group.a', 'aws_security_group.b.id', 'aws_security_group.b']))), ['aws_security_group.b']);
+  assert.deepEqual(sources(extractFacts(planWith(['aws_security_group.a.id', 'aws_security_group.a']))), ['aws_security_group.a']);
+});

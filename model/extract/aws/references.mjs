@@ -26,8 +26,8 @@ function codeBuildEnvValues(resource) {
 const ENVIRONMENT_DATA = new Set(['aws_region', 'aws_caller_identity', 'aws_partition', 'aws_availability_zones', 'aws_default_tags']);
 
 const OWNER_OF = Object.freeze({
-  aws_secretsmanager_secret_version: ['secret_id', 'aws_secretsmanager_secret'],
-  aws_s3_bucket_policy: ['bucket', 'aws_s3_bucket'],
+  aws_secretsmanager_secret_version: { ownerAttr: 'secret_id', ownerType: 'aws_secretsmanager_secret' },
+  aws_s3_bucket_policy: { ownerAttr: 'bucket', ownerType: 'aws_s3_bucket' },
 });
 
 const CONNECTION_VALUE = Object.freeze({ aws_secretsmanager_secret_version: 'secret_string' });
@@ -40,7 +40,7 @@ function normalizeTarget(address, index) {
   const owner = OWNER_OF[r.type];
   if (!owner) return [address];
   const connected = CONNECTION_VALUE[r.type] ? allRefsOf(r.expressions?.[CONNECTION_VALUE[r.type]], index).filter((a) => a !== address && isNodeResource(index.get(a))).flatMap((a) => normalizeTarget(a, index)) : [];
-  return [...refsOfType(r.expressions?.[owner[0]], index, owner[1]).slice(0, 1), ...connected];
+  return [...refsOfType(r.expressions?.[owner.ownerAttr], index, owner.ownerType).slice(0, 1), ...connected];
 }
 
 export function knownTargets(index, ctx = policyContext(index)) {

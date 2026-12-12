@@ -32,7 +32,7 @@ const MANAGED_SCOPE = Object.freeze({
   AmazonEventBridgeFullAccess: { service: 'events', access: 'all' },
 });
 
-const SERVICE_MANAGED = new Set([
+const MANAGED_FOR_RUNNING_SERVICES = new Set([
   'AWSBackupServiceRolePolicyForBackup',
   'AWSBackupServiceRolePolicyForRestores',
   'AWSBackupServiceRolePolicyForS3Backup',
@@ -53,7 +53,7 @@ const SERVICE_MANAGED = new Set([
   'CloudWatchAgentServerPolicy',
 ]);
 
-const BASE_MANAGED = new Set([
+const MANAGED_WITHOUT_DATA_ACCESS = new Set([
   'AWSLambdaBasicExecutionRole',
   'AWSLambdaVPCAccessExecutionRole',
   'AWSLambdaENIManagementAccess',
@@ -86,9 +86,9 @@ function managedDetail(name) {
     scope: { targets: level, actions: level },
     actions: [],
     services: table ? [table.service] : [],
-    access: table?.access ?? (SERVICE_MANAGED.has(name) ? 'service' : undefined),
+    access: table?.access ?? (MANAGED_FOR_RUNNING_SERVICES.has(name) ? 'service' : undefined),
     builtin: true,
-    known: Object.hasOwn(MANAGED_SCOPE, name) || BASE_MANAGED.has(name),
+    known: Object.hasOwn(MANAGED_SCOPE, name) || MANAGED_WITHOUT_DATA_ACCESS.has(name),
   };
 }
 

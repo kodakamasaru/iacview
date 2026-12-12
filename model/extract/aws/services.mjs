@@ -4,7 +4,7 @@ const OFF_PATH_GLOBAL = Object.freeze({ offPath: true, global: true });
 const ENTRY = Object.freeze({ role: 'entry' });
 const NETWORK_ONLY = Object.freeze({ networkOnly: true });
 
-const groupPlacement = (attr, group, sgs) => ({ networkOnly: true, placement: { subnetGroup: [attr, group], sgs: [sgs] } });
+const groupPlacement = (attr, group, sgs) => ({ networkOnly: true, placement: { subnetGroup: { attr, type: group }, sgs: [sgs] } });
 
 export const SERVICE_NODES = Object.freeze({
   aws_elb: { ...ENTRY, networkOnly: true },

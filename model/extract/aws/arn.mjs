@@ -2,13 +2,16 @@ import { UNKNOWN, valueAt } from '../plan.mjs';
 
 const str = (v) => (typeof v === 'string' ? v : null);
 
+// https://github.com/awsdocs/aws-secrets-manager-docs/blob/master/doc_source/auth-and-access_examples.md
+const SECRET_SUFFIX = '??????';
+
 const IDENTITY = Object.freeze({
   aws_s3_bucket: (v) => ({ service: 's3', parts: [v.bucket, v.bucket && `${v.bucket}/*`] }),
   aws_dynamodb_table: (v) => ({ service: 'dynamodb', parts: [v.name && `table/${v.name}`] }),
   aws_sqs_queue: (v) => ({ service: 'sqs', parts: [v.name] }),
   aws_sns_topic: (v) => ({ service: 'sns', parts: [v.name] }),
   aws_lambda_function: (v) => ({ service: 'lambda', parts: [v.function_name && `function:${v.function_name}`] }),
-  aws_secretsmanager_secret: (v) => ({ service: 'secretsmanager', parts: [v.name && `secret:${v.name}-xxxxxx`] }),
+  aws_secretsmanager_secret: (v) => ({ service: 'secretsmanager', parts: [v.name && `secret:${v.name}-${SECRET_SUFFIX}`] }),
   aws_kinesis_stream: (v) => ({ service: 'kinesis', parts: [v.name && `stream/${v.name}`] }),
   aws_kinesis_firehose_delivery_stream: (v) => ({ service: 'firehose', parts: [v.name && `deliverystream/${v.name}`] }),
   aws_sfn_state_machine: (v) => ({ service: 'states', parts: [v.name && `stateMachine:${v.name}`] }),
@@ -55,7 +58,7 @@ function arnMatches(arnPattern, resource) {
   if (parsed.service === 'rds-db') return connectsTo(parsed.resource, identity);
   if (parsed.service !== identity.service) return false;
   const pattern = globToRegExp(parsed.resource);
-  return identity.parts.filter(Boolean).some((part) => pattern.test(part) || globToRegExp(part.replace(/x{6}$/, '*')).test(parsed.resource));
+  return identity.parts.filter(Boolean).some((part) => pattern.test(part) || globToRegExp(part).test(parsed.resource));
 }
 
 export function resourcesForArn(arnPattern, candidates) {

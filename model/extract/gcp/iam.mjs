@@ -1,4 +1,4 @@
-import { allRefsOf, blocksOf, refsOf, resourcesOfType, sameStack, UNKNOWN, unreadText, valueAt } from '../plan.mjs';
+import { allRefsOf, blocksOf, refsOf, resourcesOfType, sameStack, UNKNOWN, unreadText, valueAt, writtenButUnknown, writtenWithUnknown } from '../plan.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { displayName, isNodeResource, isSupportedType, rowOf } from './catalog.mjs';
 import { anyUnknown, inProject, matchesEmail, projectOfPath } from './values.mjs';
@@ -206,8 +206,8 @@ export function datasetPublicAccess(index) {
 }
 
 export function datasetUnreadAccess(index) {
-  const inline = resourcesOfType(index, 'google_bigquery_dataset').filter((d) => d.expressions.access && anyUnknown(d.unknown?.access)).map((d) => d.address);
-  const member = (a) => DATASET_MEMBER_ATTRS.some((attr) => a.expressions[attr] && anyUnknown(a.unknown?.[attr]));
+  const inline = resourcesOfType(index, 'google_bigquery_dataset').filter((d) => writtenWithUnknown(d, 'access')).map((d) => d.address);
+  const member = (a) => DATASET_MEMBER_ATTRS.some((attr) => writtenWithUnknown(a, attr));
   const separate = resourcesOfType(index, 'google_bigquery_dataset_access').filter(member).flatMap((a) => allRefsOf(a.expressions.dataset_id, index).filter((d) => index.get(d).type === 'google_bigquery_dataset'));
   return [...inline, ...separate];
 }
@@ -220,7 +220,7 @@ function datasetUnreadMembers(index) {
   const isUnread = (mask) => mask === true || DATASET_MEMBER_ATTRS.some((attr) => mask?.[attr] === true);
   const masks = ({ access }) => (access === true ? [true] : Array.isArray(access) ? access : []);
   const inline = resourcesOfType(index, 'google_bigquery_dataset').filter((d) => d.expressions.access).flatMap((d) => masks(d.unknown).flatMap((mask, i) => (isUnread(mask) ? [{ address: d.address, target: d.address, role: d.values.access?.[i]?.role, exprs: blocksOf(d.expressions.access).map(pick) }] : [])));
-  const written = (a) => isUnread(Object.fromEntries(DATASET_MEMBER_ATTRS.map((attr) => [attr, a.expressions[attr] && a.unknown?.[attr]])));
+  const written = (a) => DATASET_MEMBER_ATTRS.some((attr) => writtenButUnknown(a, attr));
   const separate = resourcesOfType(index, 'google_bigquery_dataset_access').filter(written).flatMap((a) => allRefsOf(a.expressions.dataset_id, index).filter((d) => index.get(d).type === 'google_bigquery_dataset').map((target) => ({ address: a.address, target, role: a.values.role, exprs: pick(a.expressions) })));
   return [...inline, ...separate].flatMap((access) => {
     const { accounts, others } = membersOf([], true, access.exprs, index, index.get(access.target));
