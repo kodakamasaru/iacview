@@ -29,6 +29,7 @@
     "lint": "biome lint && node scripts/lint/comments.mjs && node scripts/lint/test-entrances.mjs && node scripts/lint/unused-exports.mjs",
     "check": "npm run lint && npm test && npm run build",
     "test": "node scripts/test.mjs",
+    "golden": "node scripts/golden.mjs",
     "record": "node scripts/record-demo.mjs",
     "icons": "node scripts/icons/aws.mjs",
     "samples": "node scripts/samples.mjs",

@@ -2,9 +2,9 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { PER_FILE_HEADING } from './report.mjs';
 
 export const MARKER = '<!-- infralens-test-report -->';
-const PER_FILE_HEADING = '### 確かめていること';
 const COMMENT_LIMIT = 65536;
 const ROOM_FOR_LINKS = 2000;
 const ARTIFACT_NAME = 'e2e-report';
@@ -14,7 +14,7 @@ export function commentBody(report, { sha, artifactUrl, runUrl }) {
   const room = COMMENT_LIMIT - ROOM_FOR_LINKS;
   const summary = head.length > room ? `${head.slice(0, room)}\n\n…（続きはジョブのサマリー）` : head;
   const links = [
-    artifactUrl && `- 実例の図とスクリーンショット: [${ARTIFACT_NAME}](${artifactUrl})（zip の中の index.html を開く。画像も図も 1 枚に入っている）`,
+    artifactUrl && `- 画面と golden の比較と全テストのレポート: [${ARTIFACT_NAME}](${artifactUrl})（zip の中の index.html を開く。golden との違いと失敗だけに絞って見られる）`,
     `- テストごとの一覧: [ジョブのサマリー](${runUrl})`,
   ].filter(Boolean);
   return [MARKER, summary, links.join('\n'), `コミット ${sha.slice(0, 7)} の結果。push のたびにこのコメントを書き換える。`].join('\n\n');
