@@ -221,3 +221,35 @@ License（https://github.com/aws/serverless-application-model/blob/develop/LICEN
    See the License for the specific language governing permissions and
    limitations under the License.
 ```
+
+## MicrosoftDocs/azure-docs
+
+次の表は、Azure の組み込みロールの文書から、ロールの ID と名前の組だけを抜き出したもの。
+
+| このリポジトリのファイル | 元のファイル | 変更 |
+|---|---|---|
+| `model/extract/iac/arm/roles.mjs` の `BUILT_IN_ROLES` | https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/role-based-access-control/built-in-roles.md | ロールの ID と名前の組だけを残す |
+
+元の文書は Microsoft の著作物で、Creative Commons Attribution 4.0 International（https://creativecommons.org/licenses/by/4.0/ 、https://github.com/MicrosoftDocs/azure-docs/blob/main/LICENSE ）で公開されている。
+
+## hashicorp/terraform-provider-aws
+
+次の表は、hashicorp/terraform-provider-aws のスキーマ（`terraform providers schema -json` の出力）から、機密の属性の名前だけを抜き出したもの。作り方は `scripts/aws-provider-tables.mjs`。
+
+| このリポジトリのファイル | 元 | 変更 |
+|---|---|---|
+| `model/extract/iac/cloudformation/sensitive-attributes.json` | https://github.com/hashicorp/terraform-provider-aws | リソースの種類ごとに、`sensitive` な属性の名前だけを残す |
+
+元のソフトウェアは Mozilla Public License 2.0（https://mozilla.org/MPL/2.0/ 、https://github.com/hashicorp/terraform-provider-aws/blob/main/LICENSE ）で公開されている。
+
+## pulumi/pulumi-aws、pulumi/pulumi-gcp、pulumi/pulumi-azure
+
+次の表は、Pulumi の各プロバイダのスキーマ、Terraform との対応表、bridge-metadata.json から、種類と属性の名前の対応だけを抜き出したもの。作り方は `scripts/pulumi-tables.mjs`。各ファイルの `source` に元の版を書いている。
+
+| このリポジトリのファイル | 元 |
+|---|---|
+| `model/extract/iac/pulumi/tables/aws.json` | https://github.com/pulumi/pulumi-aws |
+| `model/extract/iac/pulumi/tables/gcp.json` | https://github.com/pulumi/pulumi-gcp |
+| `model/extract/iac/pulumi/tables/azure.json` | https://github.com/pulumi/pulumi-azure |
+
+元のソフトウェアは Apache License 2.0 で公開されている（全文は上の aws/serverless-application-model の節にある）。対応表には、Pulumi が取り込んだ hashicorp/terraform-provider-aws、hashicorp/terraform-provider-google、hashicorp/terraform-provider-azurerm のスキーマの名前が含まれる。これらは Mozilla Public License 2.0（https://mozilla.org/MPL/2.0/ ）で公開されている。
