@@ -1,13 +1,15 @@
-export const UNKNOWN_TEXT = '?';
+// https://github.com/awsdocs/iam-user-guide/blob/main/doc_source/reference_policies_elements_resource.md
+const ARN_ONE_CHARACTER_WILDCARD = '?';
+export const UNKNOWN_PART = ARN_ONE_CHARACTER_WILDCARD;
 
 export class Expr {
   constructor({ value, known, refs = [], text, secret = false, open = !known && refs.length === 0, inferred = false }) {
-    Object.assign(this, { value, known, refs, secret, open, inferred, text: text ?? (known ? String(value) : UNKNOWN_TEXT) });
+    Object.assign(this, { value, known, refs, secret, open, inferred, text: text ?? (known ? String(value) : UNKNOWN_PART) });
   }
 }
 
 export const knownExpr = (value, refs = [], secret = false) => new Expr({ value, known: true, refs, secret });
-export const unknownExpr = (refs = [], text = UNKNOWN_TEXT, secret = false) => new Expr({ known: false, refs, text, secret });
+export const unknownExpr = (refs = [], text = UNKNOWN_PART, secret = false) => new Expr({ known: false, refs, text, secret });
 export const deployedExpr = () => new Expr({ known: false, open: false });
 
 export const NO_VALUE = Symbol('NoValue');
@@ -28,13 +30,13 @@ export function summarize(tree) {
 }
 
 export function secretly(tree) {
-  if (tree instanceof Expr) return new Expr({ ...tree, secret: true, text: tree.known ? tree.text : UNKNOWN_TEXT });
+  if (tree instanceof Expr) return new Expr({ ...tree, secret: true, text: tree.known ? tree.text : UNKNOWN_PART });
   if (Array.isArray(tree)) return tree.map(secretly);
   if (isObject(tree)) return Object.fromEntries(Object.entries(tree).map(([k, v]) => [k, secretly(v)]));
   return typeof tree === 'symbol' ? tree : knownExpr(tree, [], true);
 }
 
-const unknownOf = ({ refs, secret, open, inferred }, text = UNKNOWN_TEXT) => new Expr({ known: false, refs, secret, open, inferred, text: secret ? UNKNOWN_TEXT : text });
+const unknownOf = ({ refs, secret, open, inferred }, text = UNKNOWN_PART) => new Expr({ known: false, refs, secret, open, inferred, text: secret ? UNKNOWN_PART : text });
 
 export function plain(tree) {
   if (tree instanceof Expr) return tree.known ? plain(tree.value) : tree.text;

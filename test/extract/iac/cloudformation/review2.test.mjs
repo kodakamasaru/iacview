@@ -34,6 +34,28 @@ Resources:
   assert.deepEqual(grants(facts, 'aws_iam_role.R'), ['preset:未確定のポリシー unknown/unknown']);
 });
 
+test('手書き: 未確定の部分を含む ARN は、広い名前のリソースに合わない', () => {
+  const granted = (resource) =>
+    grants(
+      factsOfText(`
+Resources:
+  Archive:
+    Type: AWS::S3::Bucket
+    Properties: {BucketName: data-archive}
+  R:
+    ${ROLE}
+      Policies:
+        - PolicyName: p
+          PolicyDocument:
+            Statement:
+              - {Effect: Allow, Action: s3:GetObject, Resource: ${resource}}
+`),
+      'aws_iam_role.R',
+    );
+  assert.deepEqual(granted('!Sub "arn:aws:s3:::data-${AWS::AccountId}/*"'), ['external:arn:aws:s3:::data-?/* pattern/listed']);
+  assert.deepEqual(granted('"arn:aws:s3:::data-*/*"'), ['aws_s3_bucket.Archive pattern/listed']);
+});
+
 test('手書き: 読めるスタックの中のポリシーへの参照は、未読にせず中身を読む', () => {
   const facts = factsOfText(`
 Parameters:

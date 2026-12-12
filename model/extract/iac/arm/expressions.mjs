@@ -48,6 +48,7 @@ export const refsOf = (value) => {
 const containsOpen = (value) => isOpen(value) || (Array.isArray(value) ? value.some(containsOpen) : Boolean(value) && typeof value === 'object' && Object.values(value).some(containsOpen));
 const textOf = (value) => (isOpen(value) ? value.text : typeof value === 'string' ? value : JSON.stringify(value));
 
+// https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/azure-resource-manager/templates/template-functions-array.md
 const MAX_RANGE = 10000;
 const MAX_STEPS = 3000000;
 const MAX_VALUE_SIZE = 1000000;
@@ -229,6 +230,8 @@ const LAZY = Object.freeze({
   lambda: (nodes, ctx) => ({ lambda: true, name: evaluateNode(nodes[0], ctx), body: nodes.at(-1), ctx }),
 });
 
+const uncomputed = (name, args) => new Open(`${name}(${args.map(textOf).join(',')})`.replaceAll('/', '|'), [...new Set(args.flatMap(refsOf))]);
+
 const FUNCTIONS = Object.freeze({
   concat: concatValues,
   format: ([template, ...args]) => (isOpen(template) ? new Open(template.text, template.refs) : formatText(template, args)),
@@ -286,8 +289,8 @@ const FUNCTIONS = Object.freeze({
   mod: pure('mod', (a, b) => a % b),
   min: pure('min', (...args) => Math.min(...args.flat())),
   max: pure('max', (...args) => Math.max(...args.flat())),
-  uniquestring: (args) => new Open(`uniqueString(${args.map(textOf).join(',')})`.replaceAll('/', '|'), [...new Set(args.flatMap(refsOf))]),
-  guid: (args) => new Open(`guid(${args.map(textOf).join(',')})`.replaceAll('/', '|'), [...new Set(args.flatMap(refsOf))]),
+  uniquestring: (args) => uncomputed('uniqueString', args),
+  guid: (args) => uncomputed('guid', args),
   newguid: () => new Open('newGuid()'),
   utcnow: () => new Open('utcNow()'),
   parameters: ([name], ctx) => ctx.parameter(name),
@@ -321,16 +324,18 @@ function evaluateNode(node, ctx) {
   if (name in LAZY) return LAZY[name](node.args, ctx);
   const args = node.args.map((arg) => evaluateNode(arg, ctx));
   if (name.includes('.')) return ctx.userFunction(node.name, args);
-  if (name.startsWith('list')) return new Open(`${node.name}(${args.map(textOf).join(',')})`.replaceAll('/', '|'), [...new Set(args.flatMap(refsOf))]);
   const fn = FUNCTIONS[name];
-  if (!fn) return new Open(`${node.name}(${args.map(textOf).join(',')})`.replaceAll('/', '|'), [...new Set(args.flatMap(refsOf))]);
+  if (!fn) return uncomputed(node.name, args);
   return limited(fn(args, ctx), node.name, ctx);
 }
 
-const isExpression = (text) => text.startsWith('[') && text.endsWith(']') && !text.startsWith('[[');
+// https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/azure-resource-manager/templates/template-expressions.md
+const ESCAPED_BRACKET = '[[';
+
+const isExpression = (text) => text.startsWith('[') && text.endsWith(']');
 
 export function evaluateText(text, ctx) {
-  if (text.startsWith('[[')) return text.slice(1);
+  if (text.startsWith(ESCAPED_BRACKET)) return text.slice(1);
   if (!isExpression(text)) return text;
   try {
     return evaluateNode(parse(text.slice(1, -1)), ctx);

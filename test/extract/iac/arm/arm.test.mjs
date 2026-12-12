@@ -98,6 +98,12 @@ test('AKS の 2 つ目以降のプールは、別のリソースにする', () =
   assert.equal(paas.resources.find((r) => r.displayName === 'user').type, 'azurerm_kubernetes_cluster_node_pool');
 });
 
+test('AKS の先頭のプールは、本体の default_node_pool に残る', () => {
+  assert.ok(!paas.resources.some((r) => r.displayName === 'system'));
+  const pool = paas.configs['azurerm_kubernetes_cluster.private-aks'].config.find((c) => c.key === 'default_node_pool');
+  assert.equal(pool.children.find((c) => c.key === 'name').value, 'system');
+});
+
 test('表に無い種類は未読の件数に残す', () => {
   assert.deepEqual(paas.meta.unsupported, { arm_microsoft_compute_virtualmachinescalesets_extensions: 1 });
 });
@@ -288,7 +294,17 @@ test('手書き: 確定する式を定数にする', () => {
 });
 
 test('手書き: 読めない式は値にしない', () => {
-  assert.deepEqual(tagsOf({ unique: "[uniqueString('a')]", unknown: '[unknownFunction(1)]', broken: '[broken(]', known: 'k' }), { known: 'k' });
+  assert.deepEqual(tagsOf({ unique: "[uniqueString('a')]", unknown: '[unknownFunction(1)]', keys: "[listKeys('x', '2023-01-01').keys[0].value]", broken: '[broken(]', known: 'k' }), { known: 'k' });
+});
+
+test('手書き: listKeys の値は読めないが、参照先への線は残る', () => {
+  const facts = template({
+    resources: [
+      { type: 'Microsoft.Storage/storageAccounts', name: 'st', properties: {} },
+      { type: 'Microsoft.Web/sites', name: 'w', properties: { siteConfig: { appSettings: [{ name: 'K', value: "[listKeys(resourceId('Microsoft.Storage/storageAccounts', 'st'), '2023-01-01').keys[0].value]" }] } } },
+    ],
+  });
+  assert.ok(facts.relations.some((r) => r.type === 'flow' && r.from === 'azurerm_windows_web_app.w' && r.to === 'azurerm_storage_account.st'));
 });
 
 test('手書き: 式で組んだ ID も、参照した実体を指す', () => {

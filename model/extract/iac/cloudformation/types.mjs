@@ -1,3 +1,4 @@
+// https://github.com/hashicorp/terraform-provider-aws/tree/main/website/docs/r
 const BY_SERVICE = Object.freeze({
   ACMPCA: ['acmpca', 'Certificate CertificateAuthority Permission'],
   ARCRegionSwitch: ['arcregionswitch', 'Plan'],

@@ -64,6 +64,12 @@ test('手書き: 読めない値は既定にしない。コンテナグループ
   assert.deepEqual(facts.meta.unreadModules, ['本体の読めないリソース: cg']);
 });
 
+test('手書き: ipAddress を書かない ARM の container group は公開にならない。書けば公開になる', () => {
+  const group = (properties) => template([{ type: 'Microsoft.ContainerInstance/containerGroups', name: 'cg', properties: { osType: 'Linux', containers: [], ...properties } }]);
+  assert.deepEqual(exposures(group({})), ['private']);
+  assert.deepEqual(exposures(group({ ipAddress: { type: 'Public', ports: [{ port: 80, protocol: 'TCP' }] } })), ['public']);
+});
+
 test('手書き: テンプレートの外の NIC は読めないので unknown', () => {
   const facts = template([{ type: 'Microsoft.Compute/virtualMachines', name: 'vm', properties: { osProfile: { linuxConfiguration: {} }, networkProfile: { networkInterfaces: [{ id: "[resourceId('other', 'Microsoft.Network/networkInterfaces', 'nic')]" }] } } }]);
   assert.deepEqual(exposures(facts), ['unknown']);

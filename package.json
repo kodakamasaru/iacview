@@ -12,7 +12,8 @@
     "model/**/*.json",
         "dist/index.html",
     "dist/icons.json",
-    "dist/THIRD_PARTY_NOTICES.txt"
+    "dist/THIRD_PARTY_NOTICES.txt",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
     "node": ">=22"

@@ -34,12 +34,17 @@ function refFromText(text, scope = '') {
 const isList = (value) => Array.isArray(value);
 const isBlock = (value) => value !== null && typeof value === 'object' && !Array.isArray(value) && !isOpen(value);
 
+const DEFAULT_NODE_POOL_INDEX = 0;
+const isAddedNodePool = (_, i) => i !== DEFAULT_NODE_POOL_INDEX;
+
+const inlineChild = (prop, armType, { split = () => true, bodyKeepsList = false } = {}) => ({ prop, armType, split, bodyKeepsList });
+
 const INLINE_CHILDREN = Object.freeze({
-  'microsoft.network/virtualnetworks': [['subnets', 'Microsoft.Network/virtualNetworks/subnets']],
-  'microsoft.network/networksecuritygroups': [['securityRules', 'Microsoft.Network/networkSecurityGroups/securityRules']],
-  'microsoft.network/loadbalancers': [['backendAddressPools', 'Microsoft.Network/loadBalancers/backendAddressPools']],
-  'microsoft.network/trafficmanagerprofiles': [['endpoints', 'Microsoft.Network/trafficManagerProfiles/azureEndpoints', (e) => /azureEndpoints$/i.test(String(e.type))]],
-  'microsoft.containerservice/managedclusters': [['agentPoolProfiles', 'Microsoft.ContainerService/managedClusters/agentPools', (_, i) => i > 0]],
+  'microsoft.network/virtualnetworks': [inlineChild('subnets', 'Microsoft.Network/virtualNetworks/subnets')],
+  'microsoft.network/networksecuritygroups': [inlineChild('securityRules', 'Microsoft.Network/networkSecurityGroups/securityRules')],
+  'microsoft.network/loadbalancers': [inlineChild('backendAddressPools', 'Microsoft.Network/loadBalancers/backendAddressPools')],
+  'microsoft.network/trafficmanagerprofiles': [inlineChild('endpoints', 'Microsoft.Network/trafficManagerProfiles/azureEndpoints', { split: (e) => /azureEndpoints$/i.test(String(e.type)) })],
+  'microsoft.containerservice/managedclusters': [inlineChild('agentPoolProfiles', 'Microsoft.ContainerService/managedClusters/agentPools', { split: isAddedNodePool, bodyKeepsList: true })],
 });
 
 function childOf(instance, armType, element) {
@@ -53,18 +58,18 @@ function splitChildren(instance, inlineIds) {
     return { children: rowOf(rules) ? [childOf(instance, rules, instance.properties)] : [], body: instance };
   }
   const rows = INLINE_CHILDREN[instance.armType.toLowerCase()] ?? [];
-  const children = rows.flatMap(([prop, armType, keep = () => true]) => {
+  const children = rows.flatMap(({ prop, armType, split }) => {
     const list = instance.properties[prop];
     if (!isList(list)) return [];
     return list.flatMap((element, i) => {
-      if (!keep(element, i)) return [];
+      if (!split(element, i)) return [];
       const child = childOf(instance, armType, element);
       inlineIds.set(`${referenceKey(selfRef(instance))}|${prop}|${i}`, selfRef(child));
       return [child];
     });
   });
-  const dropped = new Set(rows.filter(([prop]) => isList(instance.properties[prop])).map(([prop]) => prop));
-  const kept = Object.fromEntries(Object.entries(instance.properties).filter(([key]) => !dropped.has(key) || key === 'agentPoolProfiles'));
+  const dropped = new Set(rows.filter(({ prop, bodyKeepsList }) => !bodyKeepsList && isList(instance.properties[prop])).map(({ prop }) => prop));
+  const kept = Object.fromEntries(Object.entries(instance.properties).filter(([key]) => !dropped.has(key)));
   return { children, body: { ...instance, properties: kept } };
 }
 
