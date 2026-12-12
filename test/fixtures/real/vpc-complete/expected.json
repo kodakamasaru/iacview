@@ -1,0 +1,15 @@
+{
+  "examples/complete": {
+    "network": {
+      "edges": [
+        "module.vpc.aws_nat_gateway.this[0] -> module.vpc.aws_internet_gateway.this[0]",
+        "internet <-> module.vpc.aws_internet_gateway.this[0]"
+      ],
+      "nodes": [
+        "module.vpc_endpoints.aws_vpc_endpoint.this[\"s3\"]",
+        "module.vpc_endpoints.aws_vpc_endpoint.this[\"ecr_api\"]",
+        "module.vpc_endpoints.aws_vpc_endpoint.this[\"dynamodb\"]"
+      ]
+    }
+  }
+}

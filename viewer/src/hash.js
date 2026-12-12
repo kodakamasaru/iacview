@@ -1,4 +1,3 @@
-// 見え方の状態を URL のハッシュに保存して、リンクで同じ見え方を共有できるようにする
 import { VIEW_NAMES, LAYER_NAMES, DEFAULT_LAYERS, PERMISSION_AXES, PERMISSION_MODES } from './views.js';
 
 export function parseHash() {

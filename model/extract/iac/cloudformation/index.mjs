@@ -1,4 +1,3 @@
-// 入口（CloudFormation）: テンプレート（JSON / YAML）、SAM、cdk.out、ディレクトリを中間形にする。
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { buildStacks } from './stacks.mjs';
@@ -13,13 +12,11 @@ const readTemplate = (file) => parseTemplate(readFileSync(file, 'utf8'));
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const stackNameOf = (file) => basename(file).replace(/\.template\.(json|ya?ml)$|\.(json|ya?ml|template)$/, '');
 
-/** aws://<アカウント>/<リージョン> のうち、指定されたもの */
 function environmentOf(text) {
   const [, account, region] = String(text ?? '').match(/^aws:\/\/([^/]+)\/(.+)$/) ?? [];
   return { account: /^\d{12}$/.test(account ?? '') ? account : undefined, region: region && region !== 'unknown-region' ? region : undefined };
 }
 
-/** cdk.out の全スタック。ステージは入れ子のクラウドアセンブリ */
 function assemblyInputs(dir) {
   const manifest = readJson(join(dir, MANIFEST));
   return Object.entries(manifest.artifacts ?? {}).flatMap(([id, artifact]) => {
@@ -30,7 +27,6 @@ function assemblyInputs(dir) {
   });
 }
 
-/** ディレクトリの直下のテンプレート。ほかのテンプレートがネストして読むものは除く */
 function directoryInputs(dir) {
   const templates = readdirSync(dir)
     .filter((name) => TEMPLATE_EXTENSIONS.has(extname(name)) && statSync(join(dir, name)).isFile())
@@ -40,7 +36,6 @@ function directoryInputs(dir) {
   return templates.filter(({ file }) => !nested.has(basename(file)));
 }
 
-/** Serverless Framework のプロジェクト。リージョンはテンプレートに無く、状態のファイルにある */
 function serverlessInput(dir) {
   const state = join(dir, SERVERLESS_STATE);
   const region = existsSync(state) ? readJson(state).service?.provider?.region : undefined;

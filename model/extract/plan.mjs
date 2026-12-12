@@ -1,33 +1,9 @@
-// 中間形（extract/iac/intermediate.mjs）を、リソースのアドレスで引ける形に整える。
-//
-// plan 時点では識別子や ID は未確定（unknown）なので、リソース同士の関係は planned_values ではなく
-// configuration 側の references から辿る。references はモジュールの中では相対的な書き方
-// （var.x / module.m.out / local.x）なので、次のように辿って「最終的にどのリソースか」まで解決する。
-//   var.x        → 呼び出し元の module ブロックに渡された式
-//   module.m.out → 子モジュールの output の式
-//   local.x      → .tf の locals ブロック（configuration に中身が無いのでソースから読む）
-// count / for_each で増えたリソースは、planned_values のインスタンス（x.private[0] など）を1つずつ扱う。
-
 import { instanceKey, stripIndex } from './address.mjs';
 import { IDENTIFIER_ATTRS, MIN_IDENTIFIER_LENGTH, identifierIndex, moduleInstancesOf, valueBlocks, withInstances } from './instances.mjs';
 import { annotate, buildScopes, createResolver, eachBlocksFor, eachValuesFor, localEntryRefs } from './scopes.mjs';
 import { SENSITIVE, masksOf, redact, splitHidden, walkResources, withHidden } from './sensitive.mjs';
 import { anyUnknown } from './values.mjs';
 
-/**
- * @typedef {{ address: string, blockKey: string, modulePath: string, type: string, name: string, mode: string,
- *   providerKey?: string, expressions: object, values: object, unknown: object, shown: { values: object, unknown: object }, stack?: string }} Resource
- *   values と unknown は判定が読む形で、伏せた値は未確定と同じになっている。shown は画面に出す形で、伏せた値は '(sensitive)'
- *   stack は複数のスタックをまとめたときの、属するスタックの名前。conditional は作られるかどうかが読めないリソース
- */
-
-/**
- * @param {object} plan 中間形
- * @param {{ locals?: Record<string, Record<string, string[]>>, dynamics?: Record<string, object>, moduleMapArgs?: object, localMaps?: object,
- *   localMapLiterals?: object, moduleMapLiterals?: object, indexTemplates?: object, indirectIndexes?: object, localLookups?: object, inlineForEach?: object }} [options]
- *   scanStack() で読んだ locals、dynamic ブロックの参照、map のキーごとの参照と文字列、添字のテンプレート、キーで引く local、インラインの for_each
- * @returns {Map<string, Resource>}
- */
 export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}, localMaps = {}, localMapLiterals = {}, moduleMapLiterals = {}, indexTemplates = {}, indirectIndexes = {}, localLookups = {}, inlineForEach = {}, identifierAttrs = [] } = {}) {
   const rootConfig = plan?.configuration?.root_module;
   if (!rootConfig || typeof rootConfig !== 'object') {
@@ -35,10 +11,8 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
   }
 
   const changes = new Map((plan.resource_changes ?? []).map((r) => [r.address, r]));
-  const fromValues = [...walkResources(plan.prior_state?.values?.root_module), ...walkResources(plan.planned_values?.root_module)];
   const fromChanges = [...changes.values()].map((c) => ({ ...c, values: c.change?.after ?? {}, sensitive_values: c.change?.after_sensitive }));
-  // 同じアドレスは planned_values を優先する（後勝ち）。plan で読めたデータソースは prior_state にだけある
-  const instances = new Map([...fromChanges, ...fromValues].filter((r) => r.address && r.type).map((r) => [r.address, r]));
+  const instances = byAddressEarlierWins([...walkResources(plan.planned_values?.root_module)], [...walkResources(plan.prior_state?.values?.root_module)], fromChanges);
 
   const masks = masksOf(plan);
 
@@ -53,10 +27,8 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
   const resolve = createResolver(scopes, new Set(instancesByBlock.keys()), locals, moduleMapArgs);
   const toInstances = (blockKeys) => blockKeys.flatMap((k) => instancesByBlock.get(k) ?? []);
 
-  /** インスタンスを区別する名前（添字） */
   const labelsOf = (address) => [instanceKey(address)].filter((v) => typeof v === 'string');
 
-  // 式の解決はブロック単位。ただし for_each のインスタンスはキーごとに each.value の指す先が違うので分ける
   const annotatedCache = new Map();
   const identifiersOf = (address) => {
     const values = instances.get(address)?.values ?? {};
@@ -64,7 +36,6 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
   };
   const identified = identifierIndex(instances, identifierAttrs, blocks);
   const annotatedFor = (address, blockKey, key) => {
-    // 自分の値で絞るので、結果はインスタンスごとに違う
     const cacheKey = address;
     if (annotatedCache.has(cacheKey)) return annotatedCache.get(cacheKey);
     const block = blocks.get(blockKey);
@@ -96,7 +67,6 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
       identifiersOf,
       keyNamed: keyNamedTargets,
     };
-    // 値の照合は属性ごと（ファイアウォールのルールの security_group_id と referenced_security_group_id は別のインスタンスを指す）
     const ownValues = instances.get(address)?.values ?? {};
     const expand = localEntryRefs(localLookups[blockKey], localMaps[scope.path], key);
     const annotated = Object.entries(annotate(expressions, scope, resolve, eachBlocks, expand)).map(([attr, expr]) => [
@@ -113,8 +83,6 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
   const index = new Map(
     [...instances.values()].map((r) => {
       const blockKey = stripIndex(r.address);
-      // for_each / count のインスタンスは、キー・番号ごとに参照の指す先が違うことがあるので分けて解決する
-      // （for_each = toset(["a", "b"]) のように参照の無い式は plan JSON に for_each_expression が出ないので、アドレスで見る）
       const block = annotatedFor(r.address, blockKey, instanceKey(r.address));
       const shown = (masks.get(r.address) ?? []).reduce(redact, r.values ?? {});
       const { known, hidden } = splitHidden(shown);
@@ -146,11 +114,10 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
   return index;
 }
 
-/**
- * dynamic ブロックは configuration に中身が出ないので、ソースから読んだ参照を同じ名前のブロックとして足す。
- * 中の属性名までは分からないので { dynamic: { references } } の形で入れる（allRefsOf で拾える）。
- * plan の値が空のブロックは、このインスタンスでは展開されていない。
- */
+function byAddressEarlierWins(...listsByPriority) {
+  return new Map(listsByPriority.toReversed().flat().filter((r) => r.address && r.type).map((r) => [r.address, r]));
+}
+
 function withDynamics(expressions, dynamicRefs = {}, values = {}, unknown = {}) {
   const expands = (name) => !(Array.isArray(values[name]) && values[name].length === 0 && !anyUnknown(unknown[name]));
   const extra = Object.entries(dynamicRefs)
@@ -159,30 +126,16 @@ function withDynamics(expressions, dynamicRefs = {}, values = {}, unknown = {}) 
   return extra.length ? { ...expressions, ...Object.fromEntries(extra) } : expressions;
 }
 
-/** "a.0.b" のようなパスで expressions を辿る（ネストしたブロックは配列になっている） */
 export function exprAt(expressions, path) {
   return path.split('.').reduce((cur, key) => (cur == null ? undefined : cur[key]), expressions);
 }
 
-/** 同じスタックのリソースか。名前で相手を探すときは、スタックをまたがない */
 export const sameStack = (a, b) => a.stack === b.stack;
 
-/** 参照文字列をリソースアドレスに正規化する（属性やインデックスを落とす）。resolved が無い式のための互換処理 */
-export function toAddress(ref) {
-  const parts = stripIndex(ref).split('.');
-  return parts[0] === 'data' ? parts.slice(0, 3).join('.') : parts.slice(0, 2).join('.');
-}
-
-/** 式が参照しているリソースのうち、指定した種類のもの（output が複数のリソースを指すことがあるので種類で絞る） */
 export function refsOfType(expr, index, ...types) {
   return refsOf(expr, index).filter((a) => types.includes(index.get(a).type));
 }
 
-/**
- * refsOfType に加えて、local が読めないとき、種類がモジュールに 1 つだけ（無ければスタックに 1 つだけ）なら、それを指すと推定する。
- * その属性が必ずその種類を指すと分かっている読み取りだけで使う（種類を試す読み取りで使うと、無関係なリソースに決まる）。
- * 2 つ以上なら決めない。読めなかった参照のまま数える
- */
 export function requiredRefOfType(expr, index, ...types) {
   const found = refsOfType(expr, index, ...types);
   return found.length || !expr?.unreadLocal ? found : soleCandidate(expr.unreadLocal, index, types);
@@ -199,14 +152,10 @@ function soleCandidate(unread, index, types) {
   return [sole.address];
 }
 
-/** 1つの式が参照している、index に存在するリソースのアドレス一覧 */
 export function refsOf(expr, index) {
-  if (Array.isArray(expr?.resolved)) return expr.resolved.filter((a) => index.has(a));
-  const refs = expr?.references ?? [];
-  return [...new Set(refs.map(toAddress))].filter((a) => index.has(a));
+  return (expr?.resolved ?? []).filter((a) => index.has(a));
 }
 
-/** 式の中（ネストしたブロックを含む）にある参照をすべて集める */
 export function allRefsOf(expr, index) {
   if (expr == null || typeof expr !== 'object') return [];
   const own = Array.isArray(expr.resolved) || Array.isArray(expr.references) ? refsOf(expr, index) : [];
@@ -216,10 +165,6 @@ export function allRefsOf(expr, index) {
   return [...new Set([...own, ...nested])];
 }
 
-/**
- * ブロックの並びを読む。式や値が 1 つにまとまっているとき（未確定、条件式、for の式）は、ブロックに分かれないので空。
- * 未確定の要素（null）も除く。読めないことは after_unknown か式の参照で見る
- */
 export const blocksOf = (tree) => (Array.isArray(tree) ? tree.filter((block) => block != null) : []);
 
 export function constOf(expr) {
@@ -230,23 +175,16 @@ export function resourcesOfType(index, type, mode = 'managed') {
   return [...index.values()].filter((r) => r.type === type && r.mode === mode);
 }
 
-/** address を参照している、指定した種類のリソース（バケットに付いている暗号化設定など） */
 export function referencing(index, address, type) {
   return resourcesOfType(index, type).filter((r) => allRefsOf(r.expressions, index).includes(address));
 }
 
 export const UNKNOWN = Symbol('unknown');
 
-/**
- * 書かれた属性の値が読めず、参照も無いか。別のリソースに付けるルールなら、どのリソースのものか決まらない。
- * 参照があれば、指す先は分かっている（plan の中のリソースの属性）
- */
-export const unreadText = (r, attr, index) => r.expressions[attr] !== undefined && anyUnknown(r.unknown?.[attr]) && !allRefsOf(r.expressions[attr], index).length;
+export const isWritten = (r, path) => exprAt(r.expressions, path) !== undefined;
 
-/** 画面に出す値と未確定の木。判定には使わない */
 export const shownOf = (resource) => resource.shown ?? resource;
 
-/** planned_values から値を取る。apply まで決まらない値と伏せた値は UNKNOWN を返す */
 export function valueAt(resource, path) {
   const keys = path.split('.');
   const pick = (obj) => keys.reduce((cur, k) => (cur == null ? undefined : cur[k]), obj);

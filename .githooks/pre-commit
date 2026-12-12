@@ -1,3 +1,2 @@
 #!/bin/sh
-# 層の依存（biome.json）と判定の語彙（biome/*.grit）、テストが落ちたらコミットしない
 npm run --silent lint && exec npm test --silent

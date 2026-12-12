@@ -1,9 +1,7 @@
-// 抽出（機密）: plan で sensitive になっている値を見つけ、判定が読む形と画面に出す形に分ける。
 import { buildScopes, referencesIn, varNamesOf } from './scopes.mjs';
 import { stripIndex } from './address.mjs';
 import { stringsIn } from './values.mjs';
 
-/** 伏せた値の印。入口はマスクの代わりに、値としてこの文字列を書いてもよい */
 export const SENSITIVE = '(sensitive)';
 
 function sensitiveLeaves(values, mask) {
@@ -12,7 +10,6 @@ function sensitiveLeaves(values, mask) {
   return Object.keys(mask).flatMap((k) => sensitiveLeaves(values[k], mask[k]));
 }
 
-/** マスクの中の、true の位置のパス */
 function maskPaths(mask, path = []) {
   if (mask === true) return [path];
   if (mask == null || typeof mask !== 'object') return [];
@@ -23,20 +20,24 @@ export function walkResources(mod) {
   return mod ? [...(mod.resources ?? []), ...(mod.child_modules ?? []).flatMap(walkResources)] : [];
 }
 
-/** 値がほかの場所に現れるときの形。JSON の中ではエスケープされ（jsonencode は & < > も）、複数行の値は行ごとに字下げされる */
+// https://github.com/golang/go/blob/master/src/encoding/json/encode.go
+// https://github.com/zclconf/go-cty/blob/main/cty/json/marshal.go
+const ESCAPED_BY_JSONENCODE = /[&<>\u2028\u2029]/g;
+const unicodeEscape = (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`;
+
 function writtenForms(secret) {
-  const json = JSON.stringify(secret).slice(1, -1);
-  return [secret, json, json.replace(/[&<>]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`), ...secret.split('\n').map((line) => line.trim())];
+  const inJson = JSON.stringify(secret).slice(1, -1);
+  const inJsonencode = inJson.replace(ESCAPED_BY_JSONENCODE, unicodeEscape);
+  const indentedLines = secret.split('\n').map((line) => line.trim());
+  return [secret, inJson, inJsonencode, ...indentedLines];
 }
 
 const isSensitiveVar = (plan, name) => plan.configuration?.root_module?.variables?.[name]?.sensitive === true;
 
-/** root の変数の値。sensitive なら読まない（値の一部を取り出すと、全体を伏せても残るため） */
 export function publicVariable(plan, name) {
   return isSensitiveVar(plan, name) ? undefined : plan.variables?.[name]?.value;
 }
 
-/** リソースの外にある sensitive の文字列（変数と output）。スタックをまとめると plan から消えるので、まとめる前にも読む */
 export function sensitiveInputs(plan) {
   const variables = Object.keys(plan.variables ?? {}).filter((name) => isSensitiveVar(plan, name)).flatMap((name) => stringsIn(plan.variables[name].value));
   const outputs = [plan.prior_state?.values, plan.planned_values].flatMap((state) => Object.values(state?.outputs ?? {})).filter((o) => o.sensitive).flatMap((o) => stringsIn(o.value));
@@ -44,19 +45,32 @@ export function sensitiveInputs(plan) {
   return [...variables, ...outputs, ...changes, ...stringsIn(plan.sensitive_strings ?? [])];
 }
 
-/** plan で sensitive になっている文字列（別の属性やコード片に書かれていたら伏せるため） */
-export function sensitiveStrings(plan) {
-  const masks = masksOf(plan);
-  const fromValues = [plan.prior_state?.values, plan.planned_values]
-    .flatMap((state) => walkResources(state?.root_module))
-    .flatMap((r) => (masks.get(r.address) ?? []).flatMap((mask) => sensitiveLeaves(r.values, mask)));
-  const fromChanges = (plan.resource_changes ?? []).flatMap((c) =>
-    (masks.get(c.address) ?? []).flatMap((mask) => [...sensitiveLeaves(c.change?.before, mask), ...sensitiveLeaves(c.change?.after, mask)]),
-  );
-  return [...new Set([...fromValues, ...fromChanges, ...sensitiveInputs(plan)].flatMap(writtenForms))].filter(Boolean);
+function publishedLeaves(values, mask) {
+  if (mask === true) return [];
+  if (typeof values === 'string') return [values];
+  if (values == null || typeof values !== 'object') return [];
+  return Object.keys(values).flatMap((k) => publishedLeaves(values[k], mask?.[k]));
 }
 
-/** sensitive_values / after_sensitive で true になっている値を伏せる。null は値が無いと分かっているので伏せない */
+const withoutAttrs = (mask, attrs) => (attrs.length && mask && typeof mask === 'object' && !Array.isArray(mask) ? Object.fromEntries(Object.entries(mask).filter(([key]) => !attrs.includes(key))) : mask);
+
+function markedValues(plan) {
+  const fromStates = [plan.prior_state?.values, plan.planned_values].flatMap((state) => walkResources(state?.root_module)).map((r) => ({ type: r.type, values: r.values, mask: r.sensitive_values }));
+  const fromChanges = (plan.resource_changes ?? []).flatMap((c) => [
+    { type: c.type, values: c.change?.before, mask: c.change?.before_sensitive },
+    { type: c.type, values: c.change?.after, mask: c.change?.after_sensitive },
+  ]);
+  return [...fromStates, ...fromChanges];
+}
+
+export function sensitiveStrings(plan, alwaysMarkedAttrsOf = () => []) {
+  const marked = markedValues(plan).map((entry) => ({ ...entry, always: entry.type ? alwaysMarkedAttrsOf(entry.type, entry.values ?? {}) : [] }));
+  const published = new Set(marked.flatMap(({ values, mask }) => publishedLeaves(values, mask)));
+  const definite = marked.flatMap(({ values, mask, always }) => sensitiveLeaves(values, withoutAttrs(mask, always)));
+  const unlessPublished = marked.flatMap(({ values, mask, always }) => always.flatMap((attr) => sensitiveLeaves(values?.[attr], mask?.[attr]))).filter((s) => !published.has(s));
+  return [...new Set([...definite, ...unlessPublished, ...sensitiveInputs(plan)].flatMap(writtenForms))].filter(Boolean);
+}
+
 export function redact(values, mask) {
   if (mask === true) return values == null ? values : SENSITIVE;
   if (mask == null || mask === false || values == null || typeof values !== 'object') return values;
@@ -64,10 +78,6 @@ export function redact(values, mask) {
   return Object.fromEntries(Object.entries(values).map(([k, v]) => [k, redact(v, mask[k])]));
 }
 
-/**
- * 伏せた値を取り除き、after_unknown と同じ形の木（hidden）に分ける。
- * 値が読めないことは未確定と同じなので、判定は 1 つの読み方で済む
- */
 export function splitHidden(value) {
   if (value === SENSITIVE) return { hidden: true };
   if (value == null || typeof value !== 'object') return { known: value };
@@ -80,7 +90,6 @@ export function splitHidden(value) {
   return { known: Object.fromEntries(parts.filter(([, p]) => 'known' in p).map(([k, p]) => [k, p.known])), ...(hidden.length ? { hidden: Object.fromEntries(hidden.map(([k, p]) => [k, p.hidden])) } : {}) };
 }
 
-/** after_unknown に hidden を重ねる */
 export function withHidden(unknown, hidden) {
   if (!hidden) return unknown;
   if (unknown === true || hidden === true) return true;
@@ -88,11 +97,6 @@ export function withHidden(unknown, hidden) {
   return { ...unknown, ...Object.fromEntries(Object.entries(hidden).map(([k, h]) => [k, withHidden(unknown?.[k], h)])) };
 }
 
-/**
- * アドレスごとの sensitive のマスクをすべて集める。
- * 適用済みのリソースを更新する plan では、planned_values の sensitive_values に無い属性が
- * after_sensitive や prior_state にだけ true になっていることがあるので、1 つだけを見ると値が漏れる
- */
 export function masksOf(plan) {
   const masks = new Map();
   const add = (address, mask) => {
@@ -108,13 +112,6 @@ export function masksOf(plan) {
   return masks;
 }
 
-/**
- * コード片の中で伏せる式。リソースは plan のマスクの位置。module の呼び出しは sensitive な変数の引数と、
- * 中で sensitive の属性に流れる引数。for_each の中の値が流れていれば、for_each の式も伏せる
- * @param {object} plan
- * @param {Record<string, Record<string, string[]>>} [locals] モジュールのアドレスごとの、locals の参照
- * @returns {Map<string, Array<Array<string|number>>>} ブロックのアドレス → 値のパス
- */
 export function sensitiveExpressions(plan, locals = {}) {
   const found = new Map();
   const add = (block, paths) => found.set(block, [...(found.get(block) ?? []), ...paths]);
@@ -123,7 +120,6 @@ export function sensitiveExpressions(plan, locals = {}) {
     if (refs.some((r) => r.startsWith('each.value'))) add(block, [['for_each']]);
     return [...new Set(varNamesOf(refs, scope, locals))];
   };
-  /** スコープの変数を受け取る引数を伏せ、引数の式が使う呼び出し元の変数へさかのぼる */
   const markVars = (scope, names) => {
     if (!scope.call) return;
     add(scope.path, names.map((name) => [name]));

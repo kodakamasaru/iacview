@@ -1,0 +1,62 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { FACTS_SCHEMA } from '../model/schema.mjs';
+import { deriveModel } from '../model/derive/model.mjs';
+import { factsOfPath } from './support/input.mjs';
+
+const ROOT = new URL('../', import.meta.url).pathname;
+const BASES = new Set(['declared', 'resolved', 'inferred']);
+
+const infraFacts = () => factsOfPath(join(ROOT, 'infra/plan.json'), join(ROOT, 'infra'));
+
+const allEdges = (model) => Object.values(model.views).flatMap((v) => v.edges);
+
+test('表示器は指摘を判定せず、受け取ったままモデルに載せる', () => {
+  const findings = [{ rule: 'x', severity: 'error', target: 'y', message: 'z', evidence: [] }];
+  assert.deepEqual(deriveModel(infraFacts(), findings).findings, findings);
+  assert.deepEqual(deriveModel(infraFacts()).findings, []);
+});
+
+test('正本は JSON にしても同じモデルになる（ファイルに書き出して導出だけやり直せる）', () => {
+  const facts = infraFacts();
+  assert.deepEqual(deriveModel(JSON.parse(JSON.stringify(facts))), JSON.parse(JSON.stringify(deriveModel(facts))));
+});
+
+test('正本の関係は、確度と根拠を持ち、id が重ならない。表示のための情報（サブネット層・ラベル）は持たない', () => {
+  const facts = infraFacts();
+  assert.equal(facts.schema, FACTS_SCHEMA);
+  assert.ok(facts.relations.length > 0);
+  assert.equal(new Set(facts.relations.map((r) => r.id)).size, facts.relations.length);
+  facts.relations.forEach((r) => {
+    assert.ok(BASES.has(r.basis), `${r.id}: basis = ${r.basis}`);
+    assert.equal(Boolean(r.rule), r.basis === 'inferred', `${r.id}: 推定なのに規則が無い、または推定でないのに規則がある`);
+    assert.ok(r.evidence.length > 0 && r.evidence.every((ev) => ev.address), `${r.id}: 根拠が無い`);
+    assert.ok(![r.from, r.to].some((id) => id.startsWith('tier:') || id.startsWith('region:')), `${r.id}: 図の枠を指している`);
+    assert.equal(r.detail.label === undefined || r.type === 'flow', true, `${r.id}: 表示用のラベルを持っている`);
+  });
+  assert.ok(facts.resources.every((r) => r.kind === undefined && r.category === undefined), '正本のリソースが図の種類名を持っている');
+});
+
+test('導出した線は確度を持ち、via で正本の関係をたどれる。推定した線は規則を持ち、組み合わせた依存は事実として扱う', () => {
+  const facts = infraFacts();
+  const ids = new Set(facts.relations.map((r) => r.id));
+  const edges = allEdges(deriveModel(facts));
+  edges.forEach((e) => {
+    assert.ok(BASES.has(e.basis), `${e.id}: basis = ${e.basis}`);
+    assert.equal(e.inferred, e.basis === 'inferred', `${e.id}: inferred と basis が食い違う`);
+    e.via.forEach((id) => assert.ok(ids.has(id), `${e.id}: 正本に無い関係 ${id}`));
+  });
+  edges
+    .filter((e) => e.basis === 'inferred')
+    .forEach((e) => {
+      assert.ok(e.rule, `${e.id}: 推定の規則が無い`);
+      assert.ok(e.via.length > 0, `${e.id}: 推定の根拠が無い`);
+    });
+  const composed = deriveModel(facts).views.data.edges.filter((e) => e.via.some((id) => id.startsWith('references:')));
+  assert.ok(composed.length > 0);
+  composed.forEach((e) => {
+    assert.equal(e.basis, 'resolved', `${e.id}: 事実の組み合わせなのに ${e.basis}`);
+    assert.ok(e.via.length >= 2, `${e.id}: 組み合わせた根拠が足りない`);
+  });
+});

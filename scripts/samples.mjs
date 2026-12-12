@@ -1,18 +1,8 @@
 #!/usr/bin/env node
-// 公開サンプルに対して「取得 → plan → モデル生成 → 網羅率の測定」を行う。
-//
-//   node scripts/samples.mjs fetch            サンプルを ref 固定で取得
-//   node scripts/samples.mjs plan [id...]     moto（AWS のモック）に向けて plan する
-//   node scripts/samples.mjs model [id...]    plan から正本（facts）とモデルを作る
-//   node scripts/samples.mjs report [id...]   網羅率を表示する
-//
-// plan は AWS_ENDPOINT_URL で moto に向けるので、本物の AWS には一切アクセスしない。
-// 事前に moto を起動しておくこと（AWS 管理ポリシーを参照するサンプルがあるので、読み込む設定にする）:
-//   MOTO_IAM_LOAD_MANAGED_POLICIES=true uvx --from 'moto[server]' moto_server -p 5055
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { extractFacts } from '../model/extract/facts.mjs';
 import { evaluate } from '../model/evaluate/evaluate.mjs';
 import { deriveModel } from '../model/derive/model.mjs';
@@ -22,7 +12,6 @@ import { coverageOf, recallOf } from './coverage.mjs';
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
 const WORK = join(ROOT, 'samples/.work');
 
-// *.local.json は手元だけのサンプル（非公開リポジトリなど）。gitignore 済みで、あれば後ろに足す
 function readJson(name, fallback) {
   const path = join(ROOT, 'samples', name);
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : fallback;
@@ -30,17 +19,20 @@ function readJson(name, fallback) {
 const MANIFEST = Object.freeze({
   samples: [...readJson('samples.json').samples, ...readJson('samples.local.json', { samples: [] }).samples],
 });
-const EXPECTATIONS = Object.freeze({ ...readJson('expectations.json'), ...readJson('expectations.local.json', {}) });
+const REAL_FIXTURES = join(ROOT, 'test/fixtures/real');
+const EXPECTED_FILE = 'expected.json';
+const fixtureExpectations = () =>
+  (existsSync(REAL_FIXTURES) ? readdirSync(REAL_FIXTURES) : []).flatMap((id) => {
+    const path = join(REAL_FIXTURES, id, EXPECTED_FILE);
+    return existsSync(path) ? Object.entries(JSON.parse(readFileSync(path, 'utf8'))).map(([dir, expected]) => [`${id}/${dir}`, expected]) : [];
+  });
+const EXPECTATIONS = Object.freeze({ ...readJson('expectations.json'), ...Object.fromEntries(fixtureExpectations()), ...readJson('expectations.local.json', {}) });
 const MOTO = process.env.MOTO_ENDPOINT ?? 'http://localhost:5055';
 const LOG_TAIL_LINES = 25;
-// moto が未実装の API を叩くと、プロバイダが再試行を続けて止まらないことがあるので打ち切る
 const STEP_TIMEOUT_MS = 5 * 60 * 1000;
 
-// plan / apply の間だけ、存在しないプロキシを HTTPS_PROXY に設定する。
-// AWS_ENDPOINT_URL に対応していない古いプロバイダなどが本物の AWS に向かっても、通信が外に出ずに失敗する。
-const BLOCK_EXTERNAL = Object.freeze({ HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: 'localhost,127.0.0.1' });
+const PROXY_THAT_BLOCKS_REAL_AWS = Object.freeze({ HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: 'localhost,127.0.0.1' });
 
-// provider に profile = "default" と書かれたサンプルのために、ダミーの認証情報ファイルを用意する
 const CREDENTIALS_FILE = join(WORK, 'aws-credentials');
 
 const AWS_ENV = Object.freeze({
@@ -94,13 +86,10 @@ function selected(ids) {
   return ids.length ? MANIFEST.samples.filter((s) => ids.includes(s.id)) : MANIFEST.samples;
 }
 
-// ---------- fetch ----------
-
 function fetchSample(sample) {
   if (sample.local) return { ok: true, note: 'local' };
   const dir = srcDirOf(sample);
   if (existsSync(join(dir, '.git'))) {
-    // 同じリポジトリを複数のサンプルで共有しているので、このサンプルのディレクトリを展開対象に足す
     const add = run('git', ['-C', dir, 'sparse-checkout', 'add', ...sparseDirs(sample)]);
     return add.ok ? { ok: true, note: 'cached' } : { ok: false, note: tail(add.out) };
   }
@@ -119,9 +108,6 @@ function fetchSample(sample) {
   return { ok: true, note: 'fetched' };
 }
 
-// ---------- plan ----------
-
-// samples.json の profiles: provider に profile = "<名前>" と書かれたサンプル用に、同じダミー認証のプロファイルを足す
 function ensureCredentialsFile(profiles = []) {
   mkdirSync(WORK, { recursive: true });
   const section = (name) => `[${name}]\naws_access_key_id = test\naws_secret_access_key = test\nregion = us-east-1\n`;
@@ -131,10 +117,6 @@ function ensureCredentialsFile(profiles = []) {
 
 const TF_ARCH = Object.freeze({ x64: 'amd64', arm64: 'arm64' });
 
-/**
- * samples.json の terraform: サンプルが新しい Terraform を要求する場合に、そのバージョンを .work/bin に取得する。
- * 公式の SHA256SUMS で照合してから展開する。未指定ならパス上の terraform を使う
- */
 function terraformBin(version) {
   if (!version) return { ok: true, bin: 'terraform' };
   const dir = join(WORK, 'bin', version);
@@ -156,7 +138,6 @@ function terraformBin(version) {
   return { ok: true, bin };
 }
 
-// boto3 で moto にデータを入れる（AWS が公開している SSM パラメータや、データソースで読むシークレットなど）
 const SEED_SCRIPT = `
 import json, sys, boto3
 for s in json.load(sys.stdin):
@@ -168,7 +149,6 @@ for s in json.load(sys.stdin):
             raise
 `;
 
-/** サンプル同士が影響しないように、moto の中身を初期化する */
 function resetMoto() {
   const res = spawnSync('curl', ['-s', '-f', '-X', 'POST', `${MOTO}/moto-api/reset`], { encoding: 'utf8' });
   return { ok: res.status === 0, detail: tail(`${res.stdout}${res.stderr}`) };
@@ -180,14 +160,19 @@ function seedMoto(sample) {
   return { ok: res.status === 0, detail: tail(`${res.stdout}${res.stderr}`) };
 }
 
+const STATE_FILES = Object.freeze(['terraform.tfstate', 'terraform.tfstate.backup', '.terraform.tfstate.lock.info']);
+
+function forgetStateBecauseMotoResetEmptiesIt(dir) {
+  STATE_FILES.forEach((f) => rmSync(join(dir, f), { force: true }));
+}
+
 function planStack(sample, stack, terraform) {
   const dir = stackDir(sample, stack);
   const out = outDir(sample);
   const slug = stackSlug(stack);
-  const env = AWS_ENV;
-  const isolated = { ...AWS_ENV, ...BLOCK_EXTERNAL };
+  const initDownloadsProvidersAndModules = AWS_ENV;
+  const isolated = { ...AWS_ENV, ...PROXY_THAT_BLOCKS_REAL_AWS };
   writeOverride(dir, sample.providerVersion, stack.override);
-  // moduleOverrides: ローカルモジュールの中のデータソースを差し替える（キーはスタックからの相対パス）
   Object.entries(stack.moduleOverrides ?? {}).forEach(([rel, hcl]) => writeOverride(join(dir, rel), undefined, hcl));
   const varArgs = Object.entries(stack.vars ?? {}).flatMap(([k, v]) => ['-var', `${k}=${v}`]);
   const log = [];
@@ -197,11 +182,8 @@ function planStack(sample, stack, terraform) {
     return res;
   };
 
-  // init はプロバイダやモジュールのダウンロードがあるので、外部への通信を許可する
-  // 毎回まっさらな状態から plan する（moto は再起動やリセットで中身が消えるので、前回の state が残っていると
-  // 存在しないリソースの読み直しで詰まる）。apply するスタックもここで作り直す
-  ['terraform.tfstate', 'terraform.tfstate.backup', '.terraform.tfstate.lock.info'].forEach((f) => rmSync(join(dir, f), { force: true }));
-  const init = step(['init', '-input=false', '-no-color', '-upgrade'], env);
+  forgetStateBecauseMotoResetEmptiesIt(dir);
+  const init = step(['init', '-input=false', '-no-color', '-upgrade'], initDownloadsProvidersAndModules);
   if (!init.ok) return finish(false, 'init');
   const plan = step(['plan', '-input=false', '-no-color', '-out', 'infralens.plan', ...varArgs]);
   if (!plan.ok) return finish(false, 'plan');
@@ -215,9 +197,6 @@ function planStack(sample, stack, terraform) {
   if (stack.settle) return settle();
   return finish(true, stack.apply ? 'planned+applied' : 'planned');
 
-  // 適用済みの環境での plan を取り直す。ID や ARN が prior_state の実際の値になる。
-  // moto が未対応のリソースで apply が途中で失敗しても、state に入った分は値が分かるので plan は取り直す。
-  // 再 plan まで失敗したら、1 回目の plan が残っていることを phase で示す
   function settle() {
     const apply = step(['apply', '-input=false', '-no-color', '-auto-approve', 'infralens.plan']);
     const replan = step(['plan', '-input=false', '-no-color', '-refresh=false', '-out', 'infralens.plan', ...varArgs]);
@@ -236,12 +215,6 @@ function planStack(sample, stack, terraform) {
 
 const OVERRIDE_FILE = 'infralens_override.tf';
 
-/**
- * override ファイルを書く（サンプルのコードは書き換えない）
- *   providerVersion : サンプルの AWS プロバイダ指定が古い場合に、バージョン指定だけ上書きする
- *   override        : moto に無いデータの参照先を差し替えるなどの HCL
- *   moduleOverrides : 同じ HCL をローカルモジュールのディレクトリに置く
- */
 function writeOverride(dir, version, extra) {
   const path = join(dir, OVERRIDE_FILE);
   const parts = [
@@ -254,8 +227,6 @@ function writeOverride(dir, version, extra) {
   }
   writeFileSync(path, `# infralens が網羅率の測定用に生成（samples.json の providerVersion / override）\n${parts.join('\n')}`);
 }
-
-// ---------- model / report ----------
 
 function planPaths(sample) {
   const out = outDir(sample);
@@ -271,7 +242,6 @@ function modelSample(sample) {
     try {
       const planJson = JSON.parse(readFileSync(plan, 'utf8'));
       const { sources, ...scanned } = scanStack(stackDir(sample, stack));
-      // 正本（facts）も残しておく。plan を取り直さずに導出だけやり直したり、2つの時点を比べたりできる
       const facts = extractFacts(planJson, sources, scanned);
       writeFileSync(join(outDir(sample), `${slug}.facts.json`), JSON.stringify(facts));
       const model = deriveModel(facts, evaluate(facts));
@@ -286,6 +256,45 @@ function modelSample(sample) {
   });
 }
 
+const SOURCE_FILE = /\.tf(\.json)?$/;
+const LEGAL_FILE = /^(LICENSE|NOTICE)/i;
+
+function sourceFilesUnder(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === '.terraform' ? [] : sourceFilesUnder(path);
+    return SOURCE_FILE.test(entry.name) && entry.name !== OVERRIDE_FILE ? [path] : [];
+  });
+}
+
+function downloadedModuleFiles(stackDir) {
+  const manifest = join(stackDir, '.terraform/modules/modules.json');
+  if (!existsSync(manifest)) return [];
+  const dirs = (JSON.parse(readFileSync(manifest, 'utf8')).Modules ?? []).filter((m) => m.Key && m.Dir.startsWith('.terraform/')).map((m) => join(stackDir, m.Dir));
+  return [manifest, ...new Set(dirs.flatMap((dir) => readdirSync(dir).filter((f) => SOURCE_FILE.test(f)).map((f) => join(dir, f))))];
+}
+
+function freezeSample(sample) {
+  if (sample.local) return [{ id: sample.id, ok: false, note: '手元のサンプルは対象外' }];
+  const plans = planPaths(sample);
+  if (plans.length !== sample.stacks.length) return [{ id: sample.id, ok: false, note: 'plan がありません（plan を先に実行）' }];
+  const src = srcDirOf(sample);
+  const dest = join(REAL_FIXTURES, sample.id);
+  rmSync(dest, { recursive: true, force: true });
+  const copy = (path) => {
+    const target = join(dest, relative(src, path));
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(path, target);
+  };
+  readdirSync(src).filter((f) => LEGAL_FILE.test(f)).forEach((f) => copy(join(src, f)));
+  [...new Set(sparseDirs(sample))].flatMap((dir) => sourceFilesUnder(join(src, dir))).forEach(copy);
+  sample.stacks.flatMap((stack) => downloadedModuleFiles(stackDir(sample, stack))).forEach(copy);
+  plans.forEach(({ stack, plan }) => cpSync(plan, join(dest, stack.dir, 'plan.json')));
+  const expected = Object.fromEntries(sample.stacks.map((stack) => [stack.dir, EXPECTATIONS[`${sample.id}/${stack.dir}`] ?? {}]));
+  writeFileSync(join(dest, EXPECTED_FILE), `${JSON.stringify(expected, null, 2)}\n`);
+  return [{ id: sample.id, ok: true, note: relative(ROOT, dest) }];
+}
+
 const VIEW_LABEL = Object.freeze({ network: 'NW', permission: '権限', data: 'Data' });
 
 function printReport(rows) {
@@ -297,7 +306,6 @@ function printReport(rows) {
     });
     process.stdout.write(`  リソース ${c.total} 件 / ノード ${c.nodes} / 説明あり ${c.explained} (${pct(c.explained, c.total)})\n`);
     process.stdout.write(`  エッジ NW ${c.edges.network} / IAM ${c.edges.iam} / Data ${c.edges.data}（推定 ${c.inferred}）\n`);
-    process.stdout.write(`  機密値の漏れ ${c.leaks.length ? `⚠ ${c.leaks.length} 件: ${c.leaks.slice(0, 3).join(', ')}` : 'なし'}\n`);
     if (c.unexplained.length) process.stdout.write(`  説明なしの種類: ${c.unexplained.map(([t, n]) => `${t}×${n}`).join(', ')}\n`);
   });
   const all = rows.flatMap((r) => r.recall ?? []);
@@ -312,8 +320,6 @@ function printReport(rows) {
   });
 }
 
-// ---------- main ----------
-
 const [command, ...ids] = process.argv.slice(2);
 const commands = {
   model: () => selected(ids).flatMap(modelSample),
@@ -323,6 +329,7 @@ const commands = {
     return rows;
   },
   fetch: () => selected(ids).map((s) => ({ id: s.id, ...fetchSample(s) })),
+  freeze: () => selected(ids).filter((s) => !s.local).flatMap(freezeSample),
   plan: () =>
     selected(ids).flatMap((s) => {
       ensureCredentialsFile(s.profiles);

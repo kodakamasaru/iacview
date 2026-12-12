@@ -1,21 +1,18 @@
-// 入口（ARM）: テンプレートを展開して、リソースの実体の一覧にする。
-// 配列とシンボリック名の resources、入れ子の子リソース、copy、Microsoft.Resources/deployments（Bicep の module）を読む。
-// 種類や属性の意味は知らない。式の評価はここで終え、後の段は Open と定数だけを見る。dependsOn は順番の指定なので読まない。
 import { evaluateText, isOpen, Open, Ref, Reference } from './expressions.mjs';
 
-// ARM の copy の上限
+// https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/azure-resource-manager/templates/copy-resources.md
 const MAX_COPIES = 800;
-// 展開するリソースの上限。ネストしたデプロイを含む全体で、1 つのテンプレートの上限 800 の数倍
-const MAX_INSTANCES = 4000;
+// https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/azure-resource-manager/templates/best-practices.md
+const MAX_RESOURCES_PER_TEMPLATE = 800;
+const FULL_TEMPLATES_ACROSS_NESTED_DEPLOYMENTS = 5;
+const MAX_INSTANCES = MAX_RESOURCES_PER_TEMPLATE * FULL_TEMPLATES_ACROSS_NESTED_DEPLOYMENTS;
 
 const DEPLOYMENT = 'Microsoft.Resources/deployments';
 const GROUP = 'Microsoft.Resources/resourceGroups';
-// リソースグループを指定しないデプロイの、デプロイ先の名前。テンプレートからは読めない
 export const DEPLOYMENT_GROUP = 'デプロイ先のリソースグループ';
 
 const sameText = (a, b) => a.toLowerCase() === b.toLowerCase();
 
-/** テンプレートの範囲。リソースグループ（''）、サブスクリプション、テナント */
 function scopeOfSchema(doc, inherited) {
   const schema = String(doc.$schema ?? '');
   if (/tenantDeploymentTemplate|managementGroupDeploymentTemplate/i.test(schema)) return 'tenant';
@@ -50,7 +47,6 @@ function variablesOf(template) {
   return [...Object.entries(named), ...copied];
 }
 
-/** copy の件数。読めても上限の外なら、読めない件数と同じにする */
 function copyCount(count, name, ctx) {
   const total = evaluate(count, ctx);
   if (Number.isInteger(total) && total >= 0 && total <= MAX_COPIES) return total;
@@ -68,8 +64,7 @@ function userFunctions(template) {
   return (template.functions ?? []).flatMap(({ namespace, members }) => Object.entries(members).map(([name, fn]) => [`${namespace}.${name}`.toLowerCase(), fn]));
 }
 
-/** 式の値をすべて読む。読めない所は Open になる */
-export function evaluate(node, ctx) {
+function evaluate(node, ctx) {
   if (typeof node === 'string') return evaluateText(node, ctx);
   if (isOpen(node)) return node;
   if (Array.isArray(node)) return node.map((item) => evaluate(item, ctx));
@@ -85,7 +80,6 @@ export function evaluate(node, ctx) {
 
 const namesOf = (name) => (isOpen(name) ? name.text : String(name)).split('/');
 
-/** type が a/providers/b の形なら、a のリソースに付いた b のリソース */
 function extensionOf(type, names) {
   const [base, extension] = type.split(/\/providers\//i);
   if (!extension) return null;
@@ -94,7 +88,6 @@ function extensionOf(type, names) {
   return { target: new Ref(base, names.slice(0, depth), ''), type: `${namespace}/${extension}`, names: names.slice(depth + 1) };
 }
 
-/** 入れ子を含めた宣言の一覧 */
 function declarations(template) {
   const list = Array.isArray(template.resources) ? template.resources.map((raw) => ['', raw]) : Object.entries(template.resources ?? {});
   return list.map(([symbol, raw]) => ({ symbol, raw }));
@@ -106,7 +99,6 @@ function scopeOfDeclared(raw, ctx) {
   return raw.subscriptionId === undefined ? ctx.scope : 'subscription';
 }
 
-/** copy を広げ、名前と種類を決める。子リソースは親の名前の下に続ける */
 function expand({ symbol, raw }, ctx, parent = null) {
   if (typeof raw?.type !== 'string') {
     ctx.state.notes.push(`読めないリソース: ${symbol}`);
@@ -132,10 +124,8 @@ function expand({ symbol, raw }, ctx, parent = null) {
 
 const conditionOf = (item) => (item.raw.condition === undefined ? true : evaluate(item.raw.condition, item.ctx));
 
-/** 親か自分の条件が読めず、あるとは言い切れないリソースか */
 const isConditional = (item) => item !== null && (isOpen(conditionOf(item)) || isConditional(item.parent));
 
-/** ID の定義。Open はそのまま渡す。type か割り当てた ID が読めなければ、未読に残す */
 function identityOf(raw, ctx, owner) {
   const value = typeof raw === 'string' ? evaluate(raw, ctx) : raw;
   if (value == null) return undefined;
@@ -187,7 +177,6 @@ function registerGroup(item, state) {
   if (location !== undefined) state.groups.set(item.names[0].toLowerCase(), location);
 }
 
-/** ネストしたデプロイ。パラメータと出力は読まれたときに評価する */
 function registerDeployment(item, state) {
   const { raw, ctx } = item;
   const { template, parameters = {}, expressionEvaluationOptions, templateLink } = raw.properties ?? {};
@@ -223,7 +212,6 @@ function referenceOf(target, ctx) {
   return named ? referenceOf(new Ref(named.raw.type, namesOf(target), ctx.scope), ctx) : new Open(`reference(${target})`);
 }
 
-/** テンプレートごとの式の文脈 */
 function contextOf(template, { scope, passed, state }) {
   const ctx = {
     template,
@@ -286,10 +274,6 @@ function deploy(template, ctx) {
   });
 }
 
-/**
- * @param {object} doc ARM テンプレート
- * @returns {{ instances: object[], notes: string[] }} notes は読めなかった箇所
- */
 export function readTemplate(doc) {
   const state = { instances: [], notes: [], deployments: new Map(), groups: new Map(), calling: [], expanded: 0, steps: 0 };
   deploy(doc, contextOf(doc, { scope: scopeOfSchema(doc, ''), state }));

@@ -1,6 +1,5 @@
 language js
 
-// 画面の文言は 1 フレーズの体言止め。文章（敬体・句点・疑問・動詞の終止形）と、非 ASCII が 22 字以上の説明は書かない
 or { JsStringLiteralExpression(), JsTemplateExpression() } as $hit where {
   $filename <: r".*/(?:model|viewer/src)/.*",
   $filename <: not r".*\.test\..*",

@@ -1,4 +1,3 @@
-// 指摘の件数の印。索引と権限の表で使う
 import { findingCounts } from './graph.js';
 import { h } from './dom.js';
 

@@ -1,5 +1,3 @@
-// 記事用のデモ GIF と静止画を撮る。各ステップでパネルの表示を待ち合わせるので、動作確認も兼ねている。
-// 使い方: npm run build && npm run preview（別ターミナル）→ npm run record
 import { chromium } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, readdirSync } from 'node:fs';
@@ -12,9 +10,9 @@ const VIEWPORT = { width: 1280, height: 800 };
 const GIF_WIDTH = 960;
 const GIF_FPS = 8;
 const GIF_COLORS = 64;
+const START_VIEWER = 'npm run build && npm run preview';
 
-// ヘッドレスでは録画にカーソルが映らないので、見やすい丸いカーソルを描く
-const FAKE_CURSOR = () => {
+const CURSOR_VISIBLE_IN_HEADLESS_VIDEO = () => {
   window.addEventListener('DOMContentLoaded', () => {
     const dot = document.createElement('div');
     Object.assign(dot.style, {
@@ -66,32 +64,35 @@ async function expectPanel(page, text) {
   await page.locator('#panel', { hasText: text }).waitFor({ timeout: 5000 });
 }
 
+async function openViewerServedByPreview(page) {
+  try {
+    await page.goto(`${BASE}#view=network`);
+  } catch (error) {
+    throw new Error(`${BASE} を開けない。別のターミナルで \`${START_VIEWER}\` を動かしてから npm run record を実行する`, { cause: error });
+  }
+}
+
 async function scenario(page) {
   await page.goto(`${BASE}#view=network`);
   await waitIdle(page, 1200);
 
-  // 1. NW 視点で ECS をクリック → 詳細が開く
   await clickNode(page, 'aws_ecs_service.api');
   await expectPanel(page, 'NW フローでのつながり');
   await page.waitForTimeout(1600);
 
-  // 2. 選択したまま 権限視点へ → 同じ ECS が IAM の文脈で強調される
   await clickText(page, '.view-tab', 'IAM フロー');
   await waitIdle(page, 1400);
   await expectPanel(page, 'タスクロール');
 
-  // 3. ロールをクリック → そのロールが何をできるかだけが浮かび上がる
   await clickNode(page, 'aws_iam_role.api_task');
   await expectPanel(page, 's3:PutObject');
   await page.waitForTimeout(1800);
 
-  // 4. ECS を選び直してデータフロー視点へ
   await clickNode(page, 'aws_ecs_service.api');
   await page.waitForTimeout(500);
   await clickText(page, '.view-tab', 'データフロー');
   await waitIdle(page, 1400);
 
-  // 5. 推定したエッジを開いて、根拠になった IaC を見る
   await clickText(page, '.linkish', 'photos');
   await expectPanel(page, 'なぜ推定なのか');
   await page.waitForTimeout(1200);
@@ -99,7 +100,6 @@ async function scenario(page) {
   await expectPanel(page, 'data.aws_iam_policy_document.api_task');
   await page.waitForTimeout(2200);
 
-  // 6. NW 視点に戻って、サブネット層をダブルクリックで折りたたむ
   await page.keyboard.press('Escape');
   await page.keyboard.press('1');
   await waitIdle(page, 900);
@@ -138,10 +138,10 @@ async function main() {
   const browser = await chromium.launch({ channel: process.env.PW_CHANNEL ?? 'chrome' });
   try {
     const context = await browser.newContext({ viewport: VIEWPORT, recordVideo: { dir: VIDEO_DIR, size: VIEWPORT } });
-    await context.addInitScript(FAKE_CURSOR);
+    await context.addInitScript(CURSOR_VISIBLE_IN_HEADLESS_VIDEO);
     const page = await context.newPage();
     const started = Date.now();
-    await page.goto(`${BASE}#view=network`);
+    await openViewerServedByPreview(page);
     await waitIdle(page, 0);
     const loadSeconds = (Date.now() - started) / 1000;
     await scenario(page);

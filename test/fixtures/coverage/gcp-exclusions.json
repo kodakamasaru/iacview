@@ -1,0 +1,14 @@
+{
+  "$comment": "gcp.txt のうち、google プロバイダにリソースとして無い種類。理由は値に書く",
+  "excluded": {
+    "google_batch_job": "リソースなし",
+    "google_billing_account": "データソースのみ",
+    "google_compute_disk_hyperdisk": "リソースなし（google_compute_disk の type）",
+    "google_organization": "データソースのみ",
+    "google_sql_mysql": "リソースなし（google_sql_database_instance の版）",
+    "google_sql_postgres": "リソースなし（google_sql_database_instance の版）",
+    "google_vertex_ai_model": "リソースなし",
+    "google_video_transcoder_job": "リソースなし（google_transcoder_job が本物）",
+    "google_video_transcoder_job_template": "リソースなし"
+  }
+}

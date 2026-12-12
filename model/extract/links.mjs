@@ -1,13 +1,6 @@
-// 抽出（既定の読み方）: 配線の読み方を個別に持たない種類でも、書かれた参照から置き場所と線を読む。
-
 import { allRefsOf, refsOf } from './plan.mjs';
 import { relation } from './relation.mjs';
 
-/**
- * 設定で直接参照しているノードへの線。向きは参照元 → 参照先で、ラベルは「参照」
- * @param {object[]} nodes 線を引く元のリソース
- * @param {(address: string) => boolean} isTarget 線を引いてよい相手
- */
 export function referenceFlows(nodes, index, isTarget) {
   return nodes.flatMap((r) =>
     [...new Set(allRefsOf(r.expressions, index))]
@@ -16,12 +9,6 @@ export function referenceFlows(nodes, index, isTarget) {
   );
 }
 
-/**
- * 別のリソースや属性に書かれた配線を、表で読む。
- *   { type, from, to, label }  type のリソースの from の属性 → to の属性。'self' はそのリソース自身。
- *   'a>b' は a が指すリソースの b の属性、'*' はそのリソースが書いている参照のすべて（部品を経由して本体に届くとき）
- * @param {Array<{ type: string, from: string, to: string, label: string }>} table
- */
 export function tableFlows(table, index, isTarget) {
   const ends = (r, attr) => (attr === 'self' ? [r.address] : refsAlong(r, attr, index));
   return table.flatMap(({ type, from, to, label }) =>

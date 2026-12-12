@@ -35,13 +35,19 @@ IaC とクラウドの固有の知識は、層の中で閉じ込める。層を�
 2. 「良い・悪い」「危ない」を決めているか → 評価器
 3. どう見せるかだけか → 表示器
 
-新しい判定を表示器で足さない。推定を事実として正本に入れない（推定には `basis: 'inferred'` を付ける）。
+推定を事実として正本に入れない（推定には `basis: 'inferred'` と `rule` を付ける。`test/invariants.test.mjs` が全 fixture で確かめる）。
+
+## 失敗は仕組みで防ぐ
+
+同じ失敗を文章の注意書きで防がない。lint、テスト、型、API の形に入れる。新しい失敗を見つけたら、まず検査にできないかを考える。
+
+- コメントは書かない。外部の制約は出典の URL だけを書く。コメントが要ると感じたら、名前と構造を疑う（`scripts/lint/comments.mjs`）。コメントを消すだけの編集には Claude Code のフックが、コメントが要った理由を問い、実装を直すように返す（`scripts/hooks/comment-only-removal.mjs`）
+- テストは入口に入力を渡して出力を確かめる。実装の内部を import しない（`scripts/lint/test-entrances.mjs`）。ビューアは `test/viewer/` の E2E で、描画された座標で確かめる
+- 入口から届かないコードは残さない。どこからも読まれない export と変数は lint で落ちる（`scripts/lint/unused-exports.mjs`、biome の `noUnusedVariables`）。テストのためだけの表は本体に置かず、`test/fixtures/` に置く
+- 層の依存と判定の語彙は `biome.json` と `biome/*.grit`。落ちたらルールを緩めず、コードを正しい層に移す。ルールが効いていることは `scripts/lint-rules.test.mjs` が確かめる
 
 ## 確認の仕方
 
 - `npm run check`（lint、テスト、ビルド）。コミット時にも pre-commit が lint とテストを実行する
-- 層の依存は `biome.json` の `noRestrictedImports`、判定の語彙は `biome/*.grit` が検査する。落ちたらルールを緩めず、コードを正しい層に移す
-- ルールを緩めるのは、層の定義そのものを変えるとユーザーが決めたときだけ
-- 画面の文言は 1 フレーズの体言止め。`biome/no-sentence-in-text.grit` が文章を落とす。落ちたら、まず消せないかを考える
-- 見た目の主張は、スクリーンショットと描画された座標で確かめる。DOM にテキストがあるだけでは「見える」とは言わない
-- `samples/` の期待値は `samples/expectations.json`。plan が無いと skip になるので、skip は検証済みではない
+- CI はジョブのサマリーに全テストの結果を、成果物 `e2e-report` に実例の図とスクリーンショットを出す。PR には結果のコメントを 1 つ付けて push のたびに書き換え、main の CI は開いている PR の無い古い `e2e-report` を消す（`scripts/ci-report.mjs`）。手元では `INFRALENS_E2E_REPORT=<dir> npm test -- --report <file.md>`
+- 公開リポジトリの実例は `test/e2e/real-examples.test.mjs` が、`test/fixtures/real/` の plan とソースから CLI で図を作り、描かれた線と機密値を確かめる。正解は各 fixture の `expected.json`。作り直しは `npm run samples -- plan <id>` のあと `npm run samples -- freeze <id>`

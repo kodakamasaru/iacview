@@ -1,7 +1,3 @@
-// IaC に配線が書かれている依存。依存の視点の実線になる。
-// 向きは、リクエストかメッセージの進む向き。キュー・ストリームを取りに行くもの（poll・source）はメッセージの向き（キュー → 取りに行く側）、
-// 認証情報の取得はリクエストの向き（使う側 → シークレット）。
-// 実際のコードでは、配線は本体ではなく別のリソース（統合、ターゲット、サブスクリプション…）に書かれることが多い。
 import { blocksOf, refsOf, refsOfType, resourcesOfType, allRefsOf } from '../plan.mjs';
 import { stripIndex } from '../address.mjs';
 import { withManagedTwins } from './twins.mjs';
@@ -12,37 +8,33 @@ import { endpointOpen, facesInternet } from './exposure.mjs';
 import { attributeLiterals } from '../terraform/source.mjs';
 
 const flow = (source, target, label, evidence, basis = 'declared', ports = null) => ({ source, target, label, basis, evidence, ...(ports ? { ports } : {}) });
-/** plan では値が未確定で、ソースの文字列から相手を推定した流れ */
 const estimatedFlow = (source, target, label, evidence) => flow(source, target, label, [...evidence, { text: ESTIMATED, address: source }], 'inferred');
 const nodeRefs = (expr, index) => refsOf(expr, index).filter((a) => isNodeResource(index.get(a)));
 const allNodeRefs = (expr, index) => allRefsOf(expr, index).filter((a) => isNodeResource(index.get(a)));
 
-// ---------- ロードバランサー ----------
-
-// ターゲットグループのプロトコルが載る、トランスポートのプロトコル。どちらにも決まらないもの（TCP_UDP、GENEVE）は持たない
 const TRANSPORT_OF = Object.freeze({ HTTP: 'tcp', HTTPS: 'tcp', TCP: 'tcp', TLS: 'tcp', UDP: 'udp' });
 
-/**
- * ECS のサービスがそのターゲットグループに登録するポート（load_balancer の container_port）。
- * ターゲットグループの port は登録の既定値で、ECS は container_port で登録するので、こちらが実際の通信のポート
- */
-function containerPortOf(svc, tg, index) {
-  const blocks = [svc.expressions.load_balancer].flat().filter(Boolean);
-  const values = [svc.values.load_balancer].flat().filter(Boolean);
-  // load_balancer は set なので、plan の値の並びがソースの順と同じとは限らない。
-  // 1 つだけなら対応は決まる。2 つ以上なら、値のターゲットグループの ARN が読めて一致するものだけを使う
-  const tgArn = index.get(tg)?.values?.arn;
-  const value = blocks.length === 1 && values.length === 1 && allRefsOf(blocks[0].target_group_arn, index).includes(tg) ? values[0] : tgArn ? values.find((v) => v.target_group_arn === tgArn) : undefined;
-  return Number.isInteger(value?.container_port) ? value.container_port : null;
+function portEcsRegisters(svc, tg, index) {
+  const block = loadBalancerBlockFor(svc, tg, index);
+  return Number.isInteger(block?.container_port) ? block.container_port : null;
 }
 
-/** ロードバランサーが転送に使うポート（通信許可と同じ形）。プロトコルかポートが読めなければ null */
+// https://github.com/hashicorp/terraform-provider-aws/blob/main/internal/service/ecs/service.go
+function loadBalancerBlockFor(svc, tg, index) {
+  const written = [svc.expressions.load_balancer].flat().filter(Boolean);
+  const planned = [svc.values.load_balancer].flat().filter(Boolean);
+  const soleBlock = written.length === 1 && planned.length === 1;
+  if (soleBlock && allRefsOf(written[0].target_group_arn, index).includes(tg)) return planned[0];
+  return blockWithTargetGroupArn(planned, index.get(tg)?.values?.arn);
+}
+
+const blockWithTargetGroupArn = (blocks, arn) => (arn ? blocks.find((block) => block.target_group_arn === arn) : undefined);
+
 function forwardPorts(protocol, port) {
   const transport = TRANSPORT_OF[protocol];
   return transport && Number.isInteger(port) ? { protocol: transport, from: port, to: port } : null;
 }
 
-/** ALB に紐づくターゲットグループ（リスナーの既定アクションとリスナールールの両方を見る） */
 function targetGroupsOfLb(lb, index) {
   const listeners = resourcesOfType(index, 'aws_lb_listener').filter((l) => refsOfType(l.expressions.load_balancer_arn, index, 'aws_lb').includes(lb));
   const listenerIds = new Set(listeners.map((l) => l.address));
@@ -63,7 +55,7 @@ function loadBalancerFlows(index) {
         .filter((a) => tgs.includes(a))
         .map((tg) => {
           const t = index.get(tg).values;
-          const port = containerPortOf(svc, tg, index);
+          const port = portEcsRegisters(svc, tg, index);
           return flow(lb.address, svc.address, `${t.protocol ?? ''} :${port ?? t.port ?? ''}`.trim(), [{ text: 'ターゲットグループ', address: tg }, { text: 'サービスの load_balancer', address: svc.address }], 'declared', forwardPorts(t.protocol, port));
         }),
     );
@@ -74,7 +66,6 @@ function loadBalancerFlows(index) {
   });
 }
 
-/** Auto Scaling グループはターゲットグループを自分の属性か、別のアタッチメントで指す */
 function autoScalingTargets(lb, tgs, index) {
   const usesGroup = (expr) => refsOf(expr, index).some((a) => tgs.includes(a));
   const direct = resourcesOfType(index, 'aws_autoscaling_group').filter((g) => usesGroup(g.expressions.target_group_arns)).map((g) => ({ group: g.address, address: g.address }));
@@ -84,15 +75,12 @@ function autoScalingTargets(lb, tgs, index) {
   return [...direct, ...attached].map(({ group, address }) => flow(lb, group, 'ターゲット', [{ text: 'ターゲットグループへの登録', address }]));
 }
 
-// ---------- API Gateway ----------
-
 function apiGatewayFlows(index) {
   const http = resourcesOfType(index, 'aws_apigatewayv2_integration').flatMap((integ) => {
     const api = refsOfType(integ.expressions.api_id, index, 'aws_apigatewayv2_api')[0];
     if (!api) return [];
     const routes = resourcesOfType(index, 'aws_apigatewayv2_route').filter((r) => refsOf(r.expressions.target, index).includes(integ.address));
     const label = routes.map((r) => r.values.route_key).filter(Boolean).join(', ') || integ.values.integration_type || '統合';
-    // VPC Link の統合は integration_uri が ALB / NLB のリスナーを指す
     const viaListener = refsOfType(integ.expressions.integration_uri, index, 'aws_lb_listener').flatMap((l) => refsOfType(index.get(l).expressions.load_balancer_arn, index, 'aws_lb'));
     return [...nodeRefs(integ.expressions.integration_uri, index), ...viaListener]
       .filter((t) => t !== api && index.get(t).type !== 'aws_iam_role')
@@ -105,20 +93,15 @@ function apiGatewayFlows(index) {
       .filter((t) => t !== api && index.get(t).type !== 'aws_iam_role')
       .map((t) => flow(api, t, `${integ.values.http_method ?? ''} ${integ.values.type ?? ''}`.trim(), [{ text: 'API の統合', address: integ.address }]));
   });
-  // インターネットから呼ばれる API は、公開の状態と同じ規則で決まる
   const publicApis = [...resourcesOfType(index, 'aws_apigatewayv2_api'), ...resourcesOfType(index, 'aws_api_gateway_rest_api')].filter((a) => endpointOpen(a, index));
   const inbound = publicApis.map((api) => flow(INTERNET_ID, api.address, api.values.protocol_type ?? 'HTTPS', [{ text: 'API', address: api.address }]));
   return [...http, ...rest, ...inbound];
 }
 
-// ---------- イベント系 ----------
-
 function s3Notifications(index) {
   const buckets = resourcesOfType(index, 'aws_s3_bucket');
   return resourcesOfType(index, 'aws_s3_bucket_notification').flatMap((n) => {
-    // bucket は参照のほか、バケット名の文字列（変数経由）で書かれることもある
     const bucket = refsOfType(n.expressions.bucket, index, 'aws_s3_bucket')[0] ?? resourcesForValue(n.values.bucket, buckets)[0];
-    // ブロックに分かれない式（条件式、for の式）は、イベントが読めず、参照だけが読める
     const pick = (block, attr, type) => [
       ...blocksOf(n.expressions[block]).map((q, i) => ({ to: refsOfType(q[attr], index, type)[0], events: n.values[block]?.[i]?.events })),
       ...(Array.isArray(n.expressions[block]) ? [] : refsOfType(n.expressions[block], index, type).map((to) => ({ to }))),
@@ -128,7 +111,6 @@ function s3Notifications(index) {
   });
 }
 
-/** 2 つの属性の参照の組み合わせを線にする（付属リソースが両端を結んでいるときに使う） */
 function bridged(type, [fromAttr, fromType], [toAttr, toType], label) {
   return (index) => resourcesOfType(index, type).flatMap((r) =>
     refsOfType(r.expressions[fromAttr], index, fromType).flatMap((from) =>
@@ -146,7 +128,6 @@ const CONNECTIONS = Object.freeze([
   bridged('aws_dx_gateway_association', ['dx_gateway_id', 'aws_dx_gateway'], ['associated_gateway_id', 'aws_ec2_transit_gateway'], 'Direct Connect'),
 ]);
 
-/** 入口のサービスから向き先へ（DNS、Global Accelerator）と、VPC エンドポイントからサービスの提供側へ */
 function entryFlows(index) {
   const dns = resourcesOfType(index, 'aws_route53_record').flatMap((rec) =>
     refsOfType(rec.expressions.zone_id, index, 'aws_route53_zone').flatMap((zone) =>
@@ -171,7 +152,6 @@ function entryFlows(index) {
   return [...dns, ...zones, ...accelerators, ...acceleration, ...privateLink, ...services];
 }
 
-/** 分析系のサービスが設定で指している S3 と、EKS のクラスターとノードグループ */
 function platformFlows(index) {
   const toBuckets = (type, attr, label) => resourcesOfType(index, type).flatMap((r) =>
     allRefsOf(r.expressions[attr], index).filter((a) => index.get(a).type === 'aws_s3_bucket').map((to) => flow(r.address, to, label, [{ text: label, address: r.address }])),
@@ -182,7 +162,6 @@ function platformFlows(index) {
   return [...toBuckets('aws_glue_crawler', 's3_target', 'クロール'), ...toBuckets('aws_glue_job', 'command', 'スクリプト'), ...toBuckets('aws_athena_workgroup', 'configuration', 'クエリ結果'), ...nodeGroups];
 }
 
-/** S3 のレプリケーション（別のリージョンのバケットへ送るものが多い） */
 function replicationFlows(index) {
   return resourcesOfType(index, 'aws_s3_bucket_replication_configuration').flatMap((c) =>
     refsOfType(c.expressions.bucket, index, 'aws_s3_bucket').flatMap((from) =>
@@ -198,8 +177,8 @@ function eventSourceMappings(index) {
     const sources = refsOfType(m.expressions.event_source_arn, index, 'aws_sqs_queue', 'aws_kinesis_stream', 'aws_dynamodb_table', 'aws_msk_cluster', 'aws_msk_serverless_cluster', 'aws_mq_broker', 'aws_docdb_cluster');
     const fns = refsOfType(m.expressions.function_name, index, 'aws_lambda_function');
     const batch = m.values.batch_size ? ` (batch ${m.values.batch_size})` : '';
-    // 相手を1つに絞れないときは、どれかを選ばずに候補すべてを推定として出す
-    const toEdge = sources.length * fns.length === 1 ? flow : estimatedFlow;
+    const pairIsCertain = sources.length === 1 && fns.length === 1;
+    const toEdge = pairIsCertain ? flow : estimatedFlow;
     return sources.flatMap((source) => fns.map((fn) => toEdge(source, fn, `poll${batch}`, [{ text: 'Event Source Mapping', address: m.address }])));
   });
 }
@@ -208,7 +187,6 @@ function eventBridgeFlows(index, sources) {
   const targets = resourcesOfType(index, 'aws_cloudwatch_event_target').flatMap((t) => {
     const rule = refsOfType(t.expressions.rule, index, 'aws_cloudwatch_event_rule')[0];
     if (!rule) return [];
-    // ECS タスクを起動するターゲットは arn がクラスターなので、task_definition_arn からサービスを探す
     const taskDefs = refsOfType(t.expressions.ecs_target?.[0]?.task_definition_arn, index, 'aws_ecs_task_definition');
     const ecsServices = resourcesOfType(index, 'aws_ecs_service').filter((s) => refsOf(s.expressions.task_definition, index).some((td) => taskDefs.includes(td)));
     const label = index.get(rule).values.schedule_expression ?? 'イベント';
@@ -229,7 +207,6 @@ function eventBridgeFlows(index, sources) {
 const UNIVERSAL_TARGET = 'arn:aws:scheduler:::aws-sdk:';
 const ESTIMATED = 'ソースの文字列から推定';
 
-// ユニバーサルターゲットの API のサービス → 呼び出し先になりうるリソースの種類（同じ名前の別サービスのリソースを拾わないように）
 const TARGET_TYPES_OF_SERVICE = Object.freeze({
   ecs: ['aws_ecs_service'],
   rds: ['aws_db_instance', 'aws_rds_cluster'],
@@ -246,11 +223,6 @@ function candidatesForAction(action, candidates) {
   return types ? candidates.filter((r) => types.includes(r.type)) : candidates;
 }
 
-/**
- * JSON の属性（ステートマシンの定義、スケジュールの input）に書かれた行き先。
- * plan で値が確定していればその文字列を、jsonencode に未確定の値が混ざっていればソースの文字列リテラルを使う
- * @returns {{ targets: string[], estimated: boolean }}
- */
 function targetsInJson(resource, value, attr, sources, candidates, keep = () => true) {
   if (typeof value === 'string') {
     return { targets: jsonStrings(value).filter(keep).flatMap((v) => resourcesForValue(v, candidates)), estimated: false };
@@ -259,7 +231,6 @@ function targetsInJson(resource, value, attr, sources, candidates, keep = () => 
   return { targets: attributeLiterals(code, attr).filter(keep).flatMap((p) => resourcesForPattern(p, candidates)), estimated: true };
 }
 
-/** JSON の文字列から、文字列の値をすべて取り出す（ユニバーサルターゲットの input の名前や ID） */
 function jsonStrings(text) {
   try {
     const walk = (v) => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(walk) : []);
@@ -269,19 +240,12 @@ function jsonStrings(text) {
   }
 }
 
-/**
- * EventBridge Scheduler のターゲット。
- *   通常のターゲット       : target.arn の参照（ECS のタスク起動ならタスク定義を使うサービス）
- *   ユニバーサルターゲット : arn は "aws-sdk:rds:stopDBInstance" のような API で、呼び出し先は input に書かれる。
- *                            input の参照と、input に書かれた名前・ID・ARN をリソースと突き合わせる
- */
 function schedulerFlows(index, sources) {
   const candidates = [...index.values()].filter(isNodeResource);
   return resourcesOfType(index, 'aws_scheduler_schedule').flatMap((s) => {
     const expr = s.expressions.target?.[0];
     const target = s.values.target?.[0] ?? {};
     const action = typeof target.arn === 'string' && target.arn.startsWith(UNIVERSAL_TARGET) ? target.arn.slice(UNIVERSAL_TARGET.length) : null;
-    // ECS のタスクを起動するターゲット: サービスが使うタスク定義ならサービス、単発のタスクならタスク自体が行き先
     const taskDefs = withManagedTwins(refsOfType(expr?.ecs_parameters?.[0]?.task_definition_arn, index, 'aws_ecs_task_definition'), index);
     const ecsServices = [
       ...resourcesOfType(index, 'aws_ecs_service').filter((svc) => withManagedTwins(refsOf(svc.expressions.task_definition, index), index).some((td) => taskDefs.includes(td))),
@@ -317,8 +281,6 @@ function messagingFlows(index) {
   return [...sns, ...redrive];
 }
 
-// ---------- データベース・配信・CI ----------
-
 function databaseFlows(index) {
   const proxy = resourcesOfType(index, 'aws_db_proxy_target').flatMap((t) => {
     const p = refsOfType(t.expressions.db_proxy_name, index, 'aws_db_proxy')[0];
@@ -333,7 +295,6 @@ function databaseFlows(index) {
   return [...proxy, ...proxyAuth];
 }
 
-/** ロググループにログを書くリソース（Lambda は /aws/lambda/<関数名> のロググループに書く） */
 function logGroupOwners(sub, index) {
   const group = refsOfType(sub.expressions.log_group_name, index, 'aws_cloudwatch_log_group')[0];
   const name = group ? index.get(group).values.name : sub.values.log_group_name;
@@ -341,9 +302,6 @@ function logGroupOwners(sub, index) {
   return resourcesOfType(index, 'aws_lambda_function').filter((fn) => name === `/aws/lambda/${fn.values.function_name}`).map((fn) => fn.address);
 }
 
-// ---------- コンテナイメージ ----------
-
-/** イメージを使うもの（Lambda の image_uri、タスク定義のコンテナ定義）→ ECR。実行時のリクエストではないので配線にしない */
 export function imageUses(index) {
   const reposIn = (expr) => allRefsOf(expr, index).filter((a) => index.get(a).type === 'aws_ecr_repository');
   const lambdas = resourcesOfType(index, 'aws_lambda_function').flatMap((fn) => reposIn(fn.expressions.image_uri).map((repo) => ({ user: fn.address, repo })));
@@ -353,7 +311,6 @@ export function imageUses(index) {
   return [...lambdas, ...tasks];
 }
 
-/** サービス → 使うタスク定義 */
 export function taskDefinitionUses(index) {
   return resourcesOfType(index, 'aws_ecs_service').flatMap((svc) =>
     withManagedTwins(refsOfType(svc.expressions.task_definition, index, 'aws_ecs_task_definition'), index).map((td) => ({ service: svc.address, td })),
@@ -369,7 +326,6 @@ function deliveryFlows(index) {
     allRefsOf(f.expressions, index).flatMap((a) => {
       if (index.get(a).type === 'aws_kinesis_stream') return [flow(a, f.address, 'source', [{ text: 'Firehose', address: f.address }])];
       if (index.get(a).type === 'aws_s3_bucket') return [flow(f.address, a, 'delivery', [{ text: 'Firehose', address: f.address }])];
-      // processing_configuration の LambdaArn（レコードを変換する Lambda）
       if (index.get(a).type === 'aws_lambda_function') return [flow(f.address, a, '変換', [{ text: 'Firehose の processing_configuration', address: f.address }])];
       return [];
     }),
@@ -396,7 +352,6 @@ function orchestrationFlows(index, sources) {
       ...store.map((b) => flow(p.address, b, 'アーティファクト', [{ text: 'artifact_store', address: p.address }])),
     ];
   });
-  // 定義の中のタスクは、参照のほかに ARN の文字列で書かれることも多い（"arn:aws:lambda:...:function:x:$LATEST"）
   const candidates = [...index.values()].filter(isNodeResource);
   const sfn = resourcesOfType(index, 'aws_sfn_state_machine').flatMap((sm) => {
     const notSelf = (a) => a !== sm.address && index.get(a).type !== 'aws_iam_role';
@@ -417,11 +372,6 @@ function orchestrationFlows(index, sources) {
   return [...pipeline, ...sfn, ...batch];
 }
 
-/** IaC に配線が書かれている流れをすべて集める */
-/**
- * @param {Map<string, object>} index
- * @param {Record<string, { code: string }>} [sources] コード片（plan で値が未確定の JSON の中身を推定するのに使う）
- */
 export function explicitFlows(index, sources = {}) {
   return [
     ...loadBalancerFlows(index),

@@ -1,8 +1,5 @@
-// 抽出（公開の状態）: インターネットから届くかを、Azure の規則で解決して事実にする。
-// VM は「外部アドレスのある NIC の、サブネットと NIC の両方の NSG が許可している」ときに届く。NIC ごとに読み、どれかが届けば届く。NSG が付いていなければ全ポートが通る。
-// PaaS は public_network_access と既定の拒否、データベースはファイアウォールの規則で読む。
-// どれかが読めなければ unknown にする。良し悪しは決めない（evaluate/ が決める）。
-import { allRefsOf, blocksOf, referencing, refsOfType, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
+import { allRefsOf, blocksOf, isWritten, referencing, refsOfType, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
+import { writtenButUnknown } from '../terraform/unknown.mjs';
 import { blockNsgLevels, nicNsgLevels, nicsOf, normalizeNsgRules, subnetsOf, unreadNsgs } from './network.mjs';
 import { pointsAt } from './resource-id.mjs';
 import { ALL_PROTOCOLS, isAllPorts, isEverywhere } from '../../schema.mjs';
@@ -21,15 +18,9 @@ function allOf(values) {
   return values.some((v) => v === null) ? null : true;
 }
 
-const isWritten = (r, attr) => attr.split('.')[0] in (r.expressions ?? {});
-
-/**
- * 真偽の属性。書かれていなければ Azure の既定の fallback で、書かれていて値が決まらなければ null（読めない）
- * プロバイダが computed にしている属性は、書かれていないと plan では unknown になる
- */
 function flag(r, attr, fallback) {
   const value = valueAt(r, attr);
-  if (value === UNKNOWN) return isWritten(r, attr) ? null : fallback;
+  if (value === UNKNOWN) return writtenButUnknown(r, attr) ? null : fallback;
   return value == null ? fallback : value === true;
 }
 
@@ -40,11 +31,8 @@ const opened = (r, via, text, { address = r.address, ports = [], basis = 'declar
   accesses: [{ target: r.address, via, ports, basis, evidence: [{ text, address }] }],
 });
 
-// ---------- 外部アドレス ----------
-
 const hasPublicIpRef = (r, index) => allRefsOf(r.expressions, index).some((a) => [PUBLIC_IP, PUBLIC_IP_PREFIX].includes(index.get(a).type)) || natPublicIp(r, index);
 
-/** NIC の外部アドレス。IP 構成のどれかが public_ip を持つか。値が未確定で参照も無ければ読めない */
 function nicAddress(nic, index) {
   if (hasPublicIpRef(nic, index)) return true;
   if (blocksOf(nic.values.ip_configuration).some((c) => typeof c.public_ip_address_id === 'string' && c.public_ip_address_id !== '')) return true;
@@ -52,10 +40,8 @@ function nicAddress(nic, index) {
   return unknown === true || unknown.some((c) => c === true || c?.public_ip_address_id === true) ? null : false;
 }
 
-/** NAT Gateway の公開 IP は別のリソースで関連付ける */
 const natPublicIp = (r, index) => referencing(index, r.address, 'azurerm_nat_gateway_public_ip_association').length > 0;
 
-/** スケールセットの NIC はブロックで書かれ、外部アドレスも中のブロック。読めないブロックや構成があれば null */
 function blockAddress(r, i) {
   const path = `network_interface.${i}.ip_configuration`;
   const configs = r.values.network_interface[i] == null ? UNKNOWN : valueAt(r, path);
@@ -66,8 +52,6 @@ function blockAddress(r, i) {
   }));
 }
 
-// ---------- NSG ----------
-
 function nsgContext(index) {
   const rules = normalizeNsgRules(index);
   return { rules, unread: unreadNsgs(index), openIn: (nsgs) => rules.filter((rule) => nsgs.includes(rule.nsg) && rule.cidrs.some(isEverywhere)) };
@@ -75,10 +59,6 @@ function nsgContext(index) {
 
 const overlaps = (a, b) => a.from <= b.to && b.from <= a.to && (isAllPorts(a) || isAllPorts(b) || a.protocol === b.protocol);
 
-/**
- * NSG で開いているポート。NSG の無い段は全部通し、読めた段が閉じていれば、読めない段があっても届かない。
- * @returns {{ open: boolean|null, ports: object[], rules: object[] }} 開いたポートがあって読めない段もあれば open は null
- */
 function firewallOf(nicLevels, nsg) {
   const levels = Object.values(nicLevels);
   const opens = levels.filter((level) => level.state === 'read').map((level) => nsg.openIn(level.nsgs));
@@ -91,10 +71,6 @@ function firewallOf(nicLevels, nsg) {
 
 const unique = (items) => [...new Map(items.map((item) => [JSON.stringify(item), item])).values()];
 
-/**
- * NIC ごとの通り道のうち、外から届くもの。外部アドレスの無い NIC の NSG は効かない
- * @param {Array<{ address: boolean|null, levels: object }>} paths
- */
 function networkAccess(r, paths, nsg) {
   const judged = paths.filter((path) => path.address !== false).map(({ address, levels }) => {
     const firewall = firewallOf(levels, nsg);
@@ -106,12 +82,10 @@ function networkAccess(r, paths, nsg) {
   return { state: 'public', accesses: [{ target: r.address, via: 'network', ports: unique(reached.flatMap((path) => path.ports)), basis: 'resolved', evidence: unique(evidence) }] };
 }
 
-// 列に書かれているのに指す先の読めない NIC。外部アドレスも NSG も読めない
 const UNREAD_PATH = Object.freeze({ address: null, levels: { nic: { state: 'unread', nsgs: [] }, subnet: { state: 'unread', nsgs: [] } } });
 
 function vmAccess(r, index, nsg) {
   const nics = nicsOf(r, index).map((a) => index.get(a));
-  // 別のスタックの NIC は読めない
   if (!nics.length) return closed('unknown');
   const paths = nics.map((nic) => ({ address: nicAddress(nic, index), levels: nicNsgLevels(nic, index, nsg.unread) }));
   const listed = Array.isArray(r.values.network_interface_ids) ? r.values.network_interface_ids.length : 0;
@@ -124,26 +98,20 @@ function scaleSetAccess(r, index, nsg) {
   return networkAccess(r, blocks.map((_, i) => ({ address: blockAddress(r, i), levels: blockNsgLevels(r, i, index, nsg.unread) })), nsg);
 }
 
-// ---------- PaaS ----------
-
 const PUBLIC_ACCESS_ATTRS = ['public_network_access_enabled', 'public_network_access'];
 
-/** public_network_access_enabled（真偽）と public_network_access（Enabled / Disabled）。両方を持つ種類もある。属性の無い種類は undefined */
 function publicAccessFlag(r) {
   if (!PUBLIC_ACCESS_ATTRS.some((attr) => attr in r.values || attr in r.unknown)) return undefined;
   if (r.values.public_network_access_enabled === false || r.values.public_network_access === 'Disabled') return false;
-  return PUBLIC_ACCESS_ATTRS.some((attr) => isWritten(r, attr) && valueAt(r, attr) === UNKNOWN) ? null : true;
+  return PUBLIC_ACCESS_ATTRS.some((attr) => writtenButUnknown(r, attr)) ? null : true;
 }
 
-// ネットワークの規則を書く属性。Azure の PaaS で名前が違うだけで、どれも default_action を持つ
 const NETWORK_RULE_BLOCKS = ['network_rules', 'network_acls', 'network_rule_set', 'network_rulesets'];
 
 const deniesByDefault = (r) => NETWORK_RULE_BLOCKS.some((block) => r.values[block]?.[0]?.default_action === 'Deny');
 
-/** 書かれたネットワークの規則が未確定か。書かれていない規則は plan で未確定でも既定のまま */
-const rulesUnread = (r) => NETWORK_RULE_BLOCKS.some((block) => isWritten(r, block) && (r.unknown?.[block] === true || valueAt(r, `${block}.0.default_action`) === UNKNOWN));
+const rulesUnread = (r) => NETWORK_RULE_BLOCKS.some((block) => writtenButUnknown(r, block) || (isWritten(r, block) && valueAt(r, `${block}.0.default_action`) === UNKNOWN));
 
-/** 既定の拒否で閉じているか。別のリソースの network_rules も読む */
 function ruleBlocked(r, index) {
   return deniesByDefault(r) || referencing(index, r.address, 'azurerm_storage_account_network_rules').some((rules) => rules.values.default_action === 'Deny');
 }
@@ -157,7 +125,6 @@ function endpointAccess(r, index) {
   return opened(r, 'endpoint', '公開ネットワークアクセス', { basis: PUBLIC_ACCESS_ATTRS.some((attr) => isWritten(r, attr)) ? 'declared' : 'resolved' });
 }
 
-/** 公開の属性を必ず持つ種類。ほかの IaC で書かれていなければ、Azure の既定で開いている */
 function serviceAccess(r, index) {
   const access = endpointAccess(r, index);
   if (access) return access;
@@ -167,7 +134,6 @@ function serviceAccess(r, index) {
 
 const PUBLIC_CONTAINERS = new Set(['blob', 'container']);
 
-/** 匿名で読めるコンテナ。アカウントの許可と、コンテナの指定の両方が要る */
 function anonymousContainers(r, index) {
   return referencing(index, r.address, 'azurerm_storage_container').filter((c) => PUBLIC_CONTAINERS.has(c.values.container_access_type));
 }
@@ -186,7 +152,6 @@ function restrictionOpen(rule) {
   return (rule.action ?? 'Allow') === 'Allow' && (rule.ip_address === '0.0.0.0/0' || rule.service_tag === 'Internet');
 }
 
-/** Web App の受信の制限。既定が拒否なら、全開放の規則があるときだけ届く */
 function webAppAccess(r, index) {
   const network = serviceAccess(r, index);
   if (network.state !== 'public') return network;
@@ -198,23 +163,19 @@ function webAppAccess(r, index) {
 const WIDE_START = '0.0.0.0';
 const WIDE_END = '255.255.255.255';
 
-/** 範囲の端の値が expected か。true / false / null（読めない） */
 function boundIs(rule, attrs, expected) {
   const value = attrs.map((attr) => valueAt(rule, attr)).find((v) => v != null);
   return value === UNKNOWN ? null : value === expected;
 }
 
-/** 全アドレスを許可するファイアウォールの規則か。true / false / null（読めない）。0.0.0.0 だけの規則は Azure 内のサービスの許可で、インターネットは含まない */
 const isWideRule = (rule) => allOf([boundIs(rule, ['start_ip_address', 'start_ip'], WIDE_START), boundIs(rule, ['end_ip_address', 'end_ip'], WIDE_END)]);
 
-/** ファイアウォールの規則を、この親のもの（rules）と、親が読めずこの親のものかもしれないもの（maybe）に分ける */
 function rulesOf(r, index, type, parentAttr) {
   const all = resourcesOfType(index, type).map((rule) => [rule, pointsAt(rule, parentAttr, r, index)]);
   const pick = (state) => all.filter(([, attached]) => attached === state).map(([rule]) => rule);
   return { rules: pick(true), maybe: pick(null) };
 }
 
-/** 既定で閉じていて、規則で開ける種類。parentAttr は規則の親を指す属性 */
 function firewallRuleAccess(type, parentAttr) {
   return (r, index) => {
     const access = publicAccessFlag(r);
@@ -227,7 +188,6 @@ function firewallRuleAccess(type, parentAttr) {
   };
 }
 
-/** 既定で開いていて、規則を 1 つでも書くと絞られる種類 */
 function redisAccess(r, index) {
   if (r.values.subnet_id != null || r.unknown.subnet_id === true) return closed();
   const network = serviceAccess(r, index);
@@ -242,7 +202,7 @@ function cosmosAccess(r, index) {
   const network = serviceAccess(r, index);
   if (network.state !== 'public') return network;
   if (r.values.is_virtual_network_filter_enabled === true) return closed();
-  if (['ip_range_filter', 'is_virtual_network_filter_enabled'].some((attr) => isWritten(r, attr) && valueAt(r, attr) === UNKNOWN)) return closed('unknown');
+  if (['ip_range_filter', 'is_virtual_network_filter_enabled'].some((attr) => writtenButUnknown(r, attr))) return closed('unknown');
   const ranges = r.values.ip_range_filter ?? [];
   const filtered = [ranges].flat().filter(Boolean);
   return !filtered.length || filtered.some((x) => String(x).includes('0.0.0.0/0')) ? network : closed();
@@ -254,7 +214,6 @@ function registryAccess(r, index) {
   return { state: 'public', accesses: [...network.accesses, { target: r.address, via: 'acl', ports: [], basis: 'declared', evidence: [{ text: '匿名のプル', address: r.address }] }] };
 }
 
-/** API サーバーは private_cluster でなければ公開で、CIDR の指定が無ければ全開放 */
 function clusterAccess(r) {
   const privateCluster = flag(r, 'private_cluster_enabled', false);
   if (privateCluster === null) return closed('unknown');
@@ -280,11 +239,9 @@ function containerGroupAccess(r) {
   return { state: 'public', accesses: [{ target: r.address, via: ports.length ? 'network' : 'endpoint', ports, basis: 'declared', evidence: [{ text: '公開 IP', address: r.address }] }] };
 }
 
-// 外部アドレスを指す属性と、それを持つブロック
 const PUBLIC_IP_ATTRS = new Set(['public_ip_address_id', 'public_ip_prefix_id']);
 const FRONTEND_BLOCKS = ['frontend_ip_configuration', 'ip_configuration'];
 
-/** 値か式の木の中で、外部アドレスの属性に書かれたもの。prefix は書かなくても未確定になるので、未確定の印は見ない */
 function publicIpsWritten(tree) {
   if (Array.isArray(tree)) return tree.flatMap(publicIpsWritten);
   if (tree == null || typeof tree !== 'object') return [];
@@ -293,12 +250,10 @@ function publicIpsWritten(tree) {
 
 const isWrittenExpr = (expr) => 'references' in (expr ?? {}) || Boolean(expr?.constant_value);
 
-/** plan の中の外部アドレスの ID か。ID は大文字と小文字を区別しない */
 function isPlannedPublicIp(text, index) {
   return [PUBLIC_IP, PUBLIC_IP_PREFIX].flatMap((type) => resourcesOfType(index, type)).some((ip) => String(ip.values.id).toLowerCase() === text.toLowerCase());
 }
 
-/** 入口の種類。plan の中の外部アドレスを指していれば届く。書かれていなければ内部向け。plan の外の ID や読めない値は、どちらとも言えない */
 function frontendAccess(r, index) {
   const texts = publicIpsWritten(r.values).filter((v) => typeof v === 'string' && v !== '');
   if (hasPublicIpRef(r, index) || texts.some((text) => isPlannedPublicIp(text, index))) return opened(r, 'endpoint', '公開 IP', { basis: 'resolved' });
@@ -327,7 +282,6 @@ const EDGE_TYPES = ['azurerm_frontdoor', 'azurerm_cdn_frontdoor_profile', 'azure
 
 const table = (types, reader) => Object.fromEntries(types.map((type) => [type, reader]));
 
-// 種類ごとの読み方。ここに無い種類は public_network_access の属性を読む
 const READERS = Object.freeze({
   ...table(VM_TYPES, (r, index, nsg) => vmAccess(r, index, nsg)),
   ...table(SCALE_SET_TYPES, (r, index, nsg) => scaleSetAccess(r, index, nsg)),
@@ -355,7 +309,6 @@ const READERS = Object.freeze({
   azurerm_mongo_cluster: firewallRuleAccess('azurerm_mongo_cluster_firewall_rule', 'mongo_cluster_id'),
 });
 
-// VNet の中に置いても、外から直接は届かない種類
 const NO_ADDRESS = new Set(['azurerm_private_endpoint', 'azurerm_nat_gateway', 'azurerm_kubernetes_cluster_node_pool', 'azurerm_app_service_environment_v3', 'azurerm_container_app_environment']);
 
 function accessOf(r, index, nsg) {
@@ -367,11 +320,6 @@ function accessOf(r, index, nsg) {
   return NO_ADDRESS.has(r.type) ? closed() : closed('unknown');
 }
 
-/**
- * @param {object[]} nodeResources 図に出すリソース
- * @param {Map<string, object>} index
- * @returns {{ states: Map<string, 'public'|'private'|'unknown'>, accesses: object[] }}
- */
 export function exposureOf(nodeResources, index) {
   const nsg = nsgContext(index);
   const results = nodeResources.flatMap((r) => {

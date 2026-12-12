@@ -1,4 +1,3 @@
-// 表示器: モデルのノードを作る。リソース、枠、線の端点だけのもの。
 import { portLabel } from '../labels.mjs';
 import { ANY_TARGET, CIDR, INTERNET_ID, PRESET, PRINCIPAL, isEverywhere } from '../schema.mjs';
 import { principalOf, resourceDisplay } from './display.mjs';
@@ -22,10 +21,6 @@ export function resourceNode(r, prefix) {
   };
 }
 
-/**
- * モジュールのロールが3つとも "worker" になる、のように同じ種類で名前が重なったら区別する。
- * 補う情報は、抽出器が渡す手がかり（nameHints）を前から順に見て、重なりが解消するものを使う。
- */
 export function disambiguate(nodes, f) {
   const keyOf = (n) => `${n.kind}|${n.name}`;
   const groups = Map.groupBy(nodes, keyOf);
@@ -51,10 +46,6 @@ export function regionNode(id, region) {
   return { id, type: 'region', kind: 'Region', name: region, category: 'group', summary: '', settings: [], attrs: {}, related: [], address: null };
 }
 
-/**
- * リソースではないがエッジの端点として出てくるノード（インターネット、サービスプリンシパルなど）
- * @param {string} [holderType] 主体が関わるリソースの種類。主体の呼び方を決める
- */
 export function syntheticNode(id, main, holderType) {
   const base = { summary: '', settings: [], attrs: {}, related: [], category: 'external' };
   if (id === INTERNET_ID) return { ...base, id, type: 'internet', kind: 'Internet', name: 'Internet' };
@@ -73,7 +64,6 @@ export function syntheticNode(id, main, holderType) {
   return null;
 }
 
-/** ファイアウォールの送信の許可を、リソースの設定欄に足す。読めないルールは隠さない */
 export function withEgress(node, f, nameOf) {
   const firewalls = f.resource(node.id) ? f.out('in-firewall', node.id).map((m) => m.to) : [];
   const rules = [node.id, ...firewalls].flatMap((id) => f.out('firewall-egress', id));
@@ -83,7 +73,6 @@ export function withEgress(node, f, nameOf) {
   return { ...node, settings: [...node.settings, { label: 'アウトバウンド', value: [...new Set(rules.map(text))].join(' / ') }] };
 }
 
-/** NW 視点で線にしなかった「枠の中からの許可」を、リソースの設定欄に足す */
 export function withNotes(node, notes, nameOf) {
   const list = notes[node.id];
   if (!list?.length) return node;

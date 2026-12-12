@@ -1,10 +1,7 @@
-// 表示器（GCP）: 種類ごとの表示名・分類・段・アイコン。行の形は model/derive/aws/display.mjs と同じ。
-// 製品のアイコンが無い種類は、分類のアイコンを使う（scripts/copy-gcp-icons.mjs）。
 const ops = (kind, icon, family) => ({ kind, category: 'security', stage: 'support', section: 'other', icon, ...(family ? { family } : {}) });
 const delivery = (kind, icon, family = 'CI/CD') => ({ section: 'delivery', family, kind, category: 'compute', stage: 'support', icon });
 
 export const SERVICE_DISPLAY = Object.freeze({
-  // ネットワーク
   google_compute_network: { kind: 'VPC', category: 'network', icon: 'gcp-vpc' },
   google_compute_route: { family: 'VPC', kind: 'カスタムルート', category: 'network', stage: 'entry', icon: 'gcp-vpc', plumbing: true },
   google_compute_router: { family: 'Cloud Router', kind: 'Cloud Router', category: 'network', stage: 'entry', icon: 'gcp-cloud-router', plumbing: true },
@@ -32,7 +29,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   google_apigee_organization: { family: 'Apigee', kind: 'Apigee 組織', category: 'messaging', stage: 'entry', icon: 'gcp-apigee' },
   google_apigee_instance: { family: 'Apigee', kind: 'Apigee インスタンス', category: 'messaging', stage: 'entry', icon: 'gcp-apigee' },
   google_apihub_api_hub_instance: { kind: 'API Hub', category: 'messaging', stage: 'support', icon: 'gcp-apigee' },
-  // コンピュート
   google_compute_instance: { kind: 'Compute Engine', category: 'compute', stage: 'compute', icon: 'gcp-compute-engine' },
   google_compute_instance_group: { family: 'Compute Engine', kind: 'インスタンスグループ', category: 'compute', stage: 'compute', icon: 'gcp-compute-engine' },
   google_compute_instance_group_manager: { family: 'Compute Engine', kind: 'マネージドインスタンスグループ', category: 'compute', stage: 'compute', icon: 'gcp-compute-engine' },
@@ -80,7 +76,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   google_storage_transfer_job: { kind: 'Storage Transfer', category: 'compute', stage: 'trigger', icon: 'gcp-transfer' },
   google_integration_connectors_connection: { family: 'Integration', kind: 'Integration Connectors', category: 'messaging', stage: 'trigger', icon: 'gcp-connectors' },
   google_integrations_client: { family: 'Integration', kind: 'Application Integration', category: 'messaging', stage: 'trigger', icon: 'gcp-integration-services' },
-  // AI・ML
   google_vertex_ai_dataset: { family: 'Vertex AI', kind: 'Vertex AI データセット', category: 'compute', stage: 'storage', icon: 'gcp-vertex-ai' },
   google_vertex_ai_endpoint: { family: 'Vertex AI', kind: 'Vertex AI エンドポイント', category: 'compute', stage: 'compute', icon: 'gcp-vertex-ai' },
   google_vertex_ai_feature_online_store: { family: 'Vertex AI', kind: 'Vertex AI Feature Store', category: 'compute', stage: 'storage', icon: 'gcp-vertex-ai' },
@@ -100,7 +95,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   google_dialogflow_cx_agent: { family: 'Dialogflow', kind: 'Dialogflow CX', category: 'compute', stage: 'compute', icon: 'gcp-dialogflow-cx' },
   google_discovery_engine_data_store: { family: 'Vertex AI Search', kind: 'Vertex AI Search データストア', category: 'compute', stage: 'storage', icon: 'gcp-agents' },
   google_discovery_engine_search_engine: { family: 'Vertex AI Search', kind: 'Vertex AI Search', category: 'compute', stage: 'compute', icon: 'gcp-agents' },
-  // データ
   google_sql_database_instance: { kind: 'Cloud SQL', category: 'database', stage: 'storage', icon: 'gcp-cloud-sql' },
   google_alloydb_cluster: { family: 'AlloyDB', kind: 'AlloyDB', category: 'database', stage: 'storage', icon: 'gcp-alloydb' },
   google_alloydb_instance: { family: 'AlloyDB', kind: 'AlloyDB インスタンス', category: 'database', stage: 'storage', icon: 'gcp-alloydb' },
@@ -133,7 +127,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   google_parallelstore_instance: { kind: 'Parallelstore', category: 'storage', stage: 'storage', icon: 'gcp-storage' },
   google_backup_dr_backup_vault: { family: 'Backup and DR', kind: 'バックアップ保管庫', category: 'storage', stage: 'support', icon: 'gcp-storage' },
   google_backup_dr_management_server: { family: 'Backup and DR', kind: 'Backup and DR', category: 'storage', stage: 'support', icon: 'gcp-storage' },
-  // 起動・連携
   google_pubsub_topic: { family: 'Pub/Sub', kind: 'Pub/Sub トピック', category: 'messaging', stage: 'trigger', icon: 'gcp-pubsub' },
   google_pubsub_subscription: { family: 'Pub/Sub', kind: 'Pub/Sub サブスクリプション', category: 'messaging', stage: 'trigger', icon: 'gcp-pubsub' },
   google_pubsub_lite_topic: { family: 'Pub/Sub', kind: 'Pub/Sub Lite', category: 'messaging', stage: 'trigger', icon: 'gcp-pubsub' },
@@ -146,7 +139,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   google_logging_project_sink: { family: 'Cloud Logging', kind: 'ログシンク', category: 'messaging', stage: 'support', section: 'other', icon: 'gcp-cloud-logging' },
   google_logging_folder_sink: { family: 'Cloud Logging', kind: 'フォルダのログシンク', category: 'messaging', stage: 'support', section: 'other', icon: 'gcp-cloud-logging' },
   google_logging_organization_sink: { family: 'Cloud Logging', kind: '組織のログシンク', category: 'messaging', stage: 'support', section: 'other', icon: 'gcp-cloud-logging' },
-  // デプロイ
   google_artifact_registry_repository: delivery('Artifact Registry', 'gcp-artifact-registry'),
   google_container_registry: delivery('Container Registry', 'gcp-container-registry'),
   google_cloudbuild_trigger: delivery('Cloud Build', 'gcp-cloud-build'),
@@ -157,7 +149,6 @@ export const SERVICE_DISPLAY = Object.freeze({
   google_developer_connect_connection: delivery('Developer Connect', 'gcp-developer-tools'),
   google_deployment_manager_deployment: delivery('Deployment Manager', 'gcp-deployment-manager'),
   google_config_deployment: delivery('Infrastructure Manager', 'gcp-deployment-manager'),
-  // セキュリティ
   google_service_account: { kind: 'サービスアカウント', category: 'security', icon: 'gcp-iam' },
   google_secret_manager_secret: { kind: 'Secret Manager', category: 'security', stage: 'support', icon: 'gcp-secret-manager' },
   google_parameter_manager_parameter: { kind: 'Parameter Manager', category: 'security', stage: 'support', icon: 'gcp-secret-manager' },
@@ -173,14 +164,12 @@ export const SERVICE_DISPLAY = Object.freeze({
   google_scc_source: { kind: 'Security Command Center', category: 'security', stage: 'support', icon: 'gcp-scc' },
   google_model_armor_template: { kind: 'Model Armor', category: 'security', stage: 'support', icon: 'gcp-security' },
   google_data_loss_prevention_job_trigger: { kind: 'Sensitive Data Protection', category: 'security', stage: 'support', icon: 'gcp-dlp' },
-  // 運用
   google_monitoring_alert_policy: ops('アラートポリシー', 'gcp-cloud-monitoring', 'Cloud Monitoring'),
   google_monitoring_dashboard: ops('ダッシュボード', 'gcp-cloud-monitoring', 'Cloud Monitoring'),
   google_monitoring_notification_channel: ops('通知チャネル', 'gcp-cloud-monitoring', 'Cloud Monitoring'),
   google_monitoring_uptime_check_config: ops('稼働時間チェック', 'gcp-cloud-monitoring', 'Cloud Monitoring'),
   google_logging_project_bucket_config: ops('ログバケット', 'gcp-cloud-logging', 'Cloud Logging'),
   google_apphub_application: ops('App Hub', 'gcp-management-tools'),
-  // Firebase
   google_firebase_project: { family: 'Firebase', kind: 'Firebase', category: 'compute', stage: 'support', icon: 'gcp-web-mobile' },
   google_firebase_android_app: { family: 'Firebase', kind: 'Firebase Android アプリ', category: 'compute', stage: 'support', icon: 'gcp-web-mobile' },
   google_firebase_apple_app: { family: 'Firebase', kind: 'Firebase Apple アプリ', category: 'compute', stage: 'support', icon: 'gcp-web-mobile' },

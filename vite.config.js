@@ -5,10 +5,13 @@ import { defineConfig } from 'vite';
 const ICONS = 'viewer/public/icons';
 const LICENSED = ['cytoscape/LICENSE', 'cytoscape-elk/LICENSE', 'elkjs/LICENSE.md'];
 
-/** アイコンを、名前 → data URI の JSON にする。HTML には使うものだけを入れる（derive/html.mjs）。Cytoscape は値を空白で分けるので base64 で書く */
+// https://github.com/cytoscape/cytoscape.js/blob/master/documentation/md/style.md
+const CYTOSCAPE_SVG_HEADER = '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE svg>';
+const svgDataUriForCytoscape = (svg) => `data:image/svg+xml;utf8,${encodeURIComponent(CYTOSCAPE_SVG_HEADER + svg.replace(/^<\?xml[^>]*\?>\s*/, ''))}`;
+
 function iconsJson() {
   const svgs = readdirSync(ICONS).filter((f) => f.endsWith('.svg'));
-  return JSON.stringify(Object.fromEntries(svgs.map((f) => [f.slice(0, -4), `data:image/svg+xml;base64,${readFileSync(join(ICONS, f)).toString('base64')}`])));
+  return JSON.stringify(Object.fromEntries(svgs.map((f) => [f.slice(0, -4), svgDataUriForCytoscape(readFileSync(join(ICONS, f), 'utf8'))])));
 }
 
 function notices() {
@@ -16,13 +19,9 @@ function notices() {
   return [`---- Icons ----\n${readFileSync(join(ICONS, 'NOTICE.md'), 'utf8')}`, ...licenses].join('\n');
 }
 
-/** script 要素の中で終わりや注釈と読まれる文字列を、JS として同じ意味のまま崩す */
-const inScript = (js) => js.replaceAll('</script', '<\\/script').replaceAll('<!--', '<\\!--');
+// https://html.spec.whatwg.org/multipage/scripting.html#restrictions-for-contents-of-script-elements
+const escapeForScriptElement = (js) => js.replaceAll('</script', '<\\/script').replaceAll('<!--', '<\\!--');
 
-/**
- * JS と CSS を index.html に入れて、ビルドの結果を 1 ファイルにする。
- * file:// では別ファイルの module を読めない。外部の link（Web フォント）は通信になるので外す
- */
 function singleFile() {
   return {
     name: 'infralens-single-file',
@@ -38,7 +37,7 @@ function singleFile() {
         .replace(/\s*<link[^>]*href="https?:[^>]*>/g, '')
         .replace(/\s*<script type="module"[^>]*><\/script>/, '')
         .replace(/\s*<link rel="stylesheet"[^>]*>/, () => `\n    <style>${css}</style>`)
-        .replace('</body>', () => `  <script type="module">${inScript(js)}</script>\n  </body>`);
+        .replace('</body>', () => `  <script type="module">${escapeForScriptElement(js)}</script>\n  </body>`);
       page.source = `${html.trimEnd()}\n<!--\n${text.replaceAll('-->', '- ->')}\n-->\n`;
       entries.forEach(([name]) => delete bundle[name]);
       this.emitFile({ type: 'asset', fileName: 'THIRD_PARTY_NOTICES.txt', source: text });

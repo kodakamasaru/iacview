@@ -1,7 +1,5 @@
-// アドレス範囲の比較。クラウドによらない計算で、抽出器と表示器の両方が使う。
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/;
 
-/** @returns {{ first: number, last: number } | null} 読めない値（IPv6、サービスタグなど）は null */
 function rangeOf(text) {
   const match = typeof text === 'string' ? text.match(IPV4) : null;
   if (!match) return null;
@@ -13,11 +11,6 @@ function rangeOf(text) {
   return { first, last: first + size - 1 };
 }
 
-/**
- * CIDR が範囲の全部とどう重なるか
- * @returns {'covers' | 'apart' | 'partial' | 'unknown'} covers はすべての範囲を含む、apart はどれとも重ならない、partial は一部だけ。
- *   範囲が無いか読めなければ unknown
- */
 export function cidrRelation(cidr, ranges) {
   const outer = rangeOf(cidr);
   const inner = ranges.map(rangeOf);

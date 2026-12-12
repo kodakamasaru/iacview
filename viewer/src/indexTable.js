@@ -1,4 +1,3 @@
-// 索引の絞り込みと並び（DOM に依存しない純粋関数）。軸の中は「または」、軸どうしは「かつ」で絞る。
 const matchesFacet = (facet, id, selected) => !selected?.length || selected.some((label) => facet.values[id]?.includes(label));
 
 function matchesQuery(node, facets, query) {
@@ -8,7 +7,6 @@ function matchesQuery(node, facets, query) {
   return words.every((word) => text.includes(word));
 }
 
-/** 条件に合う ID。except の軸の条件は見ない（その軸の件数を数えるため） */
 function matching(model, { filters, query }, except = null) {
   const { nodes, facets = [] } = model.views.index;
   const nodeById = new Map(model.nodes.map((n) => [n.id, n]));
@@ -20,10 +18,8 @@ function matching(model, { filters, query }, except = null) {
 
 export const indexMatches = (model, condition) => matching(model, condition);
 
-/** 絞り込める軸か: 値が 2 つ以上あるか、値の無いリソースと分けられる */
 const narrows = (f) => f.order.length > 1 || (f.order.length === 1 && Object.values(f.values).some((labels) => labels.length === 0));
 
-/** 絞り込みの欄: 絞り込める軸だけ。件数は、ほかの軸と文字の条件で絞った数 */
 export function facetRows(model, condition) {
   return (model.views.index.facets ?? [])
     .filter(narrows)
@@ -37,7 +33,6 @@ export function facetRows(model, condition) {
     });
 }
 
-/** 表の並び。種類は導出した順のまま */
 export function sortedIndex(ids, by, model) {
   if (by === 'kind') return ids;
   const place = model.views.index.facets?.find((f) => f.key === 'place');

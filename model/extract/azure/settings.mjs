@@ -1,4 +1,3 @@
-// 種類ごとの「運用で見たい設定値」。値があるものだけ出す。
 import { valueAt } from '../plan.mjs';
 import { settingRows } from '../settings.mjs';
 
@@ -19,7 +18,6 @@ const ROWS = Object.freeze({
   azurerm_service_plan: [['SKU', 'sku_name'], ['OS', 'os_type']],
 });
 
-/** @returns {{ summary: string, settings: Array<{ label: string, value: string }> }} */
 export function settingsOf(resource) {
   const rows = ROWS[resource.type] ?? [];
   return { summary: '', settings: settingRows(rows.map(([label, path]) => [label, valueAt(resource, path)])) };

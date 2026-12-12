@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-// 使い方:
-//   infralens <入力> [ソースのディレクトリ] [-o path]    構成図の HTML を出す（既定は infralens.html）
-//   infralens model <入力> [ソースのディレクトリ]        > model.json   抽出と導出をまとめて行う
-//   infralens extract <入力> [ソースのディレクトリ]      > facts.json   依存関係の正本だけを作る
-//   入力は extract/iac/load.mjs が判別する。- は標準入力。複数のスタックは --stack <名前>=<ファイル>[:<ディレクトリ>] を繰り返す
-//   infralens evaluate <facts.json>                      > findings.json  正本を評価して指摘を出す
-//   infralens derive <facts.json>                        > model.json   正本を評価して、モデルを作る（plan は読まない）
-//   infralens diff <before.facts.json> <after.facts.json> > model.json   2つの時点の差分を付けたモデルを作る
-//   --before <入力> を付けると、HTML と model はその入力との差分になる（main の plan と PR の plan など）。指摘は新規と解消を分ける
-// ソースのディレクトリを渡すと、コード片と locals（モジュールの中も含む）を読んで参照の解決に使う。
-// 評価の設定は --config <path>。無ければカレントディレクトリの infralens.json を読む（evaluate/config.mjs）。
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -37,7 +26,6 @@ const PACKAGE = new URL('../package.json', import.meta.url);
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
-/** --stack <名前>=<ファイル>[:<ディレクトリ>] を読み、1 つにまとめる */
 function readStacks(specs) {
   return specs.map((spec) => {
     const [, name, path, dir] = spec.match(/^([^=]+)=([^:]+)(?::(.+))?$/) ?? [];
@@ -65,7 +53,6 @@ async function readInput(input, dir) {
   }
 }
 
-/** label は標準エラーの警告の頭（前の時点の読み取りなど） */
 async function extract(input, dir, stacks, label = '') {
   const { plan, sources, ...scanned } = stacks.length ? mergeStacks(readStacks(stacks)) : await readInput(input, dir);
   const facts = extractFacts(plan, sources, scanned);
@@ -89,7 +76,6 @@ function readConfig(path) {
 
 const toModel = (facts, configPath) => deriveModel(facts, evaluate(facts, readConfig(configPath)));
 
-/** 前の時点の入力。<ファイル>[:<ディレクトリ>] */
 async function readBefore(spec) {
   const [, path, dir] = spec.match(/^([^:]+)(?::(.+))?$/) ?? [];
   if (!path) throw new Error(`--before の形式: ${spec}`);
@@ -97,7 +83,6 @@ async function readBefore(spec) {
   return extract(path, dir, [], '前の時点の');
 }
 
-/** 後の時点のモデル。--before があれば、その時点との差分を付ける（指摘は後の時点のもの） */
 async function modelOf([input, dir], { config, stack, before }) {
   if (before && stack.length) throw new Error('--before と --stack は併用不可');
   const facts = await extract(input, dir, stack);

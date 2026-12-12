@@ -1,4 +1,3 @@
-// 権限の画面: 軸の一覧と表
 import { codeBlock, configTree } from './panel.js';
 import { h } from './dom.js';
 import { findingMarks } from './findingMarks.js';
@@ -8,12 +7,10 @@ import { DIFF_LEGEND, PERMISSION_AXES, PERMISSION_COLUMNS, PERMISSION_MODES } fr
 
 export const NOT_SELECTED = '未選択';
 
-/** 権限の視点を、軸の一覧と表で見ているか */
 export function isPermissionPage(model, state) {
   return state.view === 'permission' && Boolean(model.views.permission.table?.rows.length);
 }
 
-/** 今の軸で見ている項目。選んでいなければ null */
 export function permissionItem(model, state) {
   const items = axisGroups(model, state.permissionAxis, '').flatMap((g) => g.items);
   return items.find((item) => item.key === state.permissionItem)?.key ?? null;
@@ -24,16 +21,13 @@ export function permissionRows(model, state) {
   return item === null ? [] : rowsOf(model, state.permissionAxis, item);
 }
 
-/** そのノードを見られる軸。無ければ今の軸のまま */
 export function axisOfNode(model, state, id) {
   return PERMISSION_AXES.find(({ key }) => axisGroups(model, key, '').some((g) => g.items.some((item) => item.key === id)))?.key ?? state.permissionAxis;
 }
 
-/** @param {{ model: object, state: object, actions: object, els: object, diffOn: () => boolean }} ctx */
 export function createPermissionPage(ctx) {
   const nodeNamed = (id) => ctx.model.nodes.find((n) => n.id === id);
 
-  /** 表の中の名前。押すとその軸で見る */
   function permissionRef(axis, id, { kind = true } = {}) {
     const node = nodeNamed(id);
     const icon = node && iconOf(node);
@@ -58,10 +52,8 @@ export function createPermissionPage(ctx) {
 
   const policyKey = (policy) => policy.address ?? policy.name;
 
-  /** 値が未確定の項目があるか。あれば、書かれたコードも出す */
   const hasPending = (entries) => entries.some((e) => e.pending || (e.children && hasPending(e.children)));
 
-  /** ポリシーの中身。解釈せず、書かれたとおりに出す。定義済みのものは入力に中身が無いので、公式の定義を指す */
   function policyBody(policy) {
     if (!policy.address) return h('p', { class: 'perm-policy-note' }, policy.url ? h('a', { href: policy.url, target: '_blank', rel: 'noreferrer' }, '公式の定義') : UNRESOLVED);
     const address = policy.document ?? policy.address;
@@ -74,27 +66,24 @@ export function createPermissionPage(ctx) {
     return h('td', operation, PERMISSION_VALUES[key](line));
   }
 
-  /** 権限の線の id から差分の状態を引く。線の無い行（用途だけの行など）は、行に付いた状態を使う */
   function permissionEdgeDiff() {
     const rowDiff = (ctx.model.views.permission.table?.rows ?? []).filter((r) => r.diff).map((r) => [r.id, r.diff]);
     const edgeDiff = new Map([...rowDiff, ...ctx.model.views.permission.edges.map((e) => [e.id, e.diff])]);
     return (id) => edgeDiff.get(id);
   }
 
-  /** 変わった項目の印 */
   function diffMark(status) {
     const item = DIFF_LEGEND.find((x) => x.status === status);
     return item?.mark ? h('span', { class: 'perm-diff', style: { color: `var(--diff-${status})` } }, item.mark) : null;
   }
 
-  /** 表。選んだ軸の列と、全行で同じ列は繰り返さない。全リソースの許可が混ざる操作対象の列は残す */
   function permissionDetail(axis, key) {
     const lines = tableLines(permissionRows(ctx.model, ctx.state), axis, key, permissionEdgeDiff());
     if (lines.length === 0) return [h('p', { class: 'perm-empty' }, 'なし')];
     const shared = sharedColumns(lines, axis);
-    const hidden = (column) => shared.includes(column) || (column === axis && (axis !== 'target' || lines.every((l) => l.targets.every((id) => id === key))));
+    const onlySelected = (line) => !line.except.length && !line.qualifier && (line.targets.length ? line.targets.every((id) => id === key) : line.targetLabel === key);
+    const hidden = (column) => shared.includes(column) || (column === axis && (axis !== 'target' || lines.every(onlySelected)));
     const columns = PERMISSION_COLUMNS.filter((c) => !hidden(c.key));
-    // 同じポリシーが何行にあっても、中身は 1 か所だけに開く
     const openedLine = shared.includes('policy') ? null : lines.find((l) => l.policies.some((p) => policyKey(p) === ctx.state.permissionPolicy));
     const openedPolicy = lines[0].policies.concat(openedLine?.policies ?? []).find((p) => policyKey(p) === ctx.state.permissionPolicy);
     const common = PERMISSION_COLUMNS.filter((c) => shared.includes(c.key) && PERMISSION_VALUES[c.key](lines[0])?.length !== 0 && PERMISSION_VALUES[c.key](lines[0])).map((c) => h('div', { class: 'perm-common-row' }, [h('span', { class: 'perm-common-label' }, c.label), h('div', { class: 'perm-common-value' }, PERMISSION_VALUES[c.key](lines[0]))]));
@@ -116,7 +105,6 @@ export function createPermissionPage(ctx) {
 
   function permissionGroup({ group, items }, selected, searching) {
     const edgeDiff = permissionEdgeDiff();
-    // リソース自体の追加・削除を先に見る（既存の許可を使うだけのリソースは、線の状態が変わらない）
     const statusOf = (entry) => {
       if (!ctx.diffOn()) return undefined;
       const own = nodeNamed(entry.id)?.diff;
@@ -128,7 +116,6 @@ export function createPermissionPage(ctx) {
       return h('button', { type: 'button', class: 'perm-item', 'aria-current': entry.key === selected ? 'true' : null, title: node?.fullName ?? entry.name, onClick: () => ctx.actions.showPermission(ctx.state.permissionAxis, entry.key) }, [icon ? h('img', { src: icon, alt: '', width: 18, height: 18 }) : null, h('span', { class: 'perm-item-name' }, entry.name), diffMark(statusOf(entry)), h('span', { class: 'perm-count' }, String(entry.count))]);
     };
     if (group === null) return items.map(item);
-    // 最初は選んでいる項目の塊だけ開く。一度開いた塊は、ほかを選んでも閉じない
     const open = searching || (ctx.state.permissionGroups[`${ctx.state.permissionAxis}|${group}`] ?? items.some((entry) => entry.key === selected));
     return h('section', { class: 'perm-group' }, [
       h('button', { type: 'button', class: 'perm-group-head', 'aria-expanded': String(open), onClick: () => ctx.actions.setPermissionGroup(group, !open) }, [h('span', { class: 'perm-caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'), h('span', { class: 'perm-item-name' }, group), diffMark(mergedDiff(items.map(statusOf))), h('span', { class: 'perm-count' }, String(items.length))]),

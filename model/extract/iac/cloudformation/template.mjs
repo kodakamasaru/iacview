@@ -1,7 +1,5 @@
-// 入口（CloudFormation）: テンプレートの読み取り。JSON と YAML を読み、短縮形（!Ref など）を完全形にそろえる。
 import { isMap, isPair, isScalar, Pair, parseDocument, Scalar, visit, YAMLMap } from 'yaml';
 
-// !Ref と !Condition 以外の短縮形は Fn:: を付けた完全形になる
 const fullName = (tag) => (tag === 'Ref' || tag === 'Condition' ? tag : `Fn::${tag}`);
 
 function expandShortTags(doc) {
@@ -18,8 +16,10 @@ function expandShortTags(doc) {
 }
 
 const FOR_EACH = 'Fn::ForEach::';
-// 1 つのテンプレートの Fn::ForEach の繰り返しの総数の上限。CloudFormation のリソースの上限（500）より大きい
-const MAX_LOOP_ITEMS = 1000;
+// https://github.com/awsdocs/aws-cloudformation-user-guide/blob/main/doc_source/cloudformation-limits.md
+const MAX_RESOURCES_PER_TEMPLATE = 500;
+const LOOP_ITEMS_PER_RESOURCE = 2;
+const MAX_LOOP_ITEMS = MAX_RESOURCES_PER_TEMPLATE * LOOP_ITEMS_PER_RESOURCE;
 
 function replaceLoopVariable(node, name, value) {
   const text = (s) => s.replaceAll(`\${${name}}`, value).replaceAll(`&{${name}}`, value.replace(/[^A-Za-z0-9]/g, ''));
@@ -30,14 +30,12 @@ function replaceLoopVariable(node, name, value) {
   return Object.fromEntries(Object.entries(node).map(([k, v]) => [text(k), replaceLoopVariable(v, name, value)]));
 }
 
-/** 繰り返す値の一覧。書かれたリストかパラメータの既定値。読めなければ null */
 function loopItems(collection, parameters) {
   const fromParameter = parameters?.[collection?.Ref]?.Default;
   const items = Array.isArray(collection) ? collection : typeof fromParameter === 'string' ? fromParameter.split(',').filter(Boolean) : fromParameter;
   return Array.isArray(items) && items.every((item) => typeof item !== 'object') ? items.map((item) => String(item).trim()) : null;
 }
 
-/** Fn::ForEach をリソースに展開する（入れ子も）。読めない集まりと上限を超えた集まりは unread に記録する */
 function expandForEach(entries, parameters, unread, budget = { left: MAX_LOOP_ITEMS }) {
   return entries.flatMap(([key, value]) => {
     if (!key.startsWith(FOR_EACH)) return [[key, value]];
@@ -52,18 +50,17 @@ function expandForEach(entries, parameters, unread, budget = { left: MAX_LOOP_IT
   });
 }
 
-/** リソースごとのソースのコード片。行の頭から切り出す */
 function resourceSources(doc, text) {
   const items = doc.get('Resources', true)?.items ?? [];
   return Object.fromEntries(
     items.filter((item) => item.key?.range && item.value?.range).map((item) => {
-      const start = text.lastIndexOf('\n', item.key.range[0]) + 1;
+      const lineStart = text.lastIndexOf('\n', item.key.range[0]) + 1;
+      const start = text.slice(lineStart, item.key.range[0]).trim() ? item.key.range[0] : lineStart;
       return [item.key.value, { line: text.slice(0, start).split('\n').length, code: text.slice(start, item.value.range[1]).trimEnd() }];
     }),
   );
 }
 
-/** 値が secrets に当たるスカラーの、書かれたままの文字列（引用符、エスケープ、複数行を含む） */
 export function writtenForms(code, secrets) {
   const forms = [];
   visit(parseDocument(code, { logLevel: 'silent', uniqueKeys: false }), {
@@ -74,18 +71,10 @@ export function writtenForms(code, secrets) {
   return forms;
 }
 
-// 値を書かず別の場所を指す短縮形
 const POINTERS = new Set(['!Ref', '!GetAtt', '!ImportValue']);
 
-/** !Ref や { Ref: x } のように、値を持たず相手を指すだけの式 */
 const isPointer = (node) => (isScalar(node) ? POINTERS.has(node.tag) : isMap(node) && node.items.length === 1 && ['Ref', 'Fn::GetAtt'].includes(node.items[0].key?.value));
 
-/**
- * 機密の属性の値を、コード片の中で伏せる。JSON は YAML として読めるので、書き方によらず同じ規則になる。
- * !Sub や !Join で組み立てた値も式ごと伏せる。!Ref などの参照は値ではないので残す
- * @param {string} code
- * @param {(key: string) => boolean} isSensitiveKey
- */
 export function maskNamedValues(code, isSensitiveKey) {
   const nodes = [];
   visit(parseDocument(code, { logLevel: 'silent', uniqueKeys: false }), {
@@ -98,10 +87,6 @@ export function maskNamedValues(code, isSensitiveKey) {
     .reduce((text, [start, end]) => `${text.slice(0, start)}"********"${text.slice(end)}`, code);
 }
 
-/**
- * @param {string} text テンプレートの中身
- * @returns {{ template: object, sources: Record<string, { line: number, code: string }>, unread: string[] } | null} YAML として読めなければ null
- */
 export function parseTemplate(text) {
   try {
     const doc = parseDocument(text, { logLevel: 'silent', uniqueKeys: false });
@@ -116,7 +101,6 @@ export function parseTemplate(text) {
   }
 }
 
-/** テンプレートの形か。Terraform の plan や、ほかの YAML と取り違えない */
 export function isTemplate(doc) {
   if (doc == null || typeof doc !== 'object' || Array.isArray(doc) || doc.format_version) return false;
   if (doc.Resources == null || typeof doc.Resources !== 'object') return false;

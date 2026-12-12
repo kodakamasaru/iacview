@@ -3,7 +3,10 @@
   "files": {
     "includes": [
       "model/**/*.mjs",
-      "viewer/src/**/*.js"
+      "viewer/src/**/*.js",
+      "test/**/*.mjs",
+      "!test/fixtures/**",
+      "!!.claude"
     ]
   },
   "formatter": {
@@ -15,14 +18,19 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "preset": "none"
+      "preset": "none",
+      "correctness": {
+        "noUnusedVariables": "error",
+        "noUnusedImports": "error"
+      }
     }
   },
   "plugins": [
     "./biome/no-judgement-in-display.grit",
     "./biome/no-cloud-vocabulary.grit",
     "./biome/no-dynamic-import.grit",
-    "./biome/no-sentence-in-text.grit"
+    "./biome/no-sentence-in-text.grit",
+    "./biome/no-html-string-in-viewer.grit"
   ],
   "overrides": [
     {

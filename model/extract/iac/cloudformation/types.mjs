@@ -1,8 +1,4 @@
-// CloudFormation の種類 → Terraform の種類名（中間形の共通の語彙）。
-// 網羅は公式の CloudFormation Resource Specification と AWS プロバイダのスキーマで確かめた。
-// 表に無い種類は UNREAD_PREFIX を付けて残し、meta.unsupported の件数に出す。
-
-/** 頭の語が決まっていて、残りが種類名の snake_case になるもの: サービス → [語, 種類名の一覧] */
+// https://github.com/hashicorp/terraform-provider-aws/tree/main/website/docs/r
 const BY_SERVICE = Object.freeze({
   ACMPCA: ['acmpca', 'Certificate CertificateAuthority Permission'],
   ARCRegionSwitch: ['arcregionswitch', 'Plan'],
@@ -199,7 +195,6 @@ const BY_SERVICE = Object.freeze({
   XRay: ['xray', 'Group ResourcePolicy SamplingRule'],
 });
 
-/** 名前の決まりに沿わないもの */
 const EXACT = Object.freeze({
   'AWS::APS::RuleGroupsNamespace': 'aws_prometheus_rule_group_namespace',
   'AWS::APS::Scraper': 'aws_prometheus_scraper',
@@ -492,23 +487,17 @@ const EXACT = Object.freeze({
   'AWS::WorkSpaces::WorkspacesPool': 'aws_workspaces_pool',
 });
 
-/** 関数の版。別の実体ではなく、参照は関数を指す */
 export const LAMBDA_VERSION = 'AWS::Lambda::Version';
-/** 関数のエイリアス。種類は Terraform と同じく残し、参照は関数を指す */
 export const LAMBDA_ALIAS = 'AWS::Lambda::Alias';
 
-/** 実体を作らない種類。未読に数えない */
 const NOT_A_RESOURCE = new Set(['AWS::CDK::Metadata', 'AWS::CloudFormation::WaitConditionHandle', 'AWS::CloudFormation::WaitCondition', LAMBDA_VERSION]);
 
-// 値の中身で Terraform の種類が分かれるもの
 const FSX_TYPES = Object.freeze({ LUSTRE: 'aws_fsx_lustre_file_system', ONTAP: 'aws_fsx_ontap_file_system', OPENZFS: 'aws_fsx_openzfs_file_system', WINDOWS: 'aws_fsx_windows_file_system' });
 const BY_VALUE = Object.freeze({
-  // クラスターに属する DB インスタンスは、Terraform では別の種類
   'AWS::RDS::DBInstance': (props) => (props?.DBClusterIdentifier ? 'aws_rds_cluster_instance' : 'aws_db_instance'),
   'AWS::FSx::FileSystem': (props) => FSX_TYPES[props?.FileSystemType] ?? 'aws_fsx_lustre_file_system',
 });
 
-/** PascalCase → snake_case（DBInstanceClass → db_instance_class、VPCOptions → vpc_options、TargetGroupARNs → target_group_arns） */
 export function snake(name) {
   return name
     .replace(/(ARN|VPC|ID|ACL|AZ)s\b/g, (_, word) => `${word[0]}${word.slice(1).toLowerCase()}s`)
@@ -519,14 +508,10 @@ export function snake(name) {
 
 const BY_TYPE = new Map(Object.entries(BY_SERVICE).flatMap(([service, [prefix, names]]) => names.split(' ').map((name) => [`AWS::${service}::${name}`, `aws_${prefix}_${snake(name)}`])));
 
-export const UNREAD_PREFIX = 'cloudformation_';
+const UNREAD_PREFIX = 'cloudformation_';
 
 export const isResource = (type) => !NOT_A_RESOURCE.has(type);
 
-/** Terraform の種類名。表に無ければ未読の種類名 */
 export function terraformType(type, props) {
   return BY_VALUE[type]?.(props) ?? EXACT[type] ?? BY_TYPE.get(type) ?? `${UNREAD_PREFIX}${snake(type.replaceAll('::', ''))}`;
 }
-
-/** 表にある種類の一覧（網羅の検査に使う） */
-export const knownTypes = () => [...Object.keys(BY_VALUE), ...Object.keys(EXACT), ...BY_TYPE.keys()];

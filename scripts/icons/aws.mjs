@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// AWS Architecture Icons（npm の aws-icons）から、ビューアで使うものだけを viewer/public/icons/aws-*.svg にコピーする。internet だけはクラウドによらない図形として名前を付けない。
-// Cytoscape は viewBox だけの SVG を正しい大きさで描けないので、viewBox と同じ width / height を付ける。
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -8,7 +6,6 @@ const ROOT = resolve(new URL('../..', import.meta.url).pathname);
 const SRC = join(ROOT, 'node_modules/aws-icons/icons');
 const DEST = join(ROOT, 'viewer/public/icons');
 
-// コピー先の名前 → aws-icons 内のパス
 export const ICON_FILES = Object.freeze({
   account: 'architecture-group/AWSAccount.svg',
   region: 'architecture-group/Region.svg',
@@ -208,7 +205,8 @@ export const ICON_FILES = Object.freeze({
   'cost-and-usage-report': 'architecture-service/AWSCostandUsageReport.svg',
 });
 
-function withSize(svg) {
+// https://github.com/cytoscape/cytoscape.js/blob/master/src/extensions/renderer/canvas/drawing-images.mjs
+function withIntrinsicSizeOfViewBox(svg) {
   const head = svg.slice(0, svg.indexOf('>'));
   if (/\swidth=/.test(head)) return svg;
   const [, w, h] = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/) ?? [];
@@ -218,7 +216,7 @@ function withSize(svg) {
 mkdirSync(DEST, { recursive: true });
 const missing = Object.entries(ICON_FILES).filter(([name, file]) => {
   try {
-    writeFileSync(join(DEST, name === 'internet' ? 'internet.svg' : `aws-${name}.svg`), withSize(readFileSync(join(SRC, file), 'utf8')));
+    writeFileSync(join(DEST, name === 'internet' ? 'internet.svg' : `aws-${name}.svg`), withIntrinsicSizeOfViewBox(readFileSync(join(SRC, file), 'utf8')));
     return false;
   } catch {
     return true;

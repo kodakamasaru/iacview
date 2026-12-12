@@ -1,7 +1,3 @@
-// 評価のルール。正本の事実を読んで「危ない」ものを指摘する。
-// ルールは { id, severity, check(f) } の形で、check は { target, message, evidence } の配列を返す。
-// 図の形（枠や線）には触れないので、プロジェクトごとのルールに差し替えられる。
-// IaC もクラウドも知らない。種類名やファイアウォール・ロールなどの固有の概念は読まず、抽出器が解決した事実だけを読む。
 import { actionLabel, portLabel } from '../labels.mjs';
 import { endpointValue } from '../schema.mjs';
 
@@ -13,8 +9,7 @@ function accessText({ detail }) {
   return ACCESS_TEXT[detail.via] ?? detail.ports.map(portText).join(', ');
 }
 
-/** インターネットから届く、入口以外のリソース。読めず決まらないものは未評価として返す */
-export const internetReachable = Object.freeze({
+const internetReachable = Object.freeze({
   id: 'internet-reachable',
   severity: 'warning',
   check: (f) => {
@@ -33,8 +28,7 @@ export const internetReachable = Object.freeze({
   },
 });
 
-/** 別の入口の後ろにあるのに、インターネットから直接も届くもの。届くかが決まらないものは未評価として返す */
-export const entryBypass = Object.freeze({
+const entryBypass = Object.freeze({
   id: 'entry-bypass',
   severity: 'warning',
   check: (f) => {
@@ -54,7 +48,6 @@ export const entryBypass = Object.freeze({
 
 const grantLabel = (grant) => (grant.detail.actions.length ? actionLabel(grant.detail.actions) : endpointValue(grant.to));
 
-/** 対象か操作の範囲が level の権限を、権限を使う主体ごとに 1 件にする。使う側が分からなければ権限の持ち主に付ける */
 function permissionFindings(f, level, title) {
   const users = Map.groupBy(f.relations('runs-as'), (r) => r.to);
   const grants = f.relations('grant').filter(({ detail: { scope } }) => scope.targets === level || scope.actions === level);
@@ -66,17 +59,13 @@ function permissionFindings(f, level, title) {
   }));
 }
 
-/** 対象か操作を絞っていない権限 */
-export const broadPermission = Object.freeze({ id: 'broad-permission', severity: 'warning', check: (f) => permissionFindings(f, 'all', '無制限の権限') });
+const broadPermission = Object.freeze({ id: 'broad-permission', severity: 'warning', check: (f) => permissionFindings(f, 'all', '無制限の権限') });
 
-/** パターンで指定した権限（bucket/* など）。ほとんどの構成に付くので、既定では動かさない */
-export const patternPermission = Object.freeze({ id: 'pattern-permission', severity: 'off', check: (f) => permissionFindings(f, 'pattern', 'パターン指定の権限') });
+const patternPermission = Object.freeze({ id: 'pattern-permission', severity: 'off', check: (f) => permissionFindings(f, 'pattern', 'パターン指定の権限') });
 
-/** 範囲の読めない権限（中身の分からない定義済みの権限など）。既定では動かさない */
-export const unknownPermission = Object.freeze({ id: 'unknown-permission', severity: 'off', check: (f) => permissionFindings(f, 'unknown', '範囲不明の権限') });
+const unknownPermission = Object.freeze({ id: 'unknown-permission', severity: 'off', check: (f) => permissionFindings(f, 'unknown', '範囲不明の権限') });
 
-/** 受信は許可されているのに、送信の許可が無くて届かない組。実体と設定の食い違い */
-export const egressBlocked = Object.freeze({
+const egressBlocked = Object.freeze({
   id: 'egress-blocked',
   severity: 'warning',
   check: (f) =>

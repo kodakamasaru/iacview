@@ -1,5 +1,3 @@
-// 抽出（ロードバランサー、GCP）: 転送ルールが本体で、プロキシ・URL マップ・バックエンドサービスは部品。
-// 部品をたどって、届く先のノードを読む。受けるポートは、転送ルールに書かれている。
 import { allRefsOf, valueAt, UNKNOWN } from '../plan.mjs';
 import { relation } from '../relation.mjs';
 import { isNodeResource } from './catalog.mjs';
@@ -9,7 +7,6 @@ import { ALL_PROTOCOLS, CIDR } from '../../schema.mjs';
 
 export const FORWARDING_RULES = ['google_compute_forwarding_rule', 'google_compute_global_forwarding_rule'];
 
-/** 部品をたどって着いたノード */
 function backendsOf(rule, index) {
   const seen = new Set([rule.address]);
   const walk = (r) =>
@@ -23,7 +20,6 @@ function backendsOf(rule, index) {
   return walk(rule);
 }
 
-// 線にしない相手。置き場所と権限は別の関係で表す
 const NOT_BACKEND = new Set(['network', 'identity']);
 
 const LABEL_OF_TYPE = Object.freeze({ google_compute_security_policy: '適用' });
@@ -41,7 +37,6 @@ export function loadBalancerFlows(index, roleOf) {
     );
 }
 
-/** 転送ルールが受けるポート */
 function listenedPorts(r) {
   const protocol = (r.values.ip_protocol ?? 'tcp').toLowerCase();
   if (r.values.all_ports === true) return [{ protocol: ALL_PROTOCOLS }];
@@ -49,16 +44,18 @@ function listenedPorts(r) {
   return written.length ? written.map((p) => ({ protocol, ...portRange(p) })) : [{ protocol: ALL_PROTOCOLS }];
 }
 
-/** 外部からの通信を受ける転送ルールか。true / false / null（読めない） */
+// https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/compute_forwarding_rule.html.markdown
+const PRIVATE_SERVICE_CONNECT_SCHEME = '';
+const DEFAULT_SCHEME = 'EXTERNAL';
+const EXTERNAL_SCHEME_PREFIX = 'EXTERNAL';
+
 export function listensExternally(r) {
   const scheme = valueAt(r, 'load_balancing_scheme');
   if (scheme === UNKNOWN) return null;
-  // Private Service Connect の転送ルールは、空の scheme になる
-  if (scheme === '') return false;
-  return scheme == null || scheme.startsWith('EXTERNAL');
+  if (scheme === PRIVATE_SERVICE_CONNECT_SCHEME) return false;
+  return (scheme ?? DEFAULT_SCHEME).startsWith(EXTERNAL_SCHEME_PREFIX);
 }
 
-/** 外部の転送ルールは、自分の受けるポートをインターネットに開いている。ファイアウォールと同じ形で表す */
 export function listenerRelations(index) {
   return [...index.values()]
     .filter((r) => FORWARDING_RULES.includes(r.type) && isNodeResource(r) && listensExternally(r) === true)

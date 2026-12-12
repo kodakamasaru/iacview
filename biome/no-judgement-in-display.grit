@@ -1,6 +1,5 @@
 language js
 
-// 判定（重大度や「危ない」の語彙）は評価器に置く。表示器・抽出器・正本の問い合わせには書かない
 or {
   or { JsStringLiteralExpression(), JsTemplateExpression() } as $hit where {
     $filename <: r".*/(?:model/derive|viewer/src)/.*",

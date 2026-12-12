@@ -69,7 +69,9 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `meta.unsupported` | 読めなかったリソースの、種類ごとの件数 |
 | `sourceAliases` | インスタンスの ID → ソースのキー |
 | `exposure`、`internet-access` | どこからでもの通信許可を、NW 視点でインターネットからの線にするか。ファイアウォールを通って届く（`internet-access` の `via` が `network` か `endpoint`）か、届くか決まらない（`unknown`、決めていない種類）なら線、それ以外はネットワークの中からの注記 |
+| `flow` | IaC に書かれた配線。向きはリクエストかメッセージの進む向き。キューを取りに行く（poll、イベントソース）はキュー → 取りに行く側、認証情報の取得は使う側 → シークレット |
 | `flow` の `detail.ports` | 転送に使うポート（通信許可と同じ形）。同じ向きで許可とちょうど同じなら、許可の線を流れの線にまとめる |
+| `firewall-egress` | 送信のルール。`from` はルールを 1 組として評価する単位（NSG、インスタンスなど）で、組ごとに独立に効き、どれか 1 組の拒否で止まる。`to` が CIDR なら宛先の範囲、ファイアウォールならそのメンバーへの宛先。`detail` は `access`（`allow` / `deny`）、`priority`（小さいほど優先）、`ports`、`wide`（宛先がすべて）、`cidr`、`sources`（当たる実体をファイアウォールで絞ったもの）、`sourceCidrs`（CIDR で絞ったもの）、`outside`（宛先がネットワークの外だけ）、`unread`（読めないルール）。既定で送信が通るクラウドは `extract/egress.mjs` の `egressRule` で作り、同じファイルが `egress-blocked` に解決する。AWS は許可だけで、`access` と `priority` を持たない |
 
 **サブネットの枠:** 経路の事実があるネットワークでは、経路の行き先の役割（インターネットの出入口、NAT、どちらも無い）が同じサブネットを 1 つの枠にまとめ、枠の名前もそこから決める。タグと名前は使わない。経路の事実が無いネットワークは、サブネットごとの枠で、名前を表示に使う。
 
@@ -79,7 +81,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 ## GCP
 
-`extract/gcp/` と `derive/gcp/` にある。`model/fixtures/gcp/` に実際の terraform plan（`plan.json`、`deep/plan.json`。google プロバイダ 6 系、ダミーのトークンで取得）を置いた。実際の GCP には接続していない。
+`extract/gcp/` と `derive/gcp/` にある。`test/fixtures/gcp/` に実際の terraform plan（`plan.json`、`deep/plan.json`。google プロバイダ 6 系、ダミーのトークンで取得）を置いた。実際の GCP には接続していない。
 
 評価器を変えずに、AWS と同じ考え方の 6 件を指摘する（`model/neutrality.test.mjs`）。読み解きの確認は `model/extract/gcp/deep.test.mjs`。
 
@@ -124,13 +126,13 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 **場所:** ゾーンはリージョンに丸める。マルチリージョンは `ASIA` のように大文字のまま 1 つの枠にする。VPC、サービスアカウント、Pub/Sub などのグローバルな種類は `global` の枠に置く。VPC の中のリソースは自分のリージョンの値を持つが、図では VPC の枠に入る。リソースがすべて VPC の枠に入るリージョンは枠にしない。アカウントの枠に相当するのは `project`（リソースの属性 → provider の順に読む）。
 
-**種類:** `model/fixtures/coverage/gcp.txt` の 267 種類は、`extract/gcp/services.mjs` でノード 168、部品、除外 9 のどれかに入る（`coverage.test.mjs`）。実在は `terraform providers schema -json`（google / google-beta の 6.50 と 8.9）で確かめた。除外は、どちらの版にもリソースとして無い種類で、データソースだけのものと種類の呼び名だけのもの。
+**種類:** `test/fixtures/coverage/gcp.txt` の 267 種類は、`extract/gcp/services.mjs` でノード 168、部品、除外 9 のどれかに入る（`coverage.test.mjs`）。実在は `terraform providers schema -json`（google / google-beta の 6.50 と 8.9）で確かめた。除外は、どちらの版にもリソースとして無い種類で、データソースだけのものと種類の呼び名だけのもの。
 
 **アイコン:** `viewer/public/icons/gcp-*.svg` は Google Cloud 公式の配布物（`scripts/icons/gcp.mjs`、`viewer/public/icons/NOTICE.md`）。
 
 ## Azure での確認
 
-`extract/azure/` と `derive/azure/` を製品に入れた。`model/fixtures/azure/` に実際の terraform plan（`main.tf`、azurerm 5.12）を置き、評価器と表示器の共通部分を変えずに 7 件を正しく指摘し、図が描けた（`extract/azure/azure.test.mjs`）。実際の Azure には接続していない。トークンは `fake-msi.mjs` が返し、外への HTTPS を塞いで plan を取る。
+`extract/azure/` と `derive/azure/` を製品に入れた。`test/fixtures/azure/` に実際の terraform plan（`main.tf`、azurerm 5.12）を置き、評価器と表示器の共通部分を変えずに 7 件を正しく指摘し、図が描けた（`extract/azure/azure.test.mjs`）。実際の Azure には接続していない。トークンは `fake-msi.mjs` が返し、外への HTTPS を塞いで plan を取る。
 
 | 正本 | AWS | Azure（plan で確認） | 結果 |
 |---|---|---|---|
@@ -143,9 +145,9 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `route-table`、`route` | サブネットごとの表 | 既定の経路は plan に現れない | 使わない。無ければ `Subnet` と表示する |
 | `role: internet-gateway` | IGW | リソースが無い | 使わない。線は `Internet` から直接引く |
 
-**種類の扱い:** `model/fixtures/coverage/azure.txt` の 263 種類は、ノード・部品に加えて、どの版のプロバイダにも無い 12 種類を `EXCLUDED` に理由付きで置く（確かめた版は azurerm 2.99 / 3.117 / 4.70 / 5.12）。リソースグループは部品で、枠にしない。権限の範囲を解決するときだけ読む。
+**種類の扱い:** `test/fixtures/coverage/azure.txt` の 263 種類は、ノード・部品に加えて、どの版のプロバイダにも無い 12 種類を `EXCLUDED` に理由付きで置く（確かめた版は azurerm 2.99 / 3.117 / 4.70 / 5.12）。リソースグループは部品で、枠にしない。権限の範囲を解決するときだけ読む。
 
-**azapi:** `azapi_resource`（Azure の検証済みモジュールの書き方）は、`extract/azure/azapi.mjs` が同じ実体の azurerm の種類に読み替える。`type` の ARM の種類は `arm-types.mjs` の表、`body` は ARM の入口と同じ `attributesOf`、`parent_id` は親か `scope` の属性になる。式は `body` の全体で 1 つなので、読めない値はどれも `body` の全体の参照を持つ。確認は `model/fixtures/review/fix6-azure/azapi/` の実 plan（azapi 2.13）。表に無い種類（テレメトリの `Microsoft.Resources/deployments` など）は未対応の件数に残る。
+**azapi:** `azapi_resource`（Azure の検証済みモジュールの書き方）は、`extract/azure/azapi.mjs` が同じ実体の azurerm の種類に読み替える。`type` の ARM の種類は `arm-types.mjs` の表、`body` は ARM の入口と同じ `attributesOf`、`parent_id` は親か `scope` の属性になる。式は `body` の全体で 1 つなので、読めない値はどれも `body` の全体の参照を持つ。確認は `test/fixtures/review/fix6-azure/azapi/` の実 plan（azapi 2.13）。表に無い種類（テレメトリの `Microsoft.Resources/deployments` など）は未対応の件数に残る。
 
 **未対応:**
 
@@ -220,7 +222,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 - 表に無い種類: `arm_` を付けて残し、`meta.unsupported` の `arm` の件数に出す
 - `dependsOn`: 順番の指定なので配線にしない
 
-**確認:** `model/fixtures/arm/` の `.bicep` を CLI 0.48.1 で build した実出力を置いた。`main.json` と `modular/main.json` は `model/fixtures/azure/main.tf` と同じ構成で、Terraform の plan と指摘・公開の状態・実体が一致する（`extract/iac/arm/arm.test.mjs`）。`paas.json` は既定値と PaaS の読み方を確かめる。実際の Azure にはデプロイしていない。
+**確認:** `test/fixtures/arm/` の `.bicep` を CLI 0.48.1 で build した実出力を置いた。`main.json` と `modular/main.json` は `test/fixtures/azure/main.tf` と同じ構成で、Terraform の plan と指摘・公開の状態・実体が一致する（`extract/iac/arm/arm.test.mjs`）。`paas.json` は既定値と PaaS の読み方を確かめる。実際の Azure にはデプロイしていない。
 
 **Terraform との差:** Bicep の `storage.name` は build で文字列になり、ARM に参照が残らない。`dependsOn` は読まないので、`app_settings` に名前で書いた線 1 本が出ない。
 
@@ -289,7 +291,7 @@ OpenTofu、Terragrunt、CDK for Terraform の出力は、どれも `terraform sh
 
 表（`extract/iac/pulumi/tables/`）は `scripts/pulumi-tables.mjs` が、プロバイダの `get-mapping`、`get-schema`、`bridge-metadata.json` から生成する（いずれも Apache-2.0）。pulumi-aws 7.52.1、pulumi-gcp 10.2.0、pulumi-azure 6.40.2。
 
-`model/fixtures/pulumi/` は実際の出力。`base` は `style/base` と同じ構成で、Terraform と同じ指摘と公開の状態になることをテストで固定している。適用前の preview は、ポリシーの値が未確定で読めるソースも無いので、ソースを読まない Terraform の plan と同じ結果になる。
+`test/fixtures/pulumi/` は実際の出力。`base` は `style/base` と同じ構成で、Terraform と同じ指摘と公開の状態になることをテストで固定している。適用前の preview は、ポリシーの値が未確定で読めるソースも無いので、ソースを読まない Terraform の plan と同じ結果になる。
 
 Pulumi が古い名前を残すために作った `<種類>_legacy`（`BucketAclV2` など）は Terraform に無いので、生成のときに本来の種類にそろえる。
 
@@ -330,7 +332,7 @@ Pulumi が古い名前を残すために作った `<種類>_legacy`（`BucketAcl
 
 `--stack` で別々に読んだスタックの間では `Fn::ImportValue` が解決しない。ディレクトリか `cdk.out` を渡す。
 
-CloudFormation と Terraform の比較は `model/extract/iac/cloudformation/cloudformation.test.mjs` で固定している。`model/fixtures/cloudformation/` のうち、`services/plan.json` は実際の terraform plan、`*.expanded.json` は aws-sam-translator の出力、`cdk*.out/` は実際の `cdk synth` の出力、`serverless/` は実際の `serverless package` の出力。ほかの YAML は手書き。
+CloudFormation と Terraform の比較は `model/extract/iac/cloudformation/cloudformation.test.mjs` で固定している。`test/fixtures/cloudformation/` のうち、`services/plan.json` は実際の terraform plan、`*.expanded.json` は aws-sam-translator の出力、`cdk*.out/` は実際の `cdk synth` の出力、`serverless/` は実際の `serverless package` の出力。ほかの YAML は手書き。
 
 ## 種類の扱い
 
@@ -344,7 +346,7 @@ CloudFormation と Terraform の比較は `model/extract/iac/cloudformation/clou
 
 分け方は「単独でサービスの実体として語れるか」だけで決める。association、attachment、rule、policy、stage、method、version、subscription のように本体があって初めて意味を持つものは部品。ロググループも書き込む処理の付属物として部品にする。
 
-`model/fixtures/coverage/` は Terravision の `docs/node-types.md` の種類の一覧。すべての種類がノードか部品に入るか、`aws-exclusions.json` の別名か理由付きの除外に入ることをテストで確かめる（`extract/aws/coverage.test.mjs`）。別名はアイコン用の仮の名前と実在の種類の対応、除外は枠やプロバイダに無い種類。 GCP は、リソースとして存在しない種類を `EXCLUDED` に理由付きで置く。
+`test/fixtures/coverage/` は Terravision の `docs/node-types.md` の種類の一覧。すべての種類がノードか部品に入るか、`aws-exclusions.json` の別名か理由付きの除外に入ることをテストで確かめる（`extract/aws/coverage.test.mjs`）。別名はアイコン用の仮の名前と実在の種類の対応、除外は枠やプロバイダに無い種類。 GCP は、リソースとして存在しない種類を `EXCLUDED` に理由付きで置く。
 
 ### 配線の表
 

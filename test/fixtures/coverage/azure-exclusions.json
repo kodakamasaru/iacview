@@ -1,0 +1,29 @@
+{
+  "$comment": "azure.txt のうち、azurerm プロバイダに無い種類と、ARM に対応する種類が無い種類。理由は値に書く",
+  "notInProvider": {
+    "azurerm_app_service_mobile": "全版で不在",
+    "azurerm_backup_vault": "実在: azurerm_recovery_services_vault",
+    "azurerm_blockchain_member": "全版で不在",
+    "azurerm_cloud_service": "全版で不在",
+    "azurerm_data_catalog": "全版で不在",
+    "azurerm_devtest_lab": "実在: azurerm_dev_test_lab",
+    "azurerm_devtest_virtual_network": "実在: azurerm_dev_test_virtual_network",
+    "azurerm_group": "実在: azurerm_resource_group",
+    "azurerm_monitor": "実在: azurerm_monitor_*",
+    "azurerm_sentinel_alert_rule": "実在: azurerm_sentinel_alert_rule_*",
+    "azurerm_sentinel_data_connector": "実在: azurerm_sentinel_data_connector_*",
+    "azurerm_virtual_machine_appliance": "全版で不在"
+  },
+  "withoutArmType": {
+    "azurerm_app_service": "旧名: Microsoft.Web/sites",
+    "azurerm_app_service_plan": "旧名: Microsoft.Web/serverfarms",
+    "azurerm_function_app": "旧名: Microsoft.Web/sites",
+    "azurerm_virtual_machine_scale_set": "旧名: Microsoft.Compute/virtualMachineScaleSets",
+    "azurerm_sql_server": "旧名: Microsoft.Sql/servers",
+    "azurerm_sql_database": "旧名: Microsoft.Sql/servers/databases",
+    "azurerm_static_site": "旧名: Microsoft.Web/staticSites",
+    "azurerm_logic_app_action_custom": "ARM ではワークフローの定義の中",
+    "azurerm_storage_blob": "ARM に種類が無い",
+    "azurerm_storage_data_lake_gen2_filesystem": "ARM では blobServices/containers"
+  }
+}

@@ -1,11 +1,5 @@
-// 抽出（公開の状態、GCP）: インターネットから届くかを、GCP の規則で解決して事実にする。
-//   VM          : 外部アドレス（access_config）とファイアウォールの許可がそろった状態
-//   データベース: 公開 IP と、承認済みネットワークの全開放
-//   サーバーレス: ingress と、誰でも呼べる権限
-//   クラスタ    : 制御プレーンの公開エンドポイントと、承認済みネットワーク
-//   その他      : IAM で誰でも（allUsers）に付けた権限
-// 良し悪しは決めない（evaluate/ が決める）。どれかが読めなければ unknown にする。
 import { exprAt, refsOf, resourcesOfType, UNKNOWN } from '../plan.mjs';
+import { writtenWithUnknown } from '../terraform/unknown.mjs';
 import { datasetPublicAccess, datasetsUnread, datasetUnreadAccess, shapesOf } from './iam.mjs';
 import { FORWARDING_RULES, listensExternally } from './loadbalancer.mjs';
 import { hasFirewallPolicy, ruleApplies } from './network.mjs';
@@ -16,7 +10,6 @@ const IPV4_ALL = '0.0.0.0/0';
 const IPV6_ALL = '::/0';
 const isEverywhere = (cidr) => cidr === IPV4_ALL || cidr === IPV6_ALL;
 
-/** インターフェースのどれかにその属性のブロックがあるか。true / false / null（読めない） */
 function hasBlock(shapes, attr) {
   const states = shapes.flatMap((s) => (s.values.network_interface?.length ? s.values.network_interface : [{}]).map((_, i) => {
     const block = readAt(s, `network_interface.${i}.${attr}`);
@@ -26,7 +19,6 @@ function hasBlock(shapes, attr) {
   return states.some((v) => v === null) ? null : false;
 }
 
-/** access_config があれば外部アドレスを持つ。IPv6 は別のブロック。テンプレートから作るものはテンプレートを読む */
 function externalAddresses(r, index) {
   const shapes = shapesOf(r, index).filter((s) => s.values.network_interface || s.unknown?.network_interface);
   if (!shapes.length) return [{ cidr: IPV4_ALL, address: null }, { cidr: IPV6_ALL, address: null }];
@@ -38,7 +30,6 @@ const covers = (deny, allow) => {
   return deny.protocol === allow.protocol && deny.from <= allow.from && allow.to <= deny.to;
 };
 
-/** その全開放のうち、より優先される拒否に隠れていない許可。拒否も同じアドレスの種類のものだけが効く */
 function openPorts(member, rules, cidr) {
   const applying = rules.filter((rule) => ruleApplies(rule, member) && rule.sourceRanges.includes(cidr));
   const denies = applying.flatMap((rule) => rule.deny.map((port) => ({ port, priority: rule.priority })));
@@ -47,14 +38,12 @@ function openPorts(member, rules, cidr) {
   );
 }
 
-/** インスタンスのタグかサービスアカウントが読めず、どのルールが当たるか言えないか。アカウントは、アカウントで絞るルールがあるときだけ効く */
 function targetsUnread(member, rules, index) {
   const shapes = shapesOf(index.get(member.address), index);
   const accountRules = rules.some((rule) => rule.hasTargetAccounts && member.networks.includes(rule.network));
   return member.tagsUnread || shapes.some((s) => anyUnknown(s.unknown?.tags)) || (accountRules && !member.accounts.length && !member.emails.length && shapes.some((s) => anyUnknown(s.unknown?.service_account)));
 }
 
-/** ネットワークのルールが plan にすべて出ているか。既定のネットワークや別の設定のネットワークは読めない */
 const rulesAreComplete = (member, rules, index) =>
   member.networks.length > 0 && !targetsUnread(member, rules, index) && !hasFirewallPolicy(index) && !rules.some((rule) => rule.unread && (!rule.network || member.networks.includes(rule.network)));
 
@@ -69,7 +58,6 @@ function vmAccess(member, { index, rules }) {
   return { state: 'public', access: { target: r.address, via: 'network', ports: [...new Map(certain.map((o) => [JSON.stringify(o.ports), o.ports])).values()], basis: 'resolved', evidence } };
 }
 
-/** 承認済みネットワークの全開放。true / false / null（読めない）。書いたブロックの中の未確定だけを、読めないとする */
 function authorizedAll(r, path, attr) {
   const networks = readAt(r, path);
   if (networks === UNKNOWN) return null;
@@ -92,7 +80,6 @@ function flag(r, path, fallback) {
   return value === UNKNOWN ? null : value;
 }
 
-/** 複製などで settings を書かないインスタンスは、元の設定を受け継ぐので読めない */
 function sqlAccess(r) {
   if (!r.expressions.settings && anyUnknown(r.unknown?.settings)) return { state: 'unknown' };
   return databaseAccess(r, flag(r, 'settings.0.ip_configuration.0.ipv4_enabled', true), authorizedAll(r, 'settings.0.ip_configuration.0.authorized_networks', 'value'), '承認済みネットワーク');
@@ -102,7 +89,6 @@ const alloyAccess = (r) => databaseAccess(r, flag(r, 'network_config.0.enable_pu
 
 const ENDPOINTS = 'control_plane_endpoints_config.0';
 
-/** 制御プレーンの IP のエンドポイント。切らない限り公開で、承認済みネットワークが無ければ全開放。true / false / null */
 function clusterIpOpen(r) {
   const privateOnly = flag(r, 'private_cluster_config.0.enable_private_endpoint', false);
   const enabled = flag(r, `${ENDPOINTS}.ip_endpoints_config.0.enabled`, true);
@@ -137,13 +123,10 @@ const NETWORK_ACCESS = Object.freeze({
   ...Object.fromEntries(FORWARDING_RULES.map((type) => [type, (r, relations) => loadBalancerAccess(r, relations)])),
 });
 
-// ネットワークの中に置いても外部アドレスを持たない種類
 const NO_ADDRESS = new Set(['google_redis_instance', 'google_redis_cluster', 'google_memcache_instance', 'google_memorystore_instance', 'google_filestore_instance', 'google_vpc_access_connector', 'google_compute_router_nat']);
 
-// 設定が読めず、公開かどうかを言えない種類。App Engine はファイアウォールが別の部品にある
 const UNREAD_TYPES = new Set(['google_app_engine_application']);
 
-// 誰でも呼べる権限と ingress で公開が決まる種類。値は ingress の属性
 const ALL_INGRESS = new Set(['INGRESS_TRAFFIC_ALL', 'ALLOW_ALL', 'all']);
 const INGRESS = Object.freeze({
   google_cloud_run_v2_service: 'ingress',
@@ -152,10 +135,8 @@ const INGRESS = Object.freeze({
   google_cloudfunctions2_function: 'service_config.0.ingress_settings',
 });
 
-/** Cloud Run の第 1 世代は、注釈に ingress を書く */
 const ingressValue = (r) => (r.type === 'google_cloud_run_service' ? r.values.metadata?.[0]?.annotations?.['run.googleapis.com/ingress'] : readAt(r, INGRESS[r.type]));
 
-/** 全開放か。true / false / null（読めない）。書かれていなければ API の既定の全開放 */
 function ingressOpen(r) {
   const value = ingressValue(r);
   if (value === UNKNOWN) return null;
@@ -172,19 +153,15 @@ function serverlessAccess(r, publicBindings, unreadOwners) {
   return { state: 'public', access: { target: r.address, via: 'endpoint', ports: [], basis: 'declared', evidence } };
 }
 
-// allAuthenticatedUsers と同じく、認証済みなら誰でも読める指定も公開に含める
 const PUBLIC_ACLS = new Set(['publicRead', 'publicReadWrite', 'authenticatedRead']);
 const PUBLIC_ENTITY = /(?:^|:)(?:allUsers|allAuthenticatedUsers)$/;
 
-// レガシー ACL を読む属性。種類ごと
 const ACL_ATTRS = ['predefined_acl', 'default_acl', 'role_entity', 'entity'];
 const isPublicAcl = (v) => [v.predefined_acl, v.default_acl].some((acl) => PUBLIC_ACLS.has(acl)) || (v.role_entity ?? []).some((e) => PUBLIC_ENTITY.test(e)) || PUBLIC_ENTITY.test(v.entity ?? '');
 const ACL_TYPES = ['google_storage_bucket_acl', 'google_storage_default_object_acl', 'google_storage_object_acl', 'google_storage_bucket_access_control', 'google_storage_default_object_access_control', 'google_storage_object_access_control'];
 
-/** 書いた ACL が未確定か。role_entity は書かなくても plan で未確定になる */
-const isUnreadAcl = (a) => ACL_ATTRS.some((attr) => a.expressions[attr] && anyUnknown(a.unknown?.[attr]));
+const isUnreadAcl = (a) => ACL_ATTRS.some((attr) => writtenWithUnknown(a, attr));
 
-/** ACL の効くバケット。バケット全体の IAM に統一したバケットでは効かない */
 const aclBuckets = (a, index) => refsOf(a.expressions.bucket, index).filter((id) => index.get(id).type === 'google_storage_bucket' && index.get(id).values.uniform_bucket_level_access !== true);
 
 const acls = (index) => ACL_TYPES.flatMap((t) => resourcesOfType(index, t));
@@ -195,16 +172,10 @@ function aclAccesses(index) {
     .flatMap((a) => aclBuckets(a, index).map((target) => ({ target, via: 'acl', ports: [], basis: 'declared', evidence: [{ text: '公開 ACL', address: a.address }] })));
 }
 
-/** バケットの公開防止。これがあれば、誰でもへの権限は届かない */
 const isPrevented = (r) => r?.values.public_access_prevention === 'enforced';
 
-// ファイアウォールの対象でも、外部アドレスを読まない種類。GKE は制御プレーンを見て、Dataproc は読まない
 const NOT_VM_ACCESS = new Set(['google_container_cluster', 'google_container_node_pool', 'google_dataproc_cluster']);
 
-/**
- * @param {{ index: Map<string, object>, ctx: object, nodes: object[], relations: object[] }} input
- * @returns {{ states: Map<string, 'public'|'private'|'unknown'>, accesses: object[] }}
- */
 export function exposureOf({ index, ctx, nodes, relations }) {
   const publicBindings = ctx.bindings.filter((b) => b.members.isPublic);
   const unreadOwners = new Set(ctx.bindings.filter((b) => b.members.unread).flatMap((b) => b.owners));

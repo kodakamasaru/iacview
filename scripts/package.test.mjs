@@ -1,4 +1,3 @@
-// 公開するパッケージの中身。手元のモデルやサンプル（dist に写る）を含めないこと。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -10,7 +9,6 @@ const pack = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'
 const files = JSON.parse(pack.stdout)[0].files.map((f) => f.path);
 
 test('実行に必要なものが入っている', () => {
-  // .mjs のほかに、入口が読む表も要る
   ['model/cli.mjs', 'model/extract/facts.mjs', 'model/derive/html.mjs', 'model/evaluate/evaluate.mjs', 'model/extract/iac/cloudformation/sensitive-attributes.json', 'model/extract/iac/pulumi/tables/aws.json', 'package.json'].forEach((f) => assert.ok(files.includes(f), f));
   assert.equal(pkg.bin.infralens, 'model/cli.mjs');
 });
@@ -22,4 +20,12 @@ test('テスト、fixture、モデル、サンプルが入っていない', () =
 
 test('実行時の依存は入口が読む yaml だけ。ビューアの依存はビルドで HTML に入る', () => {
   assert.deepEqual(Object.keys(pkg.dependencies), ['yaml']);
+});
+
+test('同梱するデータファイルは、どれも THIRD_PARTY_NOTICES.md に元と許諾が書いてある。書いてあるファイルは同梱される', () => {
+  const notices = readFileSync(new URL('THIRD_PARTY_NOTICES.md', ROOT), 'utf8');
+  const named = [...notices.matchAll(/`(model\/[^`]+)`/g)].map(([, path]) => path);
+  assert.deepEqual(files.filter((f) => f.startsWith('model/') && f.endsWith('.json') && !named.includes(f)), []);
+  assert.deepEqual(named.filter((f) => !files.includes(f)), []);
+  assert.ok(files.includes('THIRD_PARTY_NOTICES.md'));
 });

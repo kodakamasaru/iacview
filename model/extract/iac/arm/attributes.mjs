@@ -1,10 +1,3 @@
-// 入口（ARM）: 属性の変換。ARM の properties を Terraform の azurerm の属性名にする。
-// 既定は camelCase → snake_case と、{ id } → <名前>_id、[{ id }] → <単数>_ids。合わないものだけ表に書く。
-//   KEY_NAMES : どの種類でも同じ読み替え
-//   PATHS     : 種類ごとの読み替え。パス（ARM）→ 属性（a.b はブロック a の中の b）か、値から属性を作る関数
-//   FINISHES  : 属性をまとめて作り直すもの
-//   PUBLIC_ACCESS_TYPES : provider の schema に公開の属性がある種類。ARM では書かないことがあるので既定を足す
-// オブジェクトの位置の Open は中身が読めない。読み取りは takePath と listOf を通し、その先の属性をすべて同じ Open にする。既定は Open に当てない。
 import { Default, isOpen, Open, pointsAt, Ref, refsOf } from './expressions.mjs';
 
 const KEY_NAMES = Object.freeze({
@@ -30,14 +23,11 @@ const KEY_NAMES = Object.freeze({
 });
 
 const FREE_FORM = new Set(['tags', 'app_settings']);
-// { id } を書くキー。Open でも <名前>_id にする
 const ID_KEYS = new Set(['publicIPAddress', 'publicIPPrefix', 'subnet']);
 const PUBLIC_IP_KEYS = new Set(['publicIPAddress', 'publicIPPrefix']);
-// 外部アドレスを持つブロックの列
 const IP_BLOCK_KEYS = new Set(['ipConfigurations', 'frontendIPConfigurations']);
 const snake = (key) => key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').toLowerCase();
 
-/** enableXxx は azurerm では xxx_enabled */
 function attributeName(key) {
   if (KEY_NAMES[key]) return KEY_NAMES[key];
   const enabled = key.match(/^enable([A-Z].*)$/);
@@ -55,25 +45,20 @@ function assign(attrs, name, value) {
   attrs[name] = Array.isArray(attrs[name]) && Array.isArray(value) ? [...attrs[name], ...value] : value;
 }
 
-/** 木の中の値を読む。途中が Open なら中身は読めないので、その先はすべて同じ Open になる */
 export const at = (tree, ...path) => path.reduce((node, key) => (isOpen(node) ? node : node?.[key]), tree);
 
-/** 指す先が決まらない Open は、候補の参照を持たせない。持たせると「指している」と確定する */
 export const undecided = (value) => (isOpen(value) && !pointsAt(value) ? new Open(value.text) : value);
 
 const publicIpOf = (value) => undecided(isOpen(value) ? value : value.id);
 
-/** 外部アドレスを持つブロック。項目か properties が Open なら、外部アドレスも読めない */
 function ipBlock(item) {
   const body = at(item, 'properties');
   if (!isOpen(body)) return toAttrs(item);
   return { ...(isOpen(item) ? {} : { name: item.name }), public_ip_address_id: publicIpOf(body) };
 }
 
-/** 列の中の Open。読めない項目は 1 つでも列の結果を変える */
 const openOf = (list) => (isOpen(list) ? list : [list].flat().find(isOpen));
 
-/** 項目ごとに読む列。項目が読めなければ、列ごと読めない */
 function listOf(list, read) {
   const unread = openOf(list);
   if (unread) return unread;
@@ -81,15 +66,13 @@ function listOf(list, read) {
   return openOf(items) ?? items;
 }
 
-/** 木の中の、参照でない Open */
 function unreadIn(tree) {
   if (isOpen(tree)) return tree instanceof Ref ? undefined : tree;
   if (tree === null || typeof tree !== 'object') return undefined;
   return Object.values(tree).map(unreadIn).find(Boolean);
 }
 
-/** ARM のオブジェクトを属性にする。properties は 1 段上に広げる。入れ子のオブジェクトは Terraform のブロック（1 要素の配列）にする */
-export function toAttrs(object) {
+function toAttrs(object) {
   if (!isObject(object)) return object;
   const attrs = {};
   Object.entries(object).forEach(([key, value]) => {
@@ -111,7 +94,6 @@ export function toAttrs(object) {
   return attrs;
 }
 
-/** a.b の形の属性を、ブロックの中に置く */
 function setAttr(attrs, path, value) {
   const [first, ...rest] = path.split('.');
   if (!rest.length) return assign(attrs, first, value);
@@ -119,7 +101,6 @@ function setAttr(attrs, path, value) {
   return setAttr(attrs[first][0], rest.join('.'), value);
 }
 
-/** パスの値を取り出す。途中が Open なら、その Open が値で、木はそのまま残す */
 function takePath(object, keys) {
   const [key, ...rest] = keys;
   if (isOpen(object)) return { found: true, value: object, object };
@@ -143,12 +124,10 @@ const connectionStringsOf = (list) => listOf(list, ({ name, type, connectionStri
 
 const delegationsOf = (list) => listOf(list, ({ name, properties }) => ({ name, service_delegation: [{ name: at(properties, 'serviceName') }] }));
 
-/** ロールの操作の一覧。読めない操作があれば、ロールの全体が読めない */
 const permissionsOf = (list) => listOf(list, (item) => openOf(item.actions) ?? openOf(item.dataActions) ?? toAttrs(item));
 
 const publicConfigsOf = (nic) => [at(nic, 'properties', 'ipConfigurations')].flat().map((config) => at(config, 'properties', 'publicIPAddressConfiguration'));
 
-/** スケールセットの NIC。外部アドレスの構成が読めなければ、NIC の列ごと読めない */
 function scaleSetNics(list) {
   const unread = isOpen(list) ? list : list.flatMap(publicConfigsOf).find(isOpen);
   return { network_interface: unread ? new Open(unread.text, [...new Set(refsOf(list))]) : list.map((nic) => toAttrs(nic)) };
@@ -164,7 +143,6 @@ const VM_PATHS = Object.freeze({
   'properties.storageProfile.osDisk.caching': 'os_disk.caching',
   'properties.storageProfile.osDisk.managedDisk.storageAccountType': 'os_disk.storage_account_type',
   'properties.networkProfile.networkInterfaces': (v) => ({ network_interface_ids: ids(v) }),
-  // 残りは azurerm の属性に対応が無い
   'properties.osProfile': () => ({}),
   'properties.storageProfile': () => ({}),
 });
@@ -245,7 +223,6 @@ function renamed(attrs, from, to) {
 
 const EVERYWHERE = new Set(['Any', 'any']);
 
-/** ARM の受信の制限は ipAddress に Any やサービスタグを書く */
 function restrictionOf(rule) {
   const { tag, ip_address: address, ...rest } = rule;
   if (tag === 'ServiceTag') return { ...rest, service_tag: address };
@@ -254,7 +231,6 @@ function restrictionOf(rule) {
 
 const isDisabled = (access) => !isOpen(access) && String(access).toLowerCase() === 'disabled';
 
-/** 公開を絞る設定が読めなければ、公開も読めない。閉じていると書かれていれば閉じたまま */
 const unreadAccess = (attrs, open) => (isDisabled(attrs.public_network_access) ? attrs : { ...attrs, public_network_access: open });
 
 function siteConfig(attrs) {
@@ -269,7 +245,6 @@ function siteConfig(attrs) {
   return unread ? unreadAccess(written, unread) : written;
 }
 
-/** VNet の中に置く属性。指す先が決まれば公開の経路は無く、決まらなければ公開も読めない */
 const placedIn = (attr) => (attrs) => {
   const { [attr]: value, ...rest } = attrs;
   return isOpen(value) && !pointsAt(value) ? unreadAccess(rest, value) : attrs;
@@ -277,14 +252,14 @@ const placedIn = (attr) => (attrs) => {
 
 const apiManagement = (attrs) => (isOpen(attrs.virtual_network_type) ? unreadAccess(attrs, attrs.virtual_network_type) : attrs);
 
-/** 許可する範囲が読めなければ、API サーバーに届くかも読めない */
 function cluster(attrs) {
   const unread = unreadIn(attrs.api_server_access_profile?.[0]?.authorized_ip_ranges);
   return unread && attrs.private_cluster_enabled !== true ? { ...attrs, private_cluster_enabled: unread } : attrs;
 }
 
-/** 書かれていなければ公開 IP を持たない。Terraform の既定（Public）とは逆 */
-const containerGroup = (attrs) => ({ ip_address_type: 'None', ...attrs });
+const IP_ADDRESS_TYPE_WHEN_ARM_OMITS_IP_ADDRESS = 'None';
+
+const containerGroup = (attrs) => ({ ip_address_type: IP_ADDRESS_TYPE_WHEN_ARM_OMITS_IP_ADDRESS, ...attrs });
 
 const servicePlan = (attrs) => {
   const linux = attrs.reserved === true || String(attrs.kind ?? '').toLowerCase().includes('linux');
@@ -293,7 +268,6 @@ const servicePlan = (attrs) => {
 
 const DESTINATIONS = Object.freeze({ AzureFunction: 'azure_function_endpoint.function_id', EventHub: 'eventhub_id', ServiceBusQueue: 'service_bus_queue_id', ServiceBusTopic: 'service_bus_topic_id' });
 
-/** 配信先の種類ごとに属性が分かれる */
 function eventSubscription(attrs) {
   const [destination] = Array.isArray(attrs.destination) ? attrs.destination : [];
   const attr = DESTINATIONS[destination?.endpoint_type];
@@ -303,7 +277,6 @@ function eventSubscription(attrs) {
   return rest;
 }
 
-/** ARM は Blob / Container / None、Terraform は blob / container / private */
 function containerAccess(attrs) {
   const { public_access: access, ...rest } = attrs;
   if (access === undefined || isOpen(access)) return access === undefined ? rest : { ...rest, container_access_type: access };
@@ -313,10 +286,8 @@ function containerAccess(attrs) {
 
 const titleCase = (value) => (typeof value === 'string' && value ? `${value[0].toUpperCase()}${value.slice(1).toLowerCase()}` : value);
 
-/** ARM は大文字小文字を区別しない。Terraform の値にそろえる */
 const securityRule = (attrs) => ({ ...attrs, access: titleCase(attrs.access), direction: titleCase(attrs.direction) });
 
-/** 本体の中に書かれた規則。ARM の入口は別の規則に分解するので、ここに来るのは azapi の本体 */
 const inlineRules = (attrs) => (Array.isArray(attrs.security_rule) ? { ...attrs, security_rule: attrs.security_rule.map((rule) => (isOpen(rule) ? rule : securityRule(rule))) } : attrs);
 
 const FINISHES = Object.freeze({
@@ -335,7 +306,7 @@ const FINISHES = Object.freeze({
   ...table(['azurerm_linux_web_app', 'azurerm_windows_web_app', 'azurerm_linux_function_app', 'azurerm_windows_function_app', 'azurerm_logic_app_standard', 'azurerm_function_app_flex_consumption'], siteConfig),
 });
 
-// 確かめた版は azurerm 5.12 の schema
+// https://github.com/hashicorp/terraform-provider-azurerm/tree/v5.12.0/website/docs/r
 const PUBLIC_ACCESS_TYPES = new Set([
   'azurerm_api_management', 'azurerm_static_web_app', 'azurerm_container_app_environment', 'azurerm_linux_web_app', 'azurerm_windows_web_app', 'azurerm_linux_function_app',
   'azurerm_windows_function_app', 'azurerm_function_app_flex_consumption', 'azurerm_logic_app_standard', 'azurerm_batch_account', 'azurerm_virtual_desktop_host_pool',
@@ -348,10 +319,8 @@ const PUBLIC_ACCESS_TYPES = new Set([
   'azurerm_app_configuration', 'azurerm_container_registry',
 ]);
 
-// 公開の属性の書き場所。本体が読めなければ、ここから読めないことが伝わる
 const PUBLIC_ACCESS_PATHS = Object.freeze({ 'properties.publicNetworkAccess': 'public_network_access' });
 
-/** ARM の値は Enabled / Disabled だけ。plan では両方の書き方があるので、両方にそろえる */
 function publicAccess(type, attrs) {
   if (!PUBLIC_ACCESS_TYPES.has(type)) return attrs;
   const written = attrs.public_network_access;
@@ -359,17 +328,11 @@ function publicAccess(type, attrs) {
   return { ...attrs, public_network_access_enabled: isOpen(written) ? written : String(written).toLowerCase() === 'enabled' };
 }
 
-/** 本体の sku を属性にする。読み替えが無ければ sku_name と sku_tier */
 function skuAttrs(sku) {
   if (!isObject(sku)) return sku === undefined ? {} : { sku_name: sku };
   return { ...(sku.name === undefined ? {} : { sku_name: sku.name }), ...(sku.tier === undefined ? {} : { sku_tier: sku.tier }) };
 }
 
-/**
- * @param {string} type Terraform の種類
- * @param {{ sku?: object, kind?: string, properties: object }} body ARM の本体
- * @returns {object} 属性。値は定数か Open
- */
 export function attributesOf(type, body) {
   const hoisted = {};
   const paths = { ...(PUBLIC_ACCESS_TYPES.has(type) ? PUBLIC_ACCESS_PATHS : {}), ...PATHS[type] };

@@ -1,6 +1,6 @@
 .terraform/
 plan.out
-node_modules/
+node_modules
 dist/
 test-results/
 samples/.work/
@@ -13,3 +13,7 @@ viewer/public/samples/
 samples/*.local.json
 infralens.html
 *.tgz
+!test/fixtures/real/**/.terraform/
+e2e-report/
+test-report.md
+.claude/worktrees/
