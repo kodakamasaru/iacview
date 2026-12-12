@@ -6,11 +6,12 @@ const ICONS = 'viewer/public/icons';
 const LICENSED = ['cytoscape/LICENSE', 'cytoscape-elk/LICENSE', 'elkjs/LICENSE.md'];
 
 // https://github.com/cytoscape/cytoscape.js/blob/master/documentation/md/style.md
-const spacelessDataUri = (svgBytes) => `data:image/svg+xml;base64,${svgBytes.toString('base64')}`;
+const CYTOSCAPE_SVG_HEADER = '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE svg>';
+const svgDataUriForCytoscape = (svg) => `data:image/svg+xml;utf8,${encodeURIComponent(CYTOSCAPE_SVG_HEADER + svg.replace(/^<\?xml[^>]*\?>\s*/, ''))}`;
 
 function iconsJson() {
   const svgs = readdirSync(ICONS).filter((f) => f.endsWith('.svg'));
-  return JSON.stringify(Object.fromEntries(svgs.map((f) => [f.slice(0, -4), spacelessDataUri(readFileSync(join(ICONS, f)))])));
+  return JSON.stringify(Object.fromEntries(svgs.map((f) => [f.slice(0, -4), svgDataUriForCytoscape(readFileSync(join(ICONS, f), 'utf8'))])));
 }
 
 function notices() {

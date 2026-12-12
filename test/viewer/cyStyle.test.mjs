@@ -59,3 +59,25 @@ test('矢じりの形は線の種類で変えない（権限の図の、利用�
   assert.deepEqual([...new Set(edges.map((e) => e.targetArrow))], ['triangle']);
   assert.deepEqual([...new Set(edges.map((e) => e.width))], ['1.3px']);
 });
+
+const CYTOSCAPE_SVG_DATA_URI = 'data:image/svg+xml;utf8,%3C%3Fxml%20version%3D%221.0%22%20encoding%3D%22UTF-8%22%3F%3E%3C!DOCTYPE%20svg%3E%3Csvg';
+
+test('アイコンは Cytoscape の勧める形の SVG の data URI で埋め込まれ、画像として読める', async () => {
+  const { page, close } = await openViewer(modelOf(factsOf(workerPlan())), { hash: 'view=unified' });
+  const icons = await page.evaluate(async () => {
+    const uris = [...new Set(window.__infralens.cy.nodes('[icon]').map((n) => n.data('icon')))];
+    const readable = async (uri) => {
+      const image = new Image();
+      image.src = uri;
+      return image.decode().then(
+        () => image.naturalWidth > 0,
+        () => false,
+      );
+    };
+    return Promise.all(uris.map(async (uri) => ({ uri: uri.slice(0, 160), readable: await readable(uri) })));
+  });
+  assert.ok(icons.length > 1);
+  assert.deepEqual(icons.filter((icon) => !icon.uri.startsWith(CYTOSCAPE_SVG_DATA_URI)), []);
+  assert.deepEqual(icons.filter((icon) => !icon.readable), []);
+  await close();
+});
