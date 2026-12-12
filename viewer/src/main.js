@@ -3,7 +3,7 @@ import elk from 'cytoscape-elk';
 import { projectView, visibleOwner, orderByOrigin, rangeOf, selectableOn, withinRange } from './graph.js';
 import { cyStyle, readTokens, legendSwatch, layerSwatch, diffSwatch } from './cyStyle.js';
 import { renderPanel } from './panel.js';
-import { withoutRemoved } from './diff.js';
+import { withRemovedHiddenFromViews } from './diff.js';
 import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, CERTAINTY_LEGEND, DIFF_LEGEND } from './views.js';
 import { h } from './dom.js';
 import { embedded } from './embedded.js';
@@ -141,7 +141,7 @@ function diffOn() {
 
 function applyDiffMode() {
   if (!hasDiff()) return;
-  afterModel ??= withoutRemoved(loadedModel);
+  afterModel ??= withRemovedHiddenFromViews(loadedModel);
   model = state.diff ? loadedModel : afterModel;
 }
 
@@ -395,7 +395,7 @@ async function renderGraph() {
     cy.add(elements);
     cy.style(cyStyle(tokens, state.view, { diff: diffOn(), labelEnd: permissionPage() && state.permissionAxis === 'target' ? 'source' : 'target' }));
   });
-  const layoutEles = cy.elements().not(cy.edges('.route').filter((e) => e.source().id() !== 'internet'));
+  const layoutEles = cy.elements().not(outboundRoutesThatWouldLoopLayout());
   const layout = layoutEles.layout(layoutOptions(state.view, elements));
   const done = layout.promiseOn('layoutstop');
   layout.run();
@@ -407,6 +407,10 @@ async function renderGraph() {
   overlay.build();
   applySelection();
   els.canvas.classList.remove('is-switching');
+}
+
+function outboundRoutesThatWouldLoopLayout() {
+  return cy.edges('.route').filter((e) => e.source().id() !== 'internet');
 }
 
 function readRange() {
@@ -633,9 +637,10 @@ function onKey(evt) {
     (permissionPage() ? els.permQuery : state.view === 'index' ? els.indexQuery : els.search).focus();
     return;
   }
-  const digit = evt.code?.match(/^Digit(\d)$/)?.[1];
-  if (evt.shiftKey && digit && state.view === 'unified') {
-    const layer = LAYER_NAMES[Number(digit) - 1];
+  // https://github.com/mdn/content/blob/main/files/en-us/web/api/keyboardevent/code/index.md
+  const digitKeyEvenWithShift = evt.code?.match(/^Digit(\d)$/)?.[1];
+  if (evt.shiftKey && digitKeyEvenWithShift && state.view === 'unified') {
+    const layer = LAYER_NAMES[Number(digitKeyEvenWithShift) - 1];
     if (layer) actions.toggleLayer(layer);
     return;
   }

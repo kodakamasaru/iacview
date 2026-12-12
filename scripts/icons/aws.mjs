@@ -205,7 +205,8 @@ export const ICON_FILES = Object.freeze({
   'cost-and-usage-report': 'architecture-service/AWSCostandUsageReport.svg',
 });
 
-function withSize(svg) {
+// https://github.com/cytoscape/cytoscape.js/blob/master/src/extensions/renderer/canvas/drawing-images.mjs
+function withIntrinsicSizeOfViewBox(svg) {
   const head = svg.slice(0, svg.indexOf('>'));
   if (/\swidth=/.test(head)) return svg;
   const [, w, h] = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/) ?? [];
@@ -215,7 +216,7 @@ function withSize(svg) {
 mkdirSync(DEST, { recursive: true });
 const missing = Object.entries(ICON_FILES).filter(([name, file]) => {
   try {
-    writeFileSync(join(DEST, name === 'internet' ? 'internet.svg' : `aws-${name}.svg`), withSize(readFileSync(join(SRC, file), 'utf8')));
+    writeFileSync(join(DEST, name === 'internet' ? 'internet.svg' : `aws-${name}.svg`), withIntrinsicSizeOfViewBox(readFileSync(join(SRC, file), 'utf8')));
     return false;
   } catch {
     return true;

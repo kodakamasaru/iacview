@@ -44,7 +44,7 @@ export function projectView(model, viewName, collapsed = new Set(), { focus = nu
   const isGroup = (id) => (counts[id] ?? 0) > 0;
 
   const visible = view.nodes.filter((id) => visibleOwner(id, parents, collapsed) === id);
-  const nodes = visible.map((id) => withCaption(nodeElement(id)));
+  const nodes = visible.map((id) => withCaptionForLayout(nodeElement(id)));
 
   function nodeElement(id) {
     const n = nodeById.get(id);
@@ -117,10 +117,10 @@ function collapsedSummary(node, count) {
   return node.name === text ? '' : text;
 }
 
-function withCaption(el) {
+function withCaptionForLayout(el) {
   const { kind, name, summary, role } = el.data;
-  const caption = role === 'group' ? '' : [kind, name, summary].filter(Boolean).join('\n');
-  return { ...el, data: { ...el.data, caption } };
+  const captionForLayout = role === 'group' ? '' : [kind, name, summary].filter(Boolean).join('\n');
+  return { ...el, data: { ...el.data, captionForLayout } };
 }
 
 function connectionsOf(model, viewName, id) {

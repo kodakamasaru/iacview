@@ -117,11 +117,13 @@ export function permissionGraph(model, rows, axis, key) {
   const drawn = rows.filter((r) => r.target && !r.serviceOperation);
   if (!single) rows.forEach((r) => r.role && r.sources.forEach((s) => member(s, r.role)));
   const roles = new Set(single ? [] : rows.flatMap((r) => r.role ?? []));
-  const targetNode = (id) => (parents[id] || roles.has(id) ? place(`${id}${COPY}target`, nodeById.get(id) ?? { name: id }) : id);
+  const isFrameOrInFrame = (id) => Boolean(parents[id]) || roles.has(id);
+  const copyAsTarget = (id) => place(`${id}${COPY}target`, nodeById.get(id) ?? { name: id });
+  const lineableTarget = (id) => (isFrameOrInFrame(id) ? copyAsTarget(id) : id);
   const edges = drawn.map((r) => ({
     ...edgeById.get(r.id),
     source: origin ?? r.role ?? sourceNode(r.sources[0]),
-    target: targetNode(scopes.has(r.target) ? key : r.target),
+    target: lineableTarget(scopes.has(r.target) ? key : r.target),
     label: r.operations.join(' / '),
   }));
   const nodes = [...new Set([...roles, ...(origin ? [origin] : []), ...Object.keys(parents), ...edges.flatMap((e) => [e.source, e.target])])];

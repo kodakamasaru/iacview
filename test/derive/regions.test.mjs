@@ -75,6 +75,18 @@ test('リージョンが1つの構成では、枠は1つのまま', () => {
   assert.deepEqual(model.nodes.filter((n) => n.type === 'region').map((n) => n.id), [TOKYO]);
 });
 
+test('統合の視点で、中に何も置かないリージョンは枠にしない（主リージョンでも）', () => {
+  const model = buildModel(planOf(vpcWithInstance('osaka', 'aws.osaka')));
+  assert.ok(model.views.unified.nodes.includes(OSAKA));
+  assert.ok(!model.views.unified.nodes.includes(TOKYO));
+});
+
+test('統合の視点で、リソースが 1 つも無ければリージョンの枠だけを置く', () => {
+  const model = buildModel(planOf([]));
+  assert.equal(model.views.unified.nodes.length, 1);
+  assert.ok(model.views.unified.nodes.every((id) => id.startsWith('region:')));
+});
+
 test('S3 のレプリケーションは、リージョンをまたぐ依存の線になる', () => {
   const model = buildModel(planOf([
     resource('aws_s3_bucket', 'tokyo', 'aws', { bucket: 't' }),

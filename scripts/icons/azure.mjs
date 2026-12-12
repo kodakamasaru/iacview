@@ -65,7 +65,8 @@ function iconFiles(dir) {
   }));
 }
 
-function withSize(svg) {
+// https://github.com/cytoscape/cytoscape.js/blob/master/src/extensions/renderer/canvas/drawing-images.mjs
+function withIntrinsicSizeOfViewBox(svg) {
   const [, w, h] = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/) ?? [];
   if (!w) return svg;
   const head = svg.slice(0, svg.indexOf('>')).replace(/\s(?:width|height)="[^"]*"/g, '');
@@ -79,7 +80,7 @@ const files = new Map(SOURCES.toReversed().flatMap((dir) => [...iconFiles(dir)])
 const missing = [...wanted, ...FRAME_ICONS].filter((slug) => {
   const path = files.get(SPECIAL[slug] ?? titled(slug));
   if (!path) return true;
-  writeFileSync(join(DEST, `azure-${slug}.svg`), withSize(readFileSync(path, 'utf8')));
+  writeFileSync(join(DEST, `azure-${slug}.svg`), withIntrinsicSizeOfViewBox(readFileSync(path, 'utf8')));
   return false;
 });
 if (missing.length) {
