@@ -13,3 +13,4 @@ viewer/public/samples/
 samples/*.local.json
 infralens.html
 *.tgz
+!test/fixtures/real/**/.terraform/

@@ -1,49 +1,10 @@
-import { maskText } from '../model/extract/config.mjs';
-
-const MIN_SECRET_LENGTH = 6;
-
 function* walkModule(module) {
   if (!module) return;
   yield* module.resources ?? [];
   for (const child of module.child_modules ?? []) yield* walkModule(child);
 }
 
-function jsonValues(node) {
-  if (typeof node === 'string') return [node];
-  if (node == null || typeof node !== 'object') return [];
-  return Object.values(node).flatMap(jsonValues);
-}
-
-function stringLeaves(value) {
-  if (typeof value !== 'string') return [];
-  try {
-    const parsed = JSON.parse(value);
-    if (parsed && typeof parsed === 'object') return [value, ...jsonValues(parsed)];
-  } catch {
-  }
-  return [value];
-}
-
-function sensitiveLeaves(values, mask) {
-  if (mask === true) {
-    if (typeof values === 'string') return stringLeaves(values);
-    if (values != null && typeof values === 'object') return (JSON.stringify(values).match(/"[^"]{6,}"/g) ?? []).map((s) => s.slice(1, -1));
-    return [];
-  }
-  if (mask == null || typeof mask !== 'object' || values == null || typeof values !== 'object') return [];
-  return Object.keys(mask).flatMap((k) => sensitiveLeaves(values[k], mask[k]));
-}
-
-function secretsIn(plan) {
-  const resources = [...walkModule(plan.planned_values?.root_module), ...walkModule(plan.prior_state?.values?.root_module)];
-  const fromResources = resources.flatMap((r) => sensitiveLeaves(r.values, r.sensitive_values));
-  const sensitiveVars = Object.entries(plan.configuration?.root_module?.variables ?? {}).filter(([, v]) => v.sensitive).map(([k]) => k);
-  const fromVars = sensitiveVars.map((k) => plan.variables?.[k]?.value).filter((v) => typeof v === 'string');
-  return [...new Set([...fromResources, ...fromVars])].filter((s) => s.length >= MIN_SECRET_LENGTH);
-}
-
 export function coverageOf(plan, model) {
-  const strings = jsonValues(model).join('\n');
   const managed = [...walkModule(plan.planned_values?.root_module)].filter((r) => r.mode === 'managed');
   const nodeIds = new Set(model.nodes.map((n) => n.id));
   const views = Object.values(model.views);
@@ -63,7 +24,6 @@ export function coverageOf(plan, model) {
     unexplained: [...unexplained.entries()].sort((a, b) => b[1] - a[1]),
     edges: Object.fromEntries(Object.entries(model.views).map(([k, v]) => [k, v.edges.length])),
     inferred: model.views.data.edges.filter((e) => e.inferred).length,
-    leaks: secretsIn(plan).filter((s) => maskText(strings, [s]) !== strings).map((s) => `${s.slice(0, 3)}…`),
   };
 }
 

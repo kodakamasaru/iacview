@@ -1,0 +1,41 @@
+{
+  "apigw-http-api-lambda-rds-proxy-terraform/vpc-rds-setup": {
+    "network": {
+      "edges": [
+        "aws_instance.this[0] -> aws_rds_cluster.aurora_mysql",
+        "aws_instance.this[0] -> aws_db_proxy.mysql_proxy",
+        "aws_nat_gateway.poc_nat_gwy -> aws_internet_gateway.poc_vpc_igw"
+      ],
+      "nodes": [
+        "aws_rds_cluster.aurora_mysql",
+        "aws_db_proxy.mysql_proxy"
+      ]
+    },
+    "permission": {
+      "edges": [
+        "aws_db_proxy.mysql_proxy -> aws_iam_role.rds_proxy",
+        "aws_iam_role.rds_proxy -> aws_secretsmanager_secret.aurora-mysql-secret"
+      ]
+    },
+    "data": {
+      "edges": [
+        "aws_db_proxy.mysql_proxy -> aws_rds_cluster.aurora_mysql",
+        "aws_db_proxy.mysql_proxy -> aws_secretsmanager_secret.aurora-mysql-secret"
+      ]
+    }
+  },
+  "apigw-http-api-lambda-rds-proxy-terraform": {
+    "permission": {
+      "edges": [
+        "aws_lambda_function.rds_proxy_function -> aws_iam_role.lambda_exec",
+        "aws_apigatewayv2_api.this -> aws_lambda_function.rds_proxy_function"
+      ]
+    },
+    "data": {
+      "edges": [
+        "internet -> aws_apigatewayv2_api.this",
+        "aws_apigatewayv2_api.this -> aws_lambda_function.rds_proxy_function"
+      ]
+    }
+  }
+}

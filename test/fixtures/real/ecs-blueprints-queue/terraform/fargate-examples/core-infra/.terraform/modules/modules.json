@@ -1,0 +1,1 @@
+{"Modules":[{"Key":"","Source":"","Dir":"."},{"Key":"ecs_cluster","Source":"terraform-aws-modules/ecs/aws//modules/cluster","Dir":".terraform/modules/ecs_cluster/modules/cluster"},{"Key":"vpc","Source":"terraform-aws-modules/vpc/aws","Dir":".terraform/modules/vpc"}]}

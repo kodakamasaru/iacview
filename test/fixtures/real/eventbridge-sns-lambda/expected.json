@@ -1,0 +1,17 @@
+{
+  "eventbridge-sns-lambda-terraform": {
+    "permission": {
+      "edges": [
+        "aws_lambda_function.lambda_function -> aws_iam_role.lambda_iam_role",
+        "aws_cloudwatch_event_rule.MyEventRule -> aws_sns_topic.MySNSTopic",
+        "aws_sns_topic.MySNSTopic -> aws_lambda_function.lambda_function"
+      ]
+    },
+    "data": {
+      "edges": [
+        "aws_cloudwatch_event_rule.MyEventRule -> aws_sns_topic.MySNSTopic",
+        "aws_sns_topic.MySNSTopic -> aws_lambda_function.lambda_function"
+      ]
+    }
+  }
+}

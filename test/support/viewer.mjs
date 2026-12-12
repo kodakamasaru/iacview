@@ -50,12 +50,16 @@ async function launchChromium() {
   }
 }
 
-export async function openViewer(model, { hash = '', width = 1400, height = 900 } = {}) {
+export async function openViewer(model, options = {}) {
   ensureBuilt();
-  browser ??= await launchChromium();
   const dir = mkdtempSync(join(tmpdir(), 'infralens-e2e-'));
   const file = join(dir, 'index.html');
   writeFileSync(file, renderHtml(readFileSync(VIEWER, 'utf8'), model, JSON.parse(readFileSync(ICONS, 'utf8'))));
+  return openFile(file, { ...options, cleanup: () => rmSync(dir, { recursive: true, force: true }) });
+}
+
+export async function openFile(file, { hash = '', width = 1400, height = 900, cleanup = () => {} } = {}) {
+  browser ??= await launchChromium();
   const page = await browser.newPage({ viewport: { width, height } });
   const errors = [];
   page.on('pageerror', (err) => errors.push(err.message));
@@ -72,7 +76,7 @@ export async function openViewer(model, { hash = '', width = 1400, height = 900 
     errors,
     async close() {
       await page.close();
-      rmSync(dir, { recursive: true, force: true });
+      cleanup();
     },
   };
 }
@@ -153,6 +157,8 @@ export const texts = (page, selector) => page.locator(selector).allInnerTexts();
 
 export const overlaps = (a, b) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
 export const contains = (outer, inner) => outer.x1 <= inner.x1 && inner.x2 <= outer.x2 && outer.y1 <= inner.y1 && inner.y2 <= outer.y2;
+
+export const buildViewer = ensureBuilt;
 
 export async function closeBrowser() {
   await browser?.close();

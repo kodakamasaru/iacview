@@ -1,0 +1,30 @@
+{
+  "terraform/fargate-examples/core-infra": {
+    "network": {
+      "edges": [
+        "module.vpc.aws_nat_gateway.this[0] -> module.vpc.aws_internet_gateway.this[0]",
+        "internet <-> module.vpc.aws_internet_gateway.this[0]"
+      ],
+      "nodes": [
+        "module.vpc.aws_vpc.this[0]"
+      ]
+    }
+  },
+  "terraform/fargate-examples/queue-processing": {
+    "permission": {
+      "edges": [
+        "module.lambda_function.aws_lambda_function.this[0] -> module.lambda_function.aws_iam_role.lambda[0]",
+        "module.lambda_function.aws_iam_role.lambda[0] -> module.sqs.aws_sqs_queue.this[0]",
+        "module.ecs_service.aws_iam_role.tasks[0] -> module.sqs.aws_sqs_queue.this[0]",
+        "module.ecs_service.aws_ecs_service.this[0] -> module.ecs_service.aws_iam_role.tasks[0]"
+      ]
+    },
+    "data": {
+      "edges": [
+        "module.source_s3_bucket.aws_s3_bucket.this[0] -> module.sqs.aws_sqs_queue.this[0]",
+        "aws_cloudwatch_event_rule.fargate_scaling -> module.lambda_function.aws_lambda_function.this[0]",
+        "module.codepipeline_ci_cd.aws_codepipeline.this -> module.codebuild_ci.aws_codebuild_project.this"
+      ]
+    }
+  }
+}

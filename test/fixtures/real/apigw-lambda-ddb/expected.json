@@ -1,0 +1,18 @@
+{
+  "apigw-lambda-dynamodb-terraform": {
+    "permission": {
+      "edges": [
+        "aws_lambda_function.apigw_lambda_ddb -> aws_iam_role.lambda_exec",
+        "aws_iam_role.lambda_exec -> aws_dynamodb_table.movie_table",
+        "aws_apigatewayv2_api.http_lambda -> aws_lambda_function.apigw_lambda_ddb"
+      ]
+    },
+    "data": {
+      "edges": [
+        "internet -> aws_apigatewayv2_api.http_lambda",
+        "aws_apigatewayv2_api.http_lambda -> aws_lambda_function.apigw_lambda_ddb",
+        "aws_lambda_function.apigw_lambda_ddb -> aws_dynamodb_table.movie_table"
+      ]
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "examples/fargate": {
+    "network": {
+      "edges": [
+        "internet -> module.vpc.aws_internet_gateway.this[0]",
+        "module.vpc.aws_internet_gateway.this[0] -> module.alb.aws_lb.this[0]",
+        "module.alb.aws_lb.this[0] -> module.ecs_service.aws_ecs_service.this[0]"
+      ],
+      "nodes": [
+        "module.vpc.aws_nat_gateway.this[0]"
+      ]
+    },
+    "permission": {
+      "edges": [
+        "module.ecs_service.aws_ecs_service.this[0] -> module.ecs_service.aws_iam_role.tasks[0]",
+        "module.ecs_service.aws_ecs_service.this[0] -> module.ecs_service.aws_iam_role.task_exec[0]"
+      ]
+    },
+    "data": {
+      "edges": [
+        "internet -> module.alb.aws_lb.this[0]",
+        "module.alb.aws_lb.this[0] -> module.ecs_service.aws_ecs_service.this[0]"
+      ]
+    }
+  }
+}

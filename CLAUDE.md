@@ -49,4 +49,4 @@ IaC とクラウドの固有の知識は、層の中で閉じ込める。層を�
 ## 確認の仕方
 
 - `npm run check`（lint、テスト、ビルド）。コミット時にも pre-commit が lint とテストを実行する
-- `samples/` の期待値は `samples/expectations.json`。plan が無いと skip になるので、skip は検証済みではない
+- 公開リポジトリの実例は `test/e2e/real-examples.test.mjs` が、`test/fixtures/real/` の plan とソースから CLI で図を作り、描かれた線と機密値を確かめる。正解は各 fixture の `expected.json`。作り直しは `npm run samples -- plan <id>` のあと `npm run samples -- freeze <id>`

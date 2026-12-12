@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { extractFacts } from '../model/extract/facts.mjs';
 import { evaluate } from '../model/evaluate/evaluate.mjs';
 import { deriveModel } from '../model/derive/model.mjs';
@@ -19,7 +19,14 @@ function readJson(name, fallback) {
 const MANIFEST = Object.freeze({
   samples: [...readJson('samples.json').samples, ...readJson('samples.local.json', { samples: [] }).samples],
 });
-const EXPECTATIONS = Object.freeze({ ...readJson('expectations.json'), ...readJson('expectations.local.json', {}) });
+const REAL_FIXTURES = join(ROOT, 'test/fixtures/real');
+const EXPECTED_FILE = 'expected.json';
+const fixtureExpectations = () =>
+  (existsSync(REAL_FIXTURES) ? readdirSync(REAL_FIXTURES) : []).flatMap((id) => {
+    const path = join(REAL_FIXTURES, id, EXPECTED_FILE);
+    return existsSync(path) ? Object.entries(JSON.parse(readFileSync(path, 'utf8'))).map(([dir, expected]) => [`${id}/${dir}`, expected]) : [];
+  });
+const EXPECTATIONS = Object.freeze({ ...readJson('expectations.json'), ...Object.fromEntries(fixtureExpectations()), ...readJson('expectations.local.json', {}) });
 const MOTO = process.env.MOTO_ENDPOINT ?? 'http://localhost:5055';
 const LOG_TAIL_LINES = 25;
 const STEP_TIMEOUT_MS = 5 * 60 * 1000;
@@ -243,6 +250,45 @@ function modelSample(sample) {
   });
 }
 
+const SOURCE_FILE = /\.tf(\.json)?$/;
+const LEGAL_FILE = /^(LICENSE|NOTICE)/i;
+
+function sourceFilesUnder(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === '.terraform' ? [] : sourceFilesUnder(path);
+    return SOURCE_FILE.test(entry.name) && entry.name !== OVERRIDE_FILE ? [path] : [];
+  });
+}
+
+function downloadedModuleFiles(stackDir) {
+  const manifest = join(stackDir, '.terraform/modules/modules.json');
+  if (!existsSync(manifest)) return [];
+  const dirs = (JSON.parse(readFileSync(manifest, 'utf8')).Modules ?? []).filter((m) => m.Key && m.Dir.startsWith('.terraform/')).map((m) => join(stackDir, m.Dir));
+  return [manifest, ...new Set(dirs.flatMap((dir) => readdirSync(dir).filter((f) => SOURCE_FILE.test(f)).map((f) => join(dir, f))))];
+}
+
+function freezeSample(sample) {
+  if (sample.local) return [{ id: sample.id, ok: false, note: '手元のサンプルは対象外' }];
+  const plans = planPaths(sample);
+  if (plans.length !== sample.stacks.length) return [{ id: sample.id, ok: false, note: 'plan がありません（plan を先に実行）' }];
+  const src = srcDirOf(sample);
+  const dest = join(REAL_FIXTURES, sample.id);
+  rmSync(dest, { recursive: true, force: true });
+  const copy = (path) => {
+    const target = join(dest, relative(src, path));
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(path, target);
+  };
+  readdirSync(src).filter((f) => LEGAL_FILE.test(f)).forEach((f) => copy(join(src, f)));
+  [...new Set(sparseDirs(sample))].flatMap((dir) => sourceFilesUnder(join(src, dir))).forEach(copy);
+  sample.stacks.flatMap((stack) => downloadedModuleFiles(stackDir(sample, stack))).forEach(copy);
+  plans.forEach(({ stack, plan }) => cpSync(plan, join(dest, stack.dir, 'plan.json')));
+  const expected = Object.fromEntries(sample.stacks.map((stack) => [stack.dir, EXPECTATIONS[`${sample.id}/${stack.dir}`] ?? {}]));
+  writeFileSync(join(dest, EXPECTED_FILE), `${JSON.stringify(expected, null, 2)}\n`);
+  return [{ id: sample.id, ok: true, note: relative(ROOT, dest) }];
+}
+
 const VIEW_LABEL = Object.freeze({ network: 'NW', permission: '権限', data: 'Data' });
 
 function printReport(rows) {
@@ -254,7 +300,6 @@ function printReport(rows) {
     });
     process.stdout.write(`  リソース ${c.total} 件 / ノード ${c.nodes} / 説明あり ${c.explained} (${pct(c.explained, c.total)})\n`);
     process.stdout.write(`  エッジ NW ${c.edges.network} / IAM ${c.edges.iam} / Data ${c.edges.data}（推定 ${c.inferred}）\n`);
-    process.stdout.write(`  機密値の漏れ ${c.leaks.length ? `⚠ ${c.leaks.length} 件: ${c.leaks.slice(0, 3).join(', ')}` : 'なし'}\n`);
     if (c.unexplained.length) process.stdout.write(`  説明なしの種類: ${c.unexplained.map(([t, n]) => `${t}×${n}`).join(', ')}\n`);
   });
   const all = rows.flatMap((r) => r.recall ?? []);
@@ -278,6 +323,7 @@ const commands = {
     return rows;
   },
   fetch: () => selected(ids).map((s) => ({ id: s.id, ...fetchSample(s) })),
+  freeze: () => selected(ids).filter((s) => !s.local).flatMap(freezeSample),
   plan: () =>
     selected(ids).flatMap((s) => {
       ensureCredentialsFile(s.profiles);
