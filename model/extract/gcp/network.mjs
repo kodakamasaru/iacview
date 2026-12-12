@@ -2,10 +2,11 @@ import { allRefsOf, blocksOf, exprAt, refsOf, resourcesOfType, sameStack, UNKNOW
 import { anyUnknown } from '../values.mjs';
 import { protocolName } from '../protocol.mjs';
 import { relation } from '../relation.mjs';
+import { egressRule, unreadEgressRule } from '../egress.mjs';
 import { rowOf } from './catalog.mjs';
 import { accountEmailsOf, serviceAccountsOf, shapesOf } from './iam.mjs';
 import { matchesEmail } from './values.mjs';
-import { ALL_PROTOCOLS, ANY_TARGET, CIDR } from '../../schema.mjs';
+import { ALL_PROTOCOLS, CIDR } from '../../schema.mjs';
 
 const NETWORK = 'google_compute_network';
 const SUBNET = 'google_compute_subnetwork';
@@ -100,17 +101,19 @@ export function egressRules(index) {
     });
 }
 
+// https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/compute_firewall.html.markdown
 export function egressRelations(rules, members) {
   return rules.flatMap((rule) =>
     members.filter((m) => ruleApplies(rule, m) || mayApply(rule, m)).flatMap((m) => {
-      const common = { type: 'firewall-egress', from: m.address, evidence: [{ address: rule.address }] };
-      if (!ruleApplies(rule, m)) return [relation({ ...common, to: ANY_TARGET, detail: { rule: rule.address, ports: { protocol: ALL_PROTOCOLS }, unread: true }, key: rule.address })];
+      const evidence = [{ address: rule.address }];
+      const unread = unreadEgressRule({ ruleSet: m.address, rule: rule.address, evidence, key: rule.address });
+      if (!ruleApplies(rule, m)) return [unread];
       const wide = rule.destinationRanges.includes('0.0.0.0/0');
       const rows = [...rule.allow.map((ports) => ({ ports, access: 'allow' })), ...rule.deny.map((ports) => ({ ports, access: 'deny' }))];
       const read = rows.flatMap(({ ports, access }, n) =>
-        rule.destinationRanges.map((cidr) => relation({ ...common, to: CIDR.of(cidr), detail: { rule: rule.address, ports, access, cidr, wide, priority: rule.priority }, key: `${rule.address}#${n}` })),
+        rule.destinationRanges.map((cidr) => egressRule({ ruleSet: m.address, to: CIDR.of(cidr), rule: rule.address, ports, access, cidr, wide, priority: rule.priority, evidence, key: `${rule.address}#${n}` })),
       );
-      return rule.unread || rule.rangesUnread ? [...read, relation({ ...common, to: ANY_TARGET, detail: { rule: rule.address, ports: { protocol: ALL_PROTOCOLS }, unread: true }, key: rule.address })] : read;
+      return rule.unread || rule.rangesUnread ? [...read, unread] : read;
     }),
   );
 }

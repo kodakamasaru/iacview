@@ -78,6 +78,8 @@ function inputsOf(unit, nameOfDir) {
 
 const planPathOf = (unit) => PLAN_FILES.map((file) => join(unit, file)).find(existsSync);
 
+const plannedFirstAsPrimary = (units) => units.toSorted((a, b) => Boolean(planPathOf(b)) - Boolean(planPathOf(a)));
+
 function missingUnit(name) {
   return { name, plan: { configuration: { root_module: {} }, planned_values: { root_module: {} } }, sources: {}, unreadModules: [''] };
 }
@@ -85,7 +87,7 @@ function missingUnit(name) {
 function readUnits(root) {
   const found = findUnits(resolve(root));
   const isParentOnly = (unit) => !planPathOf(unit) && found.some((other) => other.startsWith(`${unit}${sep}`));
-  const units = found.filter((unit) => !isParentOnly(unit)).sort((a, b) => Boolean(planPathOf(b)) - Boolean(planPathOf(a)));
+  const units = plannedFirstAsPrimary(found.filter((unit) => !isParentOnly(unit)));
   if (!units.some(planPathOf)) throw new Error(`${root}: plan なし（terragrunt run --all --out-dir . --json-out-dir . -- plan が必要）`);
   const nameOfDir = unitNames(resolve(root), units);
   return units.map((unit) => {

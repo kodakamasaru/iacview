@@ -40,29 +40,54 @@ function keyNamed(instances, each) {
   return instances;
 }
 
-function eachInstances(block, instances, refs, each) {
-  const { prefix, key, values, templates, indirect, localLiterals } = each;
-  const withKeys = (keys) => instances.filter((a) => keys.includes(instanceKey(a)));
-  const viaLocals = indirect[block.slice(prefix.length)];
-  if (viaLocals) {
-    const looked = withKeys(viaLocals.flatMap((name) => localLiterals[name]?.[key] ?? []));
-    return looked.length ? looked : null;
-  }
-  const expanded = withKeys((templates[block.slice(prefix.length)] ?? []).map((t) => t.replaceAll('${each.key}', key)));
-  if (expanded.length) return expanded;
-  if (refs.some((r) => r === 'each.key' || r === 'count.index') && withKeys([key]).length) return withKeys([key]);
-  if (!refs.some((r) => r === 'each.value' || r.startsWith('each.value.'))) return refs.includes('each.key') ? instancesNamedByOwnKey(instances, each) : null;
-  if (withKeys(values).length) return withKeys(values);
-  const byValue = instancesInOwnValues(instances, each);
-  if (byValue) return byValue;
-  const inOwnKey = instances.filter((a) => /\D/.test(instanceKey(a) ?? '') && hasToken(key, instanceKey(a)));
-  return inOwnKey.length === 1 ? keyNamed(inOwnKey, each) : null;
-}
+const NOT_APPLICABLE = Symbol('not applicable');
+const UNNARROWED = null;
+const foundOr = (found, otherwise) => (found?.length ? found : otherwise);
+const refersEachValue = (refs) => refs.some((r) => r === 'each.value' || r.startsWith('each.value.'));
 
-function instancesNamedByOwnKey(instances, each) {
+function byOwnValuesOrInferredKeyName(instances, each) {
   if (each.known) return instancesInOwnValues(instances, each);
   const named = instances.filter((a) => hasToken(instanceKey(a) ?? '', each.key));
-  return named.length ? keyNamed(named, each) : null;
+  return named.length ? keyNamed(named, each) : UNNARROWED;
+}
+
+const EACH_STAGES = Object.freeze([
+  function keysFromLocalMapOrUnnarrowed({ viaLocals, localLiterals, key, withKeys }) {
+    if (!viaLocals) return NOT_APPLICABLE;
+    return foundOr(withKeys(viaLocals.flatMap((name) => localLiterals[name]?.[key] ?? [])), UNNARROWED);
+  },
+  function keysFromTemplate({ templates, blockName, key, withKeys }) {
+    return foundOr(withKeys((templates[blockName] ?? []).map((t) => t.replaceAll('${each.key}', key))), NOT_APPLICABLE);
+  },
+  function sameKey({ refs, key, withKeys }) {
+    return refs.some((r) => r === 'each.key' || r === 'count.index') ? foundOr(withKeys([key]), NOT_APPLICABLE) : NOT_APPLICABLE;
+  },
+  function withoutEachValueInferredFromKeyName({ refs, instances, each }) {
+    if (refersEachValue(refs)) return NOT_APPLICABLE;
+    return refs.includes('each.key') ? byOwnValuesOrInferredKeyName(instances, each) : UNNARROWED;
+  },
+  function keysInEachValue({ values, withKeys }) {
+    return foundOr(withKeys(values), NOT_APPLICABLE);
+  },
+  function mentionedInOwnValues({ instances, each }) {
+    return instancesInOwnValues(instances, each) ?? NOT_APPLICABLE;
+  },
+  function inferredFromSoleKeyNameInEachKey({ instances, key, each }) {
+    const inOwnKey = instances.filter((a) => /\D/.test(instanceKey(a) ?? '') && hasToken(key, instanceKey(a)));
+    return inOwnKey.length === 1 ? keyNamed(inOwnKey, each) : UNNARROWED;
+  },
+]);
+
+function eachInstances(block, instances, refs, each) {
+  const { prefix, key, values, templates, indirect, localLiterals } = each;
+  const blockName = block.slice(prefix.length);
+  const withKeys = (keys) => instances.filter((a) => keys.includes(instanceKey(a)));
+  const context = { instances, refs, each, key, values, templates, localLiterals, blockName, viaLocals: indirect[blockName], withKeys };
+  for (const stage of EACH_STAGES) {
+    const found = stage(context);
+    if (found !== NOT_APPLICABLE) return found;
+  }
+  return UNNARROWED;
 }
 
 const MODULE_OUTPUT_KEY = /^module\.[\w-]+\.[\w-]+\["([^"]+)"\]/;

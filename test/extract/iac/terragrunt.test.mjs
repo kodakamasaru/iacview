@@ -80,6 +80,20 @@ test('plan の無いユニットは読めなかったものとして残し、親
   }
 });
 
+test('名前の順で先のユニットに plan が無くても、まとめた plan の版と主リージョンは plan のあるユニットのもの', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'infralens-terragrunt-'));
+  try {
+    cpSync(`${DIR}mock`, dir, { recursive: true });
+    rmSync(`${dir}/app/tfplan.json`);
+    const stack = readStack(dir);
+    assert.deepEqual(stack.unreadModules, ['module.app']);
+    assert.equal(stack.plan.terraform_version, '1.5.7');
+    assert.equal(factsOf(stack).meta.region, factsOf(readStack(`${DIR}mock`)).meta.region);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('plan が 1 つも無ければ、取り方を示して止める', () => {
   const dir = mkdtempSync(join(tmpdir(), 'infralens-terragrunt-'));
   try {

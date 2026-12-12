@@ -44,11 +44,16 @@ function listenedPorts(r) {
   return written.length ? written.map((p) => ({ protocol, ...portRange(p) })) : [{ protocol: ALL_PROTOCOLS }];
 }
 
+// https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/compute_forwarding_rule.html.markdown
+const PRIVATE_SERVICE_CONNECT_SCHEME = '';
+const DEFAULT_SCHEME = 'EXTERNAL';
+const EXTERNAL_SCHEME_PREFIX = 'EXTERNAL';
+
 export function listensExternally(r) {
   const scheme = valueAt(r, 'load_balancing_scheme');
   if (scheme === UNKNOWN) return null;
-  if (scheme === '') return false;
-  return scheme == null || scheme.startsWith('EXTERNAL');
+  if (scheme === PRIVATE_SERVICE_CONNECT_SCHEME) return false;
+  return (scheme ?? DEFAULT_SCHEME).startsWith(EXTERNAL_SCHEME_PREFIX);
 }
 
 export function listenerRelations(index) {

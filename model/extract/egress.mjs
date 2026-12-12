@@ -1,6 +1,27 @@
 import { cidrRelation } from '../cidr.mjs';
 import { relation } from './relation.mjs';
-import { isAllPorts } from '../schema.mjs';
+import { ALL_PROTOCOLS, ANY_TARGET, isAllPorts } from '../schema.mjs';
+
+const EGRESS_RULE = 'firewall-egress';
+const ACCESSES = new Set(['allow', 'deny']);
+
+export function egressRule({ ruleSet, to, rule, access, priority, ports, wide, cidr, sources, sourceCidrs, outsideOnly, evidence, key }) {
+  if (!ACCESSES.has(access)) throw new Error(`送信のルールの不明な access ${access}`);
+  const detail = {
+    rule,
+    access,
+    priority,
+    ports,
+    wide,
+    ...(cidr !== undefined ? { cidr } : {}),
+    ...(sources?.length ? { sources } : {}),
+    ...(sourceCidrs ? { sourceCidrs } : {}),
+    ...(outsideOnly ? { outside: true } : {}),
+  };
+  return relation({ type: EGRESS_RULE, from: ruleSet, to, detail, evidence, key });
+}
+
+export const unreadEgressRule = ({ ruleSet, rule, evidence, key }) => relation({ type: EGRESS_RULE, from: ruleSet, to: ANY_TARGET, detail: { rule, ports: { protocol: ALL_PROTOCOLS }, unread: true }, evidence, key });
 
 const unknownRange = (ports) => ports.from == null || ports.to == null;
 
@@ -38,7 +59,7 @@ export function denyBlockedPaths(relations, rangesOf = () => []) {
   const ofType = (type) => relations.filter((r) => r.type === type);
   const members = Map.groupBy(ofType('in-firewall'), (r) => r.to);
   const firewallsOf = Map.groupBy(ofType('in-firewall'), (r) => r.from);
-  const egressOf = Map.groupBy(ofType('firewall-egress'), (r) => r.from);
+  const egressOf = Map.groupBy(ofType(EGRESS_RULE), (r) => r.from);
   const groupsOf = (node) => new Set((firewallsOf.get(node) ?? []).map((r) => r.to));
   const rulesOf = (node) => {
     const groups = groupsOf(node);
