@@ -81,13 +81,24 @@ function gridShape(s, id) {
   return { members, cols, rows: Math.ceil(members.length / cols) };
 }
 
-function packer(s, orderOf) {
+function chainsAmong(ids, linked) {
+  const chainOf = new Map(ids.map((id) => [id, id]));
+  const root = (id) => (chainOf.get(id) === id ? id : root(chainOf.get(id)));
+  ids.forEach((a, i) => ids.slice(i + 1).filter((b) => linked(a, b)).forEach((b) => chainOf.set(root(b), root(a))));
+  return (id) => root(id);
+}
+
+function packer(s, orderOf, { linked, depthOf }) {
   const memo = new Map();
-  const order = (ids) =>
-    ids
-      .map((id, i) => ({ id, i, len: s.span(id)[1] - s.span(id)[0], key: orderOf(id) }))
-      .sort((a, b) => a.len - b.len || a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.i - b.i)
+  const order = (ids) => {
+    const chainOf = chainsAmong(ids, linked);
+    const keyed = ids.map((id, i) => ({ id, i, len: s.span(id)[1] - s.span(id)[0], key: orderOf(id), depth: depthOf(id) }));
+    const chainKey = new Map([...Map.groupBy(keyed, (x) => chainOf(x.id))].map(([chain, members]) => [chain, members.reduce((sum, x) => sum + x.key[0], 0) / members.length]));
+    return keyed
+      .map((x) => ({ ...x, chain: chainKey.get(chainOf(x.id)) }))
+      .sort((a, b) => a.len - b.len || a.chain - b.chain || a.depth - b.depth || a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.i - b.i)
       .map((x) => x.id);
+  };
   const pack = (ids) => {
     const right = new Map();
     const offsets = new Map();
@@ -145,8 +156,18 @@ export function gridLayout(elements) {
   const iconY = (r, k = 0) => tops[r] + k * CELL_H + NODE_BOX.icon / 2;
   const roots = s.nodes.filter((d) => (!d.parent || !s.byId.has(d.parent)) && d.id !== 'internet').map((d) => d.id);
 
+  const neighbors = neighborsOf(elements, leavesUnder);
+  const sameRow = (a, b) => s.span(a)[0] <= s.span(b)[1] && s.span(b)[0] <= s.span(a)[1];
+  const flowsBetween = (a, b) => depthOf(a) !== depthOf(b) && neighbors(a).some((n) => leavesUnder(b).includes(n));
+  const linkedMemo = new Map();
+  const linked = (a, b) => {
+    const key = a < b ? `${a}\n${b}` : `${b}\n${a}`;
+    if (!linkedMemo.has(key)) linkedMemo.set(key, sameRow(a, b) && (flowsBetween(a, b) || flowsBetween(b, a)));
+    return linkedMemo.get(key);
+  };
+  const chains = { linked, depthOf };
   const placeAll = (orderOf) => {
-    const { pack } = packer(s, orderOf);
+    const { pack } = packer(s, orderOf, chains);
     const positions = {};
     const place = (id, x0) => {
       if (!s.isContainer(id)) {
@@ -168,7 +189,6 @@ export function gridLayout(elements) {
     return positions;
   };
 
-  const neighbors = neighborsOf(elements, leavesUnder);
   const meanX = (ids, positions) => ids.reduce((sum, id) => sum + positions[id].x, 0) / ids.length;
   const rowsDown = Array.from({ length: s.rowCount }, (_, r) => r);
   const sweeps = Array.from({ length: ORDER_PASSES }, (_, k) => (k % 2 ? rowsDown.toReversed() : rowsDown)).flat();

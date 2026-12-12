@@ -40,6 +40,26 @@ test('NW の図: 畳んだサービスの枠に中の線を付け替え、開く
   await close();
 });
 
+test('NW の図: 縮めた画面でも、畳んだ枠には開くボタンを、アイコンの右の見出しの幅の中に出す', async () => {
+  const { page, close } = await openViewer(infra, { hash: 'view=unified', width: 1280, height: 800 });
+  const toggle = page.locator('.ov-toggle[aria-label="S3 2 個 を開く"]');
+  assert.ok(await toggle.isVisible());
+  const button = await toggle.boundingBox();
+  const { icon, caption } = await page.evaluate((id) => {
+    const node = window.__infralens.cy.getElementById(id);
+    const bb = node.renderedBoundingBox({ includeLabels: false });
+    const caption = document.querySelector('.ov-caption').getBoundingClientRect().width;
+    const container = window.__infralens.cy.container().getBoundingClientRect();
+    return { icon: { x1: bb.x1 + container.left, x2: bb.x2 + container.left, y1: bb.y1 + container.top, cx: (bb.x1 + bb.x2) / 2 + container.left }, caption };
+  }, S3_FRAME);
+  assert.ok(button.x >= icon.x2);
+  assert.ok(button.x + button.width <= icon.cx + caption / 2 + 0.5);
+  await toggle.click();
+  await settled(page);
+  assert.ok((await nodeIds(page)).includes('aws_s3_bucket.uploads'));
+  await close();
+});
+
 test('NW の図: VPC をダブルクリックで畳むと、中どうしの線は消え、外との線は VPC に付く', async () => {
   const { page, close } = await openViewer(infra, { hash: 'view=unified' });
   const vpc = (await renderedBoxes(page))['aws_vpc.main'];
@@ -224,7 +244,6 @@ test('検索で名前を選ぶと、そのノードを選んで画面の中に�
   const box = (await renderedBoxes(page))['aws_lambda_function.thumbnail'];
   const canvas = await page.evaluate(() => ({ w: window.__infralens.cy.width(), h: window.__infralens.cy.height() }));
   assert.ok(box.x1 >= 0 && box.y1 >= 0 && box.x2 <= canvas.w && box.y2 <= canvas.h);
-  await press(page, 'Escape');
   await press(page, 'Escape');
   assert.equal(await page.evaluate(() => document.activeElement.id), '');
   assert.equal((await hashOf(page)).node, 'aws_lambda_function.thumbnail');

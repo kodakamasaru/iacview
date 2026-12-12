@@ -610,7 +610,10 @@ function centerOn(ele) {
 
 function onKey(evt) {
   if (evt.target.closest('input, textarea')) {
-    if (evt.key === 'Escape') evt.target.blur();
+    if (evt.key === 'Escape') {
+      evt.preventDefault();
+      evt.target.blur();
+    }
     return;
   }
   if (state.view === 'unified' && (evt.key === '[' || evt.key === ']')) {

@@ -89,9 +89,10 @@ test('全行で同じになるリソース・ロール・ポリシーは列か�
 
 test('許可先で選ぶとロールの無い許可も行に出し、条件付きの許可は操作対象に呼び方を添える', async () => {
   const { page, close } = await openViewer(fixture('../../infra/'), { hash: 'view=permission&axis=target&item=aws_sqs_queue.uploaded' });
+  assert.deepEqual(await columns(page), ['操作者', '操作対象', 'ロール', '許可内容', 'ポリシー']);
   assert.deepEqual(await tableRows(page), [
-    [['thumbnail'], ['thumbnail'], ['書き込み', '読み取り'], ['thumbnail']],
-    [['uploads'], [], ['書き込み'], ['uploaded']],
+    [['thumbnail'], ['uploaded'], ['thumbnail'], ['書き込み', '読み取り'], ['thumbnail']],
+    [['uploads'], ['uploaded', '条件付き'], [], ['書き込み'], ['uploaded']],
   ]);
   await click(page, '#perm-body .perm-ref:has-text("uploads")');
   assert.equal((await hashOf(page)).axis, 'source');

@@ -81,7 +81,8 @@ export function createPermissionPage(ctx) {
     const lines = tableLines(permissionRows(ctx.model, ctx.state), axis, key, permissionEdgeDiff());
     if (lines.length === 0) return [h('p', { class: 'perm-empty' }, 'なし')];
     const shared = sharedColumns(lines, axis);
-    const hidden = (column) => shared.includes(column) || (column === axis && (axis !== 'target' || lines.every((l) => l.targets.every((id) => id === key))));
+    const onlySelected = (line) => !line.except.length && !line.qualifier && (line.targets.length ? line.targets.every((id) => id === key) : line.targetLabel === key);
+    const hidden = (column) => shared.includes(column) || (column === axis && (axis !== 'target' || lines.every(onlySelected)));
     const columns = PERMISSION_COLUMNS.filter((c) => !hidden(c.key));
     const openedLine = shared.includes('policy') ? null : lines.find((l) => l.policies.some((p) => policyKey(p) === ctx.state.permissionPolicy));
     const openedPolicy = lines[0].policies.concat(openedLine?.policies ?? []).find((p) => policyKey(p) === ctx.state.permissionPolicy);

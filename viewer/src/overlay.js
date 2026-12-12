@@ -23,6 +23,7 @@ function groupHead(node) {
 }
 
 const TOGGLE_SIZE = 26;
+const TOGGLE_MIN_SIZE = 18;
 const TOGGLE_INSET = 6;
 const TOGGLE_MIN_FRAME = { width: 72, height: 48 };
 
@@ -67,9 +68,12 @@ export function createOverlay(host, cy, { isToggleable = () => false, onToggle =
     });
     toggles.forEach(({ node, el, isOpen }) => {
       const bb = node.renderedBoundingBox({ includeLabels: false, includeOverlays: false, includeUnderlays: false });
-      const [x, y] = isOpen ? [bb.x2 - TOGGLE_SIZE - TOGGLE_INSET, bb.y1 + TOGGLE_INSET] : [bb.x2 + MARK_GAP, bb.y1];
-      const tooSmall = isOpen ? bb.w < TOGGLE_MIN_FRAME.width || bb.h < TOGGLE_MIN_FRAME.height : bb.w < TOGGLE_SIZE;
+      const besideIcon = (bb.x1 + bb.x2) / 2 + (NODE_BOX.captionWidth / 2) * zoom - bb.x2 - MARK_GAP;
+      const size = isOpen ? TOGGLE_SIZE : Math.min(TOGGLE_SIZE, besideIcon);
+      const [x, y] = isOpen ? [bb.x2 - size - TOGGLE_INSET, bb.y1 + TOGGLE_INSET] : [bb.x2 + MARK_GAP, bb.y1];
+      const tooSmall = isOpen ? bb.w < TOGGLE_MIN_FRAME.width || bb.h < TOGGLE_MIN_FRAME.height : size < TOGGLE_MIN_SIZE;
       el.style.transform = `translate(${x}px, ${y}px)`;
+      el.style.setProperty('--toggle-size', `${size}px`);
       el.hidden = tooSmall;
       el.classList.toggle('is-faded', node.hasClass('faded'));
     });

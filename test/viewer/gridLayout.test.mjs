@@ -83,14 +83,14 @@ const vpc = (k) => [
   ...['s3', 'sqs'].map((service) => r('aws_vpc_endpoint', `${service}${k}`, { service_name: `com.amazonaws.ap-northeast-1.${service}`, vpc_endpoint_type: 'Interface' }, { vpc_id: ref(`aws_vpc.v${k}`), subnet_ids: ref(`aws_subnet.s${k}`) })),
 ];
 const modelWith = (resources) => modelOf(factsOf(planDocument(toPlan({ resources }))));
-const chain = () =>
-  modelWith([
-    r('aws_cloudwatch_event_rule', 'tick', { name: 'tick', schedule_expression: 'rate(1 hour)' }),
-    r('aws_cloudwatch_event_target', 'tick', {}, { rule: ref('aws_cloudwatch_event_rule.tick', 'name'), arn: ref('aws_sns_topic.news', 'arn') }),
-    r('aws_sns_topic', 'news', { name: 'news' }),
-    r('aws_sns_topic_subscription', 'news', { protocol: 'sqs' }, { topic_arn: ref('aws_sns_topic.news', 'arn'), endpoint: ref('aws_sqs_queue.inbox', 'arn') }),
-    r('aws_sqs_queue', 'inbox', { name: 'inbox' }),
-  ]);
+const chainResources = () => [
+  r('aws_cloudwatch_event_rule', 'tick', { name: 'tick', schedule_expression: 'rate(1 hour)' }),
+  r('aws_cloudwatch_event_target', 'tick', {}, { rule: ref('aws_cloudwatch_event_rule.tick', 'name'), arn: ref('aws_sns_topic.news', 'arn') }),
+  r('aws_sns_topic', 'news', { name: 'news' }),
+  r('aws_sns_topic_subscription', 'news', { protocol: 'sqs' }, { topic_arn: ref('aws_sns_topic.news', 'arn'), endpoint: ref('aws_sqs_queue.inbox', 'arn') }),
+  r('aws_sqs_queue', 'inbox', { name: 'inbox' }),
+];
+const chain = () => modelWith(chainResources());
 const crossing = () =>
   modelWith([
     r('aws_sqs_queue', 'inbox', { name: 'inbox' }),
@@ -114,6 +114,20 @@ test('同じ行の中は、依存の上流から左に並べる（EventBridge �
   const { x, y } = await layoutOf(chain());
   const ids = ['aws_cloudwatch_event_rule.tick', 'aws_sns_topic.news', 'aws_sqs_queue.inbox'];
   assert.ok(ids.every((id) => near(y(id), y(ids[0]))));
+  assert.ok(x(ids[0]) < x(ids[1]) && x(ids[1]) < x(ids[2]));
+});
+
+test('ほかの行とのつながりがあっても、同じ行でつながる鎖は上流から左に並べる', async () => {
+  const { x } = await layoutOf(
+    modelWith([
+      ...chainResources(),
+      r('aws_lambda_function', 'fn', { function_name: 'fn' }),
+      r('aws_lambda_event_source_mapping', 'inbox', {}, { event_source_arn: ref('aws_sqs_queue.inbox', 'arn'), function_name: ref('aws_lambda_function.fn', 'arn') }),
+      r('aws_batch_job_queue', 'jobs', { name: 'jobs' }, { compute_environment_order: [{ compute_environment: ref('aws_batch_compute_environment.env', 'arn') }] }),
+      r('aws_batch_compute_environment', 'env', { name: 'env' }),
+    ]),
+  );
+  const ids = ['aws_cloudwatch_event_rule.tick', 'aws_sns_topic.news', 'aws_sqs_queue.inbox'];
   assert.ok(x(ids[0]) < x(ids[1]) && x(ids[1]) < x(ids[2]));
 });
 
