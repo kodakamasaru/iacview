@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MARKER, commentBody, staleArtifacts } from './ci-report.mjs';
+import { MARKER, baselineArtifact, commentBody, staleArtifacts } from './ci-report.mjs';
 
 const REPORT = '## テスト結果\n\n✅ 成功 2 件　❌ 失敗 1 件　⏭ skip 0 件\n\n### 失敗したテスト\n\n- ❌ `a.test.mjs` 落ちる\n\n### 確かめていること（ファイルごと）\n\n<details><summary>a.test.mjs</summary>\n\n- ✅ 通る\n\n</details>\n';
 const LINKS = { sha: '0123456789abcdef', artifactUrl: 'https://example.com/artifact', runUrl: 'https://example.com/run' };
@@ -119,4 +119,30 @@ test('CLI: prune は、開いている PR の無い古い e2e-report を消し�
     api.close();
   }
   assert.deepEqual(state.artifacts.map((a) => a.id), [2, 4]);
+});
+
+test('比べる相手は、今の実行でない main の e2e-report のうち、PR の土台のコミットのもの。無ければいちばん新しいもの', () => {
+  const artifact = (id, runId, branch, sha, createdAt, expired = false) => ({ id, name: 'e2e-report', expired, created_at: createdAt, workflow_run: { id: runId, head_branch: branch, head_sha: sha } });
+  const artifacts = [artifact(1, 10, 'main', 'aaa', '2026-01-01'), artifact(2, 11, 'main', 'bbb', '2026-01-03'), artifact(3, 12, 'feature', 'ccc', '2026-01-04'), artifact(4, 13, 'main', 'ddd', '2026-01-05', true), artifact(5, 14, 'main', 'eee', '2026-01-06')];
+  assert.equal(baselineArtifact(artifacts, { branch: 'main', baseSha: 'aaa', currentRunId: '14' }).id, 1);
+  assert.equal(baselineArtifact(artifacts, { branch: 'main', baseSha: 'zzz', currentRunId: '14' }).id, 2);
+  assert.equal(baselineArtifact(artifacts, { branch: 'main', baseSha: 'zzz', currentRunId: '99' }).id, 5);
+  assert.equal(baselineArtifact([], { branch: 'main', baseSha: 'aaa', currentRunId: '1' }), null);
+});
+
+test('CLI: baseline は比べる実行の番号とコミットを GITHUB_OUTPUT に書く', async () => {
+  const state = { artifacts: [{ id: 1, name: 'e2e-report', created_at: '2026-01-01', workflow_run: { id: 10, head_branch: 'main', head_sha: 'abc1234def' } }] };
+  const api = await fakeGithub(state);
+  const dir = mkdtempSync(join(tmpdir(), 'infralens-ci-report-'));
+  const output = join(dir, 'output');
+  writeFileSync(output, '');
+  try {
+    process.env.GITHUB_OUTPUT = output;
+    await runAsync(api.url, ['baseline', '--base-sha', 'abc1234def', '--run-id', '20']);
+    assert.equal(readFileSync(output, 'utf8'), 'run-id=10\nsha=abc1234def\n');
+  } finally {
+    delete process.env.GITHUB_OUTPUT;
+    api.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

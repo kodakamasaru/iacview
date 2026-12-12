@@ -23,34 +23,53 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: lint
         run: npm run lint
-      - name: テスト（結果と実例の図を書く）
-        run: npm test -- --report test-report.md
+      - name: 比べる前のレポートを探す
+        id: baseline
+        run: >-
+          node scripts/ci-report.mjs baseline
+          --branch main
+          --base-sha "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}"
+          --run-id "${{ github.run_id }}"
         env:
-          INFRALENS_E2E_REPORT: e2e-report
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: 比べる前のレポートを取ってくる
+        if: steps.baseline.outputs.run-id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: e2e-report
+          path: baseline
+          run-id: ${{ steps.baseline.outputs.run-id }}
+          github-token: ${{ github.token }}
+      - name: テスト（結果と見た目の変化のレポートを書く）
+        run: >-
+          npm test -- --report e2e-report
+          --sha "${{ github.event.pull_request.head.sha || github.sha }}"
+          $( [ -f baseline/index.html ] && echo "--baseline baseline/index.html --base-sha ${{ steps.baseline.outputs.sha }}" )
       - name: ビルド
         run: npm run build
-      - name: 実例の図とスクリーンショットを上げる
+      - name: レポートを上げる
         id: report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: e2e-report
-          path: e2e-report
+          path: e2e-report/index.html
           if-no-files-found: ignore
       - name: サマリーにテストの結果を書く
         if: always()
         run: |
           if [ -n "${{ steps.report.outputs.artifact-url }}" ]; then
-            echo "実例の図とスクリーンショット: [e2e-report](${{ steps.report.outputs.artifact-url }})（zip の中の index.html を開く。画像も図も 1 枚に入っている）" >> "$GITHUB_STEP_SUMMARY"
+            echo "見た目の変化と全テストのレポート: [e2e-report](${{ steps.report.outputs.artifact-url }})（zip の中の index.html を開く。変化と失敗だけに絞って見られる）" >> "$GITHUB_STEP_SUMMARY"
             echo >> "$GITHUB_STEP_SUMMARY"
           fi
-          if [ -f test-report.md ]; then cat test-report.md >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -f e2e-report/test-report.md ]; then cat e2e-report/test-report.md >> "$GITHUB_STEP_SUMMARY"; fi
       - name: PR にテストの結果をコメントする（push しなおしたら書き換える）
-        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('test-report.md') != ''
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('e2e-report/test-report.md') != ''
         run: >-
           node scripts/ci-report.mjs comment
           --pr "${{ github.event.pull_request.number }}"
-          --report test-report.md
+          --report e2e-report/test-report.md
           --sha "${{ github.event.pull_request.head.sha }}"
           --artifact-url "${{ steps.report.outputs.artifact-url }}"
           --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
