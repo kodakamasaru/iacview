@@ -1,7 +1,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeBrowser, openPage } from '../test/support/viewer.mjs';
@@ -22,7 +22,10 @@ function run(name, { golden, variant, mode, report = true }) {
   delete env.NODE_TEST_CONTEXT;
   if (mode) env.INFRALENS_GOLDEN = mode;
   const res = spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8', env });
-  return { status: res.status, output: res.stdout + res.stderr, html: join(out, 'index.html'), markdown: report ? readFileSync(join(out, 'test-report.md'), 'utf8') : '' };
+  const output = res.stdout + res.stderr;
+  const markdown = join(out, 'test-report.md');
+  if (report) assert.ok(existsSync(markdown), `レポートが作られなかった:\n${output}`);
+  return { status: res.status, output, html: join(out, 'index.html'), markdown: report ? readFileSync(markdown, 'utf8') : '' };
 }
 
 let golden;
