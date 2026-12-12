@@ -103,25 +103,25 @@ export function rolePermissions(index, ctx = policyContext(index)) {
       return p.statements.flatMap((st) => {
         const evidence = [p.evidence, ...(st.source !== p.evidence.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])];
         const excepted = exceptedTargets(st, ctx);
-        const targetsUnread = st.targetsUnread === true && !st.wildcard && excepted.length === 0;
-        const external = (st.external ?? []).map((value) => EXTERNAL.of(maskText(value, ctx.secrets)));
+        const targetsUnread = st.targetsUnread && !st.wildcard && excepted.length === 0;
+        const external = st.external.map((value) => EXTERNAL.of(maskText(value, ctx.secrets)));
         const targets = [...st.resources, ...external, ...(st.wildcard || targetsUnread || excepted.length ? [ANY_TARGET] : [])];
-        return targets.map((target) => ({ role: role.address, target, actions: st.actions, patterned: st.patterned, targetsUnread: targetsUnread && target === ANY_TARGET, excludedTargets: excepted, excludedActions: st.notActions ?? [], evidence, estimated: st.estimated && !st.certain?.includes(target) }));
+        return targets.map((target) => ({ role: role.address, target, actions: st.actions, patterned: st.patterned, targetsUnread: targetsUnread && target === ANY_TARGET, excludedTargets: excepted, excludedActions: st.notActions, evidence, estimated: st.estimated && !st.certain.includes(target) }));
       });
     }),
   );
 }
 
-const exceptedTargets = (st, ctx) => (st.notResources ?? []).map(({ value, targets }) => ({ value: maskText(value, ctx.secrets), targets }));
+const exceptedTargets = (st, ctx) => st.notResources.map(({ value, targets }) => ({ value: maskText(value, ctx.secrets), targets }));
 
 function denyOf(st, ctx) {
   const excludedTargets = exceptedTargets(st, ctx);
-  const external = (st.external ?? []).map((value) => EXTERNAL.of(maskText(value, ctx.secrets)));
+  const external = st.external.map((value) => EXTERNAL.of(maskText(value, ctx.secrets)));
   const targets = [...st.resources, ...external, ...(st.wildcard || excludedTargets.length || st.targetsUnread ? [ANY_TARGET] : [])];
   return targets.map((target) => ({ target, detail: denyDetail(st, excludedTargets) }));
 }
 
-const denyDetail = (st, excludedTargets) => ({ actions: st.actions, excludedActions: st.notActions ?? [], excludedTargets, conditional: st.conditional === true, ...(st.denyUnread ? { unread: true } : {}) });
+const denyDetail = (st, excludedTargets) => ({ actions: st.actions, excludedActions: st.notActions, excludedTargets, conditional: st.conditional, ...(st.denyUnread ? { unread: true } : {}) });
 
 export function groupsOfIdentity(index) {
   const pairs = [
@@ -185,10 +185,10 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
         callers: st.sourceArns.length ? st.sourceArns : assumed,
         estimated: assumed.length > 0,
         actions: st.actions,
-        principals: [...st.principals, ...(st.trustees ?? [])],
-        unread: st.unread === true,
-        conditional: st.conditional === true,
-        fromSource: st.estimated === true,
+        principals: [...st.principals, ...st.trustees],
+        unread: st.unread,
+        conditional: st.conditional,
+        fromSource: st.estimated,
         evidence: [{ text: 'リソースベースポリシー', address: p.address }, ...(st.source !== p.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])],
       };
     });
@@ -197,5 +197,5 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
 }
 
 export function trustedBy(role, index, ctx = policyContext(index)) {
-  return [...new Set(statementsOf(role, 'assume_role_policy', ctx).flatMap((st) => [...st.principals, ...(st.trustees ?? [])]))];
+  return [...new Set(statementsOf(role, 'assume_role_policy', ctx).flatMap((st) => [...st.principals, ...st.trustees]))];
 }

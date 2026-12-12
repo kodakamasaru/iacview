@@ -68,13 +68,33 @@ const isWritten = (resource) => typeof resource === 'string' && !PLACEHOLDER.tes
 
 const externalOf = (resources, ctx, source) => [...new Set(resources.filter((r) => r !== '*' && !targetsOfArn(r, ctx, source).length))];
 
+const statement = ({
+  actions = [],
+  resources = [],
+  external = [],
+  certain = [],
+  wildcard = false,
+  patterned = false,
+  principals = [],
+  trustees = [],
+  unread = false,
+  targetsUnread = false,
+  notActions = [],
+  notResources = [],
+  conditional = false,
+  sourceArns = [],
+  source,
+  estimated = false,
+  denyUnread = false,
+}) => ({ actions, resources, external, certain, wildcard, patterned, principals, trustees, unread, targetsUnread, notActions, notResources, conditional, sourceArns, source, estimated, denyUnread });
+
 function fromJson(doc, ctx, source, effect = 'Allow') {
   return arr(doc?.Statement)
     .filter((st) => (st.Effect ?? 'Allow') === effect)
     .map((st) => {
       const written = arr(st.Resource);
       const resources = written.filter(isWritten);
-      return {
+      return statement({
         actions: arr(st.Action),
         resources: [...new Set(resources.flatMap((r) => targetsOfArn(r, ctx, source)))],
         external: externalOf(resources, ctx, source),
@@ -88,7 +108,7 @@ function fromJson(doc, ctx, source, effect = 'Allow') {
         conditional: st.Condition != null || st.NotPrincipal != null,
         sourceArns: [...new Set(sourceArnsOf(st.Condition).flatMap((a) => targetsOfArn(a, ctx, source)))],
         source,
-      };
+      });
     });
 }
 
@@ -133,7 +153,7 @@ function fromDocumentStatement({ value, mask, cfg }, ctx, doc) {
   const targets = refsOf(cfg?.resources, ctx.index).filter((a) => !NOT_A_TARGET.has(ctx.index.get(a).type));
   const withReferences = cfg?.resources?.references?.length && cfg.resources.constant_value !== undefined;
   const written = resources.filter(isWritten);
-  return {
+  return statement({
     actions: unknownAt('actions') || unknownAt('not_actions') || list('not_actions').length ? [] : list('actions'),
     resources: [...new Set([...targets, ...resources.flatMap((r) => targetsOfArn(r, ctx, doc.address))])],
     external: withReferences ? [] : externalOf(written, ctx, doc.address),
@@ -150,8 +170,8 @@ function fromDocumentStatement({ value, mask, cfg }, ctx, doc) {
       ...blocksOf(value?.condition).filter((c) => isSourceArn(c.variable)).flatMap((c) => arr(c.values).filter(Boolean).flatMap((a) => targetsOfArn(a, ctx, doc.address))),
     ],
     source: doc.address,
-    ...(effectUnread ? { estimated: true } : {}),
-  };
+    estimated: effectUnread,
+  });
 }
 
 const NESTED_DOCUMENTS = ['source_policy_documents', 'override_policy_documents', 'source_json', 'override_json'];
@@ -168,7 +188,7 @@ function fromPolicyDocument(doc, ctx) {
     .filter(({ value }) => value?.effect !== 'Deny')
     .map((statement) => fromDocumentStatement(statement, ctx, doc));
   if (pending) return [...statements, ...NESTED_DOCUMENTS.flatMap((attr) => fromNestedDocuments(doc, attr, ctx))];
-  return [...statements.map((st) => ({ ...st, unread: false, targetsUnread: false, external: [] })), ...fromJson(parseJson(json), ctx, doc.address)];
+  return [...statements.map((st) => statement({ ...st, unread: false, targetsUnread: false, external: [] })), ...fromJson(parseJson(json), ctx, doc.address)];
 }
 
 const PRINCIPAL_KEY = /\bprincipals?"?\s*[=:{]/gi;
@@ -381,7 +401,7 @@ function fromWrittenStatements(owner, attr, ctx, code) {
     const resources = [...new Set([...refsIn(`${seg}\n${target}`, p), ...named])];
     const wildcard = includesStar(target);
     const targetsUnread = NOT_RESOURCE.test(seg) || (!wildcard && !termsRead(target, p, ctx, (word, q) => knownIn(q)(word))) || (!resources.length && !external.length && !wildcard && (!actions.length || RESOURCE_IN_VARIABLE.test(seg)));
-    return {
+    return statement({
       actions,
       resources,
       external: targetsUnread ? [] : external,
@@ -393,14 +413,14 @@ function fromWrittenStatements(owner, attr, ctx, code) {
       sourceArns: denies ? [] : refsIn([...seg.matchAll(SOURCE_ARN_VALUE)].map((m) => m[1]).join('\n'), p),
       source: owner.address,
       estimated: true,
-    };
+    });
   });
 }
 
 function fromWholeCode(owner, resources, code, hints) {
   const actions = [...new Set([...code.matchAll(ACTION_LITERAL)].map((m) => m[1]))].filter((a) => !a.startsWith('aws:'));
   const wildcard = /"Resource"\s*:\s*"\*"|Resource\s*=\s*"\*"/.test(code);
-  return [{ actions, resources, wildcard, ...hints, targetsUnread: !resources.length, sourceArns: [], source: owner.address, estimated: true }];
+  return [statement({ actions, resources, wildcard, ...hints, targetsUnread: !resources.length, source: owner.address, estimated: true })];
 }
 
 const ownerCode = (owner, ctx) => stripComments((ctx.sources[owner.address] ?? ctx.sources[stripIndex(owner.address)])?.code ?? '');
@@ -431,7 +451,7 @@ function denyOfDocument(doc, ctx) {
   return [...own, ...nested];
 }
 
-const unreadDeny = (source) => ({ actions: [], resources: [], wildcard: true, principals: ['*'], notActions: [], notResources: [], conditional: false, denyUnread: true, source });
+const unreadDeny = (source) => statement({ wildcard: true, principals: ['*'], denyUnread: true, source });
 
 export function denyStatementsOf(owner, attr, ctx) {
   const value = valueAt(owner, attr);
