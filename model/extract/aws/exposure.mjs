@@ -1,4 +1,5 @@
-import { allRefsOf, exprAt, referencing, refsOf, refsOfType, resourcesOfType, UNKNOWN, unreadText, valueAt, writtenButUnknown } from '../plan.mjs';
+import { allRefsOf, exprAt, referencing, refsOf, refsOfType, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
+import { unreadText, writtenButUnknown } from '../terraform/unknown.mjs';
 import { hasSgOutside, hasSubnetOutside, subnetsOf, unreadRouteTables, unreadSgs } from './network.mjs';
 import { SERVICE_NODES } from './services.mjs';
 import { ATTACHED_POLICIES } from './iam.mjs';

@@ -1,4 +1,5 @@
-import { allRefsOf, blocksOf, isWritten, referencing, refsOfType, resourcesOfType, UNKNOWN, valueAt, writtenButUnknown } from '../plan.mjs';
+import { allRefsOf, blocksOf, isWritten, referencing, refsOfType, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
+import { writtenButUnknown } from '../terraform/unknown.mjs';
 import { blockNsgLevels, nicNsgLevels, nicsOf, normalizeNsgRules, subnetsOf, unreadNsgs } from './network.mjs';
 import { pointsAt } from './resource-id.mjs';
 import { ALL_PROTOCOLS, isAllPorts, isEverywhere } from '../../schema.mjs';

@@ -1,4 +1,5 @@
-import { blocksOf, refsOf, refsOfType, constOf, resourcesOfType, allRefsOf, exprAt, unreadText, valueAt, writtenButUnknown } from '../plan.mjs';
+import { blocksOf, refsOf, refsOfType, constOf, resourcesOfType, allRefsOf, exprAt, valueAt } from '../plan.mjs';
+import { unreadText, writtenButUnknown } from '../terraform/unknown.mjs';
 import { protocolName } from '../protocol.mjs';
 import { ALL_PROTOCOLS } from '../../schema.mjs';
 import { CATALOG, isGenericNode } from './catalog.mjs';

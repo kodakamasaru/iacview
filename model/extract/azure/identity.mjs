@@ -1,4 +1,5 @@
-import { allRefsOf, referencing, refsOf, resourcesOfType, sameStack, valueAt, writtenButUnknown } from '../plan.mjs';
+import { allRefsOf, referencing, refsOf, resourcesOfType, sameStack, valueAt } from '../plan.mjs';
+import { writtenButUnknown } from '../terraform/unknown.mjs';
 import { withAzapiResources } from './azapi.mjs';
 import { displayName, isNodeResource, roleOf } from './catalog.mjs';
 import { matchesId, parseResourceId, sameText } from './resource-id.mjs';

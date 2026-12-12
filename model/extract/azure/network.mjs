@@ -1,4 +1,5 @@
-import { allRefsOf, exprAt, referencing, refsOfType, resourcesOfType, sameStack, valueAt, writtenButUnknown } from '../plan.mjs';
+import { allRefsOf, exprAt, referencing, refsOfType, resourcesOfType, sameStack, valueAt } from '../plan.mjs';
+import { writtenButUnknown } from '../terraform/unknown.mjs';
 import { idPointsAt, pointsAt } from './resource-id.mjs';
 import { ALL_PROTOCOLS, isAllPorts } from '../../schema.mjs';
 

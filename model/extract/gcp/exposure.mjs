@@ -1,4 +1,5 @@
-import { exprAt, refsOf, resourcesOfType, UNKNOWN, writtenWithUnknown } from '../plan.mjs';
+import { exprAt, refsOf, resourcesOfType, UNKNOWN } from '../plan.mjs';
+import { writtenWithUnknown } from '../terraform/unknown.mjs';
 import { datasetPublicAccess, datasetsUnread, datasetUnreadAccess, shapesOf } from './iam.mjs';
 import { FORWARDING_RULES, listensExternally } from './loadbalancer.mjs';
 import { hasFirewallPolicy, ruleApplies } from './network.mjs';

@@ -1,4 +1,5 @@
-import { allRefsOf, blocksOf, refsOf, refsOfType, sameStack, valueAt, UNKNOWN, writtenButUnknown } from '../plan.mjs';
+import { allRefsOf, blocksOf, refsOf, refsOfType, sameStack, valueAt, UNKNOWN } from '../plan.mjs';
+import { writtenButUnknown } from '../terraform/unknown.mjs';
 import { anyUnknown } from '../values.mjs';
 import { stripIndex } from '../address.mjs';
 import { resourcesForArn } from './arn.mjs';

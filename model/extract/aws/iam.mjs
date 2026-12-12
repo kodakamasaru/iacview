@@ -1,4 +1,5 @@
-import { blocksOf, refsOf, refsOfType, resourcesOfType, unreadText, valueAt, UNKNOWN } from '../plan.mjs';
+import { blocksOf, refsOf, refsOfType, resourcesOfType, valueAt, UNKNOWN } from '../plan.mjs';
+import { unreadText } from '../terraform/unknown.mjs';
 import { withManagedTwins } from './twins.mjs';
 import { isNodeResource } from './catalog.mjs';
 import { denyStatementsOf, inlineDenyStatementsOf, statementsOf, inlinePoliciesOf, managedPolicyOf, policyContext } from './policy.mjs';

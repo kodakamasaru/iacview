@@ -1,4 +1,5 @@
-import { allRefsOf, blocksOf, refsOf, resourcesOfType, sameStack, UNKNOWN, unreadText, valueAt, writtenButUnknown, writtenWithUnknown } from '../plan.mjs';
+import { allRefsOf, blocksOf, refsOf, resourcesOfType, sameStack, UNKNOWN, valueAt } from '../plan.mjs';
+import { unreadText, writtenButUnknown, writtenWithUnknown } from '../terraform/unknown.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { displayName, isNodeResource, isSupportedType, rowOf } from './catalog.mjs';
 import { anyUnknown, inProject, matchesEmail, projectOfPath } from './values.mjs';
