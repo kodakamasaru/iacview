@@ -16,3 +16,4 @@ infralens.html
 !test/fixtures/real/**/.terraform/
 e2e-report/
 test-report.md
+.claude/worktrees/

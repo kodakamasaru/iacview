@@ -18,7 +18,7 @@ const ENTRANCES = new Set([
 ]);
 const TEST_FILE = /\.test\.m?js$/;
 const TEST_HOMES = ['test/', 'scripts/'];
-const SKIPPED = new Set(['node_modules', 'dist', '.git', 'fixtures', 'samples', 'infra']);
+const SKIPPED = new Set(['node_modules', 'dist', '.git', '.claude', 'fixtures', 'samples', 'infra']);
 
 function* walk(dir) {
   for (const entry of readdirSync(join(ROOT, dir))) {
