@@ -54,29 +54,50 @@ test('golden と違う画面と golden の無い画面があるとテストが�
   assert.match(changed.markdown, /varied: golden と [\d,]+ ピクセル違う/);
 });
 
-test('HTML: 最初は golden との違いと失敗だけを出し、すべてに切り替えると同じ画面も出す', async () => {
+const navItems = (page) => page.locator('.nav [data-screen]').evaluateAll((els) => els.map((e) => e.dataset.screen));
+const selectedScreen = (page) => page.locator('.pane').getAttribute('data-selected');
+
+test('HTML: 左に画面の一覧、右に選んだ 1 枚を出す。最初は golden との違いと失敗だけで、すべてと検索で切り替える', async () => {
   const { page, errors, close } = await ready(changed.html);
-  const shown = () => page.locator('[data-screen]').evaluateAll((els) => els.map((e) => e.dataset.screen));
-  assert.equal(await page.getByRole('button', { name: 'golden との違いと失敗だけ' }).getAttribute('aria-pressed'), 'true');
-  assert.deepEqual(await shown(), ['varied', 'added']);
-  assert.match(await page.locator('.tile').nth(1).innerText(), /golden と違う画面\n2\n\/ 3 枚/);
+  assert.equal(await page.getByRole('button', { name: '違いと失敗だけ' }).getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(await navItems(page), ['varied', 'added']);
+  assert.equal(await selectedScreen(page), 'varied');
+  assert.match(await page.locator('.chip').nth(1).innerText(), /golden と違う画面\s*2\s*\/ 3 枚/);
   await page.getByRole('button', { name: 'すべて' }).click();
-  assert.deepEqual(await shown(), ['steady', 'varied', 'added']);
-  assert.equal(await page.locator('[data-screen="steady"] .pill').innerText(), 'golden と同じ');
+  assert.deepEqual(await navItems(page), ['steady', 'varied', 'added']);
+  await page.locator('.nav [data-screen="steady"]').click();
+  assert.equal(await page.locator('.pane .pill').innerText(), 'golden と同じ');
   await page.getByRole('searchbox').fill('新しく');
-  assert.deepEqual(await shown(), ['added']);
+  assert.deepEqual(await navItems(page), ['added']);
+  assert.equal(await selectedScreen(page), 'added');
+  assert.deepEqual(errors, []);
+  await close();
+});
+
+test('HTML: ↓ と ↑ で隣の画面に移り、選んだ画面は URL に残るので、その URL で開くと同じ画面を出す', async () => {
+  const { page, errors, close } = await ready(changed.html);
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await selectedScreen(page), 'added');
+  assert.ok(await page.getByRole('button', { name: '↓ 次' }).isDisabled());
+  await page.keyboard.press('k');
+  assert.equal(await selectedScreen(page), 'varied');
+  const url = page.url().split('#')[0];
+  await page.goto('about:blank');
+  await page.goto(`${url}#screen=steady`);
+  await page.waitForSelector('body[data-ready]');
+  assert.equal(await selectedScreen(page), 'steady');
+  assert.equal(await page.getByRole('button', { name: 'すべて' }).getAttribute('aria-pressed'), 'true');
   assert.deepEqual(errors, []);
   await close();
 });
 
 test('HTML: golden と違う画面は golden と今回を並べ、差分では違うピクセルを数えて赤く描く', async () => {
   const { page, errors, close } = await ready(changed.html);
-  const screen = page.locator('[data-screen="varied"]');
-  assert.deepEqual(await screen.locator('figcaption').allInnerTexts(), ['golden', '今回']);
-  const pill = await screen.locator('.pill').innerText();
-  await screen.getByRole('button', { name: '差分', exact: true }).click();
-  await screen.locator('canvas').waitFor();
-  const count = (await screen.locator('.hint').innerText()).match(/（([\d,]+) 個）/)[1];
+  assert.deepEqual(await page.locator('.stage figcaption').allInnerTexts(), ['golden', '今回']);
+  const pill = await page.locator('.pane .pill').innerText();
+  await page.getByRole('button', { name: '差分', exact: true }).click();
+  await page.locator('.stage canvas').waitFor();
+  const count = (await page.locator('.pane .hint').innerText()).match(/（([\d,]+) 個）/)[1];
   assert.equal(pill, `golden と ${count} ピクセル違う`);
   assert.deepEqual(errors, []);
   await close();
@@ -84,10 +105,18 @@ test('HTML: golden と違う画面は golden と今回を並べ、差分では�
 
 test('HTML: 「この画面を開く」は、その画面の model と表示の状態でビューアを新しいタブに開く', async () => {
   const { page, errors, close } = await ready(changed.html);
-  const [popup] = await Promise.all([page.waitForEvent('popup'), page.locator('[data-screen="varied"]').getByRole('button', { name: /この画面を開く/ }).click()]);
+  const [popup] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: /この画面を開く/ }).click()]);
   await popup.locator('#cy canvas').first().waitFor();
   assert.equal(await popup.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('view')), 'flow');
   assert.ok(!(await popup.locator('#infralens-model').textContent()).includes('aws_dynamodb_table.events'));
+  assert.deepEqual(errors, []);
+  await close();
+});
+
+test('HTML: テストのタブに、失敗したテストと理由を出す', async () => {
+  const { page, errors, close } = await ready(changed.html);
+  await page.getByRole('tab', { name: /テスト（失敗 1）/ }).click();
+  assert.match(await page.locator('.test-list .reason').innerText(), /varied: golden と [\d,]+ ピクセル違う/);
   assert.deepEqual(errors, []);
   await close();
 });
@@ -98,7 +127,7 @@ test('golden と比べないモードでは、撮った画面をそのまま載�
   assert.match(unchecked.markdown, /golden と比べていない（npm run golden か CI で比べる）。撮った画面は 3 枚。/);
   const { page, errors, close } = await ready(unchecked.html);
   assert.match(await page.locator('.notice').innerText(), /golden と比べていない/);
-  assert.equal(await page.locator('[data-screen]').count(), 3);
+  assert.deepEqual(await navItems(page), ['steady', 'varied', 'added']);
   assert.deepEqual(errors, []);
   await close();
 });

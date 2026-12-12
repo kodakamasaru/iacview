@@ -1,5 +1,7 @@
 const STATUS_MARK = { pass: '✅', fail: '❌', skip: '⏭' };
 const MISMATCHES = ['changed', 'new'];
+const COMPARE_MODES = ['並べる', '差分', '今回', 'golden'];
+const TABS = { screens: '画面', tests: 'テスト' };
 const MODE_NOTICE = {
   unchecked: 'golden と比べていない。撮った画面だけを載せている（npm run golden か CI で比べる）。',
   update: 'golden を書き直した。撮った画面だけを載せている。',
@@ -27,6 +29,7 @@ async function readData() {
 const pngSrc = (png) => `data:image/png;base64,${png}`;
 const matches = (query, ...texts) => !query || texts.some((t) => String(t ?? '').toLowerCase().includes(query));
 const mismatched = (screen) => MISMATCHES.includes(screen.status);
+const image = (png, alt) => h('img', { src: pngSrc(png), alt });
 
 function openScreen(viewer, screen) {
   const fill = (slot, value) => slot.replace('></script>', `>${JSON.stringify(value).replaceAll('<', '\\u003c')}</script>`);
@@ -42,49 +45,93 @@ function statusPill(screen) {
   return h('span', { class: 'pill same' }, '比べていない');
 }
 
-const image = (png, alt) => h('img', { src: pngSrc(png), alt, loading: 'lazy' });
-
-function comparison(screen) {
-  const modes = ['並べる', '差分', '今回', 'golden'];
-  let mode = modes[0];
-  const bar = h('div', { class: 'shot-bar' });
-  const stage = h('div');
-  const draw = async () => {
-    bar.replaceChildren(h('div', { class: 'segmented' }, modes.map((m) => h('button', { 'aria-pressed': String(m === mode), onclick: () => { mode = m; draw(); } }, m))));
-    if (mode === '今回') stage.replaceChildren(h('div', { class: 'frame' }, image(screen.png, `${screen.caption}（今回）`)));
-    if (mode === 'golden') stage.replaceChildren(h('div', { class: 'frame' }, image(screen.golden, `${screen.caption}（golden）`)));
-    if (mode === '並べる') {
-      const side = (caption, png) => h('figure', {}, h('figcaption', {}, caption), h('div', { class: 'frame' }, image(png, `${screen.caption}（${caption}）`)));
-      stage.replaceChildren(h('div', { class: 'pair' }, side('golden', screen.golden), side('今回', screen.png)));
-    }
-    if (mode === '差分') {
-      const { mask, changed } = await compareShots(screen.golden, screen.png);
-      const canvas = h('canvas', { width: mask.width, height: mask.height });
-      canvas.getContext('2d').putImageData(mask, 0, 0);
-      bar.append(h('span', { class: 'hint' }, `赤い部分が golden と違うピクセル（${changed.toLocaleString()} 個）。1 ピクセル以内のずれと、わずかな色の差は数えない`));
-      stage.replaceChildren(h('div', { class: 'frame' }, canvas));
-    }
-  };
-  draw();
-  return [bar, stage];
+function readHash() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  return { tab: params.get('tab') === 'tests' ? 'tests' : 'screens', selected: params.get('screen') };
 }
 
-function screenBlock(data, screen) {
+function writeHash(state) {
+  const params = new URLSearchParams();
+  if (state.tab === 'tests') params.set('tab', 'tests');
+  else if (state.selected) params.set('screen', state.selected);
+  history.replaceState(null, '', `#${params}`);
+}
+
+function visibleScreens(data, state) {
+  const query = state.query.trim().toLowerCase();
+  return data.screens.filter((s) => (!state.onlyProblems || mismatched(s)) && matches(query, s.scenario, s.caption, s.name, s.file));
+}
+
+function topBar(data, state, update) {
+  const { meta, results, screens } = data;
+  const failed = results.filter((r) => r.status === 'fail').length;
+  const passed = results.filter((r) => r.status === 'pass').length;
+  const bad = screens.filter(mismatched).length;
   return h(
     'div',
-    { class: 'shot', 'data-screen': screen.name },
-    h('div', { class: 'shot-head' }, h('div', { class: 'shot-title' }, screen.caption, h('span', { class: 'mono' }, screen.name)), statusPill(screen), h('button', { class: 'button', onclick: () => openScreen(data.viewer, screen) }, 'この画面を開く ↗')),
-    screen.status === 'changed' ? comparison(screen) : h('div', { class: 'frame' }, image(screen.png, screen.caption)),
+    { class: 'top' },
+    h('h1', {}, 'infralens レポート'),
+    h('span', { class: 'meta' }, 'コミット ', h('span', { class: 'mono' }, meta.sha ? meta.sha.slice(0, 7) : '手元'), ` ・ ${meta.createdAt}`),
+    h(
+      'div',
+      { class: 'chips' },
+      h('span', { class: `chip ${failed ? 'bad' : ''}` }, 'テスト', h('b', {}, passed.toLocaleString()), '成功', h('b', {}, failed), '失敗'),
+      meta.mode === 'compare' ? h('span', { class: `chip ${bad ? 'changed' : ''}` }, 'golden と違う画面', h('b', {}, bad), `/ ${screens.length} 枚`) : h('span', { class: 'chip' }, '撮った画面', h('b', {}, screens.length), '枚'),
+    ),
+    h('span', { class: 'spacer' }),
+    h('div', { class: 'segmented', role: 'tablist' }, Object.entries(TABS).map(([key, label]) => h('button', { role: 'tab', 'aria-selected': String(state.tab === key), onclick: () => update({ tab: key }) }, label, key === 'tests' && failed ? `（失敗 ${failed}）` : ''))),
+    h('div', { class: 'segmented', role: 'group', 'aria-label': '表示' }, h('button', { 'aria-pressed': String(state.onlyProblems), onclick: () => update({ onlyProblems: true }) }, '違いと失敗だけ'), h('button', { 'aria-pressed': String(!state.onlyProblems), onclick: () => update({ onlyProblems: false }) }, 'すべて')),
+    h('input', { class: 'search', type: 'search', placeholder: '絞り込む', title: 'シナリオ・画面・テスト名で絞り込む', value: state.query, oninput: (e) => update({ query: e.target.value }, { keepFocus: true }) }),
   );
 }
 
-function scenarioCard(data, title, screens, shown) {
-  const bad = screens.filter(mismatched).length;
+function nav(shown, selected, update) {
   return h(
-    'article',
-    { class: 'stack' },
-    h('div', { class: 'stack-head' }, h('div', { class: 'stack-name' }, title, h('span', { class: 'file' }, screens[0].file)), bad ? h('span', { class: 'pill changed' }, `golden と違う ${bad} 枚`) : null, h('span', { class: 'hidden-note' }, `${screens.length} 枚`)),
-    shown.map((s) => screenBlock(data, s)),
+    'nav',
+    { class: 'nav', 'aria-label': '画面' },
+    [...Map.groupBy(shown, (s) => s.scenario)].map(([scenario, screens]) => [h('h3', {}, scenario), screens.map((s) => h('button', { 'data-screen': s.name, 'aria-current': String(s.name === selected?.name), onclick: () => update({ selected: s.name, compareMode: COMPARE_MODES[0] }) }, h('span', { class: `dot ${s.status}` }), h('span', { class: 'caption' }, s.caption)))]),
+  );
+}
+
+function stageOf(screen, compareMode, hint) {
+  const stage = h('div', { class: 'stage' });
+  const side = (caption, png) => h('figure', {}, h('figcaption', {}, caption), h('div', { class: 'frame' }, image(png, `${screen.caption}（${caption}）`)));
+  if (screen.status !== 'changed' || compareMode === '今回') stage.append(h('div', { class: 'frame' }, image(screen.png, screen.caption)));
+  else if (compareMode === 'golden') stage.append(h('div', { class: 'frame' }, image(screen.golden, `${screen.caption}（golden）`)));
+  else if (compareMode === '並べる') stage.append(side('golden', screen.golden), side('今回', screen.png));
+  else {
+    const frame = h('div', { class: 'frame' });
+    stage.append(frame);
+    compareShots(screen.golden, screen.png).then(({ mask, changed }) => {
+      const canvas = h('canvas', { width: mask.width, height: mask.height });
+      canvas.getContext('2d').putImageData(mask, 0, 0);
+      frame.append(canvas);
+      hint.textContent = `赤い部分が golden と違うピクセル（${changed.toLocaleString()} 個）。1 ピクセル以内のずれと、わずかな色の差は数えない`;
+    });
+  }
+  return stage;
+}
+
+function pane(data, shown, selected, state, update) {
+  if (!selected) return h('section', { class: 'pane' }, h('div', { class: 'empty' }, state.onlyProblems ? 'golden と違う画面は無い。「すべて」で全部の画面を見られる' : '該当する画面は無い'));
+  const index = shown.indexOf(selected);
+  const step = (by) => update({ selected: shown[index + by].name, compareMode: COMPARE_MODES[0] });
+  const hint = h('span', { class: 'hint' });
+  return h(
+    'section',
+    { class: 'pane', 'data-selected': selected.name },
+    h(
+      'div',
+      { class: 'pane-head' },
+      h('div', { class: 'pane-title' }, h('span', { class: 'scenario' }, selected.scenario), h('span', { class: 'caption' }, selected.caption), h('span', { class: 'mono' }, selected.name)),
+      statusPill(selected),
+      selected.status === 'changed' ? h('div', { class: 'segmented' }, COMPARE_MODES.map((m) => h('button', { 'aria-pressed': String(m === state.compareMode), onclick: () => update({ compareMode: m }) }, m))) : null,
+      hint,
+      h('button', { class: 'button', disabled: index <= 0, title: '前の画面（↑ / k）', onclick: () => step(-1) }, '↑ 前'),
+      h('button', { class: 'button', disabled: index >= shown.length - 1, title: '次の画面（↓ / j）', onclick: () => step(1) }, '↓ 次'),
+      h('button', { class: 'button', onclick: () => openScreen(data.viewer, selected) }, 'この画面を開く ↗'),
+    ),
+    stageOf(selected, state.compareMode, hint),
   );
 }
 
@@ -92,76 +139,65 @@ function testItem(r) {
   return h('li', {}, h('span', {}, STATUS_MARK[r.status] ?? '•'), h('span', {}, r.name, h('span', { class: 'file' }, r.file), r.error ? h('span', { class: 'reason' }, r.error) : null));
 }
 
-function render(data, state) {
-  const { meta, results, screens } = data;
+function testsView(data, state) {
   const query = state.query.trim().toLowerCase();
-  const failed = results.filter((r) => r.status === 'fail');
-  const counts = { pass: results.filter((r) => r.status === 'pass').length, fail: failed.length, skip: results.filter((r) => r.status === 'skip').length };
-  const bad = screens.filter(mismatched);
-
-  const header = h(
-    'header',
-    {},
-    h('h1', {}, 'infralens テストレポート'),
-    h('p', { class: 'meta' }, 'コミット ', h('span', { class: 'mono' }, meta.sha ? meta.sha.slice(0, 7) : '手元'), ` ・ ${meta.createdAt}`),
-    MODE_NOTICE[meta.mode] && screens.length ? h('p', { class: 'notice' }, MODE_NOTICE[meta.mode]) : null,
-    h(
-      'div',
-      { class: 'tiles' },
-      h('div', { class: `tile ${counts.fail ? 'bad' : ''}` }, h('div', { class: 'label' }, 'テスト'), h('div', { class: 'value' }, counts.pass.toLocaleString(), h('small', {}, '成功')), h('div', { class: 'sub' }, `失敗 ${counts.fail} 件・skip ${counts.skip} 件`)),
-      meta.mode === 'compare'
-        ? h('div', { class: `tile ${bad.length ? 'changed' : ''}` }, h('div', { class: 'label' }, 'golden と違う画面'), h('div', { class: 'value' }, bad.length, h('small', {}, `/ ${screens.length} 枚`)), h('div', { class: 'sub' }, `違う ${bad.filter((s) => s.status === 'changed').length}・golden が無い ${bad.filter((s) => s.status === 'new').length}`))
-        : h('div', { class: 'tile' }, h('div', { class: 'label' }, '撮った画面'), h('div', { class: 'value' }, screens.length, h('small', {}, '枚')), h('div', { class: 'sub' }, `シナリオ ${new Set(screens.map((s) => s.scenario)).size} 件`)),
-    ),
-  );
-
-  const scenarios = [...Map.groupBy(screens, (s) => s.scenario)]
-    .map(([title, all]) => [title, all, all.filter((s) => (!state.onlyProblems || mismatched(s)) && matches(query, title, s.caption, s.name, s.file))])
-    .filter(([, , shown]) => shown.length);
-  const screenSection = screens.length
-    ? h(
-        'section',
-        {},
-        h('h2', {}, '画面', h('span', { class: 'count' }, state.onlyProblems ? `golden と違う ${bad.length} 枚` : `${screens.length} 枚`)),
-        scenarios.length ? scenarios.map(([title, all, shown]) => scenarioCard(data, title, all, shown)) : h('div', { class: 'empty' }, state.onlyProblems ? 'golden と違う画面は無い' : '該当する画面は無い'),
-      )
-    : null;
-
   const files = Map.groupBy(
-    results.filter((r) => matches(query, r.name, r.file) && (!state.onlyProblems || r.status === 'fail')),
+    data.results.filter((r) => matches(query, r.name, r.file) && (!state.onlyProblems || r.status === 'fail')),
     (r) => r.file,
   );
-  const fileRows = [...files]
+  const rows = [...files]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([file, tests]) => {
       const worst = tests.some((r) => r.status === 'fail') ? 'fail' : tests.some((r) => r.status === 'skip') ? 'skip' : 'pass';
       return h('details', { open: Boolean(query) || worst === 'fail' }, h('summary', {}, h('span', {}, STATUS_MARK[worst]), h('span', { class: 'mono' }, file), h('span', { class: 'n' }, `${tests.length} 件`)), h('ul', { class: 'test-list' }, tests.map(testItem)));
     });
-  const testSection = h('section', {}, h('h2', {}, state.onlyProblems ? '失敗したテスト' : 'すべてのテスト', h('span', { class: 'count' }, state.onlyProblems ? `${failed.length} 件` : `${results.length.toLocaleString()} 件`)), fileRows.length ? h('div', { class: 'test-group files' }, fileRows) : h('div', { class: 'empty' }, state.onlyProblems ? '失敗したテストは無い' : '該当するテストは無い'));
-
-  return [header, screenSection, testSection];
-}
-
-function toolbar(state, update) {
-  return h(
-    'div',
-    { class: 'toolbar' },
-    h('div', { class: 'segmented', role: 'group', 'aria-label': '表示' }, h('button', { 'aria-pressed': String(state.onlyProblems), onclick: () => update({ onlyProblems: true }) }, 'golden との違いと失敗だけ'), h('button', { 'aria-pressed': String(!state.onlyProblems), onclick: () => update({ onlyProblems: false }) }, 'すべて')),
-    h('input', { class: 'search', type: 'search', placeholder: 'シナリオ・画面・テスト名・ファイルで絞り込む', value: state.query, oninput: (e) => update({ query: e.target.value }, false) }),
-  );
+  return h('div', { class: 'tests' }, rows.length ? h('div', { class: 'files' }, rows) : h('div', { class: 'empty' }, state.onlyProblems ? '失敗したテストは無い' : '該当するテストは無い'));
 }
 
 const data = await readData();
 const root = document.querySelector('main');
-const state = { onlyProblems: data.screens.some(mismatched) || data.results.some((r) => r.status === 'fail'), query: '' };
-const [top, bar, content] = [h('div'), h('div'), h('div')];
-root.replaceChildren(top, bar, content);
-const update = (patch, redrawBar = true) => {
-  Object.assign(state, patch);
-  if (redrawBar) bar.replaceChildren(toolbar(state, update));
-  const [header, ...sections] = render(data, state);
-  top.replaceChildren(header);
-  content.replaceChildren(...sections.filter(Boolean));
+const fromHash = readHash();
+const state = {
+  tab: fromHash.tab,
+  onlyProblems: data.screens.some(mismatched) || data.results.some((r) => r.status === 'fail'),
+  query: '',
+  selected: fromHash.selected,
+  compareMode: COMPARE_MODES[0],
 };
+if (data.screens.length === 0) state.tab = 'tests';
+if (fromHash.selected && data.screens.some((s) => s.name === fromHash.selected && !mismatched(s))) state.onlyProblems = false;
+
+function render() {
+  const shown = visibleScreens(data, state);
+  const selected = shown.find((s) => s.name === state.selected) ?? shown[0] ?? null;
+  state.selected = selected?.name ?? state.selected;
+  writeHash(state);
+  const body = state.tab === 'tests' ? testsView(data, state) : h('div', { class: 'body' }, nav(shown, selected, update), pane(data, shown, selected, state, update));
+  return [topBar(data, state, update), MODE_NOTICE[data.meta.mode] && data.screens.length ? h('p', { class: 'notice' }, MODE_NOTICE[data.meta.mode]) : null, body];
+}
+
+function update(patch, { keepFocus = false } = {}) {
+  Object.assign(state, patch);
+  const caret = keepFocus ? document.activeElement?.selectionStart : null;
+  root.replaceChildren(...render().filter(Boolean));
+  if (keepFocus) {
+    const search = root.querySelector('.search');
+    search.focus();
+    search.setSelectionRange(caret, caret);
+  }
+  root.querySelector('.nav [aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+}
+
+document.addEventListener('keydown', (e) => {
+  if (state.tab !== 'screens' || e.target.matches?.('input') || e.metaKey || e.ctrlKey || e.altKey) return;
+  const by = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
+  if (!by) return;
+  const shown = visibleScreens(data, state);
+  const next = shown[shown.findIndex((s) => s.name === state.selected) + by];
+  if (!next) return;
+  e.preventDefault();
+  update({ selected: next.name, compareMode: COMPARE_MODES[0] });
+});
+
 update({});
 document.body.dataset.ready = 'true';
