@@ -329,9 +329,30 @@ function expandTable(id, p, out) {
   });
 }
 
+// https://github.com/python/cpython/blob/main/Lib/json/encoder.py
+const PYTHON_SHORT_ESCAPES = Object.freeze({ '\\': '\\\\', '"': '\\"', '\b': '\\b', '\f': '\\f', '\n': '\\n', '\r': '\\r', '\t': '\\t' });
+const pythonAsciiString = (text) => `"${text.replace(/[\\"]|[^ -~]/g, (c) => PYTHON_SHORT_ESCAPES[c] ?? `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}"`;
+const byCodePoint = ([a], [b]) => {
+  const [x, y] = [[...a], [...b]];
+  for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i].codePointAt(0) - y[i].codePointAt(0);
+  return x.length - y.length;
+};
+
+function pythonCompactSortedJson(data) {
+  if (typeof data === 'string') return pythonAsciiString(data);
+  if (Array.isArray(data)) return `[${data.map(pythonCompactSortedJson).join(',')}]`;
+  if (isObject(data)) return `{${Object.entries(data).sort(byCodePoint).map(([k, v]) => `${pythonAsciiString(k)}:${pythonCompactSortedJson(v)}`).join(',')}}`;
+  return JSON.stringify(data);
+}
+
 // https://github.com/aws/serverless-application-model/blob/develop/samtranslator/translator/logical_id_generator.py
 const LOGICAL_ID_HASH_LENGTH = 10;
-const logicalIdSuffix = (data) => createHash('sha1').update(typeof data === 'string' ? data : JSON.stringify(data)).digest('hex').slice(0, LOGICAL_ID_HASH_LENGTH);
+const isPythonFalsy = (data) => data === undefined || data === null || data === false || data === 0 || data === '' || (Array.isArray(data) ? data.length === 0 : isObject(data) && Object.keys(data).length === 0);
+function logicalIdSuffix(data) {
+  if (isPythonFalsy(data)) return '';
+  const text = typeof data === 'string' ? data : pythonCompactSortedJson(data);
+  return createHash('sha1').update(text).digest('hex').slice(0, LOGICAL_ID_HASH_LENGTH);
+}
 
 function basePathsOf(domain) {
   const paths = at(domain, 'BasePath');

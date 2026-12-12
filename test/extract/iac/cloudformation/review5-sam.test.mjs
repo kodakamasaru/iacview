@@ -165,3 +165,19 @@ Resources:
 `);
   assert.deepEqual(resources['aws_api_gateway_rest_api.Api'].endpoint_configuration, [{ types: ['PRIVATE'], vpc_endpoint_ids: ['vpce-1'] }]);
 });
+
+test('手書き: 組み込み関数で書いたドメイン名の論理 ID は、SAM と同じくキーを並べ替え、ASCII 以外をエスケープした JSON から作る', () => {
+  const domainIds = (domainName) =>
+    Object.keys(
+      expanded(`
+Resources:
+  Api:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      Domain: { DomainName: ${domainName}, CertificateArn: x }
+`),
+    ).filter((address) => address.startsWith('aws_api_gateway_domain_name.'));
+  assert.deepEqual(domainIds(`!Sub ['\${B}\${A}.example.com', { B: b, A: a }]`), ['aws_api_gateway_domain_name.ApiGatewayDomainName29e5f84467']);
+  assert.deepEqual(domainIds(`!Join ['', ['ä', '.example.com']]`), ['aws_api_gateway_domain_name.ApiGatewayDomainNamef96550c67a']);
+});
