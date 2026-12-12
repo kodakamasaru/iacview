@@ -7,7 +7,7 @@ const ROOT = new URL('../..', import.meta.url).pathname;
 const SCANNED = ['model', 'viewer/src', 'scripts', 'test', 'vite.config.js'];
 const FIXTURES = /(^|\/)fixtures\//;
 const ONLY_SOURCE_URLS = /^\s*\*?\s*(?:https?:\/\/\S+\s*)+$/;
-const MESSAGE = "コメント禁止。外部の制約は出典の URL だけを書く。それ以外は名前と構造で表すか、lint やテストに移す";
+const MESSAGE = 'コメント禁止。コメントを消すだけでは直らない。コメントが要るのは実装が分かりにくいからなので、説明したいことを名前・関数の分け方・型で表すか、lint やテストに移すように実装を直す。外部の制約は出典の URL だけを書く';
 
 function* walk(dir) {
   if (!statSync(join(ROOT, dir)).isDirectory()) {

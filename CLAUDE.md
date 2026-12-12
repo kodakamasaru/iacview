@@ -41,7 +41,7 @@ IaC とクラウドの固有の知識は、層の中で閉じ込める。層を�
 
 同じ失敗を文章の注意書きで防がない。lint、テスト、型、API の形に入れる。新しい失敗を見つけたら、まず検査にできないかを考える。
 
-- コメントは書かない。外部の制約は出典の URL だけを書く。コメントが要ると感じたら、名前と構造を疑う（`scripts/lint/comments.mjs`）
+- コメントは書かない。外部の制約は出典の URL だけを書く。コメントが要ると感じたら、名前と構造を疑う（`scripts/lint/comments.mjs`）。コメントを消すだけの編集は Claude Code のフックが止める。消すのではなく実装を直す（`scripts/hooks/comment-only-removal.mjs`）
 - テストは入口に入力を渡して出力を確かめる。実装の内部を import しない（`scripts/lint/test-entrances.mjs`）。ビューアは `test/viewer/` の E2E で、描画された座標で確かめる
 - 入口から届かないコードは残さない。どこからも読まれない export と変数は lint で落ちる（`scripts/lint/unused-exports.mjs`、biome の `noUnusedVariables`）。テストのためだけの表は本体に置かず、`test/fixtures/` に置く
 - 層の依存と判定の語彙は `biome.json` と `biome/*.grit`。落ちたらルールを緩めず、コードを正しい層に移す。ルールが効いていることは `scripts/lint-rules.test.mjs` が確かめる
