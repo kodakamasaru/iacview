@@ -8,8 +8,10 @@ export const EXTRACT_RULES = Object.freeze({
   conditionUnread: 'condition-unread',
 });
 
+export const ID_ARROW = '->';
+
 export function relation({ type, from, to, basis = 'declared', rule = null, detail = {}, evidence = [], key = '' }) {
-  return { id: `${type}:${from}->${to}${key ? `@${key}` : ''}`, type, from, to, basis, ...(rule ? { rule } : {}), detail, evidence };
+  return { id: `${type}:${from}${ID_ARROW}${to}${key ? `@${key}` : ''}`, type, from, to, basis, ...(rule ? { rule } : {}), detail, evidence };
 }
 
 export function internetRelations(accesses, internetId) {

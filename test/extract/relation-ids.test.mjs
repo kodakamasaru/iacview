@@ -23,3 +23,30 @@ test('sensitive な値を伏せて同じ形になった 2 つの関係も、別�
   assert.ok(egress.every((r) => SECRET_RANGES.every((range) => !r.id.includes(range))));
   assert.equal(new Set(egress.map((r) => r.id)).size, 2);
 });
+
+function planWithSecretIngressRange(range) {
+  const group = { address: 'aws_security_group.s', type: 'aws_security_group', name: 's', mode: 'managed', values: { name: 's', egress: [], ingress: [{ from_port: 443, to_port: 443, protocol: 'tcp', cidr_blocks: [range] }] } };
+  const app = { address: 'aws_instance.app', type: 'aws_instance', name: 'app', mode: 'managed', values: { ami: 'a', instance_type: 't3.micro' } };
+  return {
+    variables: { office: { value: range } },
+    configuration: {
+      root_module: {
+        variables: { office: { sensitive: true } },
+        resources: [
+          { address: group.address, type: group.type, name: group.name, mode: 'managed', expressions: {} },
+          { address: app.address, type: app.type, name: app.name, mode: 'managed', expressions: { vpc_security_group_ids: { references: ['aws_security_group.s.id', 'aws_security_group.s'] } } },
+        ],
+      },
+      provider_config: { aws: { expressions: { region: { constant_value: 'ap-northeast-1' } } } },
+    },
+    planned_values: { root_module: { resources: [group, app] } },
+    resource_changes: [],
+  };
+}
+
+test('関係の id の中で -> の直前にある sensitive な値も伏せる', () => {
+  const facts = extractFacts(planWithSecretIngressRange(SECRET_RANGES[0]));
+  const allow = facts.relations.filter((r) => r.type === 'firewall-allow');
+  assert.equal(allow.length, 1);
+  assert.ok(!JSON.stringify(facts).includes(SECRET_RANGES[0]), allow[0].id);
+});

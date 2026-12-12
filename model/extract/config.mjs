@@ -1,11 +1,13 @@
 import { shownOf } from './plan.mjs';
 import { escapeRegExp } from './values.mjs';
+import { ID_ARROW } from './relation.mjs';
 
 const HIDDEN_KEYS = new Set(['tags_all', 'revoke_rules_on_delete', 'apply_immediately', 'timeouts', 'triggers', 'filename', 'source_code_hash', 'json', 'minified_json']);
 const HIDDEN_PREFIX = /^(force_|skip_|wait_for_|track_)/;
 const MASK = '********';
 const MIN_EMBEDDED_SECRET = 3;
 const LONG_SECRET = 1000;
+const CONTINUES_SAME_WORD = `\\w|(?!${escapeRegExp(ID_ARROW)})-`;
 
 export function maskText(text, secrets) {
   const { pattern, long } = secretPattern(secrets);
@@ -19,7 +21,7 @@ function secretPattern(secrets) {
   if (!patterns.has(secrets)) {
     const usable = secrets.filter((s) => s.length >= MIN_EMBEDDED_SECRET).sort((a, b) => b.length - a.length);
     const words = usable.filter((s) => s.length <= LONG_SECRET).map(escapeRegExp);
-    patterns.set(secrets, { long: usable.filter((s) => s.length > LONG_SECRET), pattern: words.length ? new RegExp(`(?<![\\w-])(?:${words.join('|')})(?![\\w-])`, 'g') : null });
+    patterns.set(secrets, { long: usable.filter((s) => s.length > LONG_SECRET), pattern: words.length ? new RegExp(`(?<![\\w-])(?:${words.join('|')})(?!${CONTINUES_SAME_WORD})`, 'g') : null });
   }
   return patterns.get(secrets);
 }
