@@ -51,7 +51,8 @@ function resourceSources(doc, text) {
   const items = doc.get('Resources', true)?.items ?? [];
   return Object.fromEntries(
     items.filter((item) => item.key?.range && item.value?.range).map((item) => {
-      const start = text.lastIndexOf('\n', item.key.range[0]) + 1;
+      const lineStart = text.lastIndexOf('\n', item.key.range[0]) + 1;
+      const start = text.slice(lineStart, item.key.range[0]).trim() ? item.key.range[0] : lineStart;
       return [item.key.value, { line: text.slice(0, start).split('\n').length, code: text.slice(start, item.value.range[1]).trimEnd() }];
     }),
   );

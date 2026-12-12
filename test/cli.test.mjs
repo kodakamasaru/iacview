@@ -223,3 +223,32 @@ test('constructor のような名前のファイルをコマンドと取り違�
   clean('infralens.html');
   assert.equal(run(['constructor']).status, 0);
 });
+
+test('derive は、根拠のアドレスが正本のどこにも無い権限でも落ちない', () => {
+  const plan = {
+    format_version: '1.2',
+    configuration: { root_module: { resources: [
+      { address: 'aws_iam_role.backup', type: 'aws_iam_role', name: 'backup', mode: 'managed', expressions: {} },
+      { address: 'aws_iam_role_policy_attachment.backup', type: 'aws_iam_role_policy_attachment', name: 'backup', mode: 'managed', expressions: { role: { references: ['aws_iam_role.backup.name', 'aws_iam_role.backup'] } } },
+    ] } },
+    planned_values: { root_module: { resources: [
+      { address: 'aws_iam_role.backup', type: 'aws_iam_role', name: 'backup', mode: 'managed', values: { name: 'backup', assume_role_policy: JSON.stringify({ Statement: [{ Effect: 'Allow', Principal: { Service: 'backup.amazonaws.com' }, Action: 'sts:AssumeRole' }] }) } },
+      { address: 'aws_iam_role_policy_attachment.backup', type: 'aws_iam_role_policy_attachment', name: 'backup', mode: 'managed', values: { role: 'backup', policy_arn: 'arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForBackup' } },
+    ] } },
+  };
+  writeFileSync(join(cwd, 'backup-plan.json'), JSON.stringify(plan));
+  const extracted = run(['extract', 'backup-plan.json']);
+  assert.equal(extracted.status, 0, extracted.stderr);
+  const facts = JSON.parse(extracted.stdout);
+  const grant = facts.relations.find((r) => r.type === 'grant' && r.detail.access === 'service');
+  assert.ok(grant, 'サービス用の定義済みポリシーの権限');
+  const address = grant.evidence[0].address;
+  delete facts.configs[address];
+  facts.resources = facts.resources.filter((r) => r.id !== address);
+  writeFileSync(join(cwd, 'backup-facts.json'), JSON.stringify(facts));
+  const derived = run(['derive', 'backup-facts.json']);
+  assert.equal(derived.status, 0, derived.stderr);
+  assert.ok(JSON.parse(derived.stdout).views.permission);
+  clean('backup-plan.json');
+  clean('backup-facts.json');
+});

@@ -37,7 +37,7 @@ export function secretly(tree) {
 const unknownOf = ({ refs, secret, open, inferred }, text = UNKNOWN_TEXT) => new Expr({ known: false, refs, secret, open, inferred, text: secret ? UNKNOWN_TEXT : text });
 
 export function plain(tree) {
-  if (tree instanceof Expr) return tree.known ? tree.value : tree.text;
+  if (tree instanceof Expr) return tree.known ? plain(tree.value) : tree.text;
   if (Array.isArray(tree)) return tree.map(plain);
   return isObject(tree) ? Object.fromEntries(Object.entries(tree).map(([k, v]) => [k, plain(v)])) : tree;
 }

@@ -20,9 +20,9 @@ const NO_CLOUD_DISPLAY = Object.freeze({
   principal: () => null,
 });
 
-const ownerOf = (type) => CLOUD_DISPLAYS.find((c) => c.owns(type));
+const ownerOf = (type) => (typeof type === 'string' ? CLOUD_DISPLAYS.find((c) => c.owns(type)) : undefined);
 
-const displayOf = (type) => (type ? ownerOf(type) : undefined) ?? NO_CLOUD_DISPLAY;
+const displayOf = (type) => ownerOf(type) ?? NO_CLOUD_DISPLAY;
 
 export function mainDisplay(types, fallback = NO_CLOUD_DISPLAY) {
   const placed = types.filter((type) => !isDetached(type));

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { readStack } from '../../../../model/extract/iac/load.mjs';
-import { factsOfPath } from '../../../support/input.mjs';
+import { factsOfPath, readInput } from '../../../support/input.mjs';
 import { templateFacts, templateObject, templateRead } from '../../../support/cfn-pulumi.mjs';
 
 const fixture = (name) => fileURLToPath(new URL(`../../../fixtures/review/fix2-cfn/${name}`, import.meta.url));
@@ -348,4 +348,33 @@ test('手書き secret-expr: 機密の属性は組み立てた式ごと伏せ、
   assert.equal(exposure(facts, 'aws_secretsmanager_secret.S'), 'public');
   assert.equal(exposure(facts, 'aws_ecr_repository.R'), 'public');
   assert.deepEqual(facts.meta.unsupported, {});
+});
+
+test('名前の属性に読めない式の配列を書いても、それを参照する値に内部の形を出さない', () => {
+  const template = `AWSTemplateFormatVersion: '2010-09-09'
+Parameters:
+  Env: { Type: String }
+Resources:
+  Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: [!Ref Env]
+  Policy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Bucket
+      PolicyDocument: { Statement: [] }
+`;
+  const { plan } = readInput(template, { name: 'template.yaml' });
+  const policy = plan.planned_values.root_module.resources.find((r) => r.address === 'aws_s3_bucket_policy.Policy');
+  assert.doesNotMatch(JSON.stringify(policy.values), /"(?:known|refs|open|inferred|text)"/);
+});
+
+test('1 行の JSON のテンプレートでも、リソースのコード片はそのリソースだけを持つ', () => {
+  const template = { AWSTemplateFormatVersion: '2010-09-09', Resources: { Jobs: { Type: 'AWS::SQS::Queue', Properties: { QueueName: 'jobs' } }, Orders: { Type: 'AWS::SQS::Queue', Properties: { QueueName: 'orders' } } } };
+  const facts = templateFacts(JSON.stringify(template), 'template.json');
+  const orders = facts.sources['aws_sqs_queue.Orders'];
+  assert.match(orders.code, /^"Orders"/);
+  assert.doesNotMatch(orders.code, /Jobs|AWSTemplateFormatVersion/);
+  assert.equal(orders.line, 1);
 });

@@ -173,7 +173,8 @@ class Stack {
     const refs = [`${this.address(id)}.${attr}`];
     const name = this.nameOf(id);
     if (name === undefined) return unknownExpr(refs);
-    return name instanceof Expr ? new Expr({ ...name, refs: [...refs, ...name.refs], open: false }) : knownExpr(name, refs);
+    if (name instanceof Expr) return new Expr({ ...name, refs: [...refs, ...name.refs], open: false });
+    return typeof name === 'string' ? knownExpr(name, refs) : unknownExpr(refs);
   }
 
   attribute(id, attr) {
