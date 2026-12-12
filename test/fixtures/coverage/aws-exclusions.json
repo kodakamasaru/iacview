@@ -1,5 +1,6 @@
 {
-  "$comment": "aws.txt のうち、ノードにも部品にもしない種類。type は同じ実体を表す実在の種類（旧名やアイコン用の仮の名前）、reason は対応する種類が無い理由。実在するかは aws プロバイダ 6 系（6.75.0）の terraform providers schema で確かめた",
+  "$comment": "aws.txt のうち、ノードにも部品にもしない種類。type は同じ実体を表す実在の種類（旧名やアイコン用の仮の名前）、reason は対応する種類が無い理由。実在するかは npm run tables:aws が checkedWith の版のスキーマで確かめる",
+  "checkedWith": "6.75.0",
   "aliases": {
     "aws_acm": "aws_acm_certificate",
     "aws_alb": "aws_lb",
