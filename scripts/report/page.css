@@ -67,17 +67,13 @@ button { font: inherit; color: inherit; }
 .tile.bad .value { color: var(--bad); }
 .tile.changed .value { color: var(--accent); }
 
-.delta { font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--gone-soft); color: var(--gone); }
-.delta.up { background: var(--good-soft); color: var(--good); }
-.delta.down { background: var(--bad-soft); color: var(--bad); }
-
 .toolbar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 26px -24px 0; padding: 12px 24px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
 .segmented { display: inline-flex; padding: 3px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); }
 .segmented button { border: 0; background: none; padding: 5px 12px; border-radius: 6px; cursor: pointer; color: var(--soft); font-size: 13px; }
 .segmented button[aria-pressed="true"] { background: var(--accent); color: #fff; }
 .segmented button:disabled { cursor: default; opacity: .45; }
 .search { flex: 1; min-width: 220px; max-width: 360px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; }
-.search:focus, .segmented button:focus-visible, .tabs button:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.search:focus, .segmented button:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hidden-note { color: var(--faint); font-size: 12.5px; }
 
 .empty { padding: 18px; border: 1px dashed var(--line-strong); border-radius: var(--radius); color: var(--soft); text-align: center; }
@@ -95,12 +91,12 @@ button { font: inherit; color: inherit; }
 .button { border: 1px solid var(--line-strong); background: var(--card); border-radius: 8px; padding: 4px 12px; cursor: pointer; font-size: 13px; }
 .button:hover { border-color: var(--accent); color: var(--accent); }
 
-.tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px 0; }
-.tabs button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: none; border-radius: 8px; padding: 4px 11px; cursor: pointer; font-size: 13px; color: var(--soft); }
-.tabs button[aria-selected="true"] { border-color: var(--ink); color: var(--ink); font-weight: 600; }
-.tabs .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-
-.shot { padding: 12px 16px 16px; }
+.shot { padding: 14px 16px 18px; border-top: 1px solid var(--line); }
+.stack-head + .shot { border-top: 0; }
+.shot-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+.shot-title { flex: 1; min-width: 240px; font-weight: 600; }
+.shot-title .mono { margin-left: 8px; color: var(--faint); font-weight: 400; }
+.stack-name .file { display: block; color: var(--faint); font-family: var(--mono); font-size: 11.5px; font-weight: 400; }
 .shot-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
 .shot-bar .hint { color: var(--faint); font-size: 12.5px; }
 .frame { border: 1px solid var(--line); border-radius: 8px; background: #fff; overflow: auto; max-height: 720px; }
@@ -108,20 +104,7 @@ button { font: inherit; color: inherit; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .pair figure { margin: 0; }
 .pair figcaption { color: var(--soft); font-size: 12px; margin-bottom: 4px; }
-.nothing { padding: 28px; color: var(--faint); text-align: center; }
-
-.changes { display: grid; gap: 3px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 13px; }
-.changes li { display: flex; gap: 8px; align-items: baseline; }
-.changes .sign { flex: none; width: 1.2em; text-align: center; font-weight: 700; }
-.changes .add .sign { color: var(--good); }
-.changes .del .sign { color: var(--bad); }
-.changes .what { color: var(--faint); flex: none; font-size: 12px; }
-.changes .name { overflow-wrap: anywhere; }
-
-details { margin-top: 12px; }
 summary { cursor: pointer; color: var(--soft); font-size: 13px; }
-.checks { margin: 8px 0 0; padding: 0; list-style: none; font-size: 12.5px; display: grid; gap: 2px; }
-.checks li.ng { color: var(--bad); font-weight: 600; }
 
 .test-group { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 12px; }
 .test-group > h3 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }

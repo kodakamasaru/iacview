@@ -8,54 +8,24 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --ipc=host
+    env:
+      INFRALENS_GOLDEN: compare
     permissions:
       contents: read
       pull-requests: write
       actions: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
+      - name: コンテナの中の git にリポジトリを信頼させる
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: npm ci
-      - name: E2E 用の Chromium を入れる
-        run: npx playwright install --with-deps chromium
       - name: lint
         run: npm run lint
-      - name: 比べる前のレポートを探す
-        id: baseline
-        run: >-
-          node scripts/ci-report.mjs baseline
-          --branch main
-          --base-sha "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}"
-          --run-id "${{ github.run_id }}"
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-      - name: 比べる前のレポートを取ってくる
-        if: steps.baseline.outputs.run-id != ''
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          name: e2e-report
-          path: baseline
-          run-id: ${{ steps.baseline.outputs.run-id }}
-          github-token: ${{ github.token }}
-      - name: 比べる前のレポートが無ければ、PR の土台のコミットで作る
-        id: fallback
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if grep -q 'id="report-data"' baseline/index.html 2>/dev/null; then exit 0; fi
-          rm -rf baseline
-          node scripts/report-baseline.mjs --base-sha "$BASE_SHA" --out baseline
-          echo "sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
-      - name: テスト（結果と見た目の変化のレポートを書く）
-        run: >-
-          npm test -- --report e2e-report
-          --sha "${{ github.event.pull_request.head.sha || github.sha }}"
-          $( [ -f baseline/index.html ] && echo "--baseline baseline/index.html --base-sha ${{ steps.fallback.outputs.sha || steps.baseline.outputs.sha }}" )
+      - name: テスト（結果と、画面を golden と比べたレポートを書く）
+        run: npm test -- --report e2e-report --sha "${{ github.event.pull_request.head.sha || github.sha }}"
       - name: ビルド
         run: npm run build
       - name: レポートを上げる
@@ -70,7 +40,7 @@ jobs:
         if: always()
         run: |
           if [ -n "${{ steps.report.outputs.artifact-url }}" ]; then
-            echo "見た目の変化と全テストのレポート: [e2e-report](${{ steps.report.outputs.artifact-url }})（zip の中の index.html を開く。変化と失敗だけに絞って見られる）" >> "$GITHUB_STEP_SUMMARY"
+            echo "画面と golden の比較と全テストのレポート: [e2e-report](${{ steps.report.outputs.artifact-url }})（zip の中の index.html を開く。golden との違いと失敗だけに絞って見られる）" >> "$GITHUB_STEP_SUMMARY"
             echo >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ -f e2e-report/test-report.md ]; then cat e2e-report/test-report.md >> "$GITHUB_STEP_SUMMARY"; fi

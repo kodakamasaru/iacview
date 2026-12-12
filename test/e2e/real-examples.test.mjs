@@ -1,35 +1,18 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildViewer, closeBrowser, openFile, press, settled } from '../support/viewer.mjs';
+import { closeBrowser, openFile, press, settled } from '../support/viewer.mjs';
 import { secretsOf } from '../support/plan-secrets.mjs';
-import { REPORT_SCALE, reporting, saveExample, writeReport } from '../support/e2e-report.mjs';
+import { REAL, drawHtml } from '../support/cli.mjs';
 
-after(async () => {
-  writeReport();
-  await closeBrowser();
-});
+after(closeBrowser);
 
-const ROOT = new URL('../../', import.meta.url).pathname;
-const REAL = join(ROOT, 'test/fixtures/real');
-const CLI = join(ROOT, 'model/cli.mjs');
 const COPY = '\u241f';
 
 const stacks = readdirSync(REAL).flatMap((id) =>
   Object.entries(JSON.parse(readFileSync(join(REAL, id, 'expected.json'), 'utf8'))).map(([dir, expected]) => ({ id, dir: join(REAL, id, dir), name: `${id}/${dir}`, expected })),
 );
-
-function drawHtml(dir) {
-  buildViewer();
-  const out = mkdtempSync(join(tmpdir(), 'infralens-real-'));
-  const file = join(out, 'index.html');
-  const res = spawnSync(process.execPath, [CLI, join(dir, 'plan.json'), dir, '-o', file], { encoding: 'utf8' });
-  assert.equal(res.status, 0, res.stderr);
-  return { file, cleanup: () => rmSync(out, { recursive: true, force: true }) };
-}
 
 const embeddedModel = (html) => html.match(/<script type="application\/json" id="infralens-model">([\s\S]*?)<\/script>/)[1];
 
@@ -79,12 +62,6 @@ function checksOf(view, expected, { edges, nodes, inside }) {
   ];
 }
 
-const SHOTS = [
-  ['NW（すべて開く）', (page) => show(page, 'view=unified', { expand: true })],
-  ['処理フロー', (page) => show(page, 'view=flow')],
-  ['デプロイ', (page) => show(page, 'view=deploy')],
-];
-
 const idsIn = (spec) => [...new Set([...(spec.edges ?? []), ...(spec.absent ?? [])].flatMap((line) => ends(line).ends))];
 
 for (const { name, dir, expected } of stacks) {
@@ -93,10 +70,9 @@ for (const { name, dir, expected } of stacks) {
     const model = embeddedModel(readFileSync(file, 'utf8'));
     const shown = secretsOf(JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'))).filter((secret) => model.includes(JSON.stringify(secret).slice(1, -1).replaceAll('<', '\\u003c')));
     assert.deepEqual(shown.map((secret) => `${secret.slice(0, 3)}…`), []);
-    const { page, errors, close } = await openFile(file, { width: 2400, height: 1400, scale: reporting ? REPORT_SCALE : 1 });
+    const { page, errors, close } = await openFile(file, { width: 2400, height: 1400 });
     const checks = [];
     for (const [view, spec] of Object.entries(expected)) checks.push(...checksOf(view, spec, await DRAWINGS[view](page, idsIn(spec))));
-    if (reporting) await saveExample({ name, html: file, page, shots: SHOTS, checks });
     await close();
     const problems = checks.filter((c) => !c.ok).map((c) => `${c.view}: ${c.spec}`);
     cleanup();

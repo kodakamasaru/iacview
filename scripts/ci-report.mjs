@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { appendFileSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { PER_FILE_HEADING } from './report.mjs';
@@ -14,7 +14,7 @@ export function commentBody(report, { sha, artifactUrl, runUrl }) {
   const room = COMMENT_LIMIT - ROOM_FOR_LINKS;
   const summary = head.length > room ? `${head.slice(0, room)}\n\n…（続きはジョブのサマリー）` : head;
   const links = [
-    artifactUrl && `- 見た目の変化と全テストのレポート: [${ARTIFACT_NAME}](${artifactUrl})（zip の中の index.html を開く。変化と失敗だけに絞って見られる）`,
+    artifactUrl && `- 画面と golden の比較と全テストのレポート: [${ARTIFACT_NAME}](${artifactUrl})（zip の中の index.html を開く。golden との違いと失敗だけに絞って見られる）`,
     `- テストごとの一覧: [ジョブのサマリー](${runUrl})`,
   ].filter(Boolean);
   return [MARKER, summary, links.join('\n'), `コミット ${sha.slice(0, 7)} の結果。push のたびにこのコメントを書き換える。`].join('\n\n');
@@ -22,13 +22,6 @@ export function commentBody(report, { sha, artifactUrl, runUrl }) {
 
 export function staleArtifacts(artifacts, { currentRunId, openBranches }) {
   return artifacts.filter((a) => a.name === ARTIFACT_NAME && String(a.workflow_run?.id) !== String(currentRunId) && !openBranches.includes(a.workflow_run?.head_branch));
-}
-
-export function baselineArtifact(artifacts, { branch, baseSha, currentRunId }) {
-  const candidates = artifacts
-    .filter((a) => a.name === ARTIFACT_NAME && !a.expired && a.workflow_run?.head_branch === branch && String(a.workflow_run.id) !== String(currentRunId))
-    .toSorted((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-  return candidates.find((a) => a.workflow_run.head_sha === baseSha) ?? candidates[0] ?? null;
 }
 
 function github() {
@@ -70,29 +63,16 @@ async function pruneArtifacts({ currentRunId }) {
   console.log(`開いている PR の無い古い ${ARTIFACT_NAME} を ${stale.length} 件消した`);
 }
 
-async function findBaseline({ branch, baseSha, currentRunId }) {
-  const { all } = github();
-  const found = baselineArtifact(await all(`actions/artifacts?name=${ARTIFACT_NAME}`, (page) => page.artifacts), { branch, baseSha, currentRunId });
-  if (!found) {
-    console.log(`${branch} の ${ARTIFACT_NAME} が無い。変化は出さない`);
-    return;
-  }
-  const outputs = `run-id=${found.workflow_run.id}\nsha=${found.workflow_run.head_sha}\n`;
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, outputs);
-  console.log(`${branch} の ${found.workflow_run.head_sha.slice(0, 7)}（実行 ${found.workflow_run.id}）のレポートと比べる`);
-}
-
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { pr: { type: 'string' }, report: { type: 'string' }, sha: { type: 'string' }, 'artifact-url': { type: 'string' }, 'run-url': { type: 'string' }, 'run-id': { type: 'string' }, branch: { type: 'string' }, 'base-sha': { type: 'string' } },
+    options: { pr: { type: 'string' }, report: { type: 'string' }, sha: { type: 'string' }, 'artifact-url': { type: 'string' }, 'run-url': { type: 'string' }, 'run-id': { type: 'string' } },
   });
   const commands = {
     comment: () => upsertComment({ pr: values.pr, report: values.report, sha: values.sha, artifactUrl: values['artifact-url'], runUrl: values['run-url'] }),
     prune: () => pruneArtifacts({ currentRunId: values['run-id'] }),
-    baseline: () => findBaseline({ branch: values.branch ?? 'main', baseSha: values['base-sha'], currentRunId: values['run-id'] }),
   };
   const command = commands[positionals[0]];
-  if (!command) throw new Error(`使い方: ci-report.mjs comment|prune|baseline（渡されたもの: ${positionals[0]}）`);
+  if (!command) throw new Error(`使い方: ci-report.mjs comment|prune（渡されたもの: ${positionals[0]}）`);
   await command();
 }

@@ -8,14 +8,6 @@ async function decodedPng(png) {
   return image;
 }
 
-function placement(beforeShot, afterShot, before, after) {
-  const scale = after.width / afterShot.width;
-  if (!beforeShot.at || !afterShot.at) return { x: 0, y: 0, width: before.width, height: before.height };
-  const ratio = afterShot.at.zoom / beforeShot.at.zoom;
-  const toAfter = (value, base) => Math.round((value - base) * afterShot.at.zoom * scale);
-  return { x: toAfter(beforeShot.at.x, afterShot.at.x), y: toAfter(beforeShot.at.y, afterShot.at.y), width: Math.round(before.width * ratio), height: Math.round(before.height * ratio) };
-}
-
 function closeNearby(from, to, x, y) {
   const i = (y * from.width + x) * 4;
   for (let dy = -SUBPIXEL_SHIFT; dy <= SUBPIXEL_SHIFT; dy += 1) {
@@ -29,21 +21,18 @@ function closeNearby(from, to, x, y) {
   return false;
 }
 
-async function compareShots(beforeShot, afterShot) {
-  const [before, after] = await Promise.all([decodedPng(beforeShot.png), decodedPng(afterShot.png)]);
-  const place = placement(beforeShot, afterShot, before, after);
-  const left = Math.min(0, place.x);
-  const top = Math.min(0, place.y);
-  const width = Math.max(after.width, place.x + place.width) - left;
-  const height = Math.max(after.height, place.y + place.height) - top;
-  const pixels = (image, x, y, w, h) => {
+async function compareShots(beforePng, afterPng) {
+  const [before, after] = await Promise.all([decodedPng(beforePng), decodedPng(afterPng)]);
+  const width = Math.max(before.width, after.width);
+  const height = Math.max(before.height, after.height);
+  const pixels = (image) => {
     const g = new OffscreenCanvas(width, height).getContext('2d');
     g.fillStyle = '#fff';
     g.fillRect(0, 0, width, height);
-    g.drawImage(image, x - left, y - top, w, h);
+    g.drawImage(image, 0, 0);
     return g.getImageData(0, 0, width, height);
   };
-  const [a, b] = [pixels(before, place.x, place.y, place.width, place.height), pixels(after, 0, 0, after.width, after.height)];
+  const [a, b] = [pixels(before), pixels(after)];
   const mask = new ImageData(width, height);
   let changed = 0;
   for (let i = 0; i < mask.data.length; i += 4) {
@@ -58,5 +47,5 @@ async function compareShots(beforeShot, afterShot) {
       mask.data.set([faded, faded, faded, 255], i);
     }
   }
-  return { mask, changed, cssWidth: (width * afterShot.width) / after.width };
+  return { mask, changed };
 }
