@@ -103,13 +103,19 @@ test('HTML: golden と違う画面は golden と今回を並べ、差分では�
   await close();
 });
 
-test('HTML: 画像を押すと等倍に拡大する。並べているときは golden と今回を並べたまま拡大し、Esc で閉じる', async () => {
+test('HTML: 画像を押すと、その 1 枚だけを画面に収まる大きさのポップアップで出し、Esc・×・背景で閉じる', async () => {
   const { page, errors, close } = await ready(changed.html);
-  await page.locator('.stage figure').first().locator('.frame').click();
-  const dialog = page.getByRole('dialog', { name: '等倍で見る' });
-  assert.deepEqual(await dialog.locator('figcaption').allInnerTexts(), ['golden', '今回']);
-  const sizes = await dialog.locator('img').evaluateAll((imgs) => imgs.map((i) => i.clientWidth === i.naturalWidth));
-  assert.deepEqual(sizes, [true, true]);
+  const fitted = (dialog) =>
+    dialog.locator('img, canvas').evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const [w, h] = el.tagName === 'IMG' ? [el.naturalWidth, el.naturalHeight] : [el.width, el.height];
+      const scale = Math.min(box.width / w, box.height / h);
+      return { overflow: box.right > innerWidth || box.bottom > innerHeight, fillsSide: Math.abs(w * scale - box.width) < 1 || Math.abs(h * scale - box.height) < 1 };
+    });
+  await page.locator('.stage figure').nth(1).locator('.frame').click();
+  const dialog = page.getByRole('dialog', { name: 'テーブルを消した処理フロー（今回）' });
+  assert.equal(await dialog.locator('img').count(), 1);
+  assert.deepEqual(await fitted(dialog), { overflow: false, fillsSide: true });
   await page.keyboard.press('ArrowDown');
   assert.equal(await selectedScreen(page), 'varied');
   await page.keyboard.press('Escape');
@@ -117,7 +123,13 @@ test('HTML: 画像を押すと等倍に拡大する。並べているときは g
   await page.getByRole('button', { name: '差分', exact: true }).click();
   await page.locator('.stage canvas').waitFor();
   await page.locator('.stage .frame').click();
-  assert.equal(await dialog.locator('canvas').count(), 1);
+  const diff = page.getByRole('dialog', { name: 'テーブルを消した処理フロー（差分）' });
+  assert.equal(await diff.locator('canvas').count(), 1);
+  await diff.getByRole('button', { name: '閉じる' }).click();
+  assert.equal(await diff.count(), 0);
+  await page.locator('.stage .frame').click();
+  await page.mouse.click(5, 5);
+  assert.equal(await diff.count(), 0);
   assert.deepEqual(errors, []);
   await close();
 });

@@ -100,43 +100,35 @@ function copyOf(visual) {
   return copy;
 }
 
-function zoom(figures) {
+function popup(caption, visual) {
   const dialog = h(
     'dialog',
-    { class: 'zoom', 'aria-label': '等倍で見る', onclick: () => dialog.close(), onclose: () => dialog.remove() },
-    h('div', { class: 'zoom-row' }, figures.map(({ caption, visual }) => h('figure', {}, caption ? h('figcaption', {}, caption) : null, copyOf(visual)))),
+    { class: 'popup', 'aria-label': caption, onclick: (e) => e.target === dialog && dialog.close(), onclose: () => dialog.remove() },
+    h('div', { class: 'popup-head' }, h('span', {}, caption), h('button', { class: 'button', 'aria-label': '閉じる', onclick: () => dialog.close() }, '×')),
+    copyOf(visual),
   );
   document.body.append(dialog);
   dialog.showModal();
 }
 
-function zoomable(frame, figures) {
+function zoomable(frame, caption) {
   frame.classList.add('zoomable');
-  frame.title = 'クリックで等倍に拡大';
+  frame.title = 'クリックで拡大';
   frame.addEventListener('click', () => {
-    const shown = figures().filter((f) => f.visual);
-    if (shown.length) zoom(shown);
+    const visual = frame.querySelector('img, canvas');
+    if (visual) popup(caption, visual);
   });
   return frame;
 }
 
 function stageOf(screen, compareMode, hint) {
   const stage = h('div', { class: 'stage' });
-  const single = (visual) => {
-    const frame = h('div', { class: 'frame' }, visual);
-    return zoomable(frame, () => [{ visual: frame.firstElementChild }]);
-  };
-  if (screen.status !== 'changed' || compareMode === '今回') stage.append(single(image(screen.png, screen.caption)));
-  else if (compareMode === 'golden') stage.append(single(image(screen.golden, `${screen.caption}（golden）`)));
-  else if (compareMode === '並べる') {
-    const sides = [
-      ['golden', image(screen.golden, `${screen.caption}（golden）`)],
-      ['今回', image(screen.png, `${screen.caption}（今回）`)],
-    ];
-    const both = () => sides.map(([caption, visual]) => ({ caption, visual }));
-    stage.append(...sides.map(([caption, visual]) => h('figure', {}, h('figcaption', {}, caption), zoomable(h('div', { class: 'frame' }, visual), both))));
-  } else {
-    const frame = zoomable(h('div', { class: 'frame' }), () => [{ visual: frame.querySelector('canvas') }]);
+  const framed = (caption, visual) => zoomable(h('div', { class: 'frame' }, visual), `${screen.caption}（${caption}）`);
+  if (screen.status !== 'changed' || compareMode === '今回') stage.append(framed('今回', image(screen.png, screen.caption)));
+  else if (compareMode === 'golden') stage.append(framed('golden', image(screen.golden, `${screen.caption}（golden）`)));
+  else if (compareMode === '並べる') stage.append(...[['golden', screen.golden], ['今回', screen.png]].map(([caption, png]) => h('figure', {}, h('figcaption', {}, caption), framed(caption, image(png, `${screen.caption}（${caption}）`)))));
+  else {
+    const frame = framed('差分', null);
     stage.append(frame);
     compareShots(screen.golden, screen.png).then(({ mask, changed }) => {
       const canvas = h('canvas', { width: mask.width, height: mask.height });
