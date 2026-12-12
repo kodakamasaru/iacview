@@ -93,14 +93,50 @@ function nav(shown, selected, update) {
   );
 }
 
+function copyOf(visual) {
+  if (visual.tagName !== 'CANVAS') return visual.cloneNode();
+  const copy = h('canvas', { width: visual.width, height: visual.height });
+  copy.getContext('2d').drawImage(visual, 0, 0);
+  return copy;
+}
+
+function zoom(figures) {
+  const dialog = h(
+    'dialog',
+    { class: 'zoom', 'aria-label': '等倍で見る', onclick: () => dialog.close(), onclose: () => dialog.remove() },
+    h('div', { class: 'zoom-row' }, figures.map(({ caption, visual }) => h('figure', {}, caption ? h('figcaption', {}, caption) : null, copyOf(visual)))),
+  );
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+function zoomable(frame, figures) {
+  frame.classList.add('zoomable');
+  frame.title = 'クリックで等倍に拡大';
+  frame.addEventListener('click', () => {
+    const shown = figures().filter((f) => f.visual);
+    if (shown.length) zoom(shown);
+  });
+  return frame;
+}
+
 function stageOf(screen, compareMode, hint) {
   const stage = h('div', { class: 'stage' });
-  const side = (caption, png) => h('figure', {}, h('figcaption', {}, caption), h('div', { class: 'frame' }, image(png, `${screen.caption}（${caption}）`)));
-  if (screen.status !== 'changed' || compareMode === '今回') stage.append(h('div', { class: 'frame' }, image(screen.png, screen.caption)));
-  else if (compareMode === 'golden') stage.append(h('div', { class: 'frame' }, image(screen.golden, `${screen.caption}（golden）`)));
-  else if (compareMode === '並べる') stage.append(side('golden', screen.golden), side('今回', screen.png));
-  else {
-    const frame = h('div', { class: 'frame' });
+  const single = (visual) => {
+    const frame = h('div', { class: 'frame' }, visual);
+    return zoomable(frame, () => [{ visual: frame.firstElementChild }]);
+  };
+  if (screen.status !== 'changed' || compareMode === '今回') stage.append(single(image(screen.png, screen.caption)));
+  else if (compareMode === 'golden') stage.append(single(image(screen.golden, `${screen.caption}（golden）`)));
+  else if (compareMode === '並べる') {
+    const sides = [
+      ['golden', image(screen.golden, `${screen.caption}（golden）`)],
+      ['今回', image(screen.png, `${screen.caption}（今回）`)],
+    ];
+    const both = () => sides.map(([caption, visual]) => ({ caption, visual }));
+    stage.append(...sides.map(([caption, visual]) => h('figure', {}, h('figcaption', {}, caption), zoomable(h('div', { class: 'frame' }, visual), both))));
+  } else {
+    const frame = zoomable(h('div', { class: 'frame' }), () => [{ visual: frame.querySelector('canvas') }]);
     stage.append(frame);
     compareShots(screen.golden, screen.png).then(({ mask, changed }) => {
       const canvas = h('canvas', { width: mask.width, height: mask.height });
@@ -189,7 +225,7 @@ function update(patch, { keepFocus = false } = {}) {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (state.tab !== 'screens' || e.target.matches?.('input') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (state.tab !== 'screens' || document.querySelector('dialog[open]') || e.target.matches?.('input') || e.metaKey || e.ctrlKey || e.altKey) return;
   const by = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
   if (!by) return;
   const shown = visibleScreens(data, state);

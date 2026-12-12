@@ -103,6 +103,25 @@ test('HTML: golden と違う画面は golden と今回を並べ、差分では�
   await close();
 });
 
+test('HTML: 画像を押すと等倍に拡大する。並べているときは golden と今回を並べたまま拡大し、Esc で閉じる', async () => {
+  const { page, errors, close } = await ready(changed.html);
+  await page.locator('.stage figure').first().locator('.frame').click();
+  const dialog = page.getByRole('dialog', { name: '等倍で見る' });
+  assert.deepEqual(await dialog.locator('figcaption').allInnerTexts(), ['golden', '今回']);
+  const sizes = await dialog.locator('img').evaluateAll((imgs) => imgs.map((i) => i.clientWidth === i.naturalWidth));
+  assert.deepEqual(sizes, [true, true]);
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await selectedScreen(page), 'varied');
+  await page.keyboard.press('Escape');
+  assert.equal(await dialog.count(), 0);
+  await page.getByRole('button', { name: '差分', exact: true }).click();
+  await page.locator('.stage canvas').waitFor();
+  await page.locator('.stage .frame').click();
+  assert.equal(await dialog.locator('canvas').count(), 1);
+  assert.deepEqual(errors, []);
+  await close();
+});
+
 test('HTML: 「この画面を開く」は、その画面の model と表示の状態でビューアを新しいタブに開く', async () => {
   const { page, errors, close } = await ready(changed.html);
   const [popup] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: /この画面を開く/ }).click()]);
