@@ -8,6 +8,8 @@ const PACKAGES = Object.freeze([
 ]);
 const OUT_DIR = new URL('../model/extract/iac/pulumi/tables/', import.meta.url);
 
+// https://github.com/pulumi/pulumi-terraform-bridge/blob/master/pkg/tfshim/shim.go
+// https://github.com/hashicorp/terraform-plugin-sdk/blob/main/helper/schema/valuetype.go
 const TF_LIST = 5;
 const TF_MAP = 6;
 const TF_SET = 7;
@@ -77,12 +79,31 @@ function typeTables(mapping, schema, meta) {
   return { modules, types: Object.fromEntries(types.map(({ tf, tok }) => [tok, tf])) };
 }
 
-const readJson = (dir, file) => JSON.parse(readFileSync(`${dir}/${file}`, 'utf8'));
+const inputsOf = (dir, pkg) => ({
+  mapping: { file: `${pkg}-mapping.json`, fetch: `pulumi package get-mapping terraform ${pkg} -o ${dir}/${pkg}-mapping.json` },
+  schema: { file: `${pkg}-schema.json`, fetch: `pulumi package get-schema ${pkg} > ${dir}/${pkg}-schema.json` },
+  meta: { file: `pulumi-${pkg}-bridge-metadata.json`, fetch: `https://github.com/pulumi/pulumi-${pkg} の provider/cmd/pulumi-resource-${pkg}/bridge-metadata.json を ${dir}/pulumi-${pkg}-bridge-metadata.json に置く` },
+});
+
+const USAGE = [
+  'usage: node scripts/pulumi-tables.mjs <dir>',
+  '<dir> はワークツリーの外に作り、次の入力を置く（取得したものはリポジトリに置かない）:',
+  ...PACKAGES.flatMap(({ pkg }) => Object.values(inputsOf('<dir>', pkg)).map(({ fetch }) => `  ${fetch}`)),
+].join('\n');
+
+function readInput(dir, { file, fetch }) {
+  try {
+    return JSON.parse(readFileSync(`${dir}/${file}`, 'utf8'));
+  } catch (error) {
+    throw new Error(`${dir}/${file} を読めない。取得の手順: ${fetch}\n\n${USAGE}`, { cause: error });
+  }
+}
 
 function generate(dir, { pkg, prefix }) {
-  const mapping = readJson(dir, `${pkg}-mapping.json`);
-  const schema = readJson(dir, `${pkg}-schema.json`);
-  const meta = readJson(dir, `pulumi-${pkg}-bridge-metadata.json`);
+  const inputs = inputsOf(dir, pkg);
+  const mapping = readInput(dir, inputs.mapping);
+  const schema = readInput(dir, inputs.schema);
+  const meta = readInput(dir, inputs.meta);
   const resourceRows = Object.entries(mapping.resources).flatMap(([tf, { tok, fields }]) => {
     const r = schema.resources[tok];
     return attrRows(schema, terraformType(tf, mapping), mapping.provider.resources[tf] ?? {}, fields, { ...r.inputProperties, ...r.properties });
@@ -95,7 +116,7 @@ function generate(dir, { pkg, prefix }) {
 
 const [dir] = process.argv.slice(2);
 if (!dir) {
-  console.error('usage: node scripts/pulumi-tables.mjs <dir>');
+  console.error(USAGE);
   process.exit(1);
 }
 mkdirSync(OUT_DIR, { recursive: true });

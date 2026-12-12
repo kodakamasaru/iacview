@@ -213,10 +213,13 @@ test('ネットワークの CIDR からの許可は、参照元のサブネッ�
     return { ...facts, relations: [...facts.relations.filter((r) => r !== original), ...rules] };
   };
   const flowToDb = (model) => model.views.flow.edges.find((e) => e.source === 'aws_ecs_service.api' && e.target === DB);
-  assert.equal(flowToDb(deriveModel(allowFrom(...apiSubnets.map(subnetCidr)))).label, 'tcp/5432');
-  assert.equal(flowToDb(deriveModel(allowFrom(subnetCidr(apiSubnets[0])))), undefined);
   const dbSubnet = facts.relations.find((r) => r.type === 'in-subnet' && r.from === DB).to;
-  assert.equal(flowToDb(deriveModel(allowFrom(subnetCidr(dbSubnet)))), undefined);
+  const cases = [
+    { name: '参照元のサブネットのすべての CIDR からの許可は線にする', cidrs: apiSubnets.map(subnetCidr), label: 'tcp/5432' },
+    { name: '一部のサブネットだけの許可は、参照元がどこで動くか分からないので線にしない', cidrs: [subnetCidr(apiSubnets[0])], label: undefined },
+    { name: 'db の層のサブネットの CIDR からの許可は、参照元を含まないので線にしない', cidrs: [subnetCidr(dbSubnet)], label: undefined },
+  ];
+  for (const { name, cidrs, label } of cases) assert.equal(flowToDb(deriveModel(allowFrom(...cidrs)))?.label, label, name);
 });
 
 test('ネットワークの CIDR からの許可は、CIDR が同じでも別のネットワークにいる参照元からの線にしない', () => {

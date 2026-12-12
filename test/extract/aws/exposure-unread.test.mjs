@@ -246,26 +246,31 @@ test('Terraform（手書き）: RDS は plan の値に従う。既定の false �
   assert.equal(read(db({}, { publicly_accessible: true })), 'unknown');
 });
 
-const ENDPOINT_SETTINGS = [
-  ['aws_opensearch_domain.x', { vpc_options: ref('var.x') }, { vpc_options: true }],
-  ['aws_elasticsearch_domain.x', { vpc_options: ref('var.x') }, { vpc_options: true }],
-  ['aws_eks_cluster.x', { vpc_config: [{ endpoint_public_access: ref('var.x') }] }, { vpc_config: [{ endpoint_public_access: true }] }],
-  ['aws_eks_cluster.x', { vpc_config: [{ public_access_cidrs: ref('var.x') }] }, { vpc_config: [{ public_access_cidrs: true }] }],
-  ['aws_eks_cluster.x', { vpc_config: ref('var.x') }, { vpc_config: true }],
-  ['aws_apigatewayv2_api.x', { disable_execute_api_endpoint: ref('var.x') }, { disable_execute_api_endpoint: true }],
-  ['aws_api_gateway_rest_api.x', { disable_execute_api_endpoint: ref('var.x') }, { disable_execute_api_endpoint: true }],
-  ['aws_api_gateway_rest_api.x', { endpoint_configuration: [{ types: ref('var.x') }] }, { endpoint_configuration: [{ types: true }] }],
-  ['aws_appsync_graphql_api.x', { visibility: ref('var.x') }, { visibility: true }],
-  ['aws_apprunner_service.x', { network_configuration: [{ ingress_configuration: [{ is_publicly_accessible: ref('var.x') }] }] }, { network_configuration: [{ ingress_configuration: [{ is_publicly_accessible: true }] }] }],
-  ['aws_lightsail_database.x', { publicly_accessible: ref('var.x') }, { publicly_accessible: true }],
-  ['aws_mq_broker.x', { publicly_accessible: ref('var.x') }, { publicly_accessible: true }],
-  ['aws_neptunegraph_graph.x', { public_connectivity: ref('var.x') }, { public_connectivity: true }],
-  ['aws_transfer_server.x', { endpoint_type: ref('var.x') }, { endpoint_type: true }],
+const UNKNOWN_IN_PLAN = true;
+const FIRST_BLOCK = 0;
+const nestedAt = (path, leaf) => path.reduceRight((inner, key) => (key === FIRST_BLOCK ? [inner] : { [key]: inner }), leaf);
+
+const SETTINGS_THAT_DECIDE_EXPOSURE = [
+  { address: 'aws_opensearch_domain.x', setting: ['vpc_options'] },
+  { address: 'aws_elasticsearch_domain.x', setting: ['vpc_options'] },
+  { address: 'aws_eks_cluster.x', setting: ['vpc_config', FIRST_BLOCK, 'endpoint_public_access'] },
+  { address: 'aws_eks_cluster.x', setting: ['vpc_config', FIRST_BLOCK, 'public_access_cidrs'] },
+  { address: 'aws_eks_cluster.x', setting: ['vpc_config'] },
+  { address: 'aws_apigatewayv2_api.x', setting: ['disable_execute_api_endpoint'] },
+  { address: 'aws_api_gateway_rest_api.x', setting: ['disable_execute_api_endpoint'] },
+  { address: 'aws_api_gateway_rest_api.x', setting: ['endpoint_configuration', FIRST_BLOCK, 'types'] },
+  { address: 'aws_appsync_graphql_api.x', setting: ['visibility'] },
+  { address: 'aws_apprunner_service.x', setting: ['network_configuration', FIRST_BLOCK, 'ingress_configuration', FIRST_BLOCK, 'is_publicly_accessible'] },
+  { address: 'aws_lightsail_database.x', setting: ['publicly_accessible'] },
+  { address: 'aws_mq_broker.x', setting: ['publicly_accessible'] },
+  { address: 'aws_neptunegraph_graph.x', setting: ['public_connectivity'] },
+  { address: 'aws_transfer_server.x', setting: ['endpoint_type'] },
 ];
 
 test('Terraform（手書き）: 公開エンドポイントの表の全行で、書いた設定が未確定なら unknown', () => {
-  ENDPOINT_SETTINGS.forEach(([address, expressions, unknown]) => {
-    assert.equal(exposureIn(tfFacts([resource(address, expressions, {}, unknown)]), address), 'unknown', `${address} ${JSON.stringify(expressions)}`);
+  SETTINGS_THAT_DECIDE_EXPOSURE.forEach(({ address, setting }) => {
+    const written = resource(address, nestedAt(setting, ref('var.x')), {}, nestedAt(setting, UNKNOWN_IN_PLAN));
+    assert.equal(exposureIn(tfFacts([written]), address), 'unknown', `${address} ${setting.join('.')}`);
   });
 });
 

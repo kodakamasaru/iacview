@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { extractFacts } from '../../../model/extract/facts.mjs';
 import { reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
-import { summaryOf, weakened } from '../../support/unread-invariant.mjs';
+import { principalIdChangedByUnreadName, summaryOf, weakened } from '../../support/unread-invariant.mjs';
 import { planPositions } from '../../support/plan-positions.mjs';
 
 const plan = JSON.parse(readFileSync(new URL('../../fixtures/review/fix6-azure/gcp-member/plan.json', import.meta.url), 'utf8'));
@@ -63,11 +63,9 @@ test('手書き: BigQuery のブロックの access も、値の読めない主�
   assert.deepEqual(grantsTo(handFacts([identity, dataset]), 'google_bigquery_dataset.d'), [['principal:google_project_service_identity.i', 'READER']]);
 });
 
-const namedByValue = (found, value) => JSON.stringify(value).includes(found.match(/^principal:(?:user:)?(.+): 権限が消えた$/)?.[1] ?? '\0');
-
 test('gcp-member の plan の全位置を after_unknown に変えても、落ちず、弱まらない', () => {
   const base = summaryOf(facts);
   const positions = [...planPositions(plan, 'after_unknown', extractFacts)];
   assert.ok(positions.length > 100, `${positions.length} か所`);
-  assert.deepEqual(positions.flatMap(({ label, value, extract }) => weakened(base, extract()).filter((found) => !namedByValue(found, value)).map((found) => `${label}: ${found}`)), []);
+  assert.deepEqual(positions.flatMap(({ label, value, extract }) => weakened(base, extract()).filter((found) => !principalIdChangedByUnreadName(found, value)).map((found) => `${label}: ${found}`)), []);
 });

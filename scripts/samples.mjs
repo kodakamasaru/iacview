@@ -31,7 +31,7 @@ const MOTO = process.env.MOTO_ENDPOINT ?? 'http://localhost:5055';
 const LOG_TAIL_LINES = 25;
 const STEP_TIMEOUT_MS = 5 * 60 * 1000;
 
-const BLOCK_EXTERNAL = Object.freeze({ HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: 'localhost,127.0.0.1' });
+const PROXY_THAT_BLOCKS_REAL_AWS = Object.freeze({ HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: 'localhost,127.0.0.1' });
 
 const CREDENTIALS_FILE = join(WORK, 'aws-credentials');
 
@@ -160,12 +160,18 @@ function seedMoto(sample) {
   return { ok: res.status === 0, detail: tail(`${res.stdout}${res.stderr}`) };
 }
 
+const STATE_FILES = Object.freeze(['terraform.tfstate', 'terraform.tfstate.backup', '.terraform.tfstate.lock.info']);
+
+function forgetStateBecauseMotoResetEmptiesIt(dir) {
+  STATE_FILES.forEach((f) => rmSync(join(dir, f), { force: true }));
+}
+
 function planStack(sample, stack, terraform) {
   const dir = stackDir(sample, stack);
   const out = outDir(sample);
   const slug = stackSlug(stack);
-  const env = AWS_ENV;
-  const isolated = { ...AWS_ENV, ...BLOCK_EXTERNAL };
+  const initDownloadsProvidersAndModules = AWS_ENV;
+  const isolated = { ...AWS_ENV, ...PROXY_THAT_BLOCKS_REAL_AWS };
   writeOverride(dir, sample.providerVersion, stack.override);
   Object.entries(stack.moduleOverrides ?? {}).forEach(([rel, hcl]) => writeOverride(join(dir, rel), undefined, hcl));
   const varArgs = Object.entries(stack.vars ?? {}).flatMap(([k, v]) => ['-var', `${k}=${v}`]);
@@ -176,8 +182,8 @@ function planStack(sample, stack, terraform) {
     return res;
   };
 
-  ['terraform.tfstate', 'terraform.tfstate.backup', '.terraform.tfstate.lock.info'].forEach((f) => rmSync(join(dir, f), { force: true }));
-  const init = step(['init', '-input=false', '-no-color', '-upgrade'], env);
+  forgetStateBecauseMotoResetEmptiesIt(dir);
+  const init = step(['init', '-input=false', '-no-color', '-upgrade'], initDownloadsProvidersAndModules);
   if (!init.ok) return finish(false, 'init');
   const plan = step(['plan', '-input=false', '-no-color', '-out', 'infralens.plan', ...varArgs]);
   if (!plan.ok) return finish(false, 'plan');

@@ -7,9 +7,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPT = fileURLToPath(new URL('setup-hooks.mjs', import.meta.url));
-const ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
-const git = (cwd, ...args) => spawnSync('git', args, { cwd, env: ENV, encoding: 'utf8' });
-const setup = (cwd) => spawnSync(process.execPath, [SCRIPT], { cwd, env: ENV });
+const redirectsGitToRepositoryUnderCommit = (name) => name.startsWith('GIT_');
+const ENV_OUTSIDE_PRE_COMMIT = Object.fromEntries(Object.entries(process.env).filter(([name]) => !redirectsGitToRepositoryUnderCommit(name)));
+const git = (cwd, ...args) => spawnSync('git', args, { cwd, env: ENV_OUTSIDE_PRE_COMMIT, encoding: 'utf8' });
+const setup = (cwd) => spawnSync(process.execPath, [SCRIPT], { cwd, env: ENV_OUTSIDE_PRE_COMMIT });
 const hooksPath = (cwd) => git(cwd, 'config', '--local', 'core.hooksPath').stdout.trim();
 
 test('親のリポジトリの設定を変えず、.git が無くても失敗しない', () => {

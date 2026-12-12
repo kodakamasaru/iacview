@@ -8,11 +8,16 @@ function mark(tree, path) {
   if (!path.some((_, i) => valueOf(tree, path.slice(0, i)) === true)) setAt(tree, path, true);
 }
 
-export const PLAN_MUTATIONS = Object.freeze({
+const OMITTED = undefined;
+const NULL_KEEPS_LATER_ELEMENTS_AT_THEIR_INDEX = null;
+const isArrayElement = (path) => typeof path.at(-1) === 'number';
+
+// https://github.com/hashicorp/web-unified-docs/blob/main/content/terraform/v1.17.x/docs/internals/json-format.mdx
+export const PLAN_MUTATIONS_AS_TERRAFORM_SHOW_JSON = Object.freeze({
   after_unknown(resource, change, path) {
-    const removed = typeof path.at(-1) === 'number' ? null : undefined;
-    setAt(resource.values, path, removed);
-    setAt(change.change.after, path, removed);
+    const unknown = isArrayElement(path) ? NULL_KEEPS_LATER_ELEMENTS_AT_THEIR_INDEX : OMITTED;
+    setAt(resource.values, path, unknown);
+    setAt(change.change.after, path, unknown);
     mark((change.change.after_unknown ??= {}), path);
   },
   sensitive(resource, change, path) {
@@ -21,7 +26,8 @@ export const PLAN_MUTATIONS = Object.freeze({
   },
 });
 
-function forgetConstant(expressions, path) {
+// https://github.com/hashicorp/web-unified-docs/blob/main/content/terraform/v1.17.x/docs/internals/json-format.mdx
+function forgetConstantAsUnreadValueHasNone(expressions, path) {
   let node = expressions;
   for (const key of path) {
     if (node == null || typeof node !== 'object' || 'constant_value' in node) break;
@@ -59,9 +65,9 @@ function brokenPlan(plan, resource, { calls, config }, kind, path) {
   const target = structuredClone(resource);
   const change = plan.resource_changes?.find((c) => c.address === resource.address);
   const changed = { ...(change ?? { address: resource.address, type: resource.type, name: resource.name, mode: resource.mode }), change: { after: structuredClone(resource.values), ...structuredClone(change?.change) } };
-  PLAN_MUTATIONS[kind](target, changed, path);
+  PLAN_MUTATIONS_AS_TERRAFORM_SHOW_JSON[kind](target, changed, path);
   const newConfig = config && structuredClone(config);
-  if (newConfig) forgetConstant(newConfig.expressions, path);
+  if (newConfig) forgetConstantAsUnreadValueHasNone(newConfig.expressions, path);
   return {
     ...plan,
     configuration: { ...plan.configuration, root_module: withConfig(plan.configuration.root_module, calls, config, newConfig) },

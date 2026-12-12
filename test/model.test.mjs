@@ -133,7 +133,11 @@ test('依存: 参照 × 権限は、事実の組み合わせとして使う側 �
   assert.equal(toThumbnails.inferred, false);
   assert.ok(edges.includes('aws_lambda_function.thumbnail -> aws_s3_bucket.uploads'));
   assert.ok(edges.includes('aws_lambda_function.thumbnail -> aws_s3_bucket.thumbnails'));
-  assert.equal(model.views.data.edges.filter((x) => [x.source, x.target].sort().join('|') === ['aws_lambda_function.thumbnail', 'aws_sqs_queue.uploaded'].sort().join('|')).length, 1);
+});
+
+test('依存: 配線（Event Source Mapping）がある組は、権限から作った線と二重にしない', () => {
+  const pair = ['aws_lambda_function.thumbnail', 'aws_sqs_queue.uploaded'].sort().join('|');
+  assert.equal(model.views.data.edges.filter((x) => [x.source, x.target].sort().join('|') === pair).length, 1);
 });
 
 test('依存: IAM が無くても 参照 × SG 許可 があれば、事実の組み合わせとして線にする', () => {

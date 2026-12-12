@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PLAN_MUTATIONS, planPositions } from '../../support/plan-positions.mjs';
+import { PLAN_MUTATIONS_AS_TERRAFORM_SHOW_JSON, planPositions } from '../../support/plan-positions.mjs';
 import { checkAll } from '../../support/unread-invariant.mjs';
 import { factsOf, planDocument } from '../../support/input.mjs';
 
@@ -24,7 +24,7 @@ const CASES = [
 ];
 
 for (const [name, withSource] of CASES) {
-  for (const kind of Object.keys(PLAN_MUTATIONS)) {
+  for (const kind of Object.keys(PLAN_MUTATIONS_AS_TERRAFORM_SHOW_JSON)) {
     test(`${name}${withSource ? '（ソース付き）' : ''} の全位置を ${kind} に変えても、落ちず、弱まらない`, () => {
       const dir = withSource ? dirname(fixture(name)) : undefined;
       assert.ok(!dir || existsSync(dir));

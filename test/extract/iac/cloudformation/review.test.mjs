@@ -39,8 +39,11 @@ test('手書き paths: 決まらない If、文の丸ごとの未確定、読め
   for (const i of [2, 3, 4]) assert.deepEqual(grants(facts, `aws_iam_role_policy.R_${i}`), ['any:* unknown/unknown']);
   assert.deepEqual(grants(facts, 'aws_iam_role_policy.R_6'), ['any:* unknown/listed', 'aws_s3_bucket.B pattern/listed', 'aws_s3_bucket.B2 listed/listed']);
   for (const id of ['B', 'B3', 'B4', 'B5']) assert.equal(exposure(facts, `aws_s3_bucket.${id}`), 'unknown');
-  assert.equal(exposure(facts, 'aws_s3_bucket.B2'), undefined);
   assert.equal(exposure(facts, 'aws_lambda_function.Fn'), 'unknown');
+});
+
+test('手書き paths: 自分のアカウントの root は、アカウント番号が未確定でも公開にしない', () => {
+  assert.equal(exposure(factsOf(fixture('paths.yml')), 'aws_s3_bucket.B2'), undefined);
 });
 
 test('手書き ne: NoEcho から派生した値（Ref、Sub、Select、Join、Split）と機密の属性は、どこにも平文で出ない', () => {

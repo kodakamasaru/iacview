@@ -10,8 +10,9 @@ const VIEWPORT = { width: 1280, height: 800 };
 const GIF_WIDTH = 960;
 const GIF_FPS = 8;
 const GIF_COLORS = 64;
+const START_VIEWER = 'npm run build && npm run preview';
 
-const FAKE_CURSOR = () => {
+const CURSOR_VISIBLE_IN_HEADLESS_VIDEO = () => {
   window.addEventListener('DOMContentLoaded', () => {
     const dot = document.createElement('div');
     Object.assign(dot.style, {
@@ -61,6 +62,14 @@ async function clickText(page, selector, text) {
 
 async function expectPanel(page, text) {
   await page.locator('#panel', { hasText: text }).waitFor({ timeout: 5000 });
+}
+
+async function openViewerServedByPreview(page) {
+  try {
+    await page.goto(`${BASE}#view=network`);
+  } catch (error) {
+    throw new Error(`${BASE} を開けない。別のターミナルで \`${START_VIEWER}\` を動かしてから npm run record を実行する`, { cause: error });
+  }
 }
 
 async function scenario(page) {
@@ -129,10 +138,10 @@ async function main() {
   const browser = await chromium.launch({ channel: process.env.PW_CHANNEL ?? 'chrome' });
   try {
     const context = await browser.newContext({ viewport: VIEWPORT, recordVideo: { dir: VIDEO_DIR, size: VIEWPORT } });
-    await context.addInitScript(FAKE_CURSOR);
+    await context.addInitScript(CURSOR_VISIBLE_IN_HEADLESS_VIDEO);
     const page = await context.newPage();
     const started = Date.now();
-    await page.goto(`${BASE}#view=network`);
+    await openViewerServedByPreview(page);
     await waitIdle(page, 0);
     const loadSeconds = (Date.now() - started) / 1000;
     await scenario(page);

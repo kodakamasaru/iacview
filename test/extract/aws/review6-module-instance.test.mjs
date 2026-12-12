@@ -6,7 +6,7 @@ import { deriveModel } from '../../../model/derive/model.mjs';
 import { evaluate } from '../../../model/evaluate/evaluate.mjs';
 import { extractFacts } from '../../../model/extract/facts.mjs';
 import { reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
-import { PLAN_MUTATIONS, planPositions } from '../../support/plan-positions.mjs';
+import { PLAN_MUTATIONS_AS_TERRAFORM_SHOW_JSON, planPositions } from '../../support/plan-positions.mjs';
 import { checkAll } from '../../support/unread-invariant.mjs';
 import { factsOf as factsOfInput, planDocument } from '../../support/input.mjs';
 
@@ -81,15 +81,15 @@ test('実 plan: 評価器は変更なしで外の対象の範囲を読み、表�
   assert.ok(row.items.includes('arn:aws:s3:::partner/*'));
 });
 
-const IMPOSSIBLE = /data\.aws_iam_policy_document\.pending\.statement\.0\.resources(\.0)?: aws_iam_role\.app → external:arn:aws:kms/;
+const CONSTANT_BESIDE_REFERENCES_NEVER_UNKNOWN_IN_REAL_PLANS = /data\.aws_iam_policy_document\.pending\.statement\.0\.resources(\.0)?: aws_iam_role\.app → external:arn:aws:kms/;
 
 for (const [label, source] of [['ソース付き', dir], ['ソースなし', undefined]]) {
-  for (const kind of Object.keys(PLAN_MUTATIONS)) {
+  for (const kind of Object.keys(PLAN_MUTATIONS_AS_TERRAFORM_SHOW_JSON)) {
     test(`実 plan（${label}）の全位置を ${kind} に変えても、落ちず、弱まらない`, () => {
       const input = doc();
       const { count, problems } = checkAll(read(source)(input), planPositions(input, kind, read(source)), { targets: true });
       assert.ok(count > 200);
-      assert.deepEqual(problems.filter((problem) => !IMPOSSIBLE.test(problem)), []);
+      assert.deepEqual(problems.filter((problem) => !CONSTANT_BESIDE_REFERENCES_NEVER_UNKNOWN_IN_REAL_PLANS.test(problem)), []);
     });
   }
 }

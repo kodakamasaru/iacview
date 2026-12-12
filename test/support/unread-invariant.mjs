@@ -26,6 +26,13 @@ export function weakened(base, facts, { targets = false } = {}) {
   return [...exposure, ...grants, ...(targets ? lost : [])];
 }
 
+const LOST_PRINCIPAL = /^principal:(?:user:)?(.+): 権限が消えた$/;
+
+export function principalIdChangedByUnreadName(found, unreadValue) {
+  const name = found.match(LOST_PRINCIPAL)?.[1];
+  return name !== undefined && JSON.stringify(unreadValue).includes(name);
+}
+
 export function* positions(node, isLeaf = () => false, path = []) {
   if (path.length) yield path;
   if (node == null || typeof node !== 'object' || isLeaf(node)) return;
