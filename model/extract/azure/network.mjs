@@ -3,9 +3,9 @@ import { idPointsAt, pointsAt } from './resource-id.mjs';
 import { ALL_PROTOCOLS, isAllPorts } from '../../schema.mjs';
 
 export const SUBNET = 'azurerm_subnet';
-export const VNET = 'azurerm_virtual_network';
-export const NIC = 'azurerm_network_interface';
-export const NSG = 'azurerm_network_security_group';
+const VNET = 'azurerm_virtual_network';
+const NIC = 'azurerm_network_interface';
+const NSG = 'azurerm_network_security_group';
 const ASG = 'azurerm_application_security_group';
 
 const NOT_PLACEMENT = new Set(['network_rules', 'network_acls', 'network_rule_set', 'network_rulesets', 'virtual_network_rule', 'virtual_network_subnet_ids']);

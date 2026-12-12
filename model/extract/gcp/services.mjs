@@ -295,18 +295,6 @@ export const PART_TYPES = Object.freeze(new Set([
   'google_monitoring_metric_descriptor',
 ]));
 
-export const EXCLUDED = Object.freeze({
-  google_batch_job: 'リソースなし',
-  google_billing_account: 'データソースのみ',
-  google_compute_disk_hyperdisk: 'リソースなし（google_compute_disk の type）',
-  google_organization: 'データソースのみ',
-  google_sql_mysql: 'リソースなし（google_sql_database_instance の版）',
-  google_sql_postgres: 'リソースなし（google_sql_database_instance の版）',
-  google_vertex_ai_model: 'リソースなし',
-  google_video_transcoder_job: 'リソースなし（google_transcoder_job が本物）',
-  google_video_transcoder_job_template: 'リソースなし',
-});
-
 export const CONNECTIONS = Object.freeze([
   { type: 'google_pubsub_subscription', from: 'topic', to: 'self', label: '配信' },
   { type: 'google_pubsub_subscription', from: 'self', to: 'push_config.push_endpoint', label: 'push' },

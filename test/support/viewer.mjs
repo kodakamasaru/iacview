@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -30,9 +30,29 @@ function ensureBuilt() {
 
 let browser;
 
+const CHROMIUM_BINARIES = ['chrome-linux64/chrome', 'chrome-linux/chrome', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-win/chrome.exe'];
+
+function installedChromium() {
+  const dir = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  if (!dir || !existsSync(dir)) return undefined;
+  const builds = readdirSync(dir).filter((name) => /^chromium-\d+$/.test(name)).toSorted((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
+  return builds.flatMap((build) => CHROMIUM_BINARIES.map((binary) => join(dir, build, binary))).find((path) => existsSync(path));
+}
+
+async function launchChromium() {
+  if (process.env.CHROMIUM_PATH) return chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  try {
+    return await chromium.launch();
+  } catch (err) {
+    const fallback = installedChromium();
+    if (!fallback) throw new Error(`Chromium なし（npx playwright install chromium か、CHROMIUM_PATH で指定）\n${err.message}`);
+    return chromium.launch({ executablePath: fallback });
+  }
+}
+
 export async function openViewer(model, { hash = '', width = 1400, height = 900 } = {}) {
   ensureBuilt();
-  browser ??= await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+  browser ??= await launchChromium();
   const dir = mkdtempSync(join(tmpdir(), 'infralens-e2e-'));
   const file = join(dir, 'index.html');
   writeFileSync(file, renderHtml(readFileSync(VIEWER, 'utf8'), model, JSON.parse(readFileSync(ICONS, 'utf8'))));

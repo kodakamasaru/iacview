@@ -2,7 +2,7 @@ import { UNKNOWN } from './plan.mjs';
 
 export const PENDING = '未確定';
 
-export function settingValue(value, suffix = '') {
+function settingValue(value, suffix = '') {
   if (value === UNKNOWN || (Array.isArray(value) && value.includes(null))) return { value: PENDING, pending: true };
   if (value == null || value === '') return null;
   if (typeof value === 'boolean') return { value: value ? '有効' : '無効' };

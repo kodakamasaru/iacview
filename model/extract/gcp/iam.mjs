@@ -142,8 +142,8 @@ const OPERATION_OF_VERB = Object.freeze([
   ['write', /(?:create|update|delete)$/],
 ]);
 
-export const roleOperation = (role) => OPERATION_OF_ROLE.find(([, pattern]) => pattern.test(role ?? ''))?.[0] ?? 'unknown';
-export const permissionOperation = (permission) => OPERATION_OF_VERB.find(([, pattern]) => pattern.test(permission))?.[0] ?? 'unknown';
+const roleOperation = (role) => OPERATION_OF_ROLE.find(([, pattern]) => pattern.test(role ?? ''))?.[0] ?? 'unknown';
+const permissionOperation = (permission) => OPERATION_OF_VERB.find(([, pattern]) => pattern.test(permission))?.[0] ?? 'unknown';
 
 function operationsOfGrant(actions, custom) {
   return { operations: Object.fromEntries(actions.map((a) => [a, custom ? permissionOperation(a) : roleOperation(a)])), operationsBasis: 'inferred' };

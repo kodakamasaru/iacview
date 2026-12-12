@@ -129,11 +129,6 @@ export function exprAt(expressions, path) {
 
 export const sameStack = (a, b) => a.stack === b.stack;
 
-export function toAddress(ref) {
-  const parts = stripIndex(ref).split('.');
-  return parts[0] === 'data' ? parts.slice(0, 3).join('.') : parts.slice(0, 2).join('.');
-}
-
 export function refsOfType(expr, index, ...types) {
   return refsOf(expr, index).filter((a) => types.includes(index.get(a).type));
 }
@@ -155,9 +150,7 @@ function soleCandidate(unread, index, types) {
 }
 
 export function refsOf(expr, index) {
-  if (Array.isArray(expr?.resolved)) return expr.resolved.filter((a) => index.has(a));
-  const refs = expr?.references ?? [];
-  return [...new Set(refs.map(toAddress))].filter((a) => index.has(a));
+  return (expr?.resolved ?? []).filter((a) => index.has(a));
 }
 
 export function allRefsOf(expr, index) {

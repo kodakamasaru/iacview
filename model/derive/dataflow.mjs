@@ -6,7 +6,7 @@ import { directGrants } from './grants.mjs';
 import { actionKind } from './display.mjs';
 import { isRegionId } from './ids.mjs';
 
-export function classifyActions(actions, holderType) {
+function classifyActions(actions, holderType) {
   const kinds = actions.map((action) => ({ action, kind: actionKind(action, holderType) }));
   const reads = kinds.filter(({ kind }) => ['all', 'consume', 'read'].includes(kind));
   const writes = kinds.filter(({ kind }) => ['all', 'write'].includes(kind));

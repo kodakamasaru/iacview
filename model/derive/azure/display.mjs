@@ -19,7 +19,7 @@ const PART_KINDS = Object.freeze({
 
 const PART_DISPLAY = Object.freeze(Object.fromEntries(Object.entries(PART_KINDS).map(([type, kind]) => [type, { kind, category: 'network' }])));
 
-export const AZURE_DISPLAY = Object.freeze({ ...PART_DISPLAY, ...SERVICE_DISPLAY });
+const AZURE_DISPLAY = Object.freeze({ ...PART_DISPLAY, ...SERVICE_DISPLAY });
 
 const AZURE_INDEX_FACETS = Object.freeze({
   accountKind: 'Subscription',

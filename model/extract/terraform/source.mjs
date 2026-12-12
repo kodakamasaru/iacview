@@ -238,7 +238,7 @@ function indexedRefsInText(text) {
   return [...new Set([...text.matchAll(INDEXED_REF_PATTERN)].map((m) => `${m[1]}${m[2] ?? ''}`))];
 }
 
-export function scanSource(fileName, text, prefix = '') {
+function scanSource(fileName, text, prefix = '') {
   const lines = text.split('\n');
   return Object.fromEntries(
     lines.flatMap((line, i) => {
@@ -252,7 +252,7 @@ export function scanSource(fileName, text, prefix = '') {
   );
 }
 
-export function parseDynamics(text, prefix = '') {
+function parseDynamics(text, prefix = '') {
   const lines = text.split('\n');
   return Object.fromEntries(
     lines.flatMap((line, start) => {
@@ -295,7 +295,7 @@ function childBlocks(lines, start, end, pattern) {
   return found;
 }
 
-export function parseModuleMapArgs(text, extract = refsInText) {
+function parseModuleMapArgs(text, extract = refsInText) {
   const lines = text.split('\n');
   return Object.fromEntries(
     lines.flatMap((line, start) => {
@@ -313,7 +313,7 @@ export function parseModuleMapArgs(text, extract = refsInText) {
 
 const KEYED_ENTRY = /^\s*(?:"([^"]+)"|([\w.-]+))\s*=(?!=)/;
 
-export function parseLocalMaps(text, extract = indexedRefsInText) {
+function parseLocalMaps(text, extract = indexedRefsInText) {
   const lines = text.split('\n');
   const result = {};
   lines.forEach((line, start) => {
@@ -352,7 +352,7 @@ function forEachMaps(lines, start) {
   return childBlocks(lines, start, blockEnd(lines, start), MAP_ARGUMENT).filter((c) => c.name === 'for_each');
 }
 
-export function parseInlineForEach(text, prefix = '') {
+function parseInlineForEach(text, prefix = '') {
   const lines = text.split('\n');
   return Object.fromEntries(
     lines.flatMap((line, start) => {
@@ -369,9 +369,9 @@ function literalsInText(text) {
   return [...new Set([...text.matchAll(STRING_LITERAL)].map((m) => m[1]).filter((v) => !v.includes('${')))];
 }
 
-export const parseLocalMapLiterals = (text) => parseLocalMaps(text, literalsInText);
+const parseLocalMapLiterals = (text) => parseLocalMaps(text, literalsInText);
 
-export const parseModuleMapLiterals = (text) => parseModuleMapArgs(text, literalsInText);
+const parseModuleMapLiterals = (text) => parseModuleMapArgs(text, literalsInText);
 
 function perBlock(text, prefix, read) {
   const lines = text.split('\n');
@@ -388,26 +388,26 @@ function perBlock(text, prefix, read) {
 
 const INDEX_TEMPLATE = /\b((?:data\.)?[a-z][a-z0-9_]*\.[\w-]+)\["([^"\n]*\$\{each\.key\}[^"\n]*)"\]/g;
 
-export function parseIndexTemplates(text, prefix = '') {
+function parseIndexTemplates(text, prefix = '') {
   return perBlock(text, prefix, (code) => [...code.matchAll(INDEX_TEMPLATE)].reduce((acc, [, block, template]) => ({ ...acc, [block]: [...new Set([...(acc[block] ?? []), template])] }), {}));
 }
 
 const INDIRECT_INDEX = /\b((?:data\.)?[a-z][a-z0-9_]*\.[\w-]+)\[\s*local\.([\w-]+)\[each\.key\][^\]\n]*\]/g;
 
-export function parseIndirectIndexes(text, prefix = '') {
+function parseIndirectIndexes(text, prefix = '') {
   return perBlock(text, prefix, (code) => [...code.matchAll(INDIRECT_INDEX)].reduce((acc, [, block, local]) => ({ ...acc, [block]: [...new Set([...(acc[block] ?? []), local])] }), {}));
 }
 
 const LOCAL_USE = /\blocal\.([\w-]+)(?:\[\s*(each\.key|"[^"\n]*")\s*\])?/g;
 
-export function parseLocalLookups(text, prefix = '') {
+function parseLocalLookups(text, prefix = '') {
   return perBlock(text, prefix, (code) => {
     const uses = Map.groupBy(code.matchAll(LOCAL_USE), ([, local]) => local);
     return Object.fromEntries([...uses].filter(([, found]) => found.every(([, , key]) => key)).map(([local, found]) => [local, [...new Set(found.map(([, , key]) => key.replaceAll('"', '')))]]));
   });
 }
 
-export function parseLocals(text) {
+function parseLocals(text) {
   const lines = text.split('\n');
   const result = {};
   lines.forEach((line, start) => {
@@ -428,7 +428,7 @@ export function parseLocals(text) {
   return result;
 }
 
-export function parseLocalTexts(text) {
+function parseLocalTexts(text) {
   const code = stripComments(text);
   const locals = bodyItems(code, [0, code.length]).filter((item) => item.block && item.name === 'locals' && item.labels.length === 0);
   return Object.fromEntries(locals.flatMap((block) => bodyItems(code, block.range).filter((item) => !item.block).map((item) => [item.name, code.slice(...item.range).trim()])));
@@ -450,7 +450,7 @@ function withJsonLines(sources, path, prefix) {
   return Object.fromEntries(Object.entries(sources).map(([address, source]) => [address, { ...source, line: jsonBlockLine(text, address.slice(prefix.length)) }]));
 }
 
-export function moduleCalls(text) {
+function moduleCalls(text) {
   const lines = text.split('\n');
   return lines.flatMap((line, i) => {
     const name = line.match(/^\s*module\s+"([\w-]+)"\s*\{/)?.[1];
@@ -516,8 +516,4 @@ export function scanStack(stackDir) {
     { sources: {}, locals: {}, localTexts: {}, localMaps: {}, localMapLiterals: {}, dynamics: {}, indexTemplates: {}, indirectIndexes: {}, localLookups: {}, inlineForEach: {}, moduleMapArgs: {}, moduleMapLiterals: {} },
   );
   return { ...scanned, unreadModules: unread };
-}
-
-export function scanSourceDir(dir) {
-  return scanStack(dir).sources;
 }

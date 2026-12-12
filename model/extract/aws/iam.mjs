@@ -6,7 +6,7 @@ import { resourcesForArn } from './arn.mjs';
 import { maskText } from '../config.mjs';
 import { ANY_TARGET, EXTERNAL, PRESET } from '../../schema.mjs';
 
-export const ROLE_ATTRIBUTES = Object.freeze({
+const ROLE_ATTRIBUTES = Object.freeze({
   role: '実行ロール',
   role_arn: 'サービスロール',
   service_role: 'サービスロール',

@@ -6,7 +6,7 @@ const OVERLAP_PX = 8;
 const OVERLAP_RATIO = 0.3;
 const SKIP_ENDS = 2;
 
-export function curvePoints(a, b, d) {
+function curvePoints(a, b, d) {
   const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
   const nx = -(b.y - a.y) / len;
   const ny = (b.x - a.x) / len;

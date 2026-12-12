@@ -22,7 +22,7 @@ function codeOf(sources, address) {
   return (sources[address] ?? sources[stripIndex(address)])?.code ?? '';
 }
 
-export function envFromSource(code) {
+function envFromSource(code) {
   const re = /name\s*=\s*"([^"]+)"\s*,?\s*(value|valueFrom)\s*=\s*([\w.\["\]-]+)/g;
   return [...code.matchAll(re)].map(([, name, kind, ref]) => ({ name, ref, secret: kind === 'valueFrom' }));
 }

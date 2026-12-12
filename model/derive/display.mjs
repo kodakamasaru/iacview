@@ -68,7 +68,7 @@ const SECTION_OF_CATEGORY = Object.freeze({ messaging: 'messaging', compute: 'co
 
 const rowOf = (type) => DISPLAY[type] ?? DISPLAY[type?.split('.')[0]] ?? {};
 
-export function stageOf(type, category) {
+function stageOf(type, category) {
   return rowOf(type).stage ?? STAGE_OF_CATEGORY[category] ?? 'support';
 }
 

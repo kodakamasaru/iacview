@@ -1,4 +1,4 @@
-export function parsedJson(text) {
+function parsedJson(text) {
   try {
     return JSON.parse(text);
   } catch {

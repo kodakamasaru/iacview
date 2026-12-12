@@ -7,7 +7,7 @@ const ZONE = /^([a-z]+-[a-z]+\d+)-[a-z]$/;
 
 const GLOBAL_PARTS = new Set(['google_compute_firewall', 'google_compute_global_address', 'google_compute_url_map', 'google_compute_backend_service', 'google_compute_backend_bucket', 'google_compute_health_check', 'google_compute_instance_template', 'google_dns_record_set', 'google_dns_policy']);
 
-export function regionOfLocation(location) {
+function regionOfLocation(location) {
   const value = location.toLowerCase();
   if (value === GLOBAL_REGION) return GLOBAL_REGION;
   if (REGION.test(value)) return value;

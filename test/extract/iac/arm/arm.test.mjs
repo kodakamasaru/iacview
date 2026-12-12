@@ -233,14 +233,7 @@ const VARIANTS = [
   ...['hbase', 'interactivehive', 'kafka', 'spark'].map((kind) => ['Microsoft.HDInsight/clusters', { properties: { clusterDefinition: { kind } } }]),
 ];
 
-const WITHOUT_ARM_TYPE = [
-  'azurerm_app_service', 'azurerm_app_service_plan', 'azurerm_function_app', 'azurerm_virtual_machine_scale_set', 'azurerm_sql_server', 'azurerm_sql_database',
-  'azurerm_static_site', 'azurerm_logic_app_action_custom', 'azurerm_storage_blob', 'azurerm_storage_data_lake_gen2_filesystem',
-];
-const NOT_IN_PROVIDER = [
-  'azurerm_app_service_mobile', 'azurerm_backup_vault', 'azurerm_blockchain_member', 'azurerm_cloud_service', 'azurerm_data_catalog', 'azurerm_devtest_lab',
-  'azurerm_devtest_virtual_network', 'azurerm_group', 'azurerm_monitor', 'azurerm_sentinel_alert_rule', 'azurerm_sentinel_data_connector', 'azurerm_virtual_machine_appliance',
-];
+const { notInProvider, withoutArmType } = JSON.parse(readFileSync(`${FIXTURES}coverage/azure-exclusions.json`, 'utf8'));
 
 const nameFor = (type, i) => type.split('/').slice(2).map((_, k, all) => (k === all.length - 1 ? `r${i}` : 'p')).join('/');
 const everyArmType = () => armRead({ resources: [...ARM_TYPES.map((type) => [type, {}]), ...VARIANTS].map(([type, fields], i) => ({ properties: {}, ...fields, type, name: nameFor(type, i) })) });
@@ -254,7 +247,7 @@ test('一覧の Azure の種類は、ARM に無い種類と実在しない種類
   const produced = new Set(everyArmType().plan.planned_values.root_module.resources.map((r) => r.type));
   const listed = readFileSync(`${FIXTURES}coverage/azure.txt`, 'utf8').trim().split('\n');
   const missing = listed.filter((type) => !produced.has(type) && !type.startsWith('azuread_'));
-  assert.deepEqual(missing.toSorted(), [...WITHOUT_ARM_TYPE, ...NOT_IN_PROVIDER].toSorted());
+  assert.deepEqual(missing.toSorted(), [...Object.keys(withoutArmType), ...Object.keys(notInProvider)].toSorted());
 });
 
 const roleAssignment = (guid) => ({

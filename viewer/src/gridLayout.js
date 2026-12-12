@@ -1,6 +1,6 @@
 import { NODE_BOX, GROUP_MIN_WIDTH, GROUP_PADDING } from './cyStyle.js';
 
-export const STAGES = Object.freeze(['entry', 'trigger', 'compute', 'storage', 'support']);
+const STAGES = Object.freeze(['entry', 'trigger', 'compute', 'storage', 'support']);
 
 const CELL_W = NODE_BOX.captionWidth + 16;
 const CELL_H = NODE_BOX.icon + 88;

@@ -8,7 +8,7 @@ import { pulumi } from './pulumi/index.mjs';
 
 export { inputError };
 
-export const FRONTENDS = Object.freeze([terraform, pulumi, arm, cloudformation, terragrunt]);
+const FRONTENDS = Object.freeze([terraform, pulumi, arm, cloudformation, terragrunt]);
 
 function parseJson(text) {
   try {

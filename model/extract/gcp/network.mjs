@@ -13,7 +13,7 @@ const ROUTER = 'google_compute_router';
 
 const managedRefs = (expressions, index, type) => allRefsOf(expressions, index).filter((a) => index.get(a).type === type && index.get(a).mode === 'managed');
 
-export function placementOf(r, index) {
+function placementOf(r, index) {
   if (rowOf(r)?.noPlacement) return { subnets: [], networks: [] };
   const shapes = shapesOf(r, index);
   const subnets = [...new Set(shapes.flatMap((s) => managedRefs(s.expressions, index, SUBNET)))];

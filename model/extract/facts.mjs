@@ -8,7 +8,6 @@ import { maskFacts } from './mask.mjs';
 import { EXTRACT_RULES, internetRelations } from './relation.mjs';
 import { maskExpressions } from './terraform/source.mjs';
 
-export { EXTRACT_RULES };
 
 function uniqueIds(relations) {
   const taken = new Set();
@@ -20,7 +19,7 @@ function uniqueIds(relations) {
   });
 }
 
-export function withKeyNameBasis(relations, index) {
+function withKeyNameBasis(relations, index) {
   const sourcesOf = (r) => [r.from, ...r.evidence.map((e) => e.address)].map((a) => index.get(a)).filter(Boolean);
   const guessed = (r, field) => sourcesOf(r).some((source) => source[field]?.has(r.to) || source[field]?.has(r.from));
   const ruleOf = (r) => {

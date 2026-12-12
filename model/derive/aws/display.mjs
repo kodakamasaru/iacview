@@ -66,7 +66,7 @@ const CORE_DISPLAY = Object.freeze({
   aws_iam_role: { kind: 'IAM Role', category: 'security', icon: 'aws-iam-role' },
 });
 
-export const AWS_DISPLAY = Object.freeze({ ...SERVICE_DISPLAY, ...CORE_DISPLAY });
+const AWS_DISPLAY = Object.freeze({ ...SERVICE_DISPLAY, ...CORE_DISPLAY });
 
 const SERVICE_NAME = Object.freeze({
   acm: 'ACM', apigateway: 'API Gateway', backup: 'AWS Backup', batch: 'AWS Batch', ce: 'Cost Explorer', cloudfront: 'CloudFront', cloudtrail: 'CloudTrail', codebuild: 'CodeBuild', codedeploy: 'CodeDeploy', codepipeline: 'CodePipeline', 'cognito-idp': 'Cognito',

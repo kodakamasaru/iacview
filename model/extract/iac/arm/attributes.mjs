@@ -72,7 +72,7 @@ function unreadIn(tree) {
   return Object.values(tree).map(unreadIn).find(Boolean);
 }
 
-export function toAttrs(object) {
+function toAttrs(object) {
   if (!isObject(object)) return object;
   const attrs = {};
   Object.entries(object).forEach(([key, value]) => {

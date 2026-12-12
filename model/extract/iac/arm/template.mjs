@@ -60,7 +60,7 @@ function userFunctions(template) {
   return (template.functions ?? []).flatMap(({ namespace, members }) => Object.entries(members).map(([name, fn]) => [`${namespace}.${name}`.toLowerCase(), fn]));
 }
 
-export function evaluate(node, ctx) {
+function evaluate(node, ctx) {
   if (typeof node === 'string') return evaluateText(node, ctx);
   if (isOpen(node)) return node;
   if (Array.isArray(node)) return node.map((item) => evaluate(item, ctx));

@@ -9,6 +9,7 @@ const ROOT = resolve(new URL('..', import.meta.url).pathname);
 const BIOME = join(ROOT, 'node_modules/.bin/biome');
 const COMMENTS = join(ROOT, 'scripts/lint/comments.mjs');
 const TEST_ENTRANCES = join(ROOT, 'scripts/lint/test-entrances.mjs');
+const UNUSED_EXPORTS = join(ROOT, 'scripts/lint/unused-exports.mjs');
 
 function lint(path, code) {
   const dir = mkdtempSync(join(tmpdir(), 'infralens-lint-'));
@@ -61,6 +62,8 @@ const VIOLATIONS = [
   ['テストが内部を再輸出で読む', 'test/x.test.mjs', "export { indexPlan } from '../model/extract/plan.mjs';\n"],
   ['テストが内部を動的 import で読む', 'test/x.test.mjs', "await import('../model/extract/plan.mjs');\n"],
   ['CSS のコメント', 'viewer/src/x.css', '/* 余白 */\n.a { margin: 0; }\n'],
+  ['使わない変数', 'model/extract/x.mjs', "const unused = 1;\nexport const a = 2;\n"],
+  ['使わない import', 'model/derive/x.mjs', "import { lookup } from '../facts/lookup.mjs';\nexport const a = 1;\n"],
   ['文言が長い説明', 'viewer/src/x.js', "export const m = 'plan で未確定 → ソースの名前・ARN から呼び出し先を推定';\n"],
 ];
 
@@ -71,8 +74,8 @@ for (const [name, path, code] of VIOLATIONS) {
 }
 
 const ALLOWED = [
-  ['表示器が正本の問い合わせを import する', 'model/derive/x.mjs', "import { lookup } from '../facts/lookup.mjs';\n"],
-  ['評価器が正本の問い合わせを import する', 'model/evaluate/x.mjs', "import { lookup } from '../facts/lookup.mjs';\n"],
+  ['表示器が正本の問い合わせを import する', 'model/derive/x.mjs', "import { lookup } from '../facts/lookup.mjs';\nexport const a = lookup;\n"],
+  ['評価器が正本の問い合わせを import する', 'model/evaluate/x.mjs', "import { lookup } from '../facts/lookup.mjs';\nexport const a = lookup;\n"],
   ['評価器が重大度を決める', 'model/evaluate/x.mjs', "export const f = { severity: 'error' };\n"],
   ['ビューアが指摘の重大度を読む', 'viewer/src/x.js', "export const isError = (x) => x.severity === 'error';\n"],
   ['操作の動詞は文言に使える', 'viewer/src/x.js', "export const m = ['畳む', '開く', 'すべて開く'];\n"],
@@ -81,7 +84,7 @@ const ALLOWED = [
   ['英語の属性名は長さに数えない', 'model/extract/x.mjs', "export const m = 'Firehose の processing_configuration_of_the_stream';\n"],
   ['長い名詞', 'model/extract/x.mjs', "export const m = 'ロググループのサブスクリプションフィルター';\n"],
   ['出典の URL だけのコメント', 'model/extract/x.mjs', '// https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html\nexport const a = 1;\n'],
-  ['テストが入口と補助を読む', 'test/x.test.mjs', "import { extractFacts } from '../model/extract/facts.mjs';\nimport { evaluate } from '../model/evaluate/evaluate.mjs';\nimport { factsOf } from './support/input.mjs';\n"],
+  ['テストが入口と補助を読む', 'test/x.test.mjs', "import { extractFacts } from '../model/extract/facts.mjs';\nimport { evaluate } from '../model/evaluate/evaluate.mjs';\nimport { factsOf } from './support/input.mjs';\nexport const all = [extractFacts, evaluate, factsOf];\n"],
   ['shebang', 'model/x.mjs', '#!/usr/bin/env node\nexport const a = 1;\n'],
   ['文字列の中の //', 'model/x.mjs', "export const a = 'https://example.com // x';\n"],
 ];
@@ -96,4 +99,34 @@ test('lint のプラグインがエラーを出していない（壊れても li
   const { failed, output } = lint('model/derive/x.mjs', 'export const a = 1;\n');
   assert.equal(failed, false);
   assert.doesNotMatch(output, /errored|Failed to compile/);
+});
+
+function lintExports(files) {
+  const dir = mkdtempSync(join(tmpdir(), 'infralens-lint-'));
+  try {
+    for (const [path, code] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), code);
+    }
+    return spawnSync(process.execPath, [UNUSED_EXPORTS], { cwd: dir, encoding: 'utf8' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('lint が止める: どのファイルも読まない export', () => {
+  const res = lintExports({ 'model/a.mjs': 'export const used = 1;\nexport const unused = 2;\n', 'model/b.mjs': "import { used } from './a.mjs';\nexport const b = used;\n", 'test/b.test.mjs': "import { b } from '../model/b.mjs';\nb;\n" });
+  assert.notEqual(res.status, 0);
+  assert.match(res.stderr, /model\/a\.mjs: unused/);
+  assert.doesNotMatch(res.stderr, /: used |: b /);
+});
+
+test('lint が止めない: テストやビューアや名前空間の import で読む export', () => {
+  const res = lintExports({
+    'model/a.mjs': 'export const a = 1;\n',
+    'model/b.mjs': 'export const b = 1;\nexport const c = 2;\n',
+    'viewer/src/v.js': 'export default 1;\n',
+    'test/x.test.mjs': "import { a } from '../model/a.mjs';\nimport * as all from '../model/b.mjs';\nimport v from '../viewer/src/v.js';\n[a, all, v];\n",
+  });
+  assert.equal(res.status, 0, res.stderr);
 });

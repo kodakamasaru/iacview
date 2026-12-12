@@ -7,7 +7,7 @@ export function actionLabel(actions) {
   return `${compactActions(actions.slice(0, MAX_LABEL_ACTIONS))} ほか ${actions.length - MAX_LABEL_ACTIONS} 件`;
 }
 
-export function compactActions(actions) {
+function compactActions(actions) {
   const byService = actions.reduce((acc, a) => {
     const [svc, op = a === '*' ? '*' : null] = a.split(':');
     return new Map(acc).set(svc, [...(acc.get(svc) ?? []), op]);

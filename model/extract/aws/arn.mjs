@@ -46,7 +46,7 @@ function connectsTo(resourcePart, identity) {
   return Boolean(id && id !== UNKNOWN && pattern) && globToRegExp(pattern).test(id);
 }
 
-export function arnMatches(arnPattern, resource) {
+function arnMatches(arnPattern, resource) {
   const known = str(valueAt(resource, 'arn'));
   if (known && known !== UNKNOWN && globToRegExp(arnPattern).test(known)) return true;
   const parsed = parseArn(arnPattern);

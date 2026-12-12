@@ -507,12 +507,10 @@ export function snake(name) {
 
 const BY_TYPE = new Map(Object.entries(BY_SERVICE).flatMap(([service, [prefix, names]]) => names.split(' ').map((name) => [`AWS::${service}::${name}`, `aws_${prefix}_${snake(name)}`])));
 
-export const UNREAD_PREFIX = 'cloudformation_';
+const UNREAD_PREFIX = 'cloudformation_';
 
 export const isResource = (type) => !NOT_A_RESOURCE.has(type);
 
 export function terraformType(type, props) {
   return BY_VALUE[type]?.(props) ?? EXACT[type] ?? BY_TYPE.get(type) ?? `${UNREAD_PREFIX}${snake(type.replaceAll('::', ''))}`;
 }
-
-export const knownTypes = () => [...Object.keys(BY_VALUE), ...Object.keys(EXACT), ...BY_TYPE.keys()];

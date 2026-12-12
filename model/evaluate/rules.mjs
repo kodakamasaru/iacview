@@ -9,7 +9,7 @@ function accessText({ detail }) {
   return ACCESS_TEXT[detail.via] ?? detail.ports.map(portText).join(', ');
 }
 
-export const internetReachable = Object.freeze({
+const internetReachable = Object.freeze({
   id: 'internet-reachable',
   severity: 'warning',
   check: (f) => {
@@ -28,7 +28,7 @@ export const internetReachable = Object.freeze({
   },
 });
 
-export const entryBypass = Object.freeze({
+const entryBypass = Object.freeze({
   id: 'entry-bypass',
   severity: 'warning',
   check: (f) => {
@@ -59,13 +59,13 @@ function permissionFindings(f, level, title) {
   }));
 }
 
-export const broadPermission = Object.freeze({ id: 'broad-permission', severity: 'warning', check: (f) => permissionFindings(f, 'all', '無制限の権限') });
+const broadPermission = Object.freeze({ id: 'broad-permission', severity: 'warning', check: (f) => permissionFindings(f, 'all', '無制限の権限') });
 
-export const patternPermission = Object.freeze({ id: 'pattern-permission', severity: 'off', check: (f) => permissionFindings(f, 'pattern', 'パターン指定の権限') });
+const patternPermission = Object.freeze({ id: 'pattern-permission', severity: 'off', check: (f) => permissionFindings(f, 'pattern', 'パターン指定の権限') });
 
-export const unknownPermission = Object.freeze({ id: 'unknown-permission', severity: 'off', check: (f) => permissionFindings(f, 'unknown', '範囲不明の権限') });
+const unknownPermission = Object.freeze({ id: 'unknown-permission', severity: 'off', check: (f) => permissionFindings(f, 'unknown', '範囲不明の権限') });
 
-export const egressBlocked = Object.freeze({
+const egressBlocked = Object.freeze({
   id: 'egress-blocked',
   severity: 'warning',
   check: (f) =>

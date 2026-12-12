@@ -14,7 +14,7 @@ function deniesAction({ actions, excludedActions }, action) {
   return actions.some((a) => overlaps(a, action));
 }
 
-export function denyApplies(deny, grant) {
+function denyApplies(deny, grant) {
   const onTarget = deny.to === ANY_TARGET || grant.to === ANY_TARGET || grant.to === deny.to || PRESET.matches(grant.to);
   if (!onTarget) return false;
   if (deny.unread || (deny.actions.length === 0 && deny.excludedActions.length === 0)) return true;

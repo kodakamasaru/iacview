@@ -129,12 +129,6 @@ const PARTS = Object.freeze({
   'microsoft.network/natgateways': natParts,
 });
 
-export const DERIVED_TYPES = Object.freeze([
-  'azurerm_subnet_network_security_group_association', 'azurerm_subnet_nat_gateway_association', 'azurerm_subnet_route_table_association',
-  ...POOLS.map(([, type]) => type), 'azurerm_network_interface_application_security_group_association', 'azurerm_network_interface_security_group_association',
-  'azurerm_nat_gateway_public_ip_association', 'azurerm_nat_gateway_public_ip_prefix_association',
-]);
-
 export const TARGET_ATTRS = Object.freeze({ azurerm_role_assignment: 'scope', azurerm_policy_assignment: 'scope', azurerm_role_definition: 'scope', azurerm_monitor_diagnostic_setting: 'target_resource_id', azurerm_eventgrid_event_subscription: 'scope' });
 
 function targetOf(instance) {

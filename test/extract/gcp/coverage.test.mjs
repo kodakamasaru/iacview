@@ -13,7 +13,7 @@ const model = modelOf(facts);
 const nodeIds = new Set(facts.resources.filter((r) => r.node).map((r) => r.id));
 const nodes = model.nodes.filter((n) => nodeIds.has(n.id));
 
-const EXCLUDED = ['google_batch_job', 'google_billing_account', 'google_compute_disk_hyperdisk', 'google_organization', 'google_sql_mysql', 'google_sql_postgres', 'google_vertex_ai_model', 'google_video_transcoder_job', 'google_video_transcoder_job_template'];
+const EXCLUDED = Object.keys(JSON.parse(readFileSync(new URL('../../fixtures/coverage/gcp-exclusions.json', import.meta.url), 'utf8')).excluded).toSorted();
 
 test('一覧の種類は、除外したものを除いて、ノードか部品として読む', () => {
   assert.deepEqual(Object.keys(facts.meta.unsupported).sort(), EXCLUDED);

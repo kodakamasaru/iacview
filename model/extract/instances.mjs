@@ -149,8 +149,7 @@ export function valueBlocks(ownValues, expressions, each, unknown = {}) {
   return Object.fromEntries(blocks.filter(([, found]) => found.length).map(([attr, resolved]) => [attr, [{ dynamic: { resolved } }]]));
 }
 
-export
-function withInstances(expr, toInstances, each) {
+export function withInstances(expr, toInstances, each) {
   if (Array.isArray(expr)) return expr.map((e) => withInstances(e, toInstances, each));
   if (expr == null || typeof expr !== 'object') return expr;
   const { resolvedBlocks, resolvedRefs, ...rest } = expr;

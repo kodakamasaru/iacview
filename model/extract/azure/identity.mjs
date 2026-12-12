@@ -156,8 +156,8 @@ const OPERATION_OF_ACTION = Object.freeze([
   ['invoke', /\/action$/],
 ]);
 
-export const operationOfName = (name) => OPERATION_OF_ROLE.find(([, pattern]) => pattern.test(name))?.[0] ?? 'unknown';
-export const operationOf = (action) => OPERATION_OF_ACTION.find(([, pattern]) => pattern.test(action))?.[0] ?? operationOfName(action);
+const operationOfName = (name) => OPERATION_OF_ROLE.find(([, pattern]) => pattern.test(name))?.[0] ?? 'unknown';
+const operationOf = (action) => OPERATION_OF_ACTION.find(([, pattern]) => pattern.test(action))?.[0] ?? operationOfName(action);
 
 const policyOf = (role) => (role.address ? { name: role.name, address: role.address } : { name: role.name, builtin: true });
 

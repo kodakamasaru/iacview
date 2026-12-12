@@ -2,7 +2,7 @@ import { refsOfType, resourcesOfType } from '../plan.mjs';
 import { withManagedTwins } from './twins.mjs';
 import { withAwsLiteralRefs } from './literals.mjs';
 
-export const TYPE_ALIASES = Object.freeze({
+const TYPE_ALIASES = Object.freeze({
   aws_alb: 'aws_lb',
   aws_alb_listener: 'aws_lb_listener',
   aws_alb_listener_rule: 'aws_lb_listener_rule',
@@ -25,7 +25,7 @@ function withServiceUsage(index) {
   );
 }
 
-export const normalizeAws = (index) => withServiceUsage(withTypeAliases(index));
+const normalizeAws = (index) => withServiceUsage(withTypeAliases(index));
 
 function withTargetsOf(expr, targets) {
   if (Array.isArray(expr)) return expr.map((e) => withTargetsOf(e, targets));

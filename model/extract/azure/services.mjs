@@ -103,20 +103,3 @@ export const CONNECTIONS = Object.freeze([
   { type: 'azurerm_traffic_manager_azure_endpoint', from: 'profile_id', to: 'target_resource_id', label: '振り分け' },
   { type: 'azurerm_cdn_endpoint', from: 'profile_name', to: 'origin.host_name', label: 'オリジン' },
 ]);
-
-const NOT_IN_PROVIDER = '全版で不在';
-
-export const EXCLUDED = Object.freeze({
-  azurerm_app_service_mobile: NOT_IN_PROVIDER,
-  azurerm_backup_vault: '実在: azurerm_recovery_services_vault',
-  azurerm_blockchain_member: NOT_IN_PROVIDER,
-  azurerm_cloud_service: NOT_IN_PROVIDER,
-  azurerm_data_catalog: NOT_IN_PROVIDER,
-  azurerm_devtest_lab: '実在: azurerm_dev_test_lab',
-  azurerm_devtest_virtual_network: '実在: azurerm_dev_test_virtual_network',
-  azurerm_group: '実在: azurerm_resource_group',
-  azurerm_monitor: '実在: azurerm_monitor_*',
-  azurerm_sentinel_alert_rule: '実在: azurerm_sentinel_alert_rule_*',
-  azurerm_sentinel_data_connector: '実在: azurerm_sentinel_data_connector_*',
-  azurerm_virtual_machine_appliance: NOT_IN_PROVIDER,
-});

@@ -8,10 +8,7 @@ import { deriveModel } from '../../../model/derive/model.mjs';
 const listed = readFileSync(new URL('../../fixtures/coverage/azure.txt', import.meta.url), 'utf8').trim().split('\n');
 const iconFile = (icon) => new URL(`../../../viewer/public/icons/${icon}.svg`, import.meta.url);
 
-const NOT_IN_PROVIDER = [
-  'azurerm_app_service_mobile', 'azurerm_backup_vault', 'azurerm_blockchain_member', 'azurerm_cloud_service', 'azurerm_data_catalog', 'azurerm_devtest_lab',
-  'azurerm_devtest_virtual_network', 'azurerm_group', 'azurerm_monitor', 'azurerm_sentinel_alert_rule', 'azurerm_sentinel_data_connector', 'azurerm_virtual_machine_appliance',
-];
+const { notInProvider } = JSON.parse(readFileSync(new URL('../../fixtures/coverage/azure-exclusions.json', import.meta.url), 'utf8'));
 
 const PARTS_OUTSIDE_LIST = [
   'azurerm_network_interface_security_group_association', 'azurerm_network_interface_application_security_group_association', 'azurerm_network_interface_backend_address_pool_association',
@@ -33,7 +30,7 @@ const nodes = deriveModel(facts).nodes.filter((n) => /^azure(?:rm|ad)_/.test(n.t
 
 test('一覧の全種類と一覧の外の部品が、実在しない種類を除きノードか部品になる', () => {
   assert.equal(listed.length, 263);
-  assert.deepEqual(Object.keys(facts.meta.unsupported).toSorted(), NOT_IN_PROVIDER.toSorted());
+  assert.deepEqual(Object.keys(facts.meta.unsupported).toSorted(), Object.keys(notInProvider).toSorted());
 });
 
 test('infralens が作る主体も、ノードになる', () => {

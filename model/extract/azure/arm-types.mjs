@@ -267,32 +267,3 @@ const TABLE = new Map(ROWS.map(([arm, type, parent, up = 1]) => [arm.toLowerCase
 
 export const rowOf = (armType) => TABLE.get(armType.toLowerCase());
 export const isContainer = (armType) => CONTAINERS.some((c) => c.toLowerCase() === armType.toLowerCase());
-
-export const ARM_ROWS = Object.freeze(ROWS);
-
-export const VARIANT_TYPES = Object.freeze([
-  'azurerm_linux_virtual_machine', 'azurerm_windows_virtual_machine', 'azurerm_virtual_machine', 'azurerm_linux_virtual_machine_scale_set', 'azurerm_windows_virtual_machine_scale_set',
-  'azurerm_orchestrated_virtual_machine_scale_set', 'azurerm_linux_web_app', 'azurerm_windows_web_app', 'azurerm_linux_function_app',
-  'azurerm_windows_function_app', 'azurerm_function_app_flex_consumption', 'azurerm_logic_app_standard', 'azurerm_app_service_environment', 'azurerm_app_service_environment_v3',
-  'azurerm_cdn_frontdoor_profile', 'azurerm_cdn_profile', 'azurerm_cdn_frontdoor_firewall_policy', 'azurerm_frontdoor_firewall_policy', 'azurerm_virtual_hub', 'azurerm_route_server',
-  'azurerm_dev_test_linux_virtual_machine', 'azurerm_dev_test_windows_virtual_machine', 'azurerm_ai_foundry', 'azurerm_ai_foundry_project', 'azurerm_machine_learning_workspace',
-  'azurerm_machine_learning_compute_cluster', 'azurerm_machine_learning_compute_instance', 'azurerm_hdinsight_hadoop_cluster', 'azurerm_hdinsight_hbase_cluster',
-  'azurerm_hdinsight_interactive_query_cluster', 'azurerm_hdinsight_kafka_cluster', 'azurerm_hdinsight_spark_cluster',
-]);
-
-export const WITHOUT_ARM_ROW = Object.freeze({
-  azurerm_app_service: '旧名: Microsoft.Web/sites',
-  azurerm_app_service_plan: '旧名: Microsoft.Web/serverfarms',
-  azurerm_function_app: '旧名: Microsoft.Web/sites',
-  azurerm_virtual_machine_scale_set: '旧名: Microsoft.Compute/virtualMachineScaleSets',
-  azurerm_sql_server: '旧名: Microsoft.Sql/servers',
-  azurerm_sql_database: '旧名: Microsoft.Sql/servers/databases',
-  azurerm_sql_firewall_rule: '旧名: Microsoft.Sql/servers/firewallRules',
-  azurerm_static_site: '旧名: Microsoft.Web/staticSites',
-  azurerm_external_principal: 'infralens が作る実体',
-  azurerm_system_assigned_identity: 'infralens が作る実体',
-  azurerm_logic_app_action_custom: 'ARM ではワークフローの定義の中',
-  azurerm_storage_account_network_rules: 'ARM ではアカウントの networkAcls',
-  azurerm_storage_blob: 'ARM に種類が無い',
-  azurerm_storage_data_lake_gen2_filesystem: 'ARM では blobServices/containers',
-});
