@@ -16,4 +16,22 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run check
+      - run: npm run lint
+      - run: npm test -- --report test-report.md
+        env:
+          INFRALENS_E2E_REPORT: e2e-report
+      - run: npm run build
+      - id: report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: e2e-report
+          if-no-files-found: ignore
+      - if: always()
+        run: |
+          if [ -n "${{ steps.report.outputs.artifact-url }}" ]; then
+            echo "実例の図とスクリーンショット: [e2e-report](${{ steps.report.outputs.artifact-url }})（zip を開いて index.html）" >> "$GITHUB_STEP_SUMMARY"
+            echo >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f test-report.md ]; then cat test-report.md >> "$GITHUB_STEP_SUMMARY"; fi

@@ -49,4 +49,5 @@ IaC とクラウドの固有の知識は、層の中で閉じ込める。層を�
 ## 確認の仕方
 
 - `npm run check`（lint、テスト、ビルド）。コミット時にも pre-commit が lint とテストを実行する
+- CI はジョブのサマリーに全テストの結果を、成果物 `e2e-report` に実例の図とスクリーンショットを出す。手元では `INFRALENS_E2E_REPORT=<dir> npm test -- --report <file.md>`
 - 公開リポジトリの実例は `test/e2e/real-examples.test.mjs` が、`test/fixtures/real/` の plan とソースから CLI で図を作り、描かれた線と機密値を確かめる。正解は各 fixture の `expected.json`。作り直しは `npm run samples -- plan <id>` のあと `npm run samples -- freeze <id>`

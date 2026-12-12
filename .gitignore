@@ -14,3 +14,5 @@ samples/*.local.json
 infralens.html
 *.tgz
 !test/fixtures/real/**/.terraform/
+e2e-report/
+test-report.md

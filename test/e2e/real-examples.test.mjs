@@ -6,8 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildViewer, closeBrowser, openFile, press, settled } from '../support/viewer.mjs';
 import { secretsOf } from '../support/plan-secrets.mjs';
+import { REPORT_SCALE, reporting, saveExample, writeReport } from '../support/e2e-report.mjs';
 
-after(closeBrowser);
+after(async () => {
+  writeReport();
+  await closeBrowser();
+});
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 const REAL = join(ROOT, 'test/fixtures/real');
@@ -63,15 +67,23 @@ const ends = (spec) => {
   return { both, ends: spec.split(both ? '<->' : '->').map((x) => x.trim()) };
 };
 
-function missing(expected, { edges, nodes, inside }) {
+function checksOf(view, expected, { edges, nodes, inside }) {
   const drawn = (a, b) => edges.some(([s, t]) => s === a && t === b) || inside.some(([child, parent]) => child === a && parent === b);
-  const lacking = (expected.edges ?? []).filter((spec) => {
-    const { both, ends: [a, b] } = ends(spec);
-    return !drawn(a, b) && !(both && drawn(b, a));
-  });
-  const extra = (expected.absent ?? []).filter((spec) => drawn(...ends(spec).ends));
-  return [...lacking, ...(expected.nodes ?? []).filter((id) => !nodes.includes(id)).map((id) => `node ${id}`), ...extra.map((spec) => `余計: ${spec}`)];
+  return [
+    ...(expected.edges ?? []).map((spec) => {
+      const { both, ends: [a, b] } = ends(spec);
+      return { view, spec, ok: drawn(a, b) || (both && drawn(b, a)) };
+    }),
+    ...(expected.nodes ?? []).map((id) => ({ view, spec: `node ${id}`, ok: nodes.includes(id) })),
+    ...(expected.absent ?? []).map((spec) => ({ view, spec: `余計: ${spec}`, ok: !drawn(...ends(spec).ends) })),
+  ];
 }
+
+const SHOTS = [
+  ['NW（すべて開く）', (page) => show(page, 'view=unified', { expand: true })],
+  ['処理フロー', (page) => show(page, 'view=flow')],
+  ['デプロイ', (page) => show(page, 'view=deploy')],
+];
 
 const idsIn = (spec) => [...new Set([...(spec.edges ?? []), ...(spec.absent ?? [])].flatMap((line) => ends(line).ends))];
 
@@ -81,10 +93,12 @@ for (const { name, dir, expected } of stacks) {
     const model = embeddedModel(readFileSync(file, 'utf8'));
     const shown = secretsOf(JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'))).filter((secret) => model.includes(JSON.stringify(secret).slice(1, -1).replaceAll('<', '\\u003c')));
     assert.deepEqual(shown.map((secret) => `${secret.slice(0, 3)}…`), []);
-    const { page, errors, close } = await openFile(file, { width: 2400, height: 1400 });
-    const problems = [];
-    for (const [view, spec] of Object.entries(expected)) problems.push(...missing(spec, await DRAWINGS[view](page, idsIn(spec))).map((m) => `${view}: ${m}`));
+    const { page, errors, close } = await openFile(file, { width: 2400, height: 1400, scale: reporting ? REPORT_SCALE : 1 });
+    const checks = [];
+    for (const [view, spec] of Object.entries(expected)) checks.push(...checksOf(view, spec, await DRAWINGS[view](page, idsIn(spec))));
+    if (reporting) await saveExample({ name, html: file, page, shots: SHOTS, checks });
     await close();
+    const problems = checks.filter((c) => !c.ok).map((c) => `${c.view}: ${c.spec}`);
     cleanup();
     assert.deepEqual([...problems, ...errors], []);
   });

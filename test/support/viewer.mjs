@@ -58,9 +58,9 @@ export async function openViewer(model, options = {}) {
   return openFile(file, { ...options, cleanup: () => rmSync(dir, { recursive: true, force: true }) });
 }
 
-export async function openFile(file, { hash = '', width = 1400, height = 900, cleanup = () => {} } = {}) {
+export async function openFile(file, { hash = '', width = 1400, height = 900, scale = 1, cleanup = () => {} } = {}) {
   browser ??= await launchChromium();
-  const page = await browser.newPage({ viewport: { width, height } });
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
   const errors = [];
   page.on('pageerror', (err) => errors.push(err.message));
   await page.route(/^https?:/, (route) => route.abort());
