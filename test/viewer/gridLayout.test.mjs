@@ -8,6 +8,7 @@ after(closeBrowser);
 
 const center = (b) => ({ x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2 });
 const near = (a, b) => Math.abs(a - b) < 1;
+const FRAME_PADDING = 34;
 
 async function layoutOf(model) {
   const viewer = await openViewer(model, { hash: 'view=unified', width: 2400, height: 1400 });
@@ -16,8 +17,10 @@ async function layoutOf(model) {
   const leaves = await renderedBoxes(viewer.page, 'node:childless');
   const withCaptions = await leafBoxes(viewer.page);
   const parents = await viewer.page.evaluate(() => Object.fromEntries(window.__infralens.cy.nodes().map((n) => [n.id(), n.parent().id() ?? null])));
+  const zoom = await viewer.page.evaluate(() => window.__infralens.cy.zoom());
+  const labelled = await viewer.page.evaluate(() => Object.fromEntries(window.__infralens.cy.nodes(':childless').map((n) => [n.id(), n.renderedBoundingBox({ includeLabels: true })])));
   await viewer.close();
-  return { frames, leaves, withCaptions, parents, y: (id) => center(leaves[id]).y, x: (id) => center(leaves[id]).x };
+  return { frames, leaves, withCaptions, labelled, parents, zoom, y: (id) => center(leaves[id]).y, x: (id) => center(leaves[id]).x };
 }
 
 function siblingOverlaps({ frames, withCaptions, parents }) {
@@ -119,4 +122,20 @@ test('行の中の並び順は、つながる相手の並びに寄せる（線�
   assert.ok(near(y('aws_batch_job_queue.jobs'), y('aws_sqs_queue.inbox')) && near(y('aws_lambda_function.fn'), y('aws_batch_compute_environment.env')));
   const order = (a, b) => Math.sign(x(a) - x(b));
   assert.equal(order('aws_sqs_queue.inbox', 'aws_batch_job_queue.jobs'), order('aws_lambda_function.fn', 'aws_batch_compute_environment.env'));
+});
+
+test('見出しで最小幅まで広がる枠も、左端は中身から余白の分だけ離れ、広がりは右に出る', async () => {
+  const { frames, labelled, parents, zoom } = await infraLayout();
+  const boxes = { ...labelled, ...frames };
+  const padding = FRAME_PADDING * zoom;
+  const widened = Object.keys(frames).filter((id) => {
+    const children = Object.keys(boxes).filter((child) => parents[child] === id);
+    return children.length && frames[id].x2 - frames[id].x1 > Math.max(...children.map((c) => boxes[c].x2)) - Math.min(...children.map((c) => boxes[c].x1)) + padding * 2 + 1;
+  });
+  assert.ok(widened.length > 0, '最小幅まで広がった枠がある');
+  const shifted = widened.filter((id) => {
+    const left = Math.min(...Object.keys(boxes).filter((child) => parents[child] === id).map((c) => boxes[c].x1));
+    return Math.abs(frames[id].x1 - (left - padding)) > 2;
+  });
+  assert.deepEqual(shifted, []);
 });

@@ -1,4 +1,4 @@
-import { NODE_BOX, GROUP_PADDING } from './cyStyle.js';
+import { NODE_BOX, GROUP_MIN_WIDTH, GROUP_PADDING } from './cyStyle.js';
 
 export const STAGES = Object.freeze(['entry', 'trigger', 'compute', 'storage', 'support']);
 
@@ -103,7 +103,8 @@ function packer(s, orderOf) {
   const width = (id) => {
     if (!memo.has(id)) {
       const grid = gridShape(s, id);
-      memo.set(id, !s.isContainer(id) ? CELL_W : grid ? grid.cols * CELL_W + GROUP_PADDING * 2 : pack(s.kids(id)).w + GROUP_PADDING * 2);
+      const content = grid ? grid.cols * CELL_W : pack(s.kids(id)).w;
+      memo.set(id, !s.isContainer(id) ? CELL_W : Math.max(GROUP_MIN_WIDTH, content + GROUP_PADDING * 2));
     }
     return memo.get(id);
   };
