@@ -15,20 +15,26 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run lint
-      - run: npm test -- --report test-report.md
+      - name: E2E 用の Chromium を入れる
+        run: npx playwright install --with-deps chromium
+      - name: lint
+        run: npm run lint
+      - name: テスト（結果と実例の図を書く）
+        run: npm test -- --report test-report.md
         env:
           INFRALENS_E2E_REPORT: e2e-report
-      - run: npm run build
-      - id: report
+      - name: ビルド
+        run: npm run build
+      - name: 実例の図とスクリーンショットを上げる
+        id: report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: e2e-report
           path: e2e-report
           if-no-files-found: ignore
-      - if: always()
+      - name: サマリーにテストの結果を書く
+        if: always()
         run: |
           if [ -n "${{ steps.report.outputs.artifact-url }}" ]; then
             echo "実例の図とスクリーンショット: [e2e-report](${{ steps.report.outputs.artifact-url }})（zip を開いて index.html）" >> "$GITHUB_STEP_SUMMARY"
