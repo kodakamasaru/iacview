@@ -365,6 +365,25 @@ Resources:
   assert.equal(blocked(template('\n      SecurityGroupEgress:\n        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 10.0.0.0/8 }')), 1);
 });
 
+test('SecurityGroupEgress を書かない SG の既定の全許可は、IPv4 と IPv6 の両方に向く', () => {
+  const template = (egress) => `
+Resources:
+  Sg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: a
+      VpcId: vpc-1${egress}
+`;
+  const egressCidrs = (text) =>
+    templateFacts(text)
+      .relations.filter((r) => r.type === 'firewall-egress')
+      .map((r) => r.detail.cidr)
+      .sort();
+  assert.deepEqual(egressCidrs(template('')), ['0.0.0.0/0', '::/0']);
+  assert.deepEqual(egressCidrs(template('\n      SecurityGroupEgress: []')), ['0.0.0.0/0', '::/0']);
+  assert.deepEqual(egressCidrs(template('\n      SecurityGroupEgress:\n        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 10.0.0.0/8 }')), ['10.0.0.0/8']);
+});
+
 test('参照を含む文でも、NotResource と NotAction と Deny を読む', () => {
   const template = `
 Resources:

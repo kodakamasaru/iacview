@@ -12,7 +12,7 @@ function camelKeys(tree) {
 const ACL = Object.freeze({ Private: 'private', PublicRead: 'public-read', PublicReadWrite: 'public-read-write', AuthenticatedRead: 'authenticated-read', LogDeliveryWrite: 'log-delivery-write', AwsExecRead: 'aws-exec-read', BucketOwnerRead: 'bucket-owner-read', BucketOwnerFullControl: 'bucket-owner-full-control' });
 
 // https://github.com/awsdocs/aws-cloudformation-user-guide/blob/main/doc_source/aws-properties-ec2-security-group.md
-const DEFAULT_EGRESS = Object.freeze({ IpProtocol: '-1', CidrIp: '0.0.0.0/0' });
+const DEFAULT_EGRESS = Object.freeze([{ IpProtocol: '-1', CidrIp: '0.0.0.0/0' }, { IpProtocol: '-1', CidrIpv6: '::/0' }]);
 
 function firewallRule(rule) {
   const blocks = defined({
@@ -359,7 +359,7 @@ export const RESOURCES = Object.freeze({
   'AWS::EC2::SecurityGroup': {
     rename: { GroupName: 'name', GroupDescription: 'description' },
     omit: ['SecurityGroupIngress', 'SecurityGroupEgress'],
-    shape: (p) => ({ ingress: new Whole(blocks(p.SecurityGroupIngress, firewallRule)), egress: new Whole(blocks(p.SecurityGroupEgress?.length === 0 ? [DEFAULT_EGRESS] : (p.SecurityGroupEgress ?? [DEFAULT_EGRESS]), firewallRule)) }),
+    shape: (p) => ({ ingress: new Whole(blocks(p.SecurityGroupIngress, firewallRule)), egress: new Whole(blocks(p.SecurityGroupEgress?.length ? p.SecurityGroupEgress : DEFAULT_EGRESS, firewallRule)) }),
   },
   'AWS::EC2::SecurityGroupIngress': { rename: { GroupId: 'security_group_id', CidrIp: 'cidr_ipv4', CidrIpv6: 'cidr_ipv6', SourceSecurityGroupId: 'referenced_security_group_id', SourcePrefixListId: 'prefix_list_id' } },
   'AWS::EC2::SecurityGroupEgress': { rename: { GroupId: 'security_group_id', CidrIp: 'cidr_ipv4', CidrIpv6: 'cidr_ipv6', DestinationSecurityGroupId: 'referenced_security_group_id', DestinationPrefixListId: 'prefix_list_id' } },
