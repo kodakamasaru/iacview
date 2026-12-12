@@ -30,7 +30,8 @@
     "test": "node --test 'test/**/*.test.mjs' 'scripts/*.test.mjs'",
     "record": "node scripts/record-demo.mjs",
     "icons": "node scripts/icons/aws.mjs",
-    "samples": "node scripts/samples.mjs"
+    "samples": "node scripts/samples.mjs",
+    "tables:sensitive": "node scripts/sensitive-attributes.mjs"
   },
   "dependencies": {
     "yaml": "^2.9.1"
