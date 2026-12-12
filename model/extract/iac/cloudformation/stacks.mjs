@@ -4,7 +4,7 @@ import { maskText } from '../../config.mjs';
 import { sensitiveStrings } from '../../sensitive.mjs';
 import { toPlan } from '../intermediate.mjs';
 import { arr, defined, toResource } from './attributes.mjs';
-import { conditionValue, deployedExpr, evaluate, Expr, knownExpr, NO_VALUE, plain, secretly, summarize, UNKNOWN_TEXT, unknownExpr } from './intrinsics.mjs';
+import { conditionValue, deployedExpr, evaluate, Expr, knownExpr, NO_VALUE, plain, secretly, summarize, UNKNOWN_PART, unknownExpr } from './intrinsics.mjs';
 import { policyAttribute } from './policies.mjs';
 import { RESOURCES, shapeResource } from './resources.mjs';
 import { expandSam } from './sam.mjs';
@@ -76,9 +76,16 @@ class World {
   }
 }
 
+const roleArnNamingOnlyAccount = (account) => `arn:aws:iam::${account}:role/stack`;
+
+function providerOperating(region, account) {
+  const assumeRole = account ? { assume_role: [{ role_arn: { constant_value: roleArnNamingOnlyAccount(account) } }] } : {};
+  return { name: 'aws', expressions: { region: { constant_value: region }, ...assumeRole } };
+}
+
 function partlyNamed(exported, name) {
   const { known } = summarize(exported);
-  const pieces = String(plain(exported)).split(UNKNOWN_TEXT);
+  const pieces = String(plain(exported)).split(UNKNOWN_PART);
   if (known || !/[A-Za-z0-9]/.test(pieces.join(''))) return false;
   const pattern = pieces.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+');
   return new RegExp(`^${pattern}$`).test(name);
@@ -254,9 +261,7 @@ class Stack {
   }
 
   toStack() {
-    const providers = this.region
-      ? { [this.world.providerKey(this.region)]: { name: 'aws', expressions: { region: { constant_value: this.region }, ...(this.account ? { assume_role: [{ role_arn: { constant_value: `arn:aws:iam::${this.account}:role/stack` } }] } : {}) } } }
-      : {};
+    const providers = this.region ? { [this.world.providerKey(this.region)]: providerOperating(this.region, this.account) } : {};
     const resources = this.convert();
     const plan = toPlan({ resources: resources.map((r) => withLocalRefs(r, this.prefix)), generatedFrom: 'cloudformation', version: this.version ?? this.template.AWSTemplateFormatVersion, providers });
     const secrets = sensitiveStrings(plan);

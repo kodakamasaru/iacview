@@ -11,6 +11,7 @@ function camelKeys(tree) {
 
 const ACL = Object.freeze({ Private: 'private', PublicRead: 'public-read', PublicReadWrite: 'public-read-write', AuthenticatedRead: 'authenticated-read', LogDeliveryWrite: 'log-delivery-write', AwsExecRead: 'aws-exec-read', BucketOwnerRead: 'bucket-owner-read', BucketOwnerFullControl: 'bucket-owner-full-control' });
 
+// https://github.com/awsdocs/aws-cloudformation-user-guide/blob/main/doc_source/aws-properties-ec2-security-group.md
 const DEFAULT_EGRESS = Object.freeze({ IpProtocol: '-1', CidrIp: '0.0.0.0/0' });
 
 function firewallRule(rule) {
@@ -213,6 +214,9 @@ function restApiShape(p, x) {
   return { disable_execute_api_endpoint: p.DisableExecuteApiEndpoint ?? at(p.Body, OPENAPI_ENDPOINT, 'disableExecuteApiEndpoint') };
 }
 
+// https://github.com/awsdocs/aws-cloudformation-user-guide/blob/main/doc_source/aws-resource-apigatewayv2-api.md
+const OPENAPI_BODY_PROTOCOL = 'HTTP';
+
 function httpApiShape(p, x) {
   const api = x.self('id');
   openApiIntegrations(p.Body).forEach(({ path, method, integration }, i) => {
@@ -221,7 +225,7 @@ function httpApiShape(p, x) {
   });
   if (p.Target !== undefined) x.emit('aws_apigatewayv2_integration', `${x.id}_target`, { api_id: api, integration_type: 'AWS_PROXY', integration_uri: p.Target });
   const server = at(p.Body, 'servers');
-  return { protocol_type: p.Body === undefined ? undefined : (p.ProtocolType ?? 'HTTP'), disable_execute_api_endpoint: p.DisableExecuteApiEndpoint ?? at(server instanceof Expr ? server : arr(server)[0], OPENAPI_ENDPOINT, 'disableExecuteApiEndpoint') };
+  return { protocol_type: p.Body === undefined ? undefined : (p.ProtocolType ?? OPENAPI_BODY_PROTOCOL), disable_execute_api_endpoint: p.DisableExecuteApiEndpoint ?? at(server instanceof Expr ? server : arr(server)[0], OPENAPI_ENDPOINT, 'disableExecuteApiEndpoint') };
 }
 
 function methodShape(p, x) {

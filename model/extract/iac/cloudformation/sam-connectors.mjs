@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+// https://github.com/aws/serverless-application-model/blob/develop/samtranslator/model/connector_profiles/profiles.json
 const PROFILES = JSON.parse(readFileSync(new URL('./sam-connector-profiles.json', import.meta.url), 'utf8'));
 const CONNECTOR = 'AWS::Serverless::Connector';
 const SAM_TYPES = Object.freeze({

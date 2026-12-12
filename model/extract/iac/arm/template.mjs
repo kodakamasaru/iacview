@@ -1,7 +1,11 @@
 import { evaluateText, isOpen, Open, Ref, Reference } from './expressions.mjs';
 
+// https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/azure-resource-manager/templates/copy-resources.md
 const MAX_COPIES = 800;
-const MAX_INSTANCES = 4000;
+// https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/azure-resource-manager/templates/best-practices.md
+const MAX_RESOURCES_PER_TEMPLATE = 800;
+const FULL_TEMPLATES_ACROSS_NESTED_DEPLOYMENTS = 5;
+const MAX_INSTANCES = MAX_RESOURCES_PER_TEMPLATE * FULL_TEMPLATES_ACROSS_NESTED_DEPLOYMENTS;
 
 const DEPLOYMENT = 'Microsoft.Resources/deployments';
 const GROUP = 'Microsoft.Resources/resourceGroups';

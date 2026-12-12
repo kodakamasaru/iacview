@@ -4,13 +4,15 @@ import { resolve } from 'node:path';
 import { expandConnectors, hasConnectors } from './sam-connectors.mjs';
 import { parseTemplate } from './template.mjs';
 
+// https://github.com/aws/serverless-application-model/blob/develop/samtranslator/policy_templates_data/policy_templates.json
 const TEMPLATES = JSON.parse(readFileSync(new URL('./sam-policy-templates.json', import.meta.url), 'utf8'));
 const PREFIX = 'AWS::Serverless::';
 const SAM_APPLICATION = `${PREFIX}Application`;
 const CONNECTOR = 'Connector';
 const IMPLICIT_REST_API = 'ServerlessRestApi';
 const IMPLICIT_HTTP_API = 'ServerlessHttpApi';
-const CLOUDFRONT_ZONE = 'Z2FDTNDATAQYW2';
+// https://github.com/aws/serverless-application-model/blob/develop/samtranslator/model/api/api_generator.py
+const CLOUDFRONT_HOSTED_ZONE_ID = 'Z2FDTNDATAQYW2';
 
 const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
 const isObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -327,7 +329,9 @@ function expandTable(id, p, out) {
   });
 }
 
-const hashOf = (data) => createHash('sha1').update(typeof data === 'string' ? data : JSON.stringify(data)).digest('hex').slice(0, 10);
+// https://github.com/aws/serverless-application-model/blob/develop/samtranslator/translator/logical_id_generator.py
+const LOGICAL_ID_HASH_LENGTH = 10;
+const logicalIdSuffix = (data) => createHash('sha1').update(typeof data === 'string' ? data : JSON.stringify(data)).digest('hex').slice(0, LOGICAL_ID_HASH_LENGTH);
 
 function basePathsOf(domain) {
   const paths = at(domain, 'BasePath');
@@ -339,7 +343,7 @@ function addDomainRecords(domain, AliasTarget, out) {
   const route53 = at(domain, 'Route53');
   if (!route53) return;
   const [HostedZoneId, HostedZoneName] = [at(route53, 'HostedZoneId'), at(route53, 'HostedZoneName')];
-  const logicalId = `RecordSetGroup${hashOf(HostedZoneId ?? HostedZoneName)}`;
+  const logicalId = `RecordSetGroup${logicalIdSuffix(HostedZoneId ?? HostedZoneName)}`;
   const records = ['A', ...(at(route53, 'IpV6') === true ? ['AAAA'] : [])].map((Type) => ({ Name: at(domain, 'DomainName'), Type, AliasTarget }));
   out.add(logicalId, { Type: 'AWS::Route53::RecordSetGroup', Properties: defined({ HostedZoneId, HostedZoneName, RecordSets: [...(out.existing(logicalId)?.Properties.RecordSets ?? []), ...records] }) });
 }
@@ -354,7 +358,7 @@ function expandRestDomain(id, domain, out) {
   const isPrivate = endpoint === 'PRIVATE';
   const DomainName = at(domain, 'DomainName');
   const certificate = at(domain, 'CertificateArn');
-  const logicalId = `${isPrivate ? 'ApiGatewayDomainNameV2' : 'ApiGatewayDomainName'}${hashOf(DomainName)}`;
+  const logicalId = `${isPrivate ? 'ApiGatewayDomainNameV2' : 'ApiGatewayDomainName'}${logicalIdSuffix(DomainName)}`;
   out.add(logicalId, {
     Type: isPrivate ? 'AWS::ApiGateway::DomainNameV2' : 'AWS::ApiGateway::DomainName',
     Properties: defined({ DomainName, EndpointConfiguration: { Types: [endpoint] }, [endpoint === 'REGIONAL' ? 'RegionalCertificateArn' : 'CertificateArn']: certificate, MutualTlsAuthentication: at(domain, 'MutualTlsAuthentication'), SecurityPolicy: at(domain, 'SecurityPolicy'), Policy: at(domain, 'Policy') }),
@@ -365,12 +369,12 @@ function expandRestDomain(id, domain, out) {
   });
   if (isPrivate) return;
   const regional = endpoint === 'REGIONAL';
-  addDomainRecords(domain, { HostedZoneId: regional ? { 'Fn::GetAtt': [logicalId, 'RegionalHostedZoneId'] } : CLOUDFRONT_ZONE, DNSName: { 'Fn::GetAtt': [logicalId, regional ? 'RegionalDomainName' : 'DistributionDomainName'] } }, out);
+  addDomainRecords(domain, { HostedZoneId: regional ? { 'Fn::GetAtt': [logicalId, 'RegionalHostedZoneId'] } : CLOUDFRONT_HOSTED_ZONE_ID, DNSName: { 'Fn::GetAtt': [logicalId, regional ? 'RegionalDomainName' : 'DistributionDomainName'] } }, out);
 }
 
 function expandHttpDomain(id, domain, out) {
   const DomainName = at(domain, 'DomainName');
-  const logicalId = `ApiGatewayDomainNameV2${hashOf(DomainName)}`;
+  const logicalId = `ApiGatewayDomainNameV2${logicalIdSuffix(DomainName)}`;
   const configuration = defined({ CertificateArn: at(domain, 'CertificateArn'), EndpointType: at(domain, 'EndpointConfiguration') ?? 'REGIONAL', SecurityPolicy: at(domain, 'SecurityPolicy') });
   out.add(logicalId, { Type: 'AWS::ApiGatewayV2::DomainName', Properties: defined({ DomainName, DomainNameConfigurations: [configuration], MutualTlsAuthentication: at(domain, 'MutualTlsAuthentication') }) });
   basePathsOf(domain).forEach(({ suffix, path }) => {

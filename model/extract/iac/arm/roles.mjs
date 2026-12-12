@@ -1,3 +1,4 @@
+// https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/role-based-access-control/built-in-roles.md
 export const BUILT_IN_ROLES = Object.freeze({
   'c2f4ef07-c644-48eb-af81-4b1b4947fb11': 'AcrDelete',
   '6cef56e8-d556-48e5-a04f-b8e64114680f': 'AcrImageSigner',

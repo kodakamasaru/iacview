@@ -257,7 +257,9 @@ function cluster(attrs) {
   return unread && attrs.private_cluster_enabled !== true ? { ...attrs, private_cluster_enabled: unread } : attrs;
 }
 
-const containerGroup = (attrs) => ({ ip_address_type: 'None', ...attrs });
+const IP_ADDRESS_TYPE_WHEN_ARM_OMITS_IP_ADDRESS = 'None';
+
+const containerGroup = (attrs) => ({ ip_address_type: IP_ADDRESS_TYPE_WHEN_ARM_OMITS_IP_ADDRESS, ...attrs });
 
 const servicePlan = (attrs) => {
   const linux = attrs.reserved === true || String(attrs.kind ?? '').toLowerCase().includes('linux');
@@ -304,6 +306,7 @@ const FINISHES = Object.freeze({
   ...table(['azurerm_linux_web_app', 'azurerm_windows_web_app', 'azurerm_linux_function_app', 'azurerm_windows_function_app', 'azurerm_logic_app_standard', 'azurerm_function_app_flex_consumption'], siteConfig),
 });
 
+// https://github.com/hashicorp/terraform-provider-azurerm/tree/v5.12.0/website/docs/r
 const PUBLIC_ACCESS_TYPES = new Set([
   'azurerm_api_management', 'azurerm_static_web_app', 'azurerm_container_app_environment', 'azurerm_linux_web_app', 'azurerm_windows_web_app', 'azurerm_linux_function_app',
   'azurerm_windows_function_app', 'azurerm_function_app_flex_consumption', 'azurerm_logic_app_standard', 'azurerm_batch_account', 'azurerm_virtual_desktop_host_pool',

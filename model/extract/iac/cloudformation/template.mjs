@@ -16,7 +16,10 @@ function expandShortTags(doc) {
 }
 
 const FOR_EACH = 'Fn::ForEach::';
-const MAX_LOOP_ITEMS = 1000;
+// https://github.com/awsdocs/aws-cloudformation-user-guide/blob/main/doc_source/cloudformation-limits.md
+const MAX_RESOURCES_PER_TEMPLATE = 500;
+const LOOP_ITEMS_PER_RESOURCE = 2;
+const MAX_LOOP_ITEMS = MAX_RESOURCES_PER_TEMPLATE * LOOP_ITEMS_PER_RESOURCE;
 
 function replaceLoopVariable(node, name, value) {
   const text = (s) => s.replaceAll(`\${${name}}`, value).replaceAll(`&{${name}}`, value.replace(/[^A-Za-z0-9]/g, ''));
