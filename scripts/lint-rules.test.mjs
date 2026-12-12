@@ -65,6 +65,11 @@ const VIOLATIONS = [
   ['使わない変数', 'model/extract/x.mjs', "const unused = 1;\nexport const a = 2;\n"],
   ['使わない import', 'model/derive/x.mjs', "import { lookup } from '../facts/lookup.mjs';\nexport const a = 1;\n"],
   ['文言が長い説明', 'viewer/src/x.js', "export const m = 'plan で未確定 → ソースの名前・ARN から呼び出し先を推定';\n"],
+  ['ビューアで innerHTML に入れる', 'viewer/src/x.js', 'export const f = (el, v) => {\n  el.innerHTML = v;\n};\n'],
+  ['ビューアで outerHTML に足す', 'viewer/src/x.js', 'export const f = (el, v) => {\n  el.outerHTML += v;\n};\n'],
+  ['ビューアで添字から innerHTML に入れる', 'viewer/src/x.js', "export const f = (el, v) => {\n  el['innerHTML'] = v;\n};\n"],
+  ['ビューアで insertAdjacentHTML を呼ぶ', 'viewer/src/x.js', "export const f = (el, v) => el.insertAdjacentHTML('beforeend', v);\n"],
+  ['ビューアで document.write を呼ぶ', 'viewer/src/x.js', 'export const f = (v) => document.write(v);\n'],
 ];
 
 for (const [name, path, code] of VIOLATIONS) {
@@ -87,6 +92,7 @@ const ALLOWED = [
   ['テストが入口と補助を読む', 'test/x.test.mjs', "import { extractFacts } from '../model/extract/facts.mjs';\nimport { evaluate } from '../model/evaluate/evaluate.mjs';\nimport { factsOf } from './support/input.mjs';\nexport const all = [extractFacts, evaluate, factsOf];\n"],
   ['shebang', 'model/x.mjs', '#!/usr/bin/env node\nexport const a = 1;\n'],
   ['文字列の中の //', 'model/x.mjs', "export const a = 'https://example.com // x';\n"],
+  ['ビューアで文字列を textContent に入れる', 'viewer/src/x.js', 'export const f = (el, v) => {\n  el.textContent = v;\n};\n'],
 ];
 
 for (const [name, path, code] of ALLOWED) {

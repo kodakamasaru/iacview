@@ -16,7 +16,7 @@ function afterView(view, removedResources) {
   return keep;
 }
 
-export function withoutRemoved(model) {
+export function withRemovedHiddenFromViews(model) {
   const removedResources = new Set(model.nodes.filter((n) => n.diff === 'removed').map((n) => n.id));
   return { ...model, views: Object.fromEntries(Object.entries(model.views).map(([name, view]) => [name, afterView(view, removedResources)])) };
 }

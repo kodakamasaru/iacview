@@ -106,7 +106,8 @@ export const GCP_ICON_FILES = Object.freeze({
   dlp: legacy('data_loss_prevention_api'),
 });
 
-function withSize(svg) {
+// https://github.com/cytoscape/cytoscape.js/blob/master/src/extensions/renderer/canvas/drawing-images.mjs
+function withIntrinsicSizeOfViewBox(svg) {
   const [, w, h] = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/) ?? [];
   if (!w) throw new Error('viewBox なし');
   const open = svg.indexOf('<svg');
@@ -121,6 +122,6 @@ if (!dir) {
   process.exit(1);
 }
 for (const [name, file] of Object.entries(GCP_ICON_FILES)) {
-  writeFileSync(join(DEST, `gcp-${name}.svg`), withSize(readFileSync(join(dir, file), 'utf8')));
+  writeFileSync(join(DEST, `gcp-${name}.svg`), withIntrinsicSizeOfViewBox(readFileSync(join(dir, file), 'utf8')));
 }
 process.stdout.write(`${Object.keys(GCP_ICON_FILES).length} 個のアイコンをコピーしました\n`);

@@ -129,8 +129,10 @@ export function buildNetworkView(f, nodeIds, regionIdOf, primaryRegionId) {
   const gateways = gatewayOfNetwork(f);
   const groupById = new Map(groups.map((g) => [g.id, g]));
 
-  const listens = (id) => f.out('in-firewall', id).some((m) => m.to === id);
-  const placed = [...nodeIds].map((id) => [id, placementOf(f, id, groupOfSubnet, groups) ?? (listens(id) ? regionIdOf(id) : null)]).filter(([, parent]) => parent !== null);
+  const opensOwnPorts = (id) => f.out('in-firewall', id).some((m) => m.to === id);
+  const regionIfOpensOwnPorts = (id) => (opensOwnPorts(id) ? regionIdOf(id) : null);
+  const frameOf = (id) => placementOf(f, id, groupOfSubnet, groups) ?? regionIfOpensOwnPorts(id);
+  const placed = [...nodeIds].map((id) => [id, frameOf(id)]).filter(([, parent]) => parent !== null);
 
   const networkIds = [...nodeIds].filter((id) => f.roleOf(id) === 'network');
   const parents = Object.fromEntries([...placed, ...groups.map((g) => [g.id, g.net]), ...networkIds.map((v) => [v, regionIdOf(v)])]);

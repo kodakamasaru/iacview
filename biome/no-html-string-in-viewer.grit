@@ -1,0 +1,13 @@
+language js
+
+or {
+  or { JsStaticMemberExpression(), JsStaticMemberAssignment(), JsComputedMemberExpression(), JsComputedMemberAssignment() } as $hit where {
+    $hit <: r"(?s).*[.\[]\s*['\"`]?(?:innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|createContextualFragment|srcdoc)['\"`]?\s*\]?"
+  },
+  `document.write($_)` as $hit,
+  `document.writeln($_)` as $hit
+} where {
+  $filename <: r".*/viewer/src/.*",
+  $filename <: not r".*\.test\..*",
+  register_diagnostic(span=$hit, message="ビューアでは HTML を文字列で入れない。IaC 由来の値が HTML として動くので、dom.js の h で要素を作り、文字列は textContent で入れる")
+}

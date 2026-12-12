@@ -269,3 +269,28 @@ test('どの視点の線の種類も、画面の呼び方で出す', async () =>
   assert.deepEqual([...tags].filter((t) => raw.has(t)), []);
   await close();
 });
+
+test('処理フローの図: 配置は HTML で重ねる名前の分も場所を空けるので、名前はほかの名前にもアイコンにも重ならない', async () => {
+  const { page, close } = await openViewer(infra, { hash: 'view=flow', width: 2400, height: 1400 });
+  const { icons, captions } = await page.evaluate(() => {
+    const { cy } = window.__infralens;
+    const origin = cy.container().getBoundingClientRect();
+    const icons = cy.nodes(':childless').filter((n) => n.visible()).map((n) => {
+      const bb = n.renderedBoundingBox({ includeLabels: false });
+      return { x1: bb.x1 + origin.left, x2: bb.x2 + origin.left, y1: bb.y1 + origin.top, y2: bb.y2 + origin.top };
+    });
+    const box = (el) => {
+      const r = el.getBoundingClientRect();
+      return { x1: r.left, x2: r.right, y1: r.top, y2: r.bottom };
+    };
+    const captions = [...document.querySelectorAll('.ov-caption')].map((caption) => [...caption.children].map(box));
+    return { icons, captions };
+  });
+  const overlaps = (a, b) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
+  const collide = (texts, others) => texts.some((t) => others.some((o) => overlaps(t, o)));
+  assert.ok(captions.length > 3);
+  assert.equal(captions.length, icons.length);
+  assert.deepEqual(captions.filter((texts) => collide(texts, icons)), []);
+  assert.deepEqual(captions.filter((texts, i) => captions.some((others, j) => i !== j && collide(texts, others))), []);
+  await close();
+});

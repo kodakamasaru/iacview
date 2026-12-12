@@ -5,9 +5,12 @@ import { defineConfig } from 'vite';
 const ICONS = 'viewer/public/icons';
 const LICENSED = ['cytoscape/LICENSE', 'cytoscape-elk/LICENSE', 'elkjs/LICENSE.md'];
 
+// https://github.com/cytoscape/cytoscape.js/blob/master/documentation/md/style.md
+const spacelessDataUri = (svgBytes) => `data:image/svg+xml;base64,${svgBytes.toString('base64')}`;
+
 function iconsJson() {
   const svgs = readdirSync(ICONS).filter((f) => f.endsWith('.svg'));
-  return JSON.stringify(Object.fromEntries(svgs.map((f) => [f.slice(0, -4), `data:image/svg+xml;base64,${readFileSync(join(ICONS, f)).toString('base64')}`])));
+  return JSON.stringify(Object.fromEntries(svgs.map((f) => [f.slice(0, -4), spacelessDataUri(readFileSync(join(ICONS, f)))])));
 }
 
 function notices() {

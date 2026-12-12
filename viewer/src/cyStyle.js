@@ -3,9 +3,10 @@ export const GROUP_PADDING = 34;
 export const GROUP_MIN_WIDTH = 250;
 export const GROUP_MIN_HEIGHT = 120;
 
-function toRgb(color) {
+// https://github.com/cytoscape/cytoscape.js/blob/master/documentation/md/style.md
+function asRgbForCytoscape(cssColor) {
   const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
-  ctx.fillStyle = color;
+  ctx.fillStyle = cssColor;
   ctx.fillRect(0, 0, 1, 1);
   const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
   return `rgb(${r}, ${g}, ${b})`;
@@ -14,7 +15,7 @@ function toRgb(color) {
 export function readTokens() {
   const css = getComputedStyle(document.documentElement);
   const raw = (name) => css.getPropertyValue(name).trim();
-  const color = (name) => toRgb(raw(name));
+  const color = (name) => asRgbForCytoscape(raw(name));
   return {
     canvas: color('--canvas'),
     ink: color('--ink'),
@@ -36,6 +37,20 @@ export function readTokens() {
   };
 }
 
+function invisibleCaptionReservingLayoutSpace(t) {
+  return {
+    label: 'data(captionForLayout)',
+    'text-opacity': 0,
+    'text-valign': 'bottom',
+    'text-margin-y': NODE_BOX.captionGap,
+    'text-wrap': 'wrap',
+    'text-max-width': NODE_BOX.captionWidth,
+    'font-family': t.font,
+    'font-size': 12,
+    'line-height': 1.35,
+  };
+}
+
 function nodeStyles(t) {
   return [
     {
@@ -48,15 +63,7 @@ function nodeStyles(t) {
         'border-width': 0,
         'background-image': 'data(icon)',
         'background-fit': 'contain',
-        label: 'data(caption)',
-        'text-opacity': 0,
-        'text-valign': 'bottom',
-        'text-margin-y': NODE_BOX.captionGap,
-        'text-wrap': 'wrap',
-        'text-max-width': NODE_BOX.captionWidth,
-        'font-family': t.font,
-        'font-size': 12,
-        'line-height': 1.35,
+        ...invisibleCaptionReservingLayoutSpace(t),
         'transition-property': 'opacity',
         'transition-duration': 180,
       },
@@ -124,7 +131,6 @@ function edgeStyles(t, viewName, labelEnd) {
     ...(viewName === 'permission' ? [{ selector: 'edge', style: { label: '', [`${labelEnd}-label`]: 'data(label)', [`${labelEnd}-text-offset`]: 72, 'text-rotation': 'none' } }] : []),
     ...(viewName === 'flow' || viewName === 'deploy' ? [{ selector: 'edge', style: { 'text-opacity': 0 } }, { selector: 'edge.neighbor, edge.selected', style: { 'text-opacity': 1 } }] : []),
 
-    { selector: '.faded', style: { opacity: 0.14 } },
     { selector: 'node.selected', style: { 'underlay-color': accent, 'underlay-opacity': 0.14, 'underlay-padding': 6, 'underlay-shape': 'round-rectangle' } },
     { selector: 'edge.neighbor, edge.selected', style: { 'line-color': accent, 'target-arrow-color': accent, 'source-arrow-color': accent } },
   ];
@@ -164,18 +170,22 @@ function diffStyles(t) {
     marked('added'),
     marked('changed'),
     marked('removed', { opacity: 0.55 }),
-    { selector: '.faded', style: { opacity: 0.14 } },
   ];
 }
 
+const FADE_UNSELECTED = Object.freeze({ selector: '.faded', style: { opacity: 0.14 } });
+
 export function cyStyle(t, viewName, { diff = false, labelEnd = 'target' } = {}) {
-  return [...nodeStyles(t), ...edgeStyles(t, viewName, labelEnd), ...(viewName === 'unified' ? layerStyles(t) : []), ...(diff ? diffStyles(t) : [])];
+  const lowestToHighestPrecedence = [nodeStyles(t), edgeStyles(t, viewName, labelEnd), viewName === 'unified' ? layerStyles(t) : [], diff ? diffStyles(t) : [], [FADE_UNSELECTED]];
+  return lowestToHighestPrecedence.flat();
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const INFERRED_DASH = '6 4';
 
-const ARROW_HEAD = 'M26 1 L33 5 L26 9 Z';
+const SWATCH = Object.freeze({ width: 34, height: 10, lineStart: 1, lineEnd: 26, arrowLength: 7, arrowHalfWidth: 4 });
+const SWATCH_MIDDLE = SWATCH.height / 2;
+const ARROW_HEAD = `M${SWATCH.lineEnd} ${SWATCH_MIDDLE - SWATCH.arrowHalfWidth} L${SWATCH.lineEnd + SWATCH.arrowLength} ${SWATCH_MIDDLE} L${SWATCH.lineEnd} ${SWATCH_MIDDLE + SWATCH.arrowHalfWidth} Z`;
 
 function svgEl(tag, attrs) {
   const el = document.createElementNS(SVG_NS, tag);
@@ -184,8 +194,8 @@ function svgEl(tag, attrs) {
 }
 
 function swatch({ color, width = LINE_WIDTH, dash = '' }) {
-  const svg = svgEl('svg', { width: 34, height: 10, 'aria-hidden': 'true' });
-  svg.append(svgEl('line', { x1: 1, y1: 5, x2: 26, y2: 5, stroke: color, 'stroke-width': width, 'stroke-dasharray': dash }), svgEl('path', { d: ARROW_HEAD, fill: color }));
+  const svg = svgEl('svg', { width: SWATCH.width, height: SWATCH.height, 'aria-hidden': 'true' });
+  svg.append(svgEl('line', { x1: SWATCH.lineStart, y1: SWATCH_MIDDLE, x2: SWATCH.lineEnd, y2: SWATCH_MIDDLE, stroke: color, 'stroke-width': width, 'stroke-dasharray': dash }), svgEl('path', { d: ARROW_HEAD, fill: color }));
   return svg;
 }
 

@@ -143,3 +143,10 @@ test('実 plan: 単独のクラウドの枠は、主リージョンの 1 つの�
   assert.deepEqual(regions('azure/plan.json'), ['japaneast']);
   assert.deepEqual(regions('cloudformation/base.yaml'), ['リージョン不明']);
 });
+
+test('実 plan: ネットワークの外で自分のポートをインターネットに開くものは、リージョンの枠に置いてインターネットから線を引く', () => {
+  const gcp = modelOf([['b', 'gcp/deep/plan.json']]);
+  const entrance = 'google_compute_global_forwarding_rule.site';
+  assert.match(gcp.views.network.parents[entrance], /^region:/);
+  assert.ok(gcp.views.network.edges.some((e) => e.source === 'internet' && e.target === entrance));
+});

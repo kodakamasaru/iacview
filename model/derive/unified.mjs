@@ -103,6 +103,8 @@ function withCoverage(edges, portsOf = () => undefined) {
   });
 }
 
+const SORTS_LAST = '\uffff';
+
 function flowComponents(dataEdges, isMember) {
   const parent = new Map();
   const find = (x) => (parent.get(x) === x ? x : (parent.set(x, find(parent.get(x))), parent.get(x)));
@@ -155,8 +157,8 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
   const service = serviceFrames(leaves, placement, byId, connected);
 
   const component = flowComponents(dataEdges, (id) => leaves.includes(id));
-  const setKey = (names) => (names?.length ? [...names].sort().join(' + ') : '\uffff');
-  const sortKey = (id) => [component.get(id) ?? '\uffff', setKey(facets.firewalls?.[id]), setKey(facets.roles?.[id]), byId.get(id)?.name ?? id];
+  const setKey = (names) => (names?.length ? [...names].sort().join(' + ') : SORTS_LAST);
+  const sortKey = (id) => [component.get(id) ?? SORTS_LAST, setKey(facets.firewalls?.[id]), setKey(facets.roles?.[id]), byId.get(id)?.name ?? id];
   const compare = (a, b) => {
     const [ka, kb] = [sortKey(a), sortKey(b)];
     const i = ka.findIndex((k, n) => k !== kb[n]);
@@ -173,8 +175,10 @@ export function buildUnifiedView(views, nodes, regionId, facets = {}) {
   };
   const broad = broadEdges(views.permission, isKept, targetsOf, parents);
   const inFrames = new Set(Object.values(parents));
+  const onlyRegions = ordered.every(isRegion);
+  const isEmptyRegion = (id) => isRegion(id) && !inFrames.has(id);
   return {
-    nodes: [...ordered.filter((id) => !isRegion(id) || inFrames.has(id) || ordered.every((other) => isRegion(other))), ...service.extraNodes.map((n) => n.id)],
+    nodes: [...ordered.filter((id) => onlyRegions || !isEmptyRegion(id)), ...service.extraNodes.map((n) => n.id)],
     parents,
     edges: [...edges, ...broad.filter((e) => !isScopeId(e.target))],
     collapsed: service.collapsed,
