@@ -5,10 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { ICONS_SLOT, MODEL_SLOT, renderHtml } from '../model/derive/html.mjs';
+import { launchChromium } from './chromium.mjs';
 
 const ROOT = new URL('..', import.meta.url);
 const PAGE_CSS = new URL('report/page.css', import.meta.url);
 const PAGE_JS = new URL('report/page.js', import.meta.url);
+const COMPARE_JS = new URL('report/compare.js', import.meta.url);
 const DATA_ID = 'report-data';
 const DATA_TAG = new RegExp(`<script type="application/gzip\\+base64" id="${DATA_ID}">([^<]*)</script>`);
 export const PER_FILE_HEADING = '### 確かめていること';
@@ -137,9 +139,32 @@ function markdownOf({ head, changes, meta }) {
   return `${lines.join('\n')}\n`;
 }
 
-function buildReport({ results, stacks, baseline, sha, baseSha, baseLabel = 'main', createdAt = new Date().toISOString() }) {
+const onlyPixelsDiffer = (change) => change.changed && change.before?.png && ![change.nodes, change.edges].some((c) => c.added.length || c.removed.length);
+
+async function withoutInvisibleChanges(stacks, changes) {
+  const candidates = stacks.flatMap((s) => s.views.map((v) => ({ stack: s.name, view: v, change: changes.stacks[s.name].views[v.label] }))).filter(({ view, change }) => change && view.png && onlyPixelsDiffer(change));
+  if (!candidates.length) return;
+  const browser = await launchChromium();
+  try {
+    const page = await browser.newPage();
+    await page.addScriptTag({ content: readFileSync(COMPARE_JS, 'utf8') });
+    for (const { stack, view, change } of candidates) {
+      const visible = await page.evaluate(async ([before, after]) => (await compareShots(before, after)).changed, [change.before, view]);
+      if (visible) continue;
+      change.changed = false;
+      change.before = null;
+      const stackChange = changes.stacks[stack];
+      if (stackChange.status === 'changed' && !Object.values(stackChange.views).some((v) => v.changed)) stackChange.status = 'same';
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+async function buildReport({ results, stacks, baseline, sha, baseSha, baseLabel = 'main', createdAt = new Date().toISOString() }) {
   const head = { results, stacks: stacks.map(({ model, ...rest }) => rest) };
   const changes = { hasBase: Boolean(baseline), tests: testChanges(results, baseline?.results), ...stackChanges(stacks, baseline?.stacks) };
+  await withoutInvisibleChanges(stacks, changes);
   const meta = { sha, base: baseline ? { sha: baseSha, label: baseLabel } : null, createdAt: createdAt.replace('T', ' ').slice(0, 16) };
   const forPage = { meta, changes, head: { ...head, stacks }, viewer: stacks.length ? viewerOf(stacks) : null };
   const html = `<!DOCTYPE html>
@@ -150,6 +175,7 @@ function buildReport({ results, stacks, baseline, sha, baseSha, baseLabel = 'mai
 <style>${readFileSync(PAGE_CSS, 'utf8')}</style>
 <main><p>読み込み中…</p></main>
 <script type="application/gzip+base64" id="${DATA_ID}">${packed(forPage)}</script>
+<script>${readFileSync(COMPARE_JS, 'utf8').replaceAll('</script', '<\\/script')}</script>
 <script type="module">${readFileSync(PAGE_JS, 'utf8').replaceAll('</script', '<\\/script')}</script>
 </html>
 `;
@@ -162,7 +188,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const e2ePath = join(values.data, 'e2e.json');
   const baseline = values.baseline ? readBaseline(values.baseline) : null;
   if (values.baseline && !baseline) console.error(`${values.baseline}: 比べるデータが無い（古い形のレポート）。変化は出さない`);
-  const { html, markdown } = buildReport({
+  const { html, markdown } = await buildReport({
     results: readJson(join(values.data, 'results.json')).results,
     stacks: existsSync(e2ePath) ? readJson(e2ePath).stacks : [],
     baseline,

@@ -41,11 +41,21 @@ jobs:
           path: baseline
           run-id: ${{ steps.baseline.outputs.run-id }}
           github-token: ${{ github.token }}
+      - name: 比べる前のレポートが無ければ、PR の土台のコミットで作る
+        id: fallback
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if grep -q 'id="report-data"' baseline/index.html 2>/dev/null; then exit 0; fi
+          rm -rf baseline
+          node scripts/report-baseline.mjs --base-sha "$BASE_SHA" --out baseline
+          echo "sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
       - name: テスト（結果と見た目の変化のレポートを書く）
         run: >-
           npm test -- --report e2e-report
           --sha "${{ github.event.pull_request.head.sha || github.sha }}"
-          $( [ -f baseline/index.html ] && echo "--baseline baseline/index.html --base-sha ${{ steps.baseline.outputs.sha }}" )
+          $( [ -f baseline/index.html ] && echo "--baseline baseline/index.html --base-sha ${{ steps.fallback.outputs.sha || steps.baseline.outputs.sha }}" )
       - name: ビルド
         run: npm run build
       - name: レポートを上げる

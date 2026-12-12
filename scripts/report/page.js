@@ -41,71 +41,11 @@ function openDiagram(data, stack) {
   window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank');
 }
 
-async function loadImage(src) {
-  const image = new Image();
-  image.src = src;
-  await image.decode();
-  return image;
-}
-
-function placement(beforeShot, afterShot, before, after) {
-  const scale = after.width / afterShot.width;
-  if (!beforeShot.at || !afterShot.at) return { x: 0, y: 0, width: before.width, height: before.height };
-  const ratio = afterShot.at.zoom / beforeShot.at.zoom;
-  const toAfter = (value, base) => Math.round((value - base) * afterShot.at.zoom * scale);
-  return { x: toAfter(beforeShot.at.x, afterShot.at.x), y: toAfter(beforeShot.at.y, afterShot.at.y), width: Math.round(before.width * ratio), height: Math.round(before.height * ratio) };
-}
-
-const VISIBLE_COLOR_DIFFERENCE = 24;
-const SUBPIXEL_SHIFT = 1;
-
-function closeNearby(from, to, x, y) {
-  const i = (y * from.width + x) * 4;
-  for (let dy = -SUBPIXEL_SHIFT; dy <= SUBPIXEL_SHIFT; dy += 1) {
-    for (let dx = -SUBPIXEL_SHIFT; dx <= SUBPIXEL_SHIFT; dx += 1) {
-      const [nx, ny] = [x + dx, y + dy];
-      if (nx < 0 || ny < 0 || nx >= to.width || ny >= to.height) continue;
-      const j = (ny * to.width + nx) * 4;
-      if ([0, 1, 2].every((c) => Math.abs(from.data[i + c] - to.data[j + c]) <= VISIBLE_COLOR_DIFFERENCE)) return true;
-    }
-  }
-  return false;
-}
-
 async function diffCanvas(beforeShot, afterShot) {
-  const [before, after] = await Promise.all([loadImage(pngSrc(beforeShot.png)), loadImage(pngSrc(afterShot.png))]);
-  const place = placement(beforeShot, afterShot, before, after);
-  const left = Math.min(0, place.x);
-  const top = Math.min(0, place.y);
-  const width = Math.max(after.width, place.x + place.width) - left;
-  const height = Math.max(after.height, place.y + place.height) - top;
-  const pixels = (image, x, y, w, h) => {
-    const c = new OffscreenCanvas(width, height);
-    const g = c.getContext('2d');
-    g.fillStyle = '#fff';
-    g.fillRect(0, 0, width, height);
-    g.drawImage(image, x - left, y - top, w, h);
-    return g.getImageData(0, 0, width, height);
-  };
-  const [a, b] = [pixels(before, place.x, place.y, place.width, place.height), pixels(after, 0, 0, after.width, after.height)];
-  const out = new ImageData(width, height);
-  let changed = 0;
-  for (let i = 0; i < out.data.length; i += 4) {
-    const pixel = i / 4;
-    const differs = !closeNearby(a, b, pixel % width, Math.floor(pixel / width)) || !closeNearby(b, a, pixel % width, Math.floor(pixel / width));
-    const gray = (b.data[i] + b.data[i + 1] + b.data[i + 2]) / 3;
-    if (differs) {
-      changed += 1;
-      const ink = (255 - gray) / 255;
-      out.data.set([235, 40 + 120 * (1 - ink), 80 + 120 * (1 - ink), 255], i);
-    } else {
-      const faded = 255 - (255 - gray) * 0.22;
-      out.data.set([faded, faded, faded, 255], i);
-    }
-  }
-  const canvas = h('canvas', { width, height });
-  canvas.getContext('2d').putImageData(out, 0, 0);
-  canvas.style.width = `${(width * afterShot.width) / after.width}px`;
+  const { mask, changed, cssWidth } = await compareShots(beforeShot, afterShot);
+  const canvas = h('canvas', { width: mask.width, height: mask.height });
+  canvas.getContext('2d').putImageData(mask, 0, 0);
+  canvas.style.width = `${cssWidth}px`;
   return { canvas, changed };
 }
 

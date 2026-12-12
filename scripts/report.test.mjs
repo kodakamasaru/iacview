@@ -172,19 +172,23 @@ test('前のレポートが無いか古い形なら、変化は出さずにそ�
   await close();
 });
 
-test('HTML: 切り抜きの位置がずれただけの図は、図の座標で前後を重ねるので、差分のピクセルは 0 個', async () => {
+test('切り抜きの位置がずれただけの図は、図の座標で前後を重ねて見えるピクセルを比べ、変化に数えない', async () => {
   const [blue, , shifted] = await squares();
   const model = modelOf(factsOf(workerPlan()));
   const stack = (png, x) => ({ name: 'moved/stack', views: [{ label: 'NW', png, width: 40, at: { x, y: 0, zoom: 1 }, nodes: [node('a')], edges: [] }], checks: [], model });
   const results = [{ file: 'a.test.mjs', name: '通る', status: 'pass' }];
   const before = build('moved-base', { results, stacks: [stack(blue, 0)] });
-  const { html } = build('moved-head', { results, stacks: [stack(shifted, -4)] }, ['--baseline', before.html]);
+  const { html, markdown } = build('moved-head', { results, stacks: [stack(shifted, -4)] }, ['--baseline', before.html]);
+  assert.match(markdown, /### 見た目が変わった図\n\n見た目の変わった図は無い。/);
   const { page, errors, close } = await openPage(html);
   await ready(page);
   const card = page.locator('.stack', { hasText: 'moved/stack' });
-  await card.getByRole('button', { name: '差分', exact: true }).click();
-  await card.locator('canvas').waitFor();
-  assert.match(await card.locator('.shot-bar .hint').innerText(), /変わったピクセル（0 個）/);
+  assert.equal(await page.getByRole('button', { name: 'すべて' }).getAttribute('aria-pressed'), 'true');
+  await page.getByRole('button', { name: '変化と失敗だけ' }).click();
+  assert.equal(await card.isVisible(), false);
+  await page.getByRole('button', { name: 'すべて' }).click();
+  assert.equal(await card.locator('.pill').first().innerText(), '変化なし');
+  assert.equal(await card.getByRole('button', { name: '差分', exact: true }).count(), 0);
   assert.deepEqual(errors, []);
   await close();
 });

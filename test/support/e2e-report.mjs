@@ -40,13 +40,40 @@ const STYLE_TRANSITIONS_DONE_WITHIN = 2000;
 
 const styleTransitionsDone = (page) => page.waitForFunction(() => !window.__infralens.cy.elements().some((e) => e.animated()), null, { timeout: STYLE_TRANSITIONS_DONE_WITHIN });
 
+const drawWithoutTextureCaches = (page) =>
+  page.evaluate(() => {
+    const renderer = window.__infralens.cy.renderer();
+    const cached = ['drawLayeredElements', 'drawCachedElements', 'drawCachedNodes'];
+    const missing = [...cached, 'drawElements'].filter((name) => typeof renderer[name] !== 'function');
+    if (missing.length) throw new Error(`Cytoscape の描画の関数が無い: ${missing.join(', ')}`);
+    for (const name of cached) renderer[name] = (context, eles) => renderer.drawElements(context, eles);
+    renderer.redrawHint('eles', true);
+    renderer.redrawHint('drag', true);
+    renderer.redraw();
+  });
+
+const STABLE_SHOT_TRIES = 20;
+const STABLE_SHOT_INTERVAL = 150;
+
+async function stableScreenshot(page, clip) {
+  let previous = (await page.screenshot({ clip })).toString('base64');
+  for (let tries = 0; tries < STABLE_SHOT_TRIES; tries += 1) {
+    await page.waitForTimeout(STABLE_SHOT_INTERVAL);
+    const shot = (await page.screenshot({ clip })).toString('base64');
+    if (shot === previous) return shot;
+    previous = shot;
+  }
+  throw new Error(`${STABLE_SHOT_TRIES} 回撮っても描画が落ち着かない`);
+}
+
 export async function saveExample({ name, html, page, shots, checks }) {
   const views = [];
   for (const [label, show] of shots) {
     await show(page);
     await styleTransitionsDone(page);
+    await drawWithoutTextureCaches(page);
     const { nodes, edges, clip, at } = await drawing(page);
-    const png = clip ? (await page.screenshot({ clip })).toString('base64') : null;
+    const png = clip ? await stableScreenshot(page, clip) : null;
     views.push({ label, png, width: clip ? Math.round(clip.width) : 0, at, nodes: uniqueById(nodes), edges: uniqueById(edges) });
   }
   stacks.push({ name, views, checks, model: embeddedModel(readFileSync(html, 'utf8')) });

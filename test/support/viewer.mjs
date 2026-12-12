@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { chromium } from '@playwright/test';
 import { renderHtml } from '../../model/derive/html.mjs';
 import { reference, toPlan } from '../../model/extract/iac/intermediate.mjs';
 import { planDocument } from './input.mjs';
+import { launchChromium } from '../../scripts/chromium.mjs';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 const VIEWER = join(ROOT, 'dist/index.html');
@@ -29,26 +29,6 @@ function ensureBuilt() {
 }
 
 let browser;
-
-const CHROMIUM_BINARIES = ['chrome-linux64/chrome', 'chrome-linux/chrome', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-win/chrome.exe'];
-
-function installedChromium() {
-  const dir = process.env.PLAYWRIGHT_BROWSERS_PATH;
-  if (!dir || !existsSync(dir)) return undefined;
-  const builds = readdirSync(dir).filter((name) => /^chromium-\d+$/.test(name)).toSorted((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
-  return builds.flatMap((build) => CHROMIUM_BINARIES.map((binary) => join(dir, build, binary))).find((path) => existsSync(path));
-}
-
-async function launchChromium() {
-  if (process.env.CHROMIUM_PATH) return chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-  try {
-    return await chromium.launch();
-  } catch (err) {
-    const fallback = installedChromium();
-    if (!fallback) throw new Error(`Chromium なし（npx playwright install chromium か、CHROMIUM_PATH で指定）\n${err.message}`);
-    return chromium.launch({ executablePath: fallback });
-  }
-}
 
 export async function openViewer(model, options = {}) {
   ensureBuilt();
