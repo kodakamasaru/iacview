@@ -20,9 +20,16 @@ export function walkResources(mod) {
   return mod ? [...(mod.resources ?? []), ...(mod.child_modules ?? []).flatMap(walkResources)] : [];
 }
 
+// https://github.com/golang/go/blob/master/src/encoding/json/encode.go
+// https://github.com/zclconf/go-cty/blob/main/cty/json/marshal.go
+const ESCAPED_BY_JSONENCODE = /[&<>\u2028\u2029]/g;
+const unicodeEscape = (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`;
+
 function writtenForms(secret) {
-  const json = JSON.stringify(secret).slice(1, -1);
-  return [secret, json, json.replace(/[&<>]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`), ...secret.split('\n').map((line) => line.trim())];
+  const inJson = JSON.stringify(secret).slice(1, -1);
+  const inJsonencode = inJson.replace(ESCAPED_BY_JSONENCODE, unicodeEscape);
+  const indentedLines = secret.split('\n').map((line) => line.trim());
+  return [secret, inJson, inJsonencode, ...indentedLines];
 }
 
 const isSensitiveVar = (plan, name) => plan.configuration?.root_module?.variables?.[name]?.sensitive === true;

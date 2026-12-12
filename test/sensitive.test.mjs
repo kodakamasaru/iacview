@@ -127,6 +127,16 @@ test('暗号化しない SSM パラメータでも、sensitive な変数から�
   assertAbsent(htmlOf(plan).html, [SECRET]);
 });
 
+test('jsonencode が行区切り文字（U+2028、U+2029）をエスケープした形でも伏せる', () => {
+  const secret = 'canary\u2028line\u2029para-secret';
+  const { html } = htmlOf(
+    planOf({
+      planned: [SSM(secret), val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', description: 'token canary\\u2028line\\u2029para-secret end' })],
+    }),
+  );
+  assertAbsent(html, ['para-secret']);
+});
+
 test('片方の値がもう片方の先頭でも、長い値の残りが出ない', () => {
   const { html } = htmlOf(
     planOf({
