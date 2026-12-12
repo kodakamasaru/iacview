@@ -38,15 +38,30 @@ export function sensitiveInputs(plan) {
   return [...variables, ...outputs, ...changes, ...stringsIn(plan.sensitive_strings ?? [])];
 }
 
-export function sensitiveStrings(plan) {
-  const masks = masksOf(plan);
-  const fromValues = [plan.prior_state?.values, plan.planned_values]
-    .flatMap((state) => walkResources(state?.root_module))
-    .flatMap((r) => (masks.get(r.address) ?? []).flatMap((mask) => sensitiveLeaves(r.values, mask)));
-  const fromChanges = (plan.resource_changes ?? []).flatMap((c) =>
-    (masks.get(c.address) ?? []).flatMap((mask) => [...sensitiveLeaves(c.change?.before, mask), ...sensitiveLeaves(c.change?.after, mask)]),
-  );
-  return [...new Set([...fromValues, ...fromChanges, ...sensitiveInputs(plan)].flatMap(writtenForms))].filter(Boolean);
+function publishedLeaves(values, mask) {
+  if (mask === true) return [];
+  if (typeof values === 'string') return [values];
+  if (values == null || typeof values !== 'object') return [];
+  return Object.keys(values).flatMap((k) => publishedLeaves(values[k], mask?.[k]));
+}
+
+const withoutAttrs = (mask, attrs) => (attrs.length && mask && typeof mask === 'object' && !Array.isArray(mask) ? Object.fromEntries(Object.entries(mask).filter(([key]) => !attrs.includes(key))) : mask);
+
+function markedValues(plan) {
+  const fromStates = [plan.prior_state?.values, plan.planned_values].flatMap((state) => walkResources(state?.root_module)).map((r) => ({ type: r.type, values: r.values, mask: r.sensitive_values }));
+  const fromChanges = (plan.resource_changes ?? []).flatMap((c) => [
+    { type: c.type, values: c.change?.before, mask: c.change?.before_sensitive },
+    { type: c.type, values: c.change?.after, mask: c.change?.after_sensitive },
+  ]);
+  return [...fromStates, ...fromChanges];
+}
+
+export function sensitiveStrings(plan, alwaysMarkedAttrsOf = () => []) {
+  const marked = markedValues(plan).map((entry) => ({ ...entry, always: entry.type ? alwaysMarkedAttrsOf(entry.type, entry.values ?? {}) : [] }));
+  const published = new Set(marked.flatMap(({ values, mask }) => publishedLeaves(values, mask)));
+  const definite = marked.flatMap(({ values, mask, always }) => sensitiveLeaves(values, withoutAttrs(mask, always)));
+  const unlessPublished = marked.flatMap(({ values, mask, always }) => always.flatMap((attr) => sensitiveLeaves(values?.[attr], mask?.[attr]))).filter((s) => !published.has(s));
+  return [...new Set([...definite, ...unlessPublished, ...sensitiveInputs(plan)].flatMap(writtenForms))].filter(Boolean);
 }
 
 export function redact(values, mask) {

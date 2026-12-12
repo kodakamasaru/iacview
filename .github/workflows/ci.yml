@@ -37,7 +37,7 @@ jobs:
         if: always()
         run: |
           if [ -n "${{ steps.report.outputs.artifact-url }}" ]; then
-            echo "実例の図とスクリーンショット: [e2e-report](${{ steps.report.outputs.artifact-url }})（zip を開いて index.html）" >> "$GITHUB_STEP_SUMMARY"
+            echo "実例の図とスクリーンショット: [e2e-report](${{ steps.report.outputs.artifact-url }})（zip の中の index.html を開く。画像も図も 1 枚に入っている）" >> "$GITHUB_STEP_SUMMARY"
             echo >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ -f test-report.md ]; then cat test-report.md >> "$GITHUB_STEP_SUMMARY"; fi

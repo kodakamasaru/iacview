@@ -234,6 +234,11 @@ function regionOf(plan, index) {
   return fromAttr ?? (fromAz ? fromAz.slice(0, -1) : 'リージョン不明');
 }
 
+const PLAIN_SSM_TYPES = Object.freeze(['String', 'StringList']);
+
+// https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ssm_parameter
+const alwaysMarkedSensitive = (type, values) => (type === 'aws_ssm_parameter' && PLAIN_SSM_TYPES.includes(values.type) ? ['value'] : []);
+
 export const awsCloud = Object.freeze({
   owns: isSupportedType,
   reads: readsType,
@@ -251,6 +256,7 @@ export const awsCloud = Object.freeze({
   primaryRegion: regionOf,
   accountAliases,
   identifierAttrs: ['arn', 'bucket', 'function_name'],
+  alwaysMarkedSensitive,
   prepare: prepareAws,
   context: policyContext,
   relations: ({ index, ctx, sources, nodes }) => [

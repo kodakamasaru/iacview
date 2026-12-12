@@ -105,8 +105,10 @@ function primaryRegions(nodeResources, plan, index) {
   return { main: mainCloud(nodeResources, index).primaryRegion(plan, index), of: new Map(clouds.map((cloud) => [cloud, cloud.primaryRegion(plan, index)])) };
 }
 
+const alwaysMarkedAttrsOf = (type, values) => cloudOf(type).alwaysMarkedSensitive?.(type, values) ?? [];
+
 export function extractFacts(plan, rawSources = {}, scanned = {}) {
-  const secrets = sensitiveStrings(plan);
+  const secrets = sensitiveStrings(plan, alwaysMarkedAttrsOf);
   const hidden = sensitiveExpressions(plan, scanned.locals);
   const sources = Object.fromEntries(Object.entries(rawSources).map(([k, s]) => [k, { ...s, code: maskExpressions(s.code, hidden.get(k) ?? []) }]));
   const index = CLOUDS.reduce((acc, cloud) => cloud.prepare(acc), indexPlan(plan, { ...scanned, identifierAttrs: CLOUDS.flatMap((cloud) => cloud.identifierAttrs ?? []) }));

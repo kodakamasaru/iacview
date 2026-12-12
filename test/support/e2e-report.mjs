@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const DIR = process.env.INFRALENS_E2E_REPORT;
@@ -24,9 +24,6 @@ const drawnArea = (page) =>
   }, MARGIN);
 
 export async function saveExample({ name, html, page, shots, checks }) {
-  const slug = name.replaceAll('/', '__');
-  mkdirSync(join(DIR, slug), { recursive: true });
-  copyFileSync(html, join(DIR, slug, 'diagram.html'));
   const images = [];
   for (const [label, show] of shots) {
     await show(page);
@@ -35,27 +32,38 @@ export async function saveExample({ name, html, page, shots, checks }) {
       images.push({ label });
       continue;
     }
-    const file = `${images.length + 1}.png`;
-    await page.screenshot({ path: join(DIR, slug, file), clip });
-    images.push({ label, file: `${slug}/${file}`, width: Math.round(clip.width) });
+    const png = await page.screenshot({ clip });
+    images.push({ label, src: `data:image/png;base64,${png.toString('base64')}`, width: Math.round(clip.width) });
   }
-  entries.push({ name, slug, images, checks });
+  entries.push({ name, diagram: readFileSync(html, 'utf8'), images, checks });
 }
+
+const embedded = (text) => JSON.stringify(text).replaceAll('<', '\\u003c');
+
+const OPEN_EMBEDDED = `document.addEventListener('click', async (event) => {
+  const link = event.target.closest('[data-diagram], [data-image]');
+  if (!link) return;
+  event.preventDefault();
+  const blob = link.dataset.diagram ? new Blob([JSON.parse(document.getElementById(link.dataset.diagram).textContent)], { type: 'text/html' }) : await (await fetch(link.querySelector('img').src)).blob();
+  window.open(URL.createObjectURL(blob), '_blank');
+});`;
 
 const checkList = (checks) => checks.map(({ view, spec, ok }) => `<li class="${ok ? 'ok' : 'ng'}">${ok ? '✅' : '❌'} <code>${escape(view)}</code> ${escape(spec)}</li>`).join('');
 
-const figure = ({ label, file, width }) => (file ? `<figure><a href="${file}"><img src="${file}" width="${width}" alt="${escape(label)}" loading="lazy"></a><figcaption>${escape(label)}</figcaption></figure>` : `<figure class="none"><p>描くものなし</p><figcaption>${escape(label)}</figcaption></figure>`);
+const figure = ({ label, src, width }) => (src ? `<figure><a href="#" data-image><img src="${src}" width="${width}" alt="${escape(label)}"></a><figcaption>${escape(label)}</figcaption></figure>` : `<figure class="none"><p>描くものなし</p><figcaption>${escape(label)}</figcaption></figure>`);
 
-const section = ({ name, slug, images, checks }) => `
+const section = ({ name, diagram, images, checks }, index) => `
 <section>
   <h2>${checks.every((c) => c.ok) ? '✅' : '❌'} ${escape(name)}</h2>
-  <p><a href="${slug}/diagram.html">CLI が書いた図を開く</a>　正解の確認 ${checks.filter((c) => c.ok).length} / ${checks.length}</p>
+  <p><a href="#" data-diagram="diagram-${index}">CLI が書いた図を開く</a>　正解の確認 ${checks.filter((c) => c.ok).length} / ${checks.length}</p>
   <div class="shots">${images.map(figure).join('')}</div>
   <details><summary>確かめた線とノード</summary><ul>${checkList(checks)}</ul></details>
+  <script type="application/json" id="diagram-${index}">${embedded(diagram)}</script>
 </section>`;
 
 export function writeReport() {
   if (!DIR || !entries.length) return;
+  mkdirSync(DIR, { recursive: true });
   const style = 'body{font-family:system-ui,sans-serif;margin:24px;color:#222}section{border-top:1px solid #ddd;padding:12px 0}.shots{display:flex;gap:12px;flex-wrap:wrap}figure{margin:0;max-width:32%}img{max-width:100%;height:auto;border:1px solid #ccc}.none p{border:1px dashed #ccc;color:#888;padding:24px;text-align:center}li.ng{color:#b00}code{background:#f3f3f3;padding:0 4px}';
-  writeFileSync(join(DIR, 'index.html'), `<!DOCTYPE html><html lang="ja"><meta charset="utf-8"><title>infralens 実例の E2E</title><style>${style}</style><h1>実例の E2E（${entries.length} スタック）</h1><p>公開リポジトリの Terraform を CLI に通して書いた図と、その中で確かめた線・ノード。図の HTML はそのままブラウザで開ける。</p>${entries.toSorted((a, b) => a.name.localeCompare(b.name)).map(section).join('')}</html>\n`);
+  writeFileSync(join(DIR, 'index.html'), `<!DOCTYPE html><html lang="ja"><meta charset="utf-8"><title>infralens 実例の E2E</title><style>${style}</style><h1>実例の E2E（${entries.length} スタック）</h1><p>公開リポジトリの Terraform を CLI に通して書いた図と、その中で確かめた線・ノード。画像も図もこの 1 枚に入っていて、zip から直接開いても見られる。図は新しいタブで開く。</p>${entries.toSorted((a, b) => a.name.localeCompare(b.name)).map(section).join('')}<script>${OPEN_EMBEDDED}</script></html>\n`);
 }

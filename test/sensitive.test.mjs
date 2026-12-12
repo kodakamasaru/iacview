@@ -100,6 +100,33 @@ test('変更前の値だけに出てくる output も伏せる', () => {
   assertAbsent(htmlOf(plan).html, ['canary-old-output']);
 });
 
+const ssmOfType = (type, value) => val('aws_ssm_parameter.p', 'aws_ssm_parameter', { name: 'p', type, value }, { sensitive_values: { value: true } });
+const queueNamed = (name) => val('aws_sqs_queue.q', 'aws_sqs_queue', { name });
+
+test('暗号化しない SSM パラメータの値と同じ名前を、plan がほかで平文で書いていれば伏せない', () => {
+  const { facts } = htmlOf(planOf({ planned: [ssmOfType('String', 'orders-queue'), queueNamed('orders-queue')] }));
+  assert.equal(configValue(facts, 'aws_sqs_queue.q', 'name'), 'orders-queue');
+});
+
+test('暗号化しない SSM パラメータの値でも、plan がほかで平文で書いていなければ伏せる', () => {
+  const { html } = htmlOf(planOf({ planned: [ssmOfType('String', SECRET), val('aws_lambda_function.f', 'aws_lambda_function', { function_name: 'f', description: `x ${SECRET}` })] }));
+  assertAbsent(html, [SECRET]);
+});
+
+test('SecureString と、種類の分からない SSM パラメータの値は伏せる', () => {
+  for (const type of ['SecureString', undefined]) {
+    const { facts, html } = htmlOf(planOf({ planned: [ssmOfType(type, SECRET), queueNamed(SECRET)] }));
+    assertAbsent(html, [SECRET]);
+    assert.equal(configValue(facts, 'aws_sqs_queue.q', 'name'), '********');
+  }
+});
+
+test('暗号化しない SSM パラメータでも、sensitive な変数から来た値は伏せる', () => {
+  const plan = planOf({ planned: [ssmOfType('String', SECRET), queueNamed(SECRET)], variables: { token: { value: SECRET } } });
+  plan.configuration.root_module.variables = { token: { sensitive: true } };
+  assertAbsent(htmlOf(plan).html, [SECRET]);
+});
+
 test('片方の値がもう片方の先頭でも、長い値の残りが出ない', () => {
   const { html } = htmlOf(
     planOf({
