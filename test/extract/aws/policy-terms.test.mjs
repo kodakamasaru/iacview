@@ -230,3 +230,20 @@ for (const [label, source] of SOURCES) {
     assert.deepEqual(problems, []);
   });
 }
+
+test('手書き: 条件式の片方の * は、必ず入るとは言えないので全対象・誰でもにしない', () => {
+  assert.deepEqual(grantsOfResource('Action = "s3:GetObject"\n    Resource = var.x ? "*" : aws_s3_bucket.b.arn'), ['any:* unknown/listed', 'aws_s3_bucket.b listed/listed']);
+  assert.deepEqual(grantsOfResource('Action = "s3:GetObject"\n    Resource = "*"'), ['any:* all/listed']);
+  assert.equal(exposure(bucketPolicyWithPrincipal('var.x ? "*" : "arn:aws:iam::111122223333:root"'), 'aws_s3_bucket.b'), 'unknown');
+  assert.equal(exposure(bucketPolicyWithPrincipal('"*"'), 'aws_s3_bucket.b'), 'public');
+});
+
+test('手書き: 文字列の途中の補間は ARN のままなので読める主体、文字列全体の補間は読めない主体', () => {
+  assert.equal(exposure(bucketPolicyWithPrincipal('"arn:aws:iam::${var.x}:root"'), 'aws_s3_bucket.b'), undefined);
+  assert.equal(exposure(bucketPolicyWithPrincipal('"${var.x}"'), 'aws_s3_bucket.b'), 'unknown');
+});
+
+function bucketPolicyWithPrincipal(principal) {
+  const policy = `jsonencode({\n  Statement = [{\n    Effect = "Allow"\n    Principal = { AWS = ${principal} }\n    Action = "s3:GetObject"\n    Resource = aws_s3_bucket.b.arn\n  }]\n})`;
+  return extractFacts(planOf(bucket, bucketPolicy()), sourceOf('aws_s3_bucket_policy.p', policy));
+}

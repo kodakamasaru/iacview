@@ -1,4 +1,4 @@
-import { allRefsOf, blocksOf, refsOf, refsOfType, sameStack, valueAt, UNKNOWN } from '../plan.mjs';
+import { allRefsOf, blocksOf, refsOf, refsOfType, sameStack, valueAt, UNKNOWN, writtenButUnknown } from '../plan.mjs';
 import { anyUnknown } from '../values.mjs';
 import { stripIndex } from '../address.mjs';
 import { resourcesForArn } from './arn.mjs';
@@ -72,12 +72,12 @@ const statement = ({
   actions = [],
   resources = [],
   external = [],
-  certain = [],
+  certainTargets = [],
   wildcard = false,
   patterned = false,
   principals = [],
   trustees = [],
-  unread = false,
+  principalsUnread = false,
   targetsUnread = false,
   notActions = [],
   notResources = [],
@@ -86,7 +86,7 @@ const statement = ({
   source,
   estimated = false,
   denyUnread = false,
-}) => ({ actions, resources, external, certain, wildcard, patterned, principals, trustees, unread, targetsUnread, notActions, notResources, conditional, sourceArns, source, estimated, denyUnread });
+}) => ({ actions, resources, external, certainTargets, wildcard, patterned, principals, trustees, principalsUnread, targetsUnread, notActions, notResources, conditional, sourceArns, source, estimated, denyUnread });
 
 function fromJson(doc, ctx, source, effect = 'Allow') {
   return arr(doc?.Statement)
@@ -102,7 +102,7 @@ function fromJson(doc, ctx, source, effect = 'Allow') {
         patterned: resources.some(isPattern),
         principals: principalsOf(st.Principal),
         trustees: trusteesOf(st.Principal),
-        unread: st.NotPrincipal != null,
+        principalsUnread: st.NotPrincipal != null,
         targetsUnread: st.NotResource != null || resources.length < written.length,
         ...exclusionsOf(arr(st.NotAction), arr(st.NotResource), ctx, source),
         conditional: st.Condition != null || st.NotPrincipal != null,
@@ -124,7 +124,7 @@ function documentStatements(doc, pending) {
   const blocks = blocksOf(doc.expressions.statement).filter((block) => !block.dynamic);
   const fromConfig = (cfg) => ({ value: constantsOf(cfg), mask: nonConstantsOf(cfg), cfg });
   const values = pending && Array.isArray(doc.values.statement) ? doc.values.statement : [];
-  if (!values.length) return [...blocks.map(fromConfig), ...(pending && doc.unknown?.statement === true ? [{ mask: true }] : [])];
+  if (!values.length) return [...blocks.map(fromConfig), ...(pending && doc.unknown?.statement === true ? [WHOLLY_UNKNOWN] : [])];
   let next = 0;
   const statements = values.map((value, i) => {
     const actions = blocks[next]?.actions?.constant_value;
@@ -142,6 +142,10 @@ function unreadTermAt(mask, expr) {
   if (mask === true) return referencesOf(expr).some((ref) => !isResourceRef(ref));
   return mask != null && typeof mask === 'object' && Object.keys(mask).some((key) => unreadTermAt(mask[key], expr?.[key]));
 }
+
+const WHOLLY_UNKNOWN = Object.freeze({ mask: true });
+
+const unreadStatement = (ctx, owner) => fromDocumentStatement(WHOLLY_UNKNOWN, ctx, owner);
 
 function fromDocumentStatement({ value, mask, cfg }, ctx, doc) {
   const unknownAt = (key) => mask === true || anyUnknown(mask?.[key]);
@@ -161,7 +165,7 @@ function fromDocumentStatement({ value, mask, cfg }, ctx, doc) {
     patterned: resources.some(isPattern),
     principals: effectUnread ? [] : blocksOf(value?.principals).flatMap((p) => arr(p.identifiers).filter((id) => id != null)),
     trustees: documentTrustees(value),
-    unread: effectUnread || unreadAt('principals') || unreadAt('not_principals') || list('not_principals').length > 0,
+    principalsUnread: effectUnread || unreadAt('principals') || unreadAt('not_principals') || list('not_principals').length > 0,
     targetsUnread: unreadAt('resources') || unreadAt('not_resources') || list('not_resources').length > 0 || (!withReferences && written.length < resources.length),
     ...exclusionsOf(unknownAt('not_actions') ? [] : list('not_actions'), unknownAt('not_resources') ? [] : list('not_resources'), ctx, doc.address, refsOf(cfg?.not_resources, ctx.index)),
     conditional: blocksOf(value?.condition).length > 0 || blocksOf(cfg?.condition).length > 0 || list('not_principals').length > 0,
@@ -188,7 +192,7 @@ function fromPolicyDocument(doc, ctx) {
     .filter(({ value }) => value?.effect !== 'Deny')
     .map((statement) => fromDocumentStatement(statement, ctx, doc));
   if (pending) return [...statements, ...NESTED_DOCUMENTS.flatMap((attr) => fromNestedDocuments(doc, attr, ctx))];
-  return [...statements.map((st) => statement({ ...st, unread: false, targetsUnread: false, external: [] })), ...fromJson(parseJson(json), ctx, doc.address)];
+  return [...statements.map((st) => statement({ ...st, principalsUnread: false, targetsUnread: false, external: [] })), ...fromJson(parseJson(json), ctx, doc.address)];
 }
 
 const PRINCIPAL_KEY = /\bprincipals?"?\s*[=:{]/gi;
@@ -217,26 +221,30 @@ function expressionAt(text, at) {
 }
 
 const TEXT_STRING = /"(?:[^"\\]|\\.)*"/g;
-const WHOLE_INTERPOLATION = /^"\$\{([^}]*)\}"$/;
+const STRING_OF_ONE_EXPRESSION = /^"\$\{([^}]*)\}"$/;
 const PRINCIPAL_SYNTAX = /[{}[\],=:]|\b(?:AWS|Service|Federated|CanonicalUser|type|identifiers)\b/g;
 const REF_INDEX = /(?<=[\w\]])\[[^\]\s]*\]/g;
 const RESOURCE_ATTRIBUTE = /^(?!(?:var|local|each|count|path|terraform|self|module)\.)(?:data\.)?[a-z][a-z0-9_]*\.[\w.-]+$/;
 
+const expressionsOutsideLiterals = (value) => value.replace(TEXT_STRING, (text) => text.match(STRING_OF_ONE_EXPRESSION)?.[1] ?? '');
+
 function principalRead(value, known) {
-  const expressions = value.replace(TEXT_STRING, (text) => text.match(WHOLE_INTERPOLATION)?.[1] ?? '');
+  const expressions = expressionsOutsideLiterals(value);
   const words = expressions.replace(REF_INDEX, '').replace(PRINCIPAL_SYNTAX, ' ').split(/\s+/).filter(Boolean);
   return words.every(known);
 }
 
-const includesStar = (value) => value.includes('"*"') && !value.replace(TEXT_STRING, '').includes('?');
+const hasConditional = (value) => value.replace(TEXT_STRING, '').includes('?');
+
+const alwaysIncludesStar = (value) => value.includes('"*"') && !hasConditional(value);
 
 function principalHints(code, known) {
   const values = [...code.matchAll(PRINCIPAL_KEY)].map((m) => expressionAt(code, m.index + m[0].length - (m[0].endsWith('{') ? 1 : 0)));
   const allowed = !EFFECT_KEY.test(code) || ALLOW_EFFECT.test(code);
   const services = values.flatMap((value) => [...value.matchAll(/([a-z0-9-]+\.amazonaws\.com)/g)].map((m) => m[1]));
   return {
-    principals: allowed ? [...new Set(services), ...(values.some(includesStar) ? ['*'] : [])] : [],
-    unread: !allowed || !values.length || NOT_PRINCIPAL.test(code) || !values.every((value) => principalRead(value, known)),
+    principals: allowed ? [...new Set(services), ...(values.some(alwaysIncludesStar) ? ['*'] : [])] : [],
+    principalsUnread: !allowed || !values.length || NOT_PRINCIPAL.test(code) || !values.every((value) => principalRead(value, known)),
   };
 }
 
@@ -299,7 +307,7 @@ function resourceValue(block) {
 }
 
 function writtenTargets(target, prefix, resolved, ctx, source) {
-  const texts = [...target.replace(REF_INDEX, '').matchAll(TEXT_STRING)].filter((m) => !WHOLE_INTERPOLATION.test(m[0])).map((m) => m[0].slice(1, -1)).filter((text) => text !== '*');
+  const texts = [...target.replace(REF_INDEX, '').matchAll(TEXT_STRING)].filter((m) => !STRING_OF_ONE_EXPRESSION.test(m[0])).map((m) => m[0].slice(1, -1)).filter((text) => text !== '*');
   const named = texts.filter((text) => !text.includes('${')).map((text) => [text, targetsOfArn(text, ctx, source)]);
   const matched = new Set(named.filter(([, found]) => found.length).map(([text]) => text));
   return { named: named.flatMap(([, found]) => found), external: [...new Set(texts.filter((text) => !matched.has(text) && !matchTextRefs(text, prefix, resolved).length))] };
@@ -331,13 +339,15 @@ const SOURCE_ARN_VALUE = /"?aws:sourcearn"?\s*[:=]\s*(\[[^\]]*\]|[^\n}]+)/gi;
 
 const VAR_REF = /\bvar\.([\w-]+)(?:\.([\w-]+))?/g;
 
+const isStatementList = (code) => code.search(ACTION_KEY) >= 0;
+
 function callArgsOf(segment, callCode) {
   return [...segment.matchAll(VAR_REF)]
     .map(([, name, field]) => {
       const arg = attributeText(callCode, name);
       return (field && attributeText(arg, field)) || arg;
     })
-    .filter((arg) => arg.search(ACTION_KEY) < 0)
+    .filter((arg) => !isStatementList(arg))
     .join('\n');
 }
 
@@ -399,13 +409,13 @@ function fromWrittenStatements(owner, attr, ctx, code) {
     const target = resourceValue(block);
     const { named, external } = writtenTargets(target, p, resolved, ctx, owner.address);
     const resources = [...new Set([...refsIn(`${seg}\n${target}`, p), ...named])];
-    const wildcard = includesStar(target);
+    const wildcard = alwaysIncludesStar(target);
     const targetsUnread = NOT_RESOURCE.test(seg) || (!wildcard && !termsRead(target, p, ctx, (word, q) => knownIn(q)(word))) || (!resources.length && !external.length && !wildcard && (!actions.length || RESOURCE_IN_VARIABLE.test(seg)));
     return statement({
       actions,
       resources,
       external: targetsUnread ? [] : external,
-      certain: denies ? [] : matchTextRefs(arnRefsInResource(seg), p, resolved),
+      certainTargets: denies ? [] : matchTextRefs(arnRefsInResource(seg), p, resolved),
       wildcard,
       patterned: patternInResource(seg),
       ...hintsOf(block, p),
@@ -437,7 +447,8 @@ function fromExpression(owner, attr, ctx, code) {
   const statements = [...documents.flatMap((d) => fromPolicyDocument(ctx.index.get(d), ctx)), ...fromWrittenStatements(owner, attr, ctx, code)];
   const inWhole = code.search(ACTION_KEY) < 0 && (!documents.length || (!code && referenced.length > documents.length));
   const whole = inWhole ? fromWholeCode(owner, referenced.filter((a) => isNodeResource(ctx.index.get(a))), code, principalHints(code, (word) => isKnownWord(word, prefix, referenced))) : [];
-  return [...statements, ...whole, ...(read || whole.some((st) => st.targetsUnread) ? [] : [fromDocumentStatement({ mask: true }, ctx, owner)])];
+  const unreadTermsLeft = !read && !whole.some((st) => st.targetsUnread);
+  return [...statements, ...whole, ...(unreadTermsLeft ? [unreadStatement(ctx, owner)] : [])];
 }
 
 function denyOfDocument(doc, ctx) {
@@ -453,9 +464,14 @@ function denyOfDocument(doc, ctx) {
 
 const unreadDeny = (source) => statement({ wildcard: true, principals: ['*'], denyUnread: true, source });
 
+function documentsProducing(owner, attr, value, ctx) {
+  const documents = refsOfType(owner.expressions[attr], ctx.index, POLICY_DOCUMENT).map((d) => ctx.index.get(d));
+  return value === UNKNOWN || value === undefined ? documents : documents.filter((d) => valueAt(d, 'json') === value);
+}
+
 export function denyStatementsOf(owner, attr, ctx) {
   const value = valueAt(owner, attr);
-  const documents = refsOfType(owner.expressions[attr], ctx.index, POLICY_DOCUMENT).map((d) => ctx.index.get(d)).filter((d) => value === UNKNOWN || value === undefined || valueAt(d, 'json') === value);
+  const documents = documentsProducing(owner, attr, value, ctx);
   if (documents.length) return documents.flatMap((d) => denyOfDocument(d, ctx));
   if (value === UNKNOWN) return DENY_EFFECT.test(codeOfAttribute(owner, attr, ctx)) ? [unreadDeny(owner.address)] : [];
   return fromJson(parseJson(value), ctx, owner.address, 'Deny');
@@ -470,7 +486,7 @@ export function inlineDenyStatementsOf(role, ctx) {
 export function statementsOf(owner, attr, ctx) {
   const value = valueAt(owner, attr);
   if (value === UNKNOWN) return fromExpression(owner, attr, ctx, codeOfAttribute(owner, attr, ctx));
-  const documents = refsOfType(owner.expressions[attr], ctx.index, POLICY_DOCUMENT).map((d) => ctx.index.get(d)).filter((d) => value === undefined || valueAt(d, 'json') === value);
+  const documents = documentsProducing(owner, attr, value, ctx);
   if (documents.length) return documents.flatMap((d) => fromPolicyDocument(d, ctx));
   const json = parseJson(value);
   return json ? fromJson(json, ctx, owner.address) : [];
@@ -479,13 +495,14 @@ export function statementsOf(owner, attr, ctx) {
 const INLINE_POLICY = /\binline_policy\s*\{/;
 
 export function inlinePoliciesOf(role, ctx) {
-  const unread = (expr, code) => fromExpression({ ...role, expressions: { ...role.expressions, policy: expr } }, 'policy', ctx, code);
+  const fromCode = (expr, code) => fromExpression({ ...role, expressions: { ...role.expressions, policy: expr } }, 'policy', ctx, code);
   const written = role.expressions.inline_policy;
   const codes = ownerCode(role, ctx).split(INLINE_POLICY).slice(1).map((block) => attributeText(block, 'policy'));
-  if (valueAt(role, 'inline_policy') === UNKNOWN) return written === undefined ? [] : unread(written, codes.join('\n'));
+  if (writtenButUnknown(role, 'inline_policy')) return fromCode(written, codes.join('\n'));
+  if (valueAt(role, 'inline_policy') === UNKNOWN) return [];
   return arr(role.values.inline_policy).flatMap((p, i) => {
     if (p != null && valueAt(role, `inline_policy.${i}.policy`) !== UNKNOWN) return fromJson(parseJson(p.policy), ctx, role.address);
-    return unread(arr(written)[i]?.policy, codes[i] ?? '');
+    return fromCode(arr(written)[i]?.policy, codes[i] ?? '');
   });
 }
 

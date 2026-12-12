@@ -106,7 +106,7 @@ export function rolePermissions(index, ctx = policyContext(index)) {
         const targetsUnread = st.targetsUnread && !st.wildcard && excepted.length === 0;
         const external = st.external.map((value) => EXTERNAL.of(maskText(value, ctx.secrets)));
         const targets = [...st.resources, ...external, ...(st.wildcard || targetsUnread || excepted.length ? [ANY_TARGET] : [])];
-        return targets.map((target) => ({ role: role.address, target, actions: st.actions, patterned: st.patterned, targetsUnread: targetsUnread && target === ANY_TARGET, excludedTargets: excepted, excludedActions: st.notActions, evidence, estimated: st.estimated && !st.certain.includes(target) }));
+        return targets.map((target) => ({ role: role.address, target, actions: st.actions, patterned: st.patterned, targetsUnread: targetsUnread && target === ANY_TARGET, excludedTargets: excepted, excludedActions: st.notActions, evidence, estimated: st.estimated && !st.certainTargets.includes(target) }));
       });
     }),
   );
@@ -171,8 +171,8 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
       ...refsOf(perm.expressions.source_arn, index).filter((a) => isNodeResource(index.get(a))),
       ...(typeof sourceArn === 'string' ? resourcesForArn(sourceArn, ctx.candidates) : []),
     ];
-    const unread = valueAt(perm, 'principal') === UNKNOWN && !refsOf(perm.expressions.principal, index).length;
-    return [{ owner, callers: [...new Set(callers)], actions: [perm.values.action ?? 'lambda:InvokeFunction'], principals: [perm.values.principal].filter(Boolean), unread, evidence: [{ text: 'Lambda の実行許可', address: perm.address }] }];
+    const principalsUnread = valueAt(perm, 'principal') === UNKNOWN && !refsOf(perm.expressions.principal, index).length;
+    return [{ owner, callers: [...new Set(callers)], actions: [perm.values.action ?? 'lambda:InvokeFunction'], principals: [perm.values.principal].filter(Boolean), principalsUnread, evidence: [{ text: 'Lambda の実行許可', address: perm.address }] }];
   });
   const attached = ATTACHED_POLICIES.flatMap(([type, ownerAttr, ownerType]) => resourcesOfType(index, type).map((p) => [p, refsOfType(p.expressions[ownerAttr], index, ownerType)[0]]));
   const own = OWN_POLICIES.flatMap((type) => resourcesOfType(index, type)).filter((r) => r.expressions.policy !== undefined).map((r) => [r, r.address]);
@@ -186,7 +186,7 @@ export function resourcePolicies(index, ctx = policyContext(index)) {
         estimated: assumed.length > 0,
         actions: st.actions,
         principals: [...st.principals, ...st.trustees],
-        unread: st.unread,
+        principalsUnread: st.principalsUnread,
         conditional: st.conditional,
         fromSource: st.estimated,
         evidence: [{ text: 'リソースベースポリシー', address: p.address }, ...(st.source !== p.address ? [{ text: 'ポリシーの中身', address: st.source }] : [])],

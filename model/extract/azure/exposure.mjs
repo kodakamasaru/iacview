@@ -1,4 +1,4 @@
-import { allRefsOf, blocksOf, referencing, refsOfType, resourcesOfType, UNKNOWN, valueAt } from '../plan.mjs';
+import { allRefsOf, blocksOf, isWritten, referencing, refsOfType, resourcesOfType, UNKNOWN, valueAt, writtenButUnknown } from '../plan.mjs';
 import { blockNsgLevels, nicNsgLevels, nicsOf, normalizeNsgRules, subnetsOf, unreadNsgs } from './network.mjs';
 import { pointsAt } from './resource-id.mjs';
 import { ALL_PROTOCOLS, isAllPorts, isEverywhere } from '../../schema.mjs';
@@ -17,11 +17,9 @@ function allOf(values) {
   return values.some((v) => v === null) ? null : true;
 }
 
-const isWritten = (r, attr) => attr.split('.')[0] in (r.expressions ?? {});
-
 function flag(r, attr, fallback) {
   const value = valueAt(r, attr);
-  if (value === UNKNOWN) return isWritten(r, attr) ? null : fallback;
+  if (value === UNKNOWN) return writtenButUnknown(r, attr) ? null : fallback;
   return value == null ? fallback : value === true;
 }
 
@@ -104,14 +102,14 @@ const PUBLIC_ACCESS_ATTRS = ['public_network_access_enabled', 'public_network_ac
 function publicAccessFlag(r) {
   if (!PUBLIC_ACCESS_ATTRS.some((attr) => attr in r.values || attr in r.unknown)) return undefined;
   if (r.values.public_network_access_enabled === false || r.values.public_network_access === 'Disabled') return false;
-  return PUBLIC_ACCESS_ATTRS.some((attr) => isWritten(r, attr) && valueAt(r, attr) === UNKNOWN) ? null : true;
+  return PUBLIC_ACCESS_ATTRS.some((attr) => writtenButUnknown(r, attr)) ? null : true;
 }
 
 const NETWORK_RULE_BLOCKS = ['network_rules', 'network_acls', 'network_rule_set', 'network_rulesets'];
 
 const deniesByDefault = (r) => NETWORK_RULE_BLOCKS.some((block) => r.values[block]?.[0]?.default_action === 'Deny');
 
-const rulesUnread = (r) => NETWORK_RULE_BLOCKS.some((block) => isWritten(r, block) && (r.unknown?.[block] === true || valueAt(r, `${block}.0.default_action`) === UNKNOWN));
+const rulesUnread = (r) => NETWORK_RULE_BLOCKS.some((block) => writtenButUnknown(r, block) || (isWritten(r, block) && valueAt(r, `${block}.0.default_action`) === UNKNOWN));
 
 function ruleBlocked(r, index) {
   return deniesByDefault(r) || referencing(index, r.address, 'azurerm_storage_account_network_rules').some((rules) => rules.values.default_action === 'Deny');
@@ -203,7 +201,7 @@ function cosmosAccess(r, index) {
   const network = serviceAccess(r, index);
   if (network.state !== 'public') return network;
   if (r.values.is_virtual_network_filter_enabled === true) return closed();
-  if (['ip_range_filter', 'is_virtual_network_filter_enabled'].some((attr) => isWritten(r, attr) && valueAt(r, attr) === UNKNOWN)) return closed('unknown');
+  if (['ip_range_filter', 'is_virtual_network_filter_enabled'].some((attr) => writtenButUnknown(r, attr))) return closed('unknown');
   const ranges = r.values.ip_range_filter ?? [];
   const filtered = [ranges].flat().filter(Boolean);
   return !filtered.length || filtered.some((x) => String(x).includes('0.0.0.0/0')) ? network : closed();

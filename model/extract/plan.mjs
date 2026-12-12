@@ -11,9 +11,8 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
   }
 
   const changes = new Map((plan.resource_changes ?? []).map((r) => [r.address, r]));
-  const fromValues = [...walkResources(plan.prior_state?.values?.root_module), ...walkResources(plan.planned_values?.root_module)];
   const fromChanges = [...changes.values()].map((c) => ({ ...c, values: c.change?.after ?? {}, sensitive_values: c.change?.after_sensitive }));
-  const instances = new Map([...fromChanges, ...fromValues].filter((r) => r.address && r.type).map((r) => [r.address, r]));
+  const instances = byAddressEarlierWins([...walkResources(plan.planned_values?.root_module)], [...walkResources(plan.prior_state?.values?.root_module)], fromChanges);
 
   const masks = masksOf(plan);
 
@@ -115,6 +114,10 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
   return index;
 }
 
+function byAddressEarlierWins(...listsByPriority) {
+  return new Map(listsByPriority.toReversed().flat().filter((r) => r.address && r.type).map((r) => [r.address, r]));
+}
+
 function withDynamics(expressions, dynamicRefs = {}, values = {}, unknown = {}) {
   const expands = (name) => !(Array.isArray(values[name]) && values[name].length === 0 && !anyUnknown(unknown[name]));
   const extra = Object.entries(dynamicRefs)
@@ -178,7 +181,15 @@ export function referencing(index, address, type) {
 
 export const UNKNOWN = Symbol('unknown');
 
-export const unreadText = (r, attr, index) => r.expressions[attr] !== undefined && anyUnknown(r.unknown?.[attr]) && !allRefsOf(r.expressions[attr], index).length;
+export const isWritten = (r, path) => exprAt(r.expressions, path) !== undefined;
+
+// https://github.com/hashicorp/terraform/blob/main/docs/resource-instance-change-lifecycle.md
+// https://github.com/hashicorp/terraform/blob/main/internal/command/jsonplan/plan.go
+export const writtenButUnknown = (r, path) => isWritten(r, path) && valueAt(r, path) === UNKNOWN;
+
+export const writtenWithUnknown = (r, path) => isWritten(r, path) && anyUnknown(exprAt(r.unknown, path));
+
+export const unreadText = (r, attr, index) => writtenWithUnknown(r, attr) && !allRefsOf(r.expressions[attr], index).length;
 
 export const shownOf = (resource) => resource.shown ?? resource;
 

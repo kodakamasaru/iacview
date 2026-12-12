@@ -9,7 +9,7 @@ const CORE = Object.freeze({
   aws_vpn_gateway: {},
   aws_customer_gateway: {},
   aws_dx_gateway: {},
-  aws_ec2_client_vpn_endpoint: { placement: { attachments: ['aws_ec2_client_vpn_network_association', 'client_vpn_endpoint_id'] } },
+  aws_ec2_client_vpn_endpoint: { placement: { attachments: { type: 'aws_ec2_client_vpn_network_association', ownerAttr: 'client_vpn_endpoint_id' } } },
   aws_route53_zone: { offPath: true },
   aws_globalaccelerator_accelerator: {},
   aws_vpc_endpoint: { placement: { subnets: ['subnet_ids'], sgs: ['security_group_ids'] } },
@@ -30,17 +30,17 @@ const CORE = Object.freeze({
   aws_ecs_task_definition: { nodeIf: (r) => r.usedByService === false },
   aws_batch_job_queue: {},
   aws_batch_compute_environment: { placement: { subnets: ['compute_resources.subnets'], sgs: ['compute_resources.security_group_ids'] } },
-  aws_db_instance: { networkOnly: true, placement: { subnetGroup: ['db_subnet_group_name', 'aws_db_subnet_group'], sgs: ['vpc_security_group_ids'] } },
-  aws_rds_cluster: { networkOnly: true, placement: { subnetGroup: ['db_subnet_group_name', 'aws_db_subnet_group'], sgs: ['vpc_security_group_ids'] } },
+  aws_db_instance: { networkOnly: true, placement: { subnetGroup: { attr: 'db_subnet_group_name', type: 'aws_db_subnet_group' }, sgs: ['vpc_security_group_ids'] } },
+  aws_rds_cluster: { networkOnly: true, placement: { subnetGroup: { attr: 'db_subnet_group_name', type: 'aws_db_subnet_group' }, sgs: ['vpc_security_group_ids'] } },
   aws_db_proxy: { networkOnly: true, placement: { subnets: ['vpc_subnet_ids'], sgs: ['vpc_security_group_ids'] } },
-  aws_redshift_cluster: { placement: { subnetGroup: ['cluster_subnet_group_name', 'aws_redshift_subnet_group'], sgs: ['vpc_security_group_ids'] } },
+  aws_redshift_cluster: { placement: { subnetGroup: { attr: 'cluster_subnet_group_name', type: 'aws_redshift_subnet_group' }, sgs: ['vpc_security_group_ids'] } },
   aws_redshiftserverless_workgroup: { placement: { subnets: ['subnet_ids'], sgs: ['security_group_ids'] } },
   aws_opensearch_domain: { placement: { subnets: ['vpc_options.0.subnet_ids'], sgs: ['vpc_options.0.security_group_ids'] } },
   aws_dynamodb_table: {},
-  aws_elasticache_replication_group: { networkOnly: true, placement: { subnetGroup: ['subnet_group_name', 'aws_elasticache_subnet_group'], sgs: ['security_group_ids'] } },
-  aws_elasticache_cluster: { networkOnly: true, placement: { subnetGroup: ['subnet_group_name', 'aws_elasticache_subnet_group'], sgs: ['security_group_ids'] } },
+  aws_elasticache_replication_group: { networkOnly: true, placement: { subnetGroup: { attr: 'subnet_group_name', type: 'aws_elasticache_subnet_group' }, sgs: ['security_group_ids'] } },
+  aws_elasticache_cluster: { networkOnly: true, placement: { subnetGroup: { attr: 'subnet_group_name', type: 'aws_elasticache_subnet_group' }, sgs: ['security_group_ids'] } },
   aws_s3_bucket: {},
-  aws_efs_file_system: { placement: { attachments: ['aws_efs_mount_target', 'file_system_id'] } },
+  aws_efs_file_system: { placement: { attachments: { type: 'aws_efs_mount_target', ownerAttr: 'file_system_id' } } },
   aws_msk_cluster: { placement: { subnets: ['broker_node_group_info.0.client_subnets'], sgs: ['broker_node_group_info.0.security_groups'] } },
   aws_sqs_queue: {},
   aws_sns_topic: {},
@@ -170,7 +170,7 @@ const READ_TYPES = new Set([
 
 const READ_BY_ROWS = new Set([
   ...CONNECTIONS.map((c) => c.type),
-  ...Object.values(CATALOG).flatMap(({ placement }) => [placement?.subnetGroup?.[1], placement?.attachments?.[0]]).filter(Boolean),
+  ...Object.values(CATALOG).flatMap(({ placement }) => [placement?.subnetGroup?.type, placement?.attachments?.type]).filter(Boolean),
 ]);
 
 export const isSupportedType = (type) => type.startsWith('aws_');

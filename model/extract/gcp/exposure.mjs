@@ -1,4 +1,4 @@
-import { exprAt, refsOf, resourcesOfType, UNKNOWN } from '../plan.mjs';
+import { exprAt, refsOf, resourcesOfType, UNKNOWN, writtenWithUnknown } from '../plan.mjs';
 import { datasetPublicAccess, datasetsUnread, datasetUnreadAccess, shapesOf } from './iam.mjs';
 import { FORWARDING_RULES, listensExternally } from './loadbalancer.mjs';
 import { hasFirewallPolicy, ruleApplies } from './network.mjs';
@@ -159,7 +159,7 @@ const ACL_ATTRS = ['predefined_acl', 'default_acl', 'role_entity', 'entity'];
 const isPublicAcl = (v) => [v.predefined_acl, v.default_acl].some((acl) => PUBLIC_ACLS.has(acl)) || (v.role_entity ?? []).some((e) => PUBLIC_ENTITY.test(e)) || PUBLIC_ENTITY.test(v.entity ?? '');
 const ACL_TYPES = ['google_storage_bucket_acl', 'google_storage_default_object_acl', 'google_storage_object_acl', 'google_storage_bucket_access_control', 'google_storage_default_object_access_control', 'google_storage_object_access_control'];
 
-const isUnreadAcl = (a) => ACL_ATTRS.some((attr) => a.expressions[attr] && anyUnknown(a.unknown?.[attr]));
+const isUnreadAcl = (a) => ACL_ATTRS.some((attr) => writtenWithUnknown(a, attr));
 
 const aclBuckets = (a, index) => refsOf(a.expressions.bucket, index).filter((id) => index.get(id).type === 'google_storage_bucket' && index.get(id).values.uniform_bucket_level_access !== true);
 
