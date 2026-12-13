@@ -124,3 +124,28 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .test-list li { padding: 4px 16px; display: grid; grid-template-columns: 1.4em 1fr; gap: 6px; }
 .test-list .file { display: block; color: var(--faint); font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
 .test-list .reason { display: block; margin-top: 3px; padding: 6px 9px; border-radius: 6px; background: var(--bad-soft); color: var(--bad); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.pane.record { overflow: auto; padding-bottom: 24px; }
+.record-heading { font-size: 14px; margin: 16px 18px 6px; }
+.line-diff { margin: 0 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); font-family: var(--mono); font-size: 12px; overflow-x: auto; }
+.line-diff .line { white-space: pre-wrap; padding: 1px 10px; }
+.line-diff .mark { display: inline-block; width: 1.5em; color: var(--faint); user-select: none; }
+.line-diff .added { background: var(--good-soft); }
+.line-diff .added .mark { color: var(--good); }
+.line-diff .removed { background: var(--bad-soft); text-decoration: line-through; text-decoration-color: var(--bad); }
+.line-diff .removed .mark { color: var(--bad); }
+.line-diff .gap { color: var(--faint); text-align: center; }
+.pane.record > details { margin: 14px 18px 0; }
+.pane.record > details > summary { cursor: pointer; color: var(--soft); }
+.md { margin: 0 18px; }
+.md h1 { font-size: 18px; }
+.md h2 { font-size: 16px; margin-top: 22px; border-bottom: 1px solid var(--line); }
+.md h3, .md h4 { font-size: 14px; margin: 16px 0 4px; }
+.md h5, .md h6 { font-size: 13px; color: var(--soft); margin: 12px 0 2px; }
+.md p { margin: 2px 0; }
+.md hr { border: 0; border-top: 1px dashed var(--line-strong); margin: 18px 0; }
+.md table { border-collapse: collapse; margin: 8px 0; font-size: 13px; }
+.md th, .md td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; vertical-align: top; }
+.md th { background: var(--bg); }
+.md pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow-x: auto; font-size: 12px; }
+.segmented button, .top .meta, .top h1 { white-space: nowrap; }

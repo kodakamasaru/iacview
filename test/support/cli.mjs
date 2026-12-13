@@ -9,11 +9,11 @@ const ROOT = new URL('../../', import.meta.url).pathname;
 const CLI = join(ROOT, 'model/cli.mjs');
 export const REAL = join(ROOT, 'test/fixtures/real');
 
-export function drawHtml(dir, { before } = {}) {
+export function drawHtml(dir, { before, stacks = [] } = {}) {
   ensureViewerBuilt();
   const out = mkdtempSync(join(tmpdir(), 'infralens-cli-'));
   const file = join(out, 'index.html');
-  const res = spawnSync(process.execPath, [CLI, join(dir, 'plan.json'), dir, '-o', file, ...(before ? ['--before', before] : [])], { encoding: 'utf8' });
+  const res = spawnSync(process.execPath, [CLI, join(dir, 'plan.json'), dir, '-o', file, ...(before ? ['--before', before] : []), ...stacks.flatMap((stack) => ['--stack', stack])], { encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
   return { file, cleanup: () => rmSync(out, { recursive: true, force: true }) };
 }

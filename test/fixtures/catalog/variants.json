@@ -1,0 +1,20 @@
+{
+  "aws": [
+    {
+      "type": "aws_lb",
+      "name": "network",
+      "values": {
+        "load_balancer_type": "network"
+      }
+    },
+    {
+      "type": "aws_lb",
+      "name": "gateway",
+      "values": {
+        "load_balancer_type": "gateway"
+      }
+    }
+  ],
+  "gcp": [],
+  "azure": []
+}

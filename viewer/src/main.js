@@ -341,7 +341,7 @@ function detailToggle() {
 
 function diffLegend() {
   if (!diffOn() || !showsGraph()) return [];
-  return DIFF_LEGEND.map((item) => h('li', {}, [diffSwatch(item.status, tokens), item.text]));
+  return DIFF_LEGEND.map((item) => h('li', { 'data-diff': item.status }, [diffSwatch(item.status, tokens), item.text]));
 }
 
 function diffCounts(label, counts) {
@@ -406,6 +406,8 @@ async function renderGraph() {
     cy.elements().remove();
     cy.add(elements);
     cy.style(cyStyle(tokens, state.view, { diff: diffOn(), labelEnd: permissionPage() && state.permissionAxis === 'target' ? 'source' : 'target' }));
+    applyLayers();
+    applyMarks();
   });
   const layoutEles = cy.elements().not(outboundRoutesThatWouldLoopLayout());
   const layout = layoutEles.layout(layoutOptions(state.view, elements));
@@ -490,8 +492,7 @@ function selectedNodes(sel, parents, collapsed) {
   return selectableOn(model, state.view, sel.id ?? sel.address).reduce((acc, x) => acc.union(cy.getElementById(visibleOwner(x, parents, collapsed))), cy.collection());
 }
 
-function applySelection() {
-  applyLayers();
+function selectionScope() {
   const sel = state.selection;
   const active = sel && sel.type !== 'problems';
   const { parents } = model.views[state.view];
@@ -502,19 +503,34 @@ function applySelection() {
     : isEdge
       ? cy.edges().filter((e) => e.data('edgeIds').some((id) => sel.ids.includes(id)))
       : selectedNodes(sel, parents, collapsed);
-  const scope = isEdge ? target : target.union(target.descendants());
-  routeEdges();
-  cy.elements().removeClass('faded selected neighbor');
-  if (target.empty()) return;
+  return { target, scope: isEdge ? target : target.union(target.descendants()), isEdge };
+}
 
+function applyMarks() {
+  const { target, scope, isEdge } = selectionScope();
+  for (const [name, marked] of Object.entries(selectionMarks(target, scope, isEdge))) {
+    const current = cy.elements(`.${name}`);
+    current.not(marked).removeClass(name);
+    marked.not(current).addClass(name);
+  }
+  return target;
+}
+
+function applySelection() {
+  applyLayers();
+  routeEdges();
+  const target = applyMarks();
+  if (target.nonempty()) keepVisible(target);
+}
+
+function selectionMarks(target, scope, isEdge) {
+  const none = cy.collection();
+  if (target.empty()) return { faded: none, selected: none, neighbor: none };
   const range = state.view === 'flow' && !isEdge ? rangeOf(model.views.flow.edges, target.map((n) => n.id())) : null;
   const edges = range ? cy.edges().filter((e) => e.data('edgeIds').some((id) => range.edges.includes(id))) : scope.connectedEdges().not('.layer-off');
   const focus = isEdge ? target.union(target.connectedNodes()) : scope.union(edges).union(edges.connectedNodes());
   const keep = focus.union(focus.ancestors());
-  cy.elements().not(keep).addClass('faded');
-  target.addClass('selected');
-  if (!isEdge) edges.addClass('neighbor');
-  keepVisible(target);
+  return { faded: cy.elements().not(keep), selected: target, neighbor: isEdge ? none : edges };
 }
 
 function initCy() {

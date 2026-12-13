@@ -95,6 +95,13 @@ export async function clickNode(page, id, { double = false } = {}) {
   await settled(page);
 }
 
+export async function tapNode(page, id) {
+  await page.evaluate((nodeId) => {
+    window.__infralens.cy.getElementById(nodeId).emit('tap');
+  }, id);
+  await settled(page);
+}
+
 export async function clickEdge(page, id) {
   const mid = await page.evaluate((edgeId) => window.__infralens.cy.getElementById(edgeId).renderedMidpoint(), id);
   const point = await canvasPoint(page, mid.x, mid.y);

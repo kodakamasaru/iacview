@@ -1,6 +1,6 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { click, closeBrowser, hashOf, openViewer, press, renderedBoxes, settled } from '../support/viewer.mjs';
+import { click, closeBrowser, hashOf, openViewer, press, renderedBoxes, settled, tapNode } from '../support/viewer.mjs';
 import { factsOfPath, modelOf } from '../support/input.mjs';
 
 after(closeBrowser);
@@ -72,7 +72,7 @@ test('ランダムな操作のあとでも、URL を開き直すと同じ状態�
   for (let round = 0; round < 6; round += 1) {
     for (let i = 0; i < 5; i += 1) await press(viewer.page, OPERATIONS[Math.floor(next() * OPERATIONS.length)]);
     const nodes = await viewer.page.evaluate(() => window.__infralens.cy.nodes().map((n) => n.id()));
-    if (nodes.length) await viewer.page.evaluate((id) => window.__infralens.cy.getElementById(id).emit('tap'), nodes[Math.floor(next() * nodes.length)]);
+    if (nodes.length) await tapNode(viewer.page, nodes[Math.floor(next() * nodes.length)]);
     await settled(viewer.page);
     const written = await currentHash(viewer.page);
     const again = await openViewer(model, { hash: written });
