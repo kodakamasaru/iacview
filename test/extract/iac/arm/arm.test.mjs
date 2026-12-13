@@ -124,9 +124,11 @@ test('テンプレートの外の実体は、データソースと同じ形で�
   assert.ok(plan.configuration.root_module.resources.some((r) => r.address === 'data.azurerm_subnet.shared-vnet_shared'));
 });
 
-test('手書き: 秘密の値は伏せる', () => {
-  const { plan } = armRead({ resources: [{ type: 'Microsoft.Sql/servers', name: 'db', properties: { administratorLoginPassword: 'literal-secret' } }] });
-  assert.ok(!JSON.stringify(plan).includes('literal-secret'));
+test('手書き: 秘密の値は伏せ、同じ値を別の属性に書いても残さない', () => {
+  const { plan, sources } = armRead({ resources: [{ type: 'Microsoft.Sql/servers', name: 'db', tags: { note: 'literal-secret' }, properties: { administratorLoginPassword: 'literal-secret' } }] });
+  const facts = extractFacts(plan, sources);
+  assert.ok(!JSON.stringify(facts).includes('literal-secret'));
+  assert.ok(!JSON.stringify(deriveModel(facts, evaluate(facts))).includes('literal-secret'));
 });
 
 const ARM_TYPES = Object.entries({

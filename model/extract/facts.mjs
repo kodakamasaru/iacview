@@ -112,10 +112,11 @@ function maskKeepingRelationIdsDistinct(facts, secrets, addresses) {
 }
 
 const alwaysMarkedAttrsOf = (type, values) => cloudOf(type).alwaysMarkedSensitive?.(type, values) ?? [];
+const schemaSensitiveOf = (type) => cloudOf(type).schemaSensitive?.(type) ?? [];
 
 export function extractFacts(writtenPlan, rawSources = {}, scanned = {}) {
   const plan = inAddressOrder(writtenPlan);
-  const secrets = sensitiveStrings(plan, alwaysMarkedAttrsOf);
+  const secrets = sensitiveStrings(plan, alwaysMarkedAttrsOf, schemaSensitiveOf);
   const hidden = sensitiveExpressions(plan, scanned.locals);
   const sources = Object.fromEntries(Object.entries(rawSources).map(([k, s]) => [k, { ...s, code: maskExpressions(s.code, hidden.get(k) ?? []) }]));
   const index = CLOUDS.reduce((acc, cloud) => cloud.prepare(acc), indexPlan(plan, { ...scanned, identifierAttrs: CLOUDS.flatMap((cloud) => cloud.identifierAttrs ?? []) }));

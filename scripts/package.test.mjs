@@ -9,7 +9,7 @@ const pack = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'
 const files = JSON.parse(pack.stdout)[0].files.map((f) => f.path);
 
 test('実行に必要なものが入っている', () => {
-  ['model/cli.mjs', 'model/extract/facts.mjs', 'model/derive/html.mjs', 'model/evaluate/evaluate.mjs', 'model/extract/iac/cloudformation/sensitive-attributes.json', 'model/extract/iac/pulumi/tables/aws.json', 'package.json'].forEach((f) => assert.ok(files.includes(f), f));
+  ['model/cli.mjs', 'model/extract/facts.mjs', 'model/derive/html.mjs', 'model/evaluate/evaluate.mjs', 'model/extract/aws/sensitive-attributes.json', 'model/extract/iac/pulumi/tables/aws.json', 'package.json'].forEach((f) => assert.ok(files.includes(f), f));
   assert.equal(pkg.bin.infralens, 'model/cli.mjs');
 });
 

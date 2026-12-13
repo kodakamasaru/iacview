@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from '../model/extract/facts.mjs';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { mergeStacks } from '../model/extract/iac/load.mjs';
 import { evaluate } from '../model/evaluate/evaluate.mjs';
 import { deriveModel } from '../model/derive/model.mjs';
 import { renderHtml, ICONS_SLOT, MODEL_SLOT } from '../model/derive/html.mjs';
-import { factsOf } from './support/input.mjs';
+import { factsOf, factsOfPath } from './support/input.mjs';
 import { refs } from './support/model.mjs';
 
 const configValue = (facts, address, key) => facts.configs[address].config.find((entry) => entry.key === key)?.value;
@@ -368,3 +369,15 @@ test('sensitive の値が種類の名前と重なっても、種類の分類は�
   );
   assert.equal(configValue(facts, addressOfType(facts, 'aws_lambda_function'), 'description'), '********');
 });
+
+const ACROSS_IAC = new URL('./fixtures/sensitive/', import.meta.url).pathname;
+const PLAINTEXT_PASSWORD = 'Zq7Kx9Wm';
+
+for (const file of readdirSync(ACROSS_IAC)) {
+  test(`機密の属性に書いた平文を別の属性にも書いても、どの IaC でも正本と図に残さない: ${file}`, () => {
+    const facts = factsOfPath(join(ACROSS_IAC, file), ACROSS_IAC);
+    assert.ok(JSON.stringify(facts.resources).includes('"type"'));
+    assertAbsent(JSON.stringify(facts), [PLAINTEXT_PASSWORD]);
+    assertAbsent(JSON.stringify(deriveModel(facts, evaluate(facts))), [PLAINTEXT_PASSWORD]);
+  });
+}

@@ -18,6 +18,7 @@ import { knownTargets } from './references.mjs';
 import { grantDetail, operationsOf } from './grants.mjs';
 import { exposureOf } from './exposure.mjs';
 import { prepareAws } from './prepare.mjs';
+import { schemaSensitive } from './sensitive.mjs';
 import { ANY_TARGET, CIDR, PRINCIPAL } from '../../schema.mjs';
 
 function placementRelations(index, nodeResources) {
@@ -277,6 +278,7 @@ export const awsCloud = Object.freeze({
   accountAliases,
   identifierAttrs: ['arn', 'bucket', 'function_name'],
   alwaysMarkedSensitive,
+  schemaSensitive,
   prepare: prepareAws,
   context: policyContext,
   relations: ({ index, ctx, sources, nodes }) => [

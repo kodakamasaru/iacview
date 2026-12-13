@@ -35,10 +35,14 @@ function assignNames(records) {
   );
 }
 
+const isReadable = (v) => v != null && v !== UNKNOWN && v !== SENSITIVE;
+
 function mergedValues({ stale = {}, inputs, outputs = {} }) {
   const missing = (v) => v == null || v === UNKNOWN;
   const merged = { ...stale, ...inputs, ...outputs };
-  return Object.fromEntries(Object.entries(merged).map(([k, v]) => [k, missing(v) && inputs[k] != null ? inputs[k] : v]));
+  const revealed = Object.keys(merged).filter((k) => merged[k] === SENSITIVE && isReadable(inputs[k]));
+  const values = Object.fromEntries(Object.entries(merged).map(([k, v]) => [k, (missing(v) || revealed.includes(k)) && inputs[k] != null ? inputs[k] : v]));
+  return { values, sensitive: revealed.length ? Object.fromEntries(revealed.map((k) => [k, true])) : null };
 }
 
 function parseConfigValue(value) {
@@ -93,13 +97,14 @@ export function recordsToPlan(records, meta) {
     const { type, name, address } = names.get(record.urn);
     const toTf = (props) => toAttributes(plainValue(props ?? {}), translation, type);
     const inputs = toTf(record.inputs);
-    const { known, unknown } = splitUnknown(mergedValues({ stale: toTf(record.stale), inputs, outputs: toTf(record.outputs) }));
-    return { record, translation, type, name, address, inputs, values: known, unknown };
+    const { values: merged, sensitive } = mergedValues({ stale: toTf(record.stale), inputs, outputs: toTf(record.outputs) });
+    const { known, unknown } = splitUnknown(merged);
+    return { record, translation, type, name, address, inputs, values: known, unknown, sensitive };
   });
 
   const seen = new Map(converted.map((c) => [c.record.urn, { address: c.address, values: c.values }]));
   return toPlan({
-    resources: converted.map(({ record, translation, type, name, inputs, values, unknown }) => ({
+    resources: converted.map(({ record, translation, type, name, inputs, values, unknown, sensitive }) => ({
       type,
       name,
       label: logicalNameOf(record.urn),
@@ -107,6 +112,7 @@ export function recordsToPlan(records, meta) {
       providerKey: providerKeyOf(record.provider, providerKeys),
       values,
       unknown,
+      ...(sensitive ? { sensitive } : {}),
       expressions: expressionsOf(inputs, dependencyTargets(record, translation, type, seen)),
     })),
     generatedFrom: meta.generatedFrom,

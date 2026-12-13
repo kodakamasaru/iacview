@@ -238,7 +238,7 @@ License（https://github.com/aws/serverless-application-model/blob/develop/LICEN
 
 | このリポジトリのファイル | 元 | 変更 |
 |---|---|---|
-| `model/extract/iac/cloudformation/sensitive-attributes.json` | https://github.com/hashicorp/terraform-provider-aws | リソースの種類ごとに、`sensitive` な属性の名前だけを残す |
+| `model/extract/aws/sensitive-attributes.json` | https://github.com/hashicorp/terraform-provider-aws | リソースの種類ごとに、`sensitive` な属性の名前だけを残す |
 
 元のソフトウェアは Mozilla Public License 2.0（https://mozilla.org/MPL/2.0/ 、https://github.com/hashicorp/terraform-provider-aws/blob/main/LICENSE ）で公開されている。
 

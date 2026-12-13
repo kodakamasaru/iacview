@@ -31,6 +31,7 @@ const CLOUD_KEYS = Object.freeze({
   unreadIdentities: REQUIRED,
   identifierAttrs: OPTIONAL,
   alwaysMarkedSensitive: OPTIONAL,
+  schemaSensitive: OPTIONAL,
   detached: OPTIONAL,
 });
 

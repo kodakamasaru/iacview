@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const SCRIPT = new URL('./aws-provider-tables.mjs', import.meta.url).pathname;
-const OUTPUTS = ['../model/extract/iac/cloudformation/sensitive-attributes.json', '../test/fixtures/coverage/aws-exclusions.json'].map((path) => new URL(path, import.meta.url));
+const OUTPUTS = ['../model/extract/aws/sensitive-attributes.json', '../test/fixtures/coverage/aws-exclusions.json'].map((path) => new URL(path, import.meta.url));
 
 function runWith(resources) {
   const dir = mkdtempSync(join(tmpdir(), 'infralens-schema-'));
