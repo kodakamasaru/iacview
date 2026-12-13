@@ -304,6 +304,7 @@ export const CONNECTIONS = Object.freeze([
   { type: 'cloudflare_workers_script', from: 'self', to: 'bindings', label: 'バインディング' },
   { type: 'cloudflare_worker_version', from: 'worker_id', to: 'bindings', label: 'バインディング' },
   { type: 'cloudflare_pages_project', from: 'self', to: 'deployment_configs', label: 'バインディング' },
+  { type: 'cloudflare_dns_record', from: 'zone_id', to: 'content', label: 'DNS' },
   { type: 'cloudflare_workers_route', from: 'zone_id', to: 'script', label: 'ルート' },
   { type: 'cloudflare_workers_custom_domain', from: 'zone_id', to: 'service', label: 'カスタムドメイン' },
   { type: 'cloudflare_queue_consumer', from: 'queue_id', to: 'script_name', label: '配信' },

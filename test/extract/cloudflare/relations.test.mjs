@@ -1,0 +1,78 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { extractFacts } from '../../../model/extract/facts.mjs';
+import { reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
+
+const factsOf = (resources) => extractFacts(toPlan({ resources, generatedFrom: 'test' }), {});
+const flowsOf = (resources) =>
+  factsOf(resources)
+    .relations.filter((r) => r.type === 'flow')
+    .map((r) => `${r.from} ${r.to} ${r.detail.label} ${r.basis}`)
+    .toSorted();
+
+const worker = { type: 'cloudflare_workers_script', name: 'w', values: { script_name: 'api' } };
+
+test('バインディングは名前や ID で書いても plan の中のリソースへ線を引き、ID で見つけたものは推定にする', () => {
+  const bindings = [
+    { type: 'kv_namespace', name: 'CACHE', namespace_id: 'kv-1' },
+    { type: 'r2_bucket', name: 'FILES', bucket_name: 'files' },
+    { type: 'd1', name: 'DB', id: 'd1-1' },
+    { type: 'queue', name: 'JOBS', queue_name: 'jobs' },
+    { type: 'service', name: 'AUTH', service: 'auth' },
+    { type: 'plain_text', name: 'MODE', text: 'prod' },
+  ];
+  const flows = flowsOf([
+    { ...worker, values: { ...worker.values, bindings } },
+    { type: 'cloudflare_workers_kv_namespace', name: 'kv', values: { id: 'kv-1', title: 'cache' } },
+    { type: 'cloudflare_r2_bucket', name: 'b', values: { name: 'files' } },
+    { type: 'cloudflare_d1_database', name: 'd', values: { id: 'd1-1', name: 'db' } },
+    { type: 'cloudflare_queue', name: 'q', values: { queue_name: 'jobs' } },
+    { type: 'cloudflare_worker', name: 'auth', values: { name: 'auth' } },
+    { type: 'cloudflare_r2_bucket', name: 'other', values: { name: 'other' } },
+  ]);
+  assert.deepEqual(flows, [
+    'cloudflare_workers_script.w cloudflare_d1_database.d バインディング inferred',
+    'cloudflare_workers_script.w cloudflare_queue.q バインディング declared',
+    'cloudflare_workers_script.w cloudflare_r2_bucket.b バインディング declared',
+    'cloudflare_workers_script.w cloudflare_worker.auth バインディング declared',
+    'cloudflare_workers_script.w cloudflare_workers_kv_namespace.kv バインディング inferred',
+  ]);
+});
+
+test('ルートとキューの消費者は、Worker の名前で書いても線を引く', () => {
+  const flows = flowsOf([
+    worker,
+    { type: 'cloudflare_zone', name: 'z', values: { name: 'example.com' } },
+    { type: 'cloudflare_queue', name: 'q', values: { queue_name: 'jobs', queue_id: 'q-1' } },
+    { type: 'cloudflare_workers_route', name: 'r', values: { pattern: 'example.com/*', script: 'api' }, expressions: { zone_id: reference('cloudflare_zone.z.id', 'cloudflare_zone.z') } },
+    { type: 'cloudflare_queue_consumer', name: 'c', values: { queue_id: 'q-1', script_name: 'api' } },
+  ]);
+  assert.deepEqual(flows, ['cloudflare_queue.q cloudflare_workers_script.w 配信 declared', 'cloudflare_zone.z cloudflare_workers_script.w ルート declared']);
+});
+
+test('Access アプリケーションは、同じホスト名を受ける Tunnel と Worker へ線を引く', () => {
+  const tunnel = { type: 'cloudflare_zero_trust_tunnel_cloudflared', name: 't', values: { name: 'gcp' } };
+  const config = { type: 'cloudflare_zero_trust_tunnel_cloudflared_config', name: 'c', values: { config: { ingress: [{ hostname: 'app.example.com', service: 'http://httpbin:80' }, { service: 'http_status:404' }] } }, expressions: { tunnel_id: reference('cloudflare_zero_trust_tunnel_cloudflared.t.id', 'cloudflare_zero_trust_tunnel_cloudflared.t') } };
+  const domain = { type: 'cloudflare_workers_custom_domain', name: 'd', values: { hostname: 'api.example.com', service: 'api' } };
+  const app = (name, domainName) => ({ type: 'cloudflare_zero_trust_access_application', name, values: { name, domain: domainName, type: 'self_hosted' } });
+  const flows = flowsOf([tunnel, config, worker, domain, app('exact', 'app.example.com/admin'), app('wild', '*.example.com'), app('none', 'other.example.org')]);
+  assert.deepEqual(flows, [
+    'cloudflare_zero_trust_access_application.exact cloudflare_zero_trust_tunnel_cloudflared.t Access で保護 declared',
+    'cloudflare_zero_trust_access_application.wild cloudflare_workers_script.w Access で保護 inferred',
+    'cloudflare_zero_trust_access_application.wild cloudflare_zero_trust_tunnel_cloudflared.t Access で保護 inferred',
+  ]);
+});
+
+test('Tunnel のプライベートネットワークは、別のクラウドの VM へ線を引く', () => {
+  const tunnel = { type: 'cloudflare_zero_trust_tunnel_cloudflared', name: 't', values: { name: 'gcp' } };
+  const vm = { type: 'google_compute_instance', name: 'vm', values: { name: 'http-server', zone: 'us-central1-a' } };
+  const route = { type: 'cloudflare_zero_trust_tunnel_cloudflared_route', name: 'r', values: {}, expressions: { tunnel_id: reference('cloudflare_zero_trust_tunnel_cloudflared.t.id', 'cloudflare_zero_trust_tunnel_cloudflared.t'), network: reference('google_compute_instance.vm.network_interface.0.network_ip', 'google_compute_instance.vm') } };
+  assert.deepEqual(flowsOf([tunnel, vm, route]), ['cloudflare_zero_trust_tunnel_cloudflared.t google_compute_instance.vm プライベートネットワーク declared']);
+});
+
+test('DNS レコードは、ゾーンから内容が指すリソースへ線を引く', () => {
+  const zone = { type: 'cloudflare_zone', name: 'z', values: { name: 'example.com' } };
+  const tunnel = { type: 'cloudflare_zero_trust_tunnel_cloudflared', name: 't', values: { name: 'gcp' } };
+  const record = { type: 'cloudflare_dns_record', name: 'r', values: { name: 'app', type: 'CNAME', proxied: true }, expressions: { zone_id: reference('cloudflare_zone.z.id', 'cloudflare_zone.z'), content: reference('cloudflare_zero_trust_tunnel_cloudflared.t.id', 'cloudflare_zero_trust_tunnel_cloudflared.t') } };
+  assert.deepEqual(flowsOf([zone, tunnel, record]), ['cloudflare_zone.z cloudflare_zero_trust_tunnel_cloudflared.t DNS declared']);
+});

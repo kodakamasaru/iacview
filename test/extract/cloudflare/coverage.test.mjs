@@ -43,12 +43,3 @@ test('アカウントの ID で枠を分け、ゾーンを参照するものは�
   assert.deepEqual(resources.map((r) => `${r.id} ${r.account}`).toSorted(), ['cloudflare_load_balancer.lb acc1', 'cloudflare_r2_bucket.b acc2', 'cloudflare_workers_script.w acc1', 'cloudflare_zone.z acc1']);
 });
 
-test('ルートはゾーンから Worker へ、キューの消費者はキューから Worker へ流れを引く', () => {
-  const zone = { type: 'cloudflare_zone', name: 'z', values: { name: 'example.com' } };
-  const worker = { type: 'cloudflare_workers_script', name: 'w', values: { script_name: 'api' } };
-  const queue = { type: 'cloudflare_queue', name: 'q', values: { queue_name: 'jobs' } };
-  const route = { type: 'cloudflare_workers_route', name: 'r', values: { pattern: 'example.com/*' }, expressions: { zone_id: reference('cloudflare_zone.z.id', 'cloudflare_zone.z'), script: reference('cloudflare_workers_script.w.script_name', 'cloudflare_workers_script.w') } };
-  const consumer = { type: 'cloudflare_queue_consumer', name: 'c', values: {}, expressions: { queue_id: reference('cloudflare_queue.q.queue_id', 'cloudflare_queue.q'), script_name: reference('cloudflare_workers_script.w.script_name', 'cloudflare_workers_script.w') } };
-  const flows = factsOfResources([zone, worker, queue, route, consumer]).relations.filter((r) => r.type === 'flow');
-  assert.deepEqual(flows.map((r) => `${r.from} ${r.to} ${r.detail.label}`).toSorted(), ['cloudflare_queue.q cloudflare_workers_script.w 配信', 'cloudflare_zone.z cloudflare_workers_script.w ルート']);
-});
