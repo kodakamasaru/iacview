@@ -252,3 +252,15 @@ test('derive は、根拠のアドレスが正本のどこにも無い権限で�
   clean('backup-plan.json');
   clean('backup-facts.json');
 });
+
+test('rules は、設定に書けるルールと既定の重大度を一覧する', () => {
+  const res = run(['rules']);
+  assert.equal(res.status, 0, res.stderr);
+  const rules = JSON.parse(res.stdout);
+  assert.ok(rules.length > 0);
+  writeFileSync(join(cwd, 'all-off.json'), JSON.stringify({ rules: Object.fromEntries(rules.map(({ id }) => [id, 'off'])) }));
+  const model = run(['model', 'plan.json', '--config', 'all-off.json']);
+  assert.equal(model.status, 0, model.stderr);
+  assert.deepEqual(JSON.parse(model.stdout).findings ?? [], []);
+  clean('all-off.json');
+});

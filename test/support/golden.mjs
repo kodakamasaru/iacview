@@ -87,6 +87,8 @@ const seenOn = (page) =>
     return {
       icons: [...drawn.nodes().filter((n) => cy.zoom() >= readable && (!n.isParent() || labelCornerShown(n))).map((n) => nodeById.get(n.id())?.icon), ...rows.map((tr) => rowNode(tr)?.icon)].filter(Boolean),
       diffs: [...drawn.map((e) => diffOf(e) && `${e.isNode() ? 'ノード' : '線'}: ${diffOf(e)}`), ...rows.map((tr) => tr.dataset.diff && `索引: ${tr.dataset.diff}`)].filter(Boolean),
+      severities: [...new Set((model.findings ?? []).map((x) => x.severity))],
+      severityMarks: [...document.querySelectorAll('[class*=finding-], .ov-mark')].filter((el) => shown(el) && !/\s0$/.test(textOf(el))).flatMap((el) => [...el.classList].map((c) => c.match(/^(?:finding|ov-mark)-(.+)$/)?.[1]).filter(Boolean)),
       diffLegend: [...document.querySelectorAll('#legend [data-diff]')].filter(shown).map((li) => li.dataset.diff),
       switches: switches.map((el) => `${groupOf(el)}: ${el.getAttribute('aria-label') ?? textOf(el)}`),
       switchedOn: switches.filter((el) => el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-pressed') === 'true').map((el) => `${groupOf(el)}: ${el.getAttribute('aria-label') ?? textOf(el)}`),
@@ -175,6 +177,8 @@ export function goldens(testFileUrl) {
     icons: (files) => missingFrom(seenAll('icons'), files),
     diffs: (surfaces) => (seenAll('diffLegend').size ? missingFrom(seenAll('diffs'), surfaces.flatMap((surface) => [...seenAll('diffLegend')].map((status) => `${surface}: ${status}`))) : ['差分の凡例が、どの golden にも写っていない']),
     areas: () => missingFrom(seenAll('areas'), records.map((r) => r.area)),
+    severities: () => missingFrom(seenAll('severityMarks'), shots.flatMap((s) => s.seen.severities)),
+    rules: (ids) => ids.filter((id) => !records.some((r) => r.text.includes(`（${id}）`))).toSorted(),
   };
 
   return { screens, record, unusedGoldens, missing };

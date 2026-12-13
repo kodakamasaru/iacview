@@ -124,7 +124,7 @@
 - 判定は `model/evaluate/` に置く（`CLAUDE.md` の5層を守る）
 - 評価器は IaC もクラウドも知らない。ルールは種類名で分岐しない（`docs/technology-neutral.md`）
 - 語彙は IAM ではなく権限に統一する
-- 設定は `infralens.json`（`rules`、`ignore`）。独自ルールの読み込み、`extends`、ルールごとのオプションは入れない
+- 設定は `infralens.json`（`rules`、`ignore`）。独自ルールの読み込み、`extends`、ルールごとのオプションは入れない。書けるルールと既定の重大度は `infralens rules` で一覧する
 - Terraform 以外にも対応する。設定と評価器は IaC を知らず、`ignore` の `target` は正本のリソース ID として完全一致で比べる
 - 既存のスキャンツール（Checkov など）の結果は取り込まない。考え方を一般化し、この文書の「守る条件」を満たすものだけをルールにする。満たせないものはスキャナの領分として残す
 

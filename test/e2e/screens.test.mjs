@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { REAL, drawHtml } from '../support/cli.mjs';
+import { REAL, drawHtml, ruleIds } from '../support/cli.mjs';
 import { toPlan } from '../../model/extract/iac/intermediate.mjs';
 import { READABLE_ZOOM, RECORD_AREAS, goldens } from '../support/golden.mjs';
 import { planDocument } from '../support/input.mjs';
@@ -148,8 +148,8 @@ scenario('PR で SNS から Lambda を呼ぶ変更を見る', { example: EVENTS,
   await shoot('diff-permission', '変更で増えた SNS の権限の表');
 });
 
-async function withPage(dir, { before, stacks, hash = '' }, body) {
-  const { file, cleanup } = drawHtml(dir, { before, stacks });
+async function withPage(dir, { before, stacks, config, hash = '' }, body) {
+  const { file, cleanup } = drawHtml(dir, { before, stacks, config });
   const { page, errors, close } = await openFile(file, { hash, cleanup });
   try {
     await body(page);
@@ -177,11 +177,11 @@ function allTypesPlan(cloud) {
 
 const facetLabels = (page, heading) => page.locator('#index-facets .facet', { has: page.locator('h2', { hasText: heading }) }).locator('.facet-label').allInnerTexts();
 
-async function fitIndexTable(page) {
-  const extra = await page.evaluate(() => {
-    const wrap = document.getElementById('index-table');
+async function fitScrolled(page, selector) {
+  const extra = await page.evaluate((sel) => {
+    const wrap = document.querySelector(sel);
     return wrap.scrollHeight - wrap.clientHeight;
-  });
+  }, selector);
   const { width, height } = page.viewportSize();
   if (extra > 0) await page.setViewportSize({ width, height: height + extra });
   await settled(page);
@@ -195,7 +195,7 @@ for (const cloud of CLOUDS) {
         for (const section of await facetLabels(page, '機能')) {
           await page.setViewportSize({ width: 1400, height: 900 });
           await go(page, `view=index&filter=${encodeURIComponent(JSON.stringify({ section: [section] }))}`);
-          await fitIndexTable(page);
+          await fitScrolled(page, RECORD_AREAS.索引);
           await shoot(page, `catalog-${cloud}-${section}`, `${cloud} の「${section}」の種類。アイコンと種類の名前`);
         }
       });
@@ -328,6 +328,34 @@ test('見本: 変更の前後で、追加・削除・変更をノードと線と
   }
 }));
 
+function egressPlan() {
+  const { resources } = JSON.parse(readFileSync(join(FIXTURES, 'catalog/egress.json'), 'utf8'));
+  const out = mkdtempSync(join(tmpdir(), 'infralens-egress-'));
+  writeFileSync(join(out, 'plan.json'), JSON.stringify(planDocument(toPlan({ resources, generatedFrom: '送信の拒否' }))));
+  return { dir: out, cleanup: () => rmSync(out, { recursive: true, force: true }) };
+}
+
+test('見本: 評価のすべてのルールと重大度（設定で有効にする・重くする・無視する）', screens(async (shoot) => {
+  const egress = egressPlan();
+  const stack = (name, dir) => `${name}=${join(dir, 'plan.json')}:${dir}`;
+  try {
+    const stacks = [stack('gcp', join(FIXTURES, 'gcp/deep')), stack('aws', join(FIXTURES, 'review/fix5-policy/tf')), stack('egress', egress.dir)];
+    await withPage(egress.dir, { stacks, config: join(FIXTURES, 'catalog/rules.json'), hash: 'view=unified' }, async (page) => {
+      await page.locator('.finding-count').click();
+      await settled(page);
+      record('findings--問題の一覧', '詳細', 'すべてのルールを出す見本の問題の一覧（設定: test/fixtures/catalog/rules.json）', await markdownOf(page, [RECORD_AREAS.詳細]));
+      await fitScrolled(page, RECORD_AREAS.詳細);
+      await shoot(page, 'findings-list', '問題の一覧。重大度（✕ 重大・▲ 注意・？ 未評価）の順に、ルールの名前と対象');
+      await page.setViewportSize({ width: 1400, height: 900 });
+      await go(page, 'view=index');
+      await fitScrolled(page, RECORD_AREAS.索引);
+      await shoot(page, 'findings-index', '索引の問題の列。重大と注意の件数');
+    });
+  } finally {
+    egress.cleanup();
+  }
+}));
+
 const STACKS = readdirSync(REAL)
   .filter((id) => existsSync(join(REAL, id, 'expected.json')))
   .flatMap((id) => Object.keys(JSON.parse(readFileSync(join(REAL, id, 'expected.json'), 'utf8'))).map((dir) => `${id}/${dir}`));
@@ -383,6 +411,14 @@ test('アイコンのファイルは、どれもどれかの golden に写る', 
 
 test('差分の印（凡例のどの状態も）は、ノード・線・索引のどれでもどれかの golden に写る', () => {
   assert.deepEqual(missing.diffs(['ノード', '線', '索引']), []);
+});
+
+test('評価のルールは、どれもどれかの文字の記録に出る', () => {
+  assert.deepEqual(missing.rules(ruleIds()), []);
+});
+
+test('問題の重大度の印は、どれもどれかの golden に写る', () => {
+  assert.deepEqual(missing.severities(), []);
 });
 
 test('文字で記録した場所は、どれもどれかの golden に写る', () => {

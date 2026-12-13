@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { extractFacts } from './extract/facts.mjs';
 import { FACTS_SCHEMA } from './schema.mjs';
-import { evaluate } from './evaluate/evaluate.mjs';
+import { evaluate, ruleList } from './evaluate/evaluate.mjs';
 import { deriveModel } from './derive/model.mjs';
 import { deriveDiffModel } from './derive/diff.mjs';
 import { renderHtml } from './derive/html.mjs';
@@ -15,6 +15,7 @@ const USAGE = `usage:
   infralens model <input|-> [dir] [--stack <name>=<file>[:<dir>]] [--before <input>[:<dir>]] [--config path]
   infralens extract <input|-> [dir] [--stack <name>=<file>[:<dir>]]
   infralens evaluate <facts.json> [--config path]
+  infralens rules
   infralens derive <facts.json> [--config path]
   infralens diff <before.facts.json> <after.facts.json>`;
 const MIN_NODE = 22;
@@ -116,6 +117,7 @@ const COMMANDS = Object.freeze({
   model: async ([input, dir], options) => (input || options.stack.length) && modelOf([input, dir], options),
   extract: async ([input, dir], { stack }) => (input || stack.length) && extract(input, dir, stack),
   evaluate: ([factsPath], { config }) => factsPath && evaluate(readFacts(factsPath), readConfig(config)),
+  rules: () => ruleList(),
   derive: ([factsPath], { config }) => factsPath && toModel(readFacts(factsPath), config),
   diff: ([beforePath, afterPath]) => beforePath && afterPath && deriveDiffModel(readFacts(beforePath), readFacts(afterPath)),
 });
