@@ -64,6 +64,23 @@ function deletedPlan(plan, address) {
   };
 }
 
+const BROKEN_TEXT = /undefined|NaN|\[object /;
+
+function unknownEverywhere(plan) {
+  const unknownOf = (values) => Object.fromEntries(Object.keys(values ?? {}).filter((key) => !['id', 'arn', 'name'].includes(key)).map((key) => [key, true]));
+  const blank = (mod) => mod && { ...mod, resources: mod.resources?.map((r) => ({ ...r, values: Object.fromEntries(Object.entries(r.values ?? {}).filter(([key]) => ['id', 'arn', 'name'].includes(key))) })), child_modules: mod.child_modules?.map(blank) };
+  return {
+    ...plan,
+    planned_values: { ...plan.planned_values, root_module: blank(plan.planned_values.root_module) },
+    resource_changes: resourcesOf(plan.planned_values.root_module).map((r) => ({ address: r.address, mode: r.mode, type: r.type, name: r.name, change: { actions: ['create'], before: null, after: {}, after_unknown: unknownOf(r.values) } })),
+  };
+}
+
+function brokenTexts(facts) {
+  const texts = (settings) => (settings ?? []).flatMap((item) => [item.value, ...texts(item.children)]);
+  return facts.resources.flatMap((r) => [r.summary, ...texts(r.settings)].filter((text) => typeof text === 'string' && BROKEN_TEXT.test(text)).map((text) => `${r.id}: ${text}`));
+}
+
 const terraformPlans = [...plans(FIXTURES)].filter((path) => JSON.parse(readFileSync(path, 'utf8')).planned_values);
 const keyOf = (x) => JSON.stringify([x.rule, x.target]);
 const isProblem = (x) => x.severity !== 'unevaluated';
@@ -85,6 +102,12 @@ for (const path of terraformPlans) {
     const deleted = factsOf(deletedPlan(plan, victim), { dir, name: 'plan.json' });
     assert.deepEqual(deleted.resources.filter((r) => r.id === victim).map((r) => r.id), []);
     assert.deepEqual(deleted.relations.filter((r) => r.from === victim || r.to === victim).map((r) => r.id), []);
+  });
+
+  test(`まとめと設定の文字列に、値の無い印が出ない（値が未確定でも）: ${name}`, () => {
+    const plan = JSON.parse(readFileSync(path, 'utf8'));
+    assert.deepEqual(brokenTexts(facts), []);
+    assert.deepEqual(brokenTexts(factsOf(unknownEverywhere(plan), { dir, name: 'plan.json' })), []);
   });
 
   test(`同じ時点どうしの差分は無い: ${name}`, () => {
