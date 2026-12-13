@@ -49,6 +49,21 @@ function reversedPlan(plan) {
   };
 }
 
+const withoutResource = (mod, address) => mod && { ...mod, resources: mod.resources?.filter((r) => r.address !== address), child_modules: mod.child_modules?.map((child) => withoutResource(child, address)) };
+const resourcesOf = (mod) => (mod ? [...(mod.resources ?? []), ...(mod.child_modules ?? []).flatMap(resourcesOf)] : []);
+
+function deletedPlan(plan, address) {
+  const resource = resourcesOf(plan.planned_values.root_module).find((r) => r.address === address);
+  const priorRoot = plan.prior_state?.values?.root_module ?? {};
+  const change = { address, mode: resource.mode, type: resource.type, name: resource.name, change: { actions: ['delete'], before: resource.values, after: null, after_unknown: {} } };
+  return {
+    ...plan,
+    planned_values: { ...plan.planned_values, root_module: withoutResource(plan.planned_values.root_module, address) },
+    prior_state: { ...plan.prior_state, values: { ...plan.prior_state?.values, root_module: { ...priorRoot, resources: [...(priorRoot.resources ?? []), resource] } } },
+    resource_changes: [...(plan.resource_changes ?? []).filter((c) => c.address !== address), change],
+  };
+}
+
 const terraformPlans = [...plans(FIXTURES)].filter((path) => JSON.parse(readFileSync(path, 'utf8')).planned_values);
 const keyOf = (x) => JSON.stringify([x.rule, x.target]);
 const isProblem = (x) => x.severity !== 'unevaluated';
@@ -61,6 +76,15 @@ for (const path of terraformPlans) {
   test(`plan の並び順で図が変わらない: ${name}`, () => {
     const reversed = factsOf(reversedPlan(JSON.parse(readFileSync(path, 'utf8'))), { dir, name: 'plan.json' });
     assert.deepEqual(modelOf(reversed), modelOf(facts));
+  });
+
+  test(`plan で削除するリソースは、どこにも出ない: ${name}`, () => {
+    const plan = JSON.parse(readFileSync(path, 'utf8'));
+    const victim = facts.resources.find((r) => r.node && resourcesOf(plan.planned_values.root_module).some((x) => x.address === r.id))?.id;
+    if (!victim) return;
+    const deleted = factsOf(deletedPlan(plan, victim), { dir, name: 'plan.json' });
+    assert.deepEqual(deleted.resources.filter((r) => r.id === victim).map((r) => r.id), []);
+    assert.deepEqual(deleted.relations.filter((r) => r.from === victim || r.to === victim).map((r) => r.id), []);
   });
 
   test(`同じ時点どうしの差分は無い: ${name}`, () => {
