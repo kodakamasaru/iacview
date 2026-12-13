@@ -131,6 +131,41 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 **アイコン:** `viewer/public/icons/gcp-*.svg` は Google Cloud 公式の配布物（`scripts/icons/gcp.mjs`、`viewer/public/icons/NOTICE.md`）。
 
+## Cloudflare
+
+`extract/cloudflare/` と `derive/cloudflare/` にある。cloudflare/cloudflare プロバイダ 5 系の種類名だけを読む（4 系の `cloudflare_record` などは未対応）。実例は `test/fixtures/real/cloudflare-tunnel-gcp/`（Cloudflare のドキュメントの Tunnel と GCP の VM の例）。
+
+評価器を変えずに、Workers と Zero Trust の構成に同じ考え方の指摘を出す（`test/extract/cloudflare/`）。
+
+| 正本 | AWS | Cloudflare | 読み方 |
+|---|---|---|---|
+| `role: entry` | ALB、CloudFront など | ゾーン、ロードバランサー、Spectrum、Pages、Tunnel、Access アプリケーション、カスタムホスト名など | 種類で決める |
+| `flow` | 参照と配線の表 | ルート・カスタムドメイン（ゾーン → Worker）、バインディング（Worker → KV・R2・D1・Queue・ほかの Worker など）、キューの消費者、R2 のイベント通知、Tunnel の転送とプライベートネットワーク、DNS レコード（ゾーン → 内容が指すもの）、ロードバランサーのプール | バインディングやルートに名前や ID の文字列を書いたものは、plan の中の同じ名前・ID のリソースに解決する。ID で見つけたものは `basis: 'inferred'` |
+| `flow`（Access） | | Access アプリケーション → 同じホスト名を受ける Tunnel・Worker | アプリケーションの `domain`、`self_hosted_domains`、`destinations` と、Tunnel の `ingress` の `hostname`、Worker のカスタムドメインとルートを比べる。ワイルドカードで合ったものは `basis: 'inferred'` |
+| `grant` | ロールに付けたポリシー | Access ポリシー、API トークン、アカウントのメンバー | 下の表 |
+| `exposure`、`internet-access` | 経路 + SG + アドレス | 下の表 | |
+
+**権限:**
+
+| 主体 | `grant.to` | `scope` |
+|---|---|---|
+| Access ポリシーの `include`（`principal:email:<アドレス>`、`principal:everyone` など。Access グループとサービストークンは plan の中のノード） | Access アプリケーション | `listed`。`require` か `exclude` があれば `conditional`。読めない `include` は `principal:unread` から `detail.unread` |
+| API トークン、アカウントのトークン | `resources` のキーが `*` なら `any:*`（`all`）、plan の中のゾーンの ID ならそのゾーン（`listed`）、ほかは `preset:<キー>`（`unknown`） | 操作は `unknown`（権限グループの ID の意味は解釈しない） |
+| アカウントのメンバー（`principal:email:<アドレス>`） | `preset:<ロールの ID>` | `unknown` |
+
+**公開:**
+
+| 実体 | `public` になる条件 | 読めないとき |
+|---|---|---|
+| 入口の種類（Tunnel を除く） | 常に。HTTP の種類は 80 と 443、ほかは全ポート | |
+| Worker | workers.dev が有効（`cloudflare_worker` の `subdomain.enabled`、`cloudflare_workers_script_subdomain` の `enabled`） | 書いていなければ `unknown` |
+| R2 | 有効な `cloudflare_r2_managed_domain` か `cloudflare_r2_custom_domain` がある | `enabled` が未確定なら `unknown` |
+| Tunnel、WARP Connector、KV、D1、Queue、Hyperdrive、Workflow、Secrets Store | 外から届くアドレスを持たない | |
+
+**場所:** リージョンは持たず、すべて「グローバル」の枠に置く。アカウントの枠は `account_id`（`account.id`）、無ければ参照したゾーンのアカウント、plan に 1 つしか無ければそれ。機密の変数で渡した `account_id` は読まない。
+
+**種類:** `test/fixtures/coverage/cloudflare.txt` の 292 種類は、`extract/cloudflare/services.mjs` でノード 74、部品 218 のどれかに入る（`test/extract/cloudflare/coverage.test.mjs`）。一覧と機密の属性の表は `scripts/cloudflare-provider-tables.mjs` が `terraform providers schema -json` から作る。
+
 ## Azure での確認
 
 `extract/azure/` と `derive/azure/` を製品に入れた。`test/fixtures/azure/` に実際の terraform plan（`main.tf`、azurerm 5.12）を置き、評価器と表示器の共通部分を変えずに 7 件を正しく指摘し、図が描けた（`extract/azure/azure.test.mjs`）。実際の Azure には接続していない。トークンは `fake-msi.mjs` が返し、外への HTTPS を塞いで plan を取る。

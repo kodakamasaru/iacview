@@ -1,5 +1,7 @@
 import { referenceFlows, tableFlows } from '../links.mjs';
 import { displayName, isNodeResource, isOffPath, isSupportedType, readsType, roleOf, serviceOf } from './catalog.mjs';
+import { exposureOf, listenerRelations } from './exposure.mjs';
+import { grantRelations } from './grants.mjs';
 import { protectedRelations } from './hostnames.mjs';
 import { withNamedRefs } from './literals.mjs';
 import { REGION, resourceAccount, withAccounts } from './location.mjs';
@@ -15,7 +17,7 @@ function relations({ index, nodes, isNode }) {
   const pairOf = (r) => [r.from, r.to].sort().join('|');
   const known = new Set(wired.map(pairOf));
   const isReferenced = (address) => isTarget(address) && !MEMBERSHIP_TYPES.has(index.get(address).type);
-  return [...wired, ...referenceFlows(nodes, index, isReferenced).filter((r) => !known.has(pairOf(r)))];
+  return [...wired, ...referenceFlows(nodes, index, isReferenced).filter((r) => !known.has(pairOf(r))), ...grantRelations(index), ...listenerRelations(index, nodes)];
 }
 
 function factValues(r) {
@@ -42,7 +44,7 @@ export const cloudflareCloud = Object.freeze({
   prepare: (index) => withNamedRefs(withAccounts(index)),
   context: () => null,
   relations,
-  exposure: () => ({ states: new Map(), accesses: [] }),
+  exposure: exposureOf,
   unreadIdentities: () => [],
   settings: settingsOf,
   schemaSensitive,

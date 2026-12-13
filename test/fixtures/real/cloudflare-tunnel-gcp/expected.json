@@ -1,0 +1,20 @@
+{
+  "terraform": {
+    "network": {
+      "edges": [
+        "internet -> cloudflare_zero_trust_access_application.http_app"
+      ]
+    },
+    "data": {
+      "edges": [
+        "cloudflare_zero_trust_access_application.http_app -> cloudflare_zero_trust_tunnel_cloudflared.gcp_tunnel",
+        "cloudflare_zero_trust_tunnel_cloudflared.gcp_tunnel -> google_compute_instance.http_server"
+      ]
+    },
+    "permission": {
+      "edges": [
+        "principal:unread -> cloudflare_zero_trust_access_application.http_app"
+      ]
+    }
+  }
+}

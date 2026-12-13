@@ -1,0 +1,8 @@
+cloudflare_zone           = "example.com"
+cloudflare_zone_id        = "023e105f4ecef8ad9ca31a8372d0c353"
+cloudflare_account_id     = "372e67954025e0ba6aaa6d586b9e0b59"
+cloudflare_email          = "user@example.com"
+cloudflare_token          = "dummy_token_for_plan_0000000000000000000"
+gcp_project_id            = "testvm-123"
+zone                      = "us-central1-a"
+machine_type              = "e2-medium"

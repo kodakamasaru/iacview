@@ -15,6 +15,8 @@ const NAMED_ATTRIBUTES = Object.freeze({
   cloudflare_workflow: { script_name: WORKERS },
   cloudflare_queue_consumer: { queue_id: QUEUES, script_name: WORKERS },
   cloudflare_r2_bucket_event_notification: { bucket_name: BUCKETS, queue_id: QUEUES },
+  cloudflare_r2_managed_domain: { bucket_name: BUCKETS },
+  cloudflare_r2_custom_domain: { bucket_name: BUCKETS },
   cloudflare_worker_version: { worker_id: [['cloudflare_worker', 'id']] },
 });
 
