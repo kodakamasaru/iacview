@@ -216,3 +216,12 @@ test('権限の持ち主が操作者のときは、自分を自分の枠に入�
   assert.deepEqual(node, { exists: true, parent: null, isParent: false });
   await close();
 });
+
+test('範囲の読めない許可は、権限の図で「範囲不明」のノードへの線になる', async () => {
+  const unclear = fixture('../fixtures/review/fix4-policy/tf2/');
+  const { page, errors, close } = await openViewer(unclear, { hash: `view=permission&mode=graph&axis=role&item=${encodeURIComponent('aws_iam_role.r2')}` });
+  const lines = await page.evaluate(() => window.__infralens.cy.edges().map((e) => [e.source().data('name'), e.target().data('name')]));
+  assert.deepEqual(lines, [['r2', 'DynamoDB（範囲不明）']]);
+  assert.deepEqual(errors, []);
+  await close();
+});
