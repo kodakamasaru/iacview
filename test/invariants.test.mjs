@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { evaluate } from '../model/evaluate/evaluate.mjs';
 import { deriveDiffModel } from '../model/derive/diff.mjs';
+import { ANY_TARGET, INTERNET_ID, VALUE_ENDPOINTS } from '../model/schema.mjs';
 import { factsOf, factsOfPath, modelOf } from './support/input.mjs';
 
 const FIXTURES = new URL('./fixtures/', import.meta.url).pathname;
@@ -120,5 +121,14 @@ for (const path of terraformPlans) {
     const withoutSource = new Set(evaluate(factsOf(readFileSync(path, 'utf8'), { dir: EMPTY, name: 'plan.json' })).map(keyOf));
     const lost = evaluate(facts).filter(isProblem).filter((x) => !withoutSource.has(keyOf(x))).map((x) => `${x.rule} ${x.target} ${x.message}`);
     assert.deepEqual(lost, []);
+  });
+}
+
+for (const path of plans(FIXTURES)) {
+  test(`関係の端は、正本のリソースかスキーマの決めた端点: ${path.slice(FIXTURES.length)}`, () => {
+    const facts = factsOfPath(path, dirname(path));
+    const known = new Set([...facts.resources.map((r) => r.id), ...Object.keys(facts.configs), INTERNET_ID, ANY_TARGET]);
+    const isEndpoint = (id) => known.has(id) || VALUE_ENDPOINTS.some((kind) => kind.matches(id));
+    assert.deepEqual(facts.relations.flatMap((r) => [r.from, r.to].filter((id) => !isEndpoint(id)).map((id) => `${r.type} ${id}`)), []);
   });
 }

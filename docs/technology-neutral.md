@@ -91,7 +91,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `role: network`、`subnet`、`in-network`、`in-subnet` | VPC、サブネット | `google_compute_network`、`subnetwork` | ノードの参照から読む。MIG はテンプレート、ノードプールはクラスタから受け継ぐ（`via`）。URL と名前の文字列も解決する |
 | `role: identity`、`runs-as` | IAM ロール | サービスアカウント | 名前に `service_account` を含む属性の参照とメールアドレス |
 | `grant` | ロールに付けたポリシー、管理ポリシー | `*_iam_member` / `binding` / `policy`、BigQuery の `access` | 下の表 |
-| `in-firewall`、`firewall-allow` | SG | ファイアウォール | `target_tags`、`target_service_accounts` で実体に解決する。どちらも無ければネットワークの全インスタンス。無効のルールは読まない。送信元のタグは仮のグループ（`tag:<ネットワーク>/<タグ>`）、送信元のサービスアカウントはそのアカウントを持つ実体の集まり |
+| `in-firewall`、`firewall-allow` | SG | ファイアウォール | `target_tags`、`target_service_accounts` で実体に解決する。どちらも無ければネットワークの全インスタンス。無効のルールは読まない。送信元のタグはスキーマのラベルで選んだ集まり（`labeled:<ネットワーク>/<タグ>`）、送信元のサービスアカウントはそのアカウントを持つ実体の集まり |
 | `exposure`、`internet-access` | 経路 + SG + アドレス | 下の表 | |
 | `role: entry` | ALB、CloudFront など | 転送ルール、API Gateway、Endpoints、Firebase Hosting | 転送ルールが本体で、プロキシ・URL マップ・バックエンドサービスは部品。たどってバックエンドへの線にする |
 | `uses-image` | ECR | Artifact Registry | `*-docker.pkg.dev/<プロジェクト>/<リポジトリ>/` の文字列 |

@@ -1,5 +1,5 @@
 import { lookup } from '../facts/lookup.mjs';
-import { INTERNET_ID } from '../schema.mjs';
+import { endpointValue, INTERNET_ID } from '../schema.mjs';
 import { buildDataView, framedDataView } from './dataflow.mjs';
 import { buildDeployView } from './deploy.mjs';
 import { INDEX_SECTIONS, mainDisplay, managedPurposesOf, policyUrlOf, typeLabel, withDisplay } from './display.mjs';
@@ -92,7 +92,7 @@ export function deriveModel(facts, findings = []) {
 
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
   const portsById = new Map(facts.relations.filter((r) => r.detail?.ports).map((r) => [r.id, r.detail.ports]));
-  const nameOf = (address) => nodeById.get(address)?.name ?? f.resource(address)?.values?.name ?? address;
+  const nameOf = (address) => nodeById.get(address)?.name ?? f.resource(address)?.values?.name ?? endpointValue(address);
   const facets = {
     firewalls: Object.fromEntries([...nodeIds].map((id) => [id, f.out('in-firewall', id).map((r) => nameOf(r.to))]).filter(([, firewalls]) => firewalls.length)),
     roles: f.relations('runs-as').reduce((acc, b) => ({ ...acc, [b.from]: [...new Set([...(acc[b.from] ?? []), nameOf(b.to)])] }), {}),

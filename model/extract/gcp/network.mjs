@@ -6,7 +6,7 @@ import { egressRule, unreadEgressRule } from '../egress.mjs';
 import { rowOf } from './catalog.mjs';
 import { accountEmailsOf, serviceAccountsOf, shapesOf } from './iam.mjs';
 import { matchesEmail } from './values.mjs';
-import { ALL_PROTOCOLS, CIDR } from '../../schema.mjs';
+import { ALL_PROTOCOLS, CIDR, LABEL_GROUP } from '../../schema.mjs';
 
 const NETWORK = 'google_compute_network';
 const SUBNET = 'google_compute_subnetwork';
@@ -150,7 +150,7 @@ function mayApply(rule, member) {
   return sameNetwork && (rule.targetsUnread || !rule.network || (member.tagsUnread && rule.targetTags.length > 0));
 }
 
-const tagGroup = (rule, tag) => `tag:${rule.networkName}/${tag}`;
+const tagGroup = (rule, tag) => LABEL_GROUP.of(`${rule.networkName}/${tag}`);
 
 export function firewallRelations(rules, members) {
   const inFirewall = (from, to, key) => relation({ type: 'in-firewall', from, to, evidence: [{ address: from }], key });
