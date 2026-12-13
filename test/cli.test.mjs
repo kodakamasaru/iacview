@@ -152,6 +152,17 @@ test('--before の誤った使い方は、理由を出して止める', () => {
   assert.match(run(['extract', 'plan.json', '--before', 'plan.json']).stderr, /HTML と model だけ/);
 });
 
+test('--stack と入力を一緒に渡すと、入力を黙って捨てずに止める', () => {
+  for (const args of [['model', 'plan.json', '--stack', 'a=plan.json'], ['extract', 'plan.json', '--stack', 'a=plan.json'], ['plan.json', '--stack', 'a=plan.json', '-o', 'both.html']]) {
+    const res = run(args);
+    assert.equal(res.status, 1, args.join(' '));
+    assert.match(res.stderr, /入力（plan\.json）と --stack は併用不可/);
+  }
+  assert.ok(!existsSync(join(cwd, 'both.html')));
+  const stacked = run(['model', '--stack', 'a=plan.json', '--stack', 'b=plan.json']);
+  assert.equal(stacked.status, 0, stacked.stderr);
+});
+
 test('BOM 付きの UTF-8 と、PowerShell の UTF-16 の plan を読む', () => {
   writeFileSync(join(cwd, 'bom.json'), `﻿${PLAN_TEXT}`);
   writeFileSync(join(cwd, 'utf16.json'), Buffer.from(`﻿${PLAN_TEXT}`, 'utf16le'));

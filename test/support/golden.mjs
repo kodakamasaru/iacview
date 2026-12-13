@@ -144,7 +144,7 @@ export function goldens(testFileUrl) {
         shots.push({ file, scenario: t.name, name, caption, status, changed, png, golden: status === 'changed' ? golden : null, hash: await page.evaluate(() => location.hash.slice(1)), model: await embeddedModel(page), seen });
       };
       await body(shoot);
-      assert.deepEqual(mismatches, [], '見た目を変えたなら ppnpm run golden --update で golden を書き直す');
+      assert.deepEqual(mismatches, [], '見た目を変えたなら pnpm run golden --update で golden を書き直す');
     };
 
   const record = (name, area, title, text) => {
@@ -161,7 +161,7 @@ export function goldens(testFileUrl) {
     const compared = golden === null ? 'new' : golden === markdown ? 'same' : 'changed';
     const status = { update: 'updated', compare: compared }[MODE] ?? 'unchecked';
     records.push({ file, name, area, title, status, text: markdown, golden: status === 'changed' ? golden : null });
-    assert.ok(MODE !== 'compare' || status === 'same', `${name}: 記録が golden と違う。表示の中身を変えたなら ppnpm run golden --update で書き直す`);
+    assert.ok(MODE !== 'compare' || status === 'same', `${name}: 記録が golden と違う。表示の中身を変えたなら pnpm run golden --update で書き直す`);
   };
 
   const unusedGoldens = () => {

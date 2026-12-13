@@ -10,7 +10,8 @@ npx infralens plan.json        # infralens.html を出す
 出した HTML はサーバーなしで、ダブルクリックで開けます。実行時も表示時もネットワークには出ません。
 
 ```
-infralens <input|-> [dir] [-o path] [--force] [--stack <name>=<file>[:<dir>]] [--before <input>[:<dir>]] [--config path]
+infralens <input|-> [dir] [-o path] [--force] [--before <input>[:<dir>]] [--config path]
+infralens --stack <name>=<file>[:<dir>]... [-o path] [--force] [--config path]
 ```
 
 - 入力は plan の JSON のほか、CloudFormation、ARM、Pulumi、Terragrunt を中身から判別する

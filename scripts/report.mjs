@@ -72,7 +72,7 @@ function screensMarkdown(mode, screens) {
   if (!mismatched.length) return [...heading, `${screens.length} 枚すべてが golden と同じ。`, ''];
   return [
     ...heading,
-    `golden と違う画面が ${mismatched.length} 枚ある（全 ${screens.length} 枚）。見た目を変えたなら ppnpm run golden --update で golden を書き直してコミットする。`,
+    `golden と違う画面が ${mismatched.length} 枚ある（全 ${screens.length} 枚）。見た目を変えたなら pnpm run golden --update で golden を書き直してコミットする。`,
     '',
     '| シナリオ | 画面 | 違い |',
     '|---|---|---|',
@@ -90,7 +90,7 @@ function recordsMarkdown(mode, records) {
   if (!mismatched.length) return [...heading, `${records.length} 件すべてが golden と同じ。`, ''];
   return [
     ...heading,
-    `golden と違う記録が ${mismatched.length} 件ある（全 ${records.length} 件）。表示の中身を変えたなら ppnpm run golden --update で書き直してコミットする。`,
+    `golden と違う記録が ${mismatched.length} 件ある（全 ${records.length} 件）。表示の中身を変えたなら pnpm run golden --update で書き直してコミットする。`,
     '',
     '| 記録 | 違い |',
     '|---|---|',

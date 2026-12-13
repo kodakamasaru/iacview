@@ -11,9 +11,12 @@ import { renderHtml } from './derive/html.mjs';
 import { inputError, mergeStacks, readStack } from './extract/iac/load.mjs';
 
 const USAGE = `usage:
-  infralens <input|-> [dir] [-o path] [--force] [--stack <name>=<file>[:<dir>]] [--before <input>[:<dir>]] [--config path]
-  infralens model <input|-> [dir] [--stack <name>=<file>[:<dir>]] [--before <input>[:<dir>]] [--config path]
-  infralens extract <input|-> [dir] [--stack <name>=<file>[:<dir>]]
+  infralens <input|-> [dir] [-o path] [--force] [--before <input>[:<dir>]] [--config path]
+  infralens --stack <name>=<file>[:<dir>]... [-o path] [--force] [--config path]
+  infralens model <input|-> [dir] [--before <input>[:<dir>]] [--config path]
+  infralens model --stack <name>=<file>[:<dir>]... [--config path]
+  infralens extract <input|-> [dir]
+  infralens extract --stack <name>=<file>[:<dir>]...
   infralens evaluate <facts.json> [--config path]
   infralens rules
   infralens derive <facts.json> [--config path]
@@ -55,6 +58,7 @@ async function readInput(input, dir) {
 }
 
 async function extract(input, dir, stacks, label = '') {
+  if (stacks.length && (input || dir)) throw new Error(`入力（${[input, dir].filter(Boolean).join(' ')}）と --stack は併用不可`);
   const { plan, sources, ...scanned } = stacks.length ? mergeStacks(readStacks(stacks)) : await readInput(input, dir);
   const facts = extractFacts(plan, sources, scanned);
   const unsupported = Object.entries(facts.meta.unsupported).map(([type, count]) => `${type} ${count} 件`);

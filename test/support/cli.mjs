@@ -13,7 +13,7 @@ export function drawHtml(dir, { before, stacks = [], config } = {}) {
   ensureViewerBuilt();
   const out = mkdtempSync(join(tmpdir(), 'infralens-cli-'));
   const file = join(out, 'index.html');
-  const res = spawnSync(process.execPath, [CLI, join(dir, 'plan.json'), dir, '-o', file, ...(before ? ['--before', before] : []), ...(config ? ['--config', config] : []), ...stacks.flatMap((stack) => ['--stack', stack])], { encoding: 'utf8' });
+  const res = spawnSync(process.execPath, [CLI, ...(stacks.length ? [] : [join(dir, 'plan.json'), dir]), '-o', file, ...(before ? ['--before', before] : []), ...(config ? ['--config', config] : []), ...stacks.flatMap((stack) => ['--stack', stack])], { encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
   return { file, cleanup: () => rmSync(out, { recursive: true, force: true }) };
 }
