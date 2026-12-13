@@ -22,3 +22,7 @@ export function factsOfPath(path, dir) {
 }
 
 export const modelOf = (facts, config) => deriveModel(facts, evaluate(facts, config));
+
+export const buildModel = (plan, sources = {}, options = {}) => modelOf(extractFacts(plan, sources, options));
+
+export const constant = (value) => ({ constant_value: value });

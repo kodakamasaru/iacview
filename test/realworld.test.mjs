@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from '../model/extract/facts.mjs';
 import { deriveModel } from '../model/derive/model.mjs';
-import { buildModel } from '../model/model.mjs';
 import { evaluate } from '../model/evaluate/evaluate.mjs';
 import { cfg, edgesOf, factsWithSource, makePlan, pairsOf, refs, relationsOf, val } from './support/model.mjs';
+import { buildModel } from './support/input.mjs';
 
 test('module の output と var をたどって、モジュールの外と中のリソースを結ぶ', () => {
   const plan = makePlan({

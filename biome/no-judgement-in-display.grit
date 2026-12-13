@@ -5,9 +5,12 @@ or {
     $filename <: r".*/(?:model/derive|viewer/src)/.*",
     $hit <: r"(?s).*(?:⚠|危険|publicly_accessible|AdministratorAccess|cat-warning).*"
   },
-  JsPropertyObjectMember() as $hit where {
+  or { JsPropertyObjectMember(), JsShorthandPropertyObjectMember(), JsStaticMemberAssignment(), JsComputedMemberAssignment() } as $hit where {
     $filename <: r".*/(?:model/derive|model/extract|model/facts|viewer/src)/.*",
-    $hit <: r"(?s)\s*(?:severity|category:\s*.warning).*"
+    or {
+      $hit <: r"(?s)(?:[^:]*[.\[]\s*)?['\"`]?severity['\"`]?\s*\]?\s*(?::.*)?",
+      $hit <: r"(?s)\s*\[?\s*['\"`]?category['\"`]?\s*\]?\s*:\s*.warning.*"
+    }
   }
 } where {
   $filename <: not r".*\.test\..*",

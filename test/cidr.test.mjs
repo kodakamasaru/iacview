@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from '../model/extract/facts.mjs';
-import { buildModel } from '../model/model.mjs';
 import { cfg, makePlan, pairsOf, refs, val } from './support/model.mjs';
+import { buildModel } from './support/input.mjs';
 
 const sgRef = (name) => refs(`aws_security_group.${name}.id`, `aws_security_group.${name}`);
 const subnetRefs = (names) => refs(...names.flatMap((n) => [`aws_subnet.${n}.id`, `aws_subnet.${n}`]));

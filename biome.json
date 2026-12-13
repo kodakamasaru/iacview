@@ -5,6 +5,8 @@
       "model/**/*.mjs",
       "viewer/src/**/*.js",
       "test/**/*.mjs",
+      "scripts/**/*.mjs",
+      "vite.config.js",
       "!test/fixtures/**",
       "!!.claude"
     ]

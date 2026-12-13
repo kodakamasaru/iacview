@@ -2,8 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { extractFacts } from '../model/extract/facts.mjs';
-import { buildModel } from '../model/model.mjs';
-import { factsOf, factsOfPath, modelOf } from './support/input.mjs';
+import { buildModel, factsOf, factsOfPath, modelOf } from './support/input.mjs';
 import { cfg, factsWithSource, makePlan, pairsOf, refs, val } from './support/model.mjs';
 
 const INFRA = new URL('../infra/', import.meta.url).pathname;

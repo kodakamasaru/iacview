@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from '../../model/extract/facts.mjs';
 import { mergeStacks } from '../../model/extract/iac/load.mjs';
-import { constant, reference, toPlan } from '../../model/extract/iac/intermediate.mjs';
+import { reference, toPlan } from '../../model/extract/iac/intermediate.mjs';
+import { constant } from '../support/input.mjs';
 
 const AWS = { aws: { name: 'aws', expressions: { region: constant('ap-northeast-1') } } };
 const GOOGLE = { google: { name: 'google', expressions: { project: constant('p'), region: constant('asia-northeast1') } } };

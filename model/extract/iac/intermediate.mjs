@@ -1,4 +1,3 @@
-export const constant = (value) => ({ constant_value: value });
 export const reference = (...refs) => ({ references: refs.flat() });
 
 const REQUIRED = 'required';

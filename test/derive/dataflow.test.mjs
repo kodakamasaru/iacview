@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deriveModel } from '../../model/derive/model.mjs';
-import { buildModel } from '../../model/model.mjs';
 import { cfg, fact, factsDocument, makePlan, refs, relation, val } from '../support/model.mjs';
+import { buildModel } from '../support/input.mjs';
 
 const RESOURCES = [
   fact('aws_lambda_function.fn', 'aws_lambda_function', { service: 'lambda' }),

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildModel } from '../../model/model.mjs';
+import { buildModel } from '../support/input.mjs';
 
 const TOKYO = 'region:ap-northeast-1';
 const OSAKA = 'region:ap-northeast-3';

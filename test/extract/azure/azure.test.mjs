@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { extractFacts } from '../../../model/extract/facts.mjs';
-import { constant, reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
+import { reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
+import { constant } from '../../support/input.mjs';
 import { evaluate } from '../../../model/evaluate/evaluate.mjs';
 import { deriveModel } from '../../../model/derive/model.mjs';
 
