@@ -1,5 +1,4 @@
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,31 +6,15 @@ import { renderHtml } from '../../model/derive/html.mjs';
 import { reference, toPlan } from '../../model/extract/iac/intermediate.mjs';
 import { planDocument } from './input.mjs';
 import { launchChromium } from '../../scripts/chromium.mjs';
+import { ensureViewerBuilt } from '../../scripts/viewer-build.mjs';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 const VIEWER = join(ROOT, 'dist/index.html');
 const ICONS = join(ROOT, 'dist/icons.json');
-const SOURCES = ['viewer/src', 'viewer/index.html', 'vite.config.js'];
-
-const newestSource = () =>
-  Math.max(
-    ...SOURCES.flatMap((path) => {
-      const full = join(ROOT, path);
-      return statSync(full).isDirectory() ? readdirSync(full).map((entry) => statSync(join(full, entry)).mtimeMs) : [statSync(full).mtimeMs];
-    }),
-  );
-
-function ensureBuilt() {
-  const built = statSync(VIEWER, { throwIfNoEntry: false })?.mtimeMs ?? 0;
-  if (built >= newestSource()) return;
-  const result = spawnSync(join(ROOT, 'node_modules/.bin/vite'), ['build', '--logLevel', 'error'], { cwd: ROOT, encoding: 'utf8' });
-  if (result.status !== 0) throw new Error(`vite build: ${result.stderr}`);
-}
-
 let browser;
 
 export async function openViewer(model, options = {}) {
-  ensureBuilt();
+  ensureViewerBuilt();
   const dir = mkdtempSync(join(tmpdir(), 'infralens-e2e-'));
   const file = join(dir, 'index.html');
   writeFileSync(file, renderHtml(readFileSync(VIEWER, 'utf8'), model, JSON.parse(readFileSync(ICONS, 'utf8'))));
@@ -148,7 +131,6 @@ export const texts = (page, selector) => page.locator(selector).allInnerTexts();
 export const overlaps = (a, b) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
 export const contains = (outer, inner) => outer.x1 <= inner.x1 && inner.x2 <= outer.x2 && outer.y1 <= inner.y1 && inner.y2 <= outer.y2;
 
-export const buildViewer = ensureBuilt;
 
 export async function closeBrowser() {
   await browser?.close();
