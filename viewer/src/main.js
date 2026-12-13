@@ -695,7 +695,7 @@ async function main() {
     loadedModel = embedded('infralens-model') ?? (await fetchModel());
     model = loadedModel;
   } catch (err) {
-    els.panel.replaceChildren(h('div', { class: 'panel-empty' }, [h('h2', {}, '読み込み失敗'), h('p', {}, err.message), h('p', {}, [h('code', {}, 'npm run model'), ' で生成'])]));
+    els.panel.replaceChildren(h('div', { class: 'panel-empty' }, [h('h2', {}, '読み込み失敗'), h('p', {}, err.message), h('p', {}, [h('code', {}, 'pnpm run model'), ' で生成'])]));
     return;
   }
   state = withSelectionShown(withoutDiffLeftovers({ ...state, collapsed: { ...state.collapsed, unified: new Set([...(model.views.unified?.collapsed ?? []), ...serviceFrames()]) } }));

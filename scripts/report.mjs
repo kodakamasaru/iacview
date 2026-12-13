@@ -66,13 +66,13 @@ const escapeMd = (text) => String(text).replaceAll('<', '&lt;').replaceAll('|', 
 function screensMarkdown(mode, screens) {
   if (!screens.length) return [];
   const heading = ['### 画面（golden との比較）', ''];
-  if (mode === 'unchecked') return [...heading, `golden と比べていない（npm run golden か CI で比べる）。撮った画面は ${screens.length} 枚。`, ''];
+  if (mode === 'unchecked') return [...heading, `golden と比べていない（pnpm run golden か CI で比べる）。撮った画面は ${screens.length} 枚。`, ''];
   if (mode === 'update') return [...heading, `golden を書き直した（${screens.length} 枚）。`, ''];
   const mismatched = screens.filter((s) => MISMATCHES.includes(s.status));
   if (!mismatched.length) return [...heading, `${screens.length} 枚すべてが golden と同じ。`, ''];
   return [
     ...heading,
-    `golden と違う画面が ${mismatched.length} 枚ある（全 ${screens.length} 枚）。見た目を変えたなら npm run golden -- --update で golden を書き直してコミットする。`,
+    `golden と違う画面が ${mismatched.length} 枚ある（全 ${screens.length} 枚）。見た目を変えたなら ppnpm run golden --update で golden を書き直してコミットする。`,
     '',
     '| シナリオ | 画面 | 違い |',
     '|---|---|---|',
@@ -84,13 +84,13 @@ function screensMarkdown(mode, screens) {
 function recordsMarkdown(mode, records) {
   if (!records.length) return [];
   const heading = ['### 文字の記録（golden との比較）', ''];
-  if (mode === 'unchecked') return [...heading, `golden と比べていない（npm run golden か CI で比べる）。記録は ${records.length} 件。`, ''];
+  if (mode === 'unchecked') return [...heading, `golden と比べていない（pnpm run golden か CI で比べる）。記録は ${records.length} 件。`, ''];
   if (mode === 'update') return [...heading, `golden を書き直した（${records.length} 件）。`, ''];
   const mismatched = records.filter((r) => MISMATCHES.includes(r.status));
   if (!mismatched.length) return [...heading, `${records.length} 件すべてが golden と同じ。`, ''];
   return [
     ...heading,
-    `golden と違う記録が ${mismatched.length} 件ある（全 ${records.length} 件）。表示の中身を変えたなら npm run golden -- --update で書き直してコミットする。`,
+    `golden と違う記録が ${mismatched.length} 件ある（全 ${records.length} 件）。表示の中身を変えたなら ppnpm run golden --update で書き直してコミットする。`,
     '',
     '| 記録 | 違い |',
     '|---|---|',

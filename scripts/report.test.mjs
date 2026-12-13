@@ -183,7 +183,7 @@ test('HTML: テストのタブに、失敗したテストと理由を出す', as
 test('golden と比べないモードでは、撮った画面をそのまま載せ、比べていないと書く', async () => {
   const unchecked = run('unchecked', { golden, variant: 'changed' });
   assert.equal(unchecked.status, 0, unchecked.output);
-  assert.match(unchecked.markdown, /golden と比べていない（npm run golden か CI で比べる）。撮った画面は 3 枚。/);
+  assert.match(unchecked.markdown, /golden と比べていない（pnpm run golden か CI で比べる）。撮った画面は 3 枚。/);
   const { page, errors, close } = await ready(unchecked.html);
   assert.match(await page.locator('.notice').innerText(), /golden と比べていない/);
   assert.deepEqual(await navItems(page), ['steady', 'varied', 'added']);

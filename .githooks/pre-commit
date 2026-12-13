@@ -1,2 +1,2 @@
 #!/bin/sh
-npm run --silent lint && exec npm test --silent
+pnpm run --silent lint && exec pnpm --silent test

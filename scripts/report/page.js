@@ -5,7 +5,7 @@ const TABS = { screens: '画面', records: '記録', tests: 'テスト' };
 const DIFF_CONTEXT = 3;
 const DIFF_LIMIT = 40_000_000;
 const MODE_NOTICE = {
-  unchecked: 'golden と比べていない。撮った画面だけを載せている（npm run golden か CI で比べる）。',
+  unchecked: 'golden と比べていない。撮った画面だけを載せている（pnpm run golden か CI で比べる）。',
   update: 'golden を書き直した。撮った画面だけを載せている。',
 };
 

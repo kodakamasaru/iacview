@@ -10,7 +10,7 @@ const VIEWPORT = { width: 1280, height: 800 };
 const GIF_WIDTH = 960;
 const GIF_FPS = 8;
 const GIF_COLORS = 64;
-const START_VIEWER = 'npm run build && npm run preview';
+const START_VIEWER = 'pnpm run build && pnpm run preview';
 
 const CURSOR_VISIBLE_IN_HEADLESS_VIDEO = () => {
   window.addEventListener('DOMContentLoaded', () => {
@@ -68,7 +68,7 @@ async function openViewerServedByPreview(page) {
   try {
     await page.goto(`${BASE}#view=network`);
   } catch (error) {
-    throw new Error(`${BASE} を開けない。別のターミナルで \`${START_VIEWER}\` を動かしてから npm run record を実行する`, { cause: error });
+    throw new Error(`${BASE} を開けない。別のターミナルで \`${START_VIEWER}\` を動かしてから pnpm run record を実行する`, { cause: error });
   }
 }
 

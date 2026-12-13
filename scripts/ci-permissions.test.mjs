@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 const workflow = parse(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
 const jobs = Object.entries(workflow.jobs);
 const writes = (job) => Object.values(job.permissions ?? {}).includes('write');
-const installs = (job) => job.steps.filter((step) => /\b(?:npm|npx|yarn|pnpm)\b/.test(step.run ?? '') || step.uses?.startsWith('actions/setup-node@'));
+const installs = (job) => job.steps.filter((step) => /\b(?:npm|npx|yarn|pnpm)\b/.test(step.run ?? '') || step.uses?.startsWith('actions/setup-node@') || step.uses?.startsWith('pnpm/setup@'));
 const SAME_REPOSITORY = 'github.event.pull_request.head.repo.full_name == github.repository';
 
 test('CI: 書き込みの権限を持つジョブは、依存パッケージを入れず、PR ではリポジトリの中のブランチからだけ動く', () => {

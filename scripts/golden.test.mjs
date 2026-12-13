@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 
-test('CI は、npm run golden が golden を撮るのと同じ Playwright のイメージの中で比べる', () => {
+test('CI は、pnpm run golden が golden を撮るのと同じ Playwright のイメージの中で比べる', () => {
   const res = spawnSync(process.execPath, ['scripts/golden.mjs', '--image'], { cwd: ROOT, encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
   const workflow = parse(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));

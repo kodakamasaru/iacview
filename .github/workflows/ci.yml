@@ -23,13 +23,19 @@ jobs:
           persist-credentials: false
       - name: コンテナの中の git にリポジトリを信頼させる
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - run: npm ci
+      - name: pnpm を入れる（版は package.json の packageManager）
+        uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e
+        with:
+          node-version-file: false
+          install: false
+      - name: 依存パッケージを入れる（lockfile のまま。供給網の設定は pnpm-workspace.yaml）
+        run: pnpm install --frozen-lockfile
       - name: lint
-        run: npm run lint
+        run: pnpm run lint
       - name: テスト（結果と、画面を golden と比べたレポートを書く）
-        run: npm test -- --report e2e-report --sha "${{ github.event.pull_request.head.sha || github.sha }}"
+        run: pnpm test --report e2e-report --sha "${{ github.event.pull_request.head.sha || github.sha }}"
       - name: ビルド
-        run: npm run build
+        run: pnpm run build
       - name: レポートを上げる
         id: report
         if: always()

@@ -34,8 +34,8 @@ IaC が機密と示した値（Terraform の sensitive、CloudFormation の NoEc
 ## 開発
 
 ```sh
-npm ci
-npm run check   # lint、テスト、ビルド
+pnpm install
+pnpm run check   # lint、テスト、ビルド
 ```
 
 `infralens model <plan.json>` はモデルの JSON を標準出力に出します。ほかに `extract`、`evaluate`、`derive`、`diff` があります。

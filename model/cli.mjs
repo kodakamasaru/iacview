@@ -94,7 +94,7 @@ async function modelOf([input, dir], { config, stack, before }) {
 }
 
 function readViewer() {
-  if (!existsSync(VIEWER)) throw new Error('dist/index.html なし（npm run build）');
+  if (!existsSync(VIEWER)) throw new Error('dist/index.html なし（pnpm run build）');
   return { template: readFileSync(VIEWER, 'utf8'), icons: readJson(ICONS) };
 }
 
