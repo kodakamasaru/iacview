@@ -17,7 +17,7 @@ export async function launchChromium() {
     return await chromium.launch();
   } catch (err) {
     const fallback = installedChromium();
-    if (!fallback) throw new Error(`Chromium なし（npx playwright install chromium か、CHROMIUM_PATH で指定）\n${err.message}`);
+    if (!fallback) throw new Error(`Chromium なし（pnpm exec playwright install chromium か、CHROMIUM_PATH で指定）\n${err.message}`);
     return chromium.launch({ executablePath: fallback });
   }
 }

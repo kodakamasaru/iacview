@@ -31,9 +31,9 @@ test('実 plan の混在: アカウントの枠は、中のリソースのクラ
   assert.deepEqual(byId.get('account:00000000-0000-0000-0000-000000000000'), ['Subscription', 'azure-subscriptions']);
 });
 
-test('実 plan の混在: アカウントの読めないリソースは、クラウドごとの既定の枠に入る', () => {
+test('実 plan の混在: アカウントの読めないリソースは、そのクラウドの既定の枠に入り、合成した主体は元のリソースの枠に入る', () => {
   const unknown = frames('account').filter((n) => n.id.startsWith('account:default')).map((n) => [n.kind, n.name, n.icon]);
-  assert.deepEqual(unknown.sort(), [['Account', '既定のアカウント', 'aws-account'], ['Subscription', '既定のサブスクリプション', 'azure-subscriptions']]);
+  assert.deepEqual(unknown, [['Account', '既定のアカウント', 'aws-account']]);
 });
 
 test('実 plan の混在: リージョンの枠のアイコンは、中のリソースのクラウドのものだけ', () => {

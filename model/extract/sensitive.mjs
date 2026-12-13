@@ -63,8 +63,14 @@ function markedValues(plan) {
   return [...fromStates, ...fromChanges];
 }
 
-export function sensitiveStrings(plan, alwaysMarkedAttrsOf = () => []) {
-  const marked = markedValues(plan).map((entry) => ({ ...entry, always: entry.type ? alwaysMarkedAttrsOf(entry.type, entry.values ?? {}) : [] }));
+const withSchemaMarks = (mask, attrs) => (attrs.length && mask !== true ? { ...(mask && typeof mask === 'object' ? mask : {}), ...Object.fromEntries(attrs.map((attr) => [attr, true])) } : mask);
+
+export function sensitiveStrings(plan, alwaysMarkedAttrsOf = () => [], schemaSensitiveOf = () => []) {
+  const marked = markedValues(plan).map((entry) => ({
+    ...entry,
+    mask: entry.type ? withSchemaMarks(entry.mask, schemaSensitiveOf(entry.type)) : entry.mask,
+    always: entry.type ? alwaysMarkedAttrsOf(entry.type, entry.values ?? {}) : [],
+  }));
   const published = new Set(marked.flatMap(({ values, mask }) => publishedLeaves(values, mask)));
   const definite = marked.flatMap(({ values, mask, always }) => sensitiveLeaves(values, withoutAttrs(mask, always)));
   const unlessPublished = marked.flatMap(({ values, mask, always }) => always.flatMap((attr) => sensitiveLeaves(values?.[attr], mask?.[attr]))).filter((s) => !published.has(s));

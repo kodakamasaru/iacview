@@ -1,9 +1,11 @@
 const STATUS_MARK = { pass: '✅', fail: '❌', skip: '⏭' };
 const MISMATCHES = ['changed', 'new'];
 const COMPARE_MODES = ['並べる', '差分', '今回', 'golden'];
-const TABS = { screens: '画面', tests: 'テスト' };
+const TABS = { screens: '画面', records: '記録', tests: 'テスト' };
+const DIFF_CONTEXT = 3;
+const DIFF_LIMIT = 40_000_000;
 const MODE_NOTICE = {
-  unchecked: 'golden と比べていない。撮った画面だけを載せている（npm run golden か CI で比べる）。',
+  unchecked: 'golden と比べていない。撮った画面だけを載せている（pnpm run golden か CI で比べる）。',
   update: 'golden を書き直した。撮った画面だけを載せている。',
 };
 
@@ -47,13 +49,15 @@ function statusPill(screen) {
 
 function readHash() {
   const params = new URLSearchParams(location.hash.slice(1));
-  return { tab: params.get('tab') === 'tests' ? 'tests' : 'screens', selected: params.get('screen') };
+  const tab = Object.hasOwn(TABS, params.get('tab')) ? params.get('tab') : 'screens';
+  return { tab, selected: params.get('screen'), record: params.get('record') };
 }
 
 function writeHash(state) {
   const params = new URLSearchParams();
-  if (state.tab === 'tests') params.set('tab', 'tests');
-  else if (state.selected) params.set('screen', state.selected);
+  if (state.tab !== 'screens') params.set('tab', state.tab);
+  if (state.tab === 'screens' && state.selected) params.set('screen', state.selected);
+  if (state.tab === 'records' && state.record) params.set('record', state.record);
   history.replaceState(null, '', `#${params}`);
 }
 
@@ -67,6 +71,7 @@ function topBar(data, state, update) {
   const failed = results.filter((r) => r.status === 'fail').length;
   const passed = results.filter((r) => r.status === 'pass').length;
   const bad = screens.filter(mismatched).length;
+  const badRecords = data.records.filter(mismatched).length;
   return h(
     'div',
     { class: 'top' },
@@ -77,9 +82,10 @@ function topBar(data, state, update) {
       { class: 'chips' },
       h('span', { class: `chip ${failed ? 'bad' : ''}` }, 'テスト', h('b', {}, passed.toLocaleString()), '成功', h('b', {}, failed), '失敗'),
       meta.mode === 'compare' ? h('span', { class: `chip ${bad ? 'changed' : ''}` }, 'golden と違う画面', h('b', {}, bad), `/ ${screens.length} 枚`) : h('span', { class: 'chip' }, '撮った画面', h('b', {}, screens.length), '枚'),
+      data.records.length ? h('span', { class: `chip ${badRecords ? 'changed' : ''}` }, 'golden と違う記録', h('b', {}, badRecords), `/ ${data.records.length} 件`) : null,
     ),
     h('span', { class: 'spacer' }),
-    h('div', { class: 'segmented', role: 'tablist' }, Object.entries(TABS).map(([key, label]) => h('button', { role: 'tab', 'aria-selected': String(state.tab === key), onclick: () => update({ tab: key }) }, label, key === 'tests' && failed ? `（失敗 ${failed}）` : ''))),
+    h('div', { class: 'segmented', role: 'tablist' }, Object.entries(TABS).map(([key, label]) => h('button', { role: 'tab', 'aria-selected': String(state.tab === key), onclick: () => update({ tab: key }) }, label, key === 'tests' && failed ? `（失敗 ${failed}）` : key === 'records' && badRecords ? `（違い ${badRecords}）` : ''))),
     h('div', { class: 'segmented', role: 'group', 'aria-label': '表示' }, h('button', { 'aria-pressed': String(state.onlyProblems), onclick: () => update({ onlyProblems: true }) }, '違いと失敗だけ'), h('button', { 'aria-pressed': String(!state.onlyProblems), onclick: () => update({ onlyProblems: false }) }, 'すべて')),
     h('input', { class: 'search', type: 'search', placeholder: '絞り込む', title: 'シナリオ・画面・テスト名で絞り込む', value: state.query, oninput: (e) => update({ query: e.target.value }, { keepFocus: true }) }),
   );
@@ -163,6 +169,112 @@ function pane(data, shown, selected, state, update) {
   );
 }
 
+function inline(text) {
+  return text.split(/(\*\*[^*]+\*\*)/).map((part) => (part.startsWith('**') && part.endsWith('**') && part.length > 4 ? h('strong', {}, part.slice(2, -2)) : part));
+}
+
+const cellsOf = (line) => line.trim().slice(1, -1).split(/(?<!\\)\|/).map((c) => c.trim().replaceAll('\\|', '|'));
+
+function renderMarkdown(text) {
+  const lines = text.split('\n');
+  const out = [];
+  for (let i = 0; i < lines.length; ) {
+    const line = lines[i];
+    if (line.startsWith('```')) {
+      const end = lines.indexOf('```', i + 1);
+      const stop = end < 0 ? lines.length : end;
+      out.push(h('pre', {}, lines.slice(i + 1, stop).join('\n')));
+      i = stop + 1;
+    } else if (line.startsWith('|')) {
+      const rows = [];
+      while (i < lines.length && lines[i].startsWith('|')) rows.push(lines[i++]);
+      const [head, , ...body] = rows;
+      out.push(h('table', {}, h('thead', {}, h('tr', {}, cellsOf(head).map((c) => h('th', {}, c)))), h('tbody', {}, body.map((r) => h('tr', {}, cellsOf(r).map((c) => h('td', {}, inline(c))))))));
+    } else if (/^#{1,6} /.test(line)) {
+      const level = Math.min(6, line.indexOf(' ') + 1);
+      out.push(h(`h${level}`, {}, line.slice(line.indexOf(' ') + 1)));
+      i += 1;
+    } else if (line.startsWith('- ')) {
+      const items = [];
+      while (i < lines.length && lines[i].startsWith('- ')) items.push(lines[i++].slice(2));
+      out.push(h('ul', {}, items.map((item) => h('li', {}, inline(item)))));
+    } else if (line === '---') {
+      out.push(h('hr'));
+      i += 1;
+    } else {
+      if (line.trim()) out.push(h('p', {}, inline(line)));
+      i += 1;
+    }
+  }
+  return h('div', { class: 'md' }, out);
+}
+
+function lineDiff(before, after) {
+  const [a, b] = [before.split('\n'), after.split('\n')];
+  if (a.length * b.length > DIFF_LIMIT) return null;
+  const width = b.length + 1;
+  const lcs = new Uint32Array((a.length + 1) * width);
+  for (let i = a.length - 1; i >= 0; i -= 1) for (let j = b.length - 1; j >= 0; j -= 1) lcs[i * width + j] = a[i] === b[j] ? lcs[(i + 1) * width + j + 1] + 1 : Math.max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
+  const ops = [];
+  let [i, j] = [0, 0];
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) ops.push({ kind: 'same', text: a[i++], at: j++ });
+    else if (j < b.length && (i === a.length || lcs[i * width + j + 1] >= lcs[(i + 1) * width + j])) ops.push({ kind: 'added', text: b[j], at: j++ });
+    else ops.push({ kind: 'removed', text: a[i++], at: j });
+  }
+  return ops;
+}
+
+function diffView(record) {
+  const ops = lineDiff(record.golden, record.text);
+  if (!ops) return h('p', { class: 'hint' }, '記録が大きすぎて行の差分を出せない。全文で golden と今回を見比べる');
+  const near = ops.map((op, k) => op.kind !== 'same' || ops.slice(Math.max(0, k - DIFF_CONTEXT), k + DIFF_CONTEXT + 1).some((o) => o.kind !== 'same'));
+  const rows = [];
+  ops.forEach((op, k) => {
+    if (!near[k]) {
+      if (near[k - 1]) rows.push(h('div', { class: 'line gap' }, '…'));
+      return;
+    }
+    rows.push(h('div', { class: `line ${op.kind}` }, h('span', { class: 'mark' }, { same: ' ', added: '+', removed: '−' }[op.kind]), op.text || ' '));
+  });
+  return h('div', { class: 'line-diff' }, rows);
+}
+
+function recordPill(record) {
+  if (record.status === 'changed') return h('span', { class: 'pill changed' }, 'golden と違う');
+  if (record.status === 'new') return h('span', { class: 'pill added' }, 'golden が無い');
+  if (record.status === 'updated') return h('span', { class: 'pill good' }, 'golden を書き直した');
+  if (record.status === 'same') return h('span', { class: 'pill same' }, 'golden と同じ');
+  return h('span', { class: 'pill same' }, '比べていない');
+}
+
+function recordsView(data, state, update) {
+  const query = state.query.trim().toLowerCase();
+  const shown = data.records.filter((r) => (!state.onlyProblems || mismatched(r)) && matches(query, r.title, r.name, r.area));
+  const selected = shown.find((r) => r.name === state.record) ?? shown[0] ?? null;
+  state.record = selected?.name ?? state.record;
+  const list = h(
+    'nav',
+    { class: 'nav', 'aria-label': '記録' },
+    [...Map.groupBy(shown, (r) => r.area)].map(([area, records]) => [h('h3', {}, area), records.map((r) => h('button', { 'data-record': r.name, 'aria-current': String(r.name === selected?.name), onclick: () => update({ record: r.name }) }, h('span', { class: `dot ${r.status}` }), h('span', { class: 'caption' }, r.title)))]),
+  );
+  if (!selected) return h('div', { class: 'body' }, list, h('section', { class: 'pane' }, h('div', { class: 'empty' }, state.onlyProblems ? 'golden と違う記録は無い。「すべて」で全部の記録を見られる' : '該当する記録は無い')));
+  const changed = selected.status === 'changed';
+  return h(
+    'div',
+    { class: 'body' },
+    list,
+    h(
+      'section',
+      { class: 'pane record', 'data-selected': selected.name },
+      h('div', { class: 'pane-head' }, h('div', { class: 'pane-title' }, h('span', { class: 'scenario' }, selected.area), h('span', { class: 'caption' }, selected.title), h('span', { class: 'mono' }, selected.name)), recordPill(selected)),
+      changed ? [h('h2', { class: 'record-heading' }, '変わった行'), diffView(selected)] : null,
+      changed ? h('details', {}, h('summary', {}, '全文（今回）'), renderMarkdown(selected.text)) : renderMarkdown(selected.text),
+      changed ? h('details', {}, h('summary', {}, '全文（golden）'), renderMarkdown(selected.golden)) : null,
+    ),
+  );
+}
+
 function testItem(r) {
   return h('li', {}, h('span', {}, STATUS_MARK[r.status] ?? '•'), h('span', {}, r.name, h('span', { class: 'file' }, r.file), r.error ? h('span', { class: 'reason' }, r.error) : null));
 }
@@ -190,9 +302,12 @@ const state = {
   onlyProblems: data.screens.some(mismatched) || data.results.some((r) => r.status === 'fail'),
   query: '',
   selected: fromHash.selected,
+  record: fromHash.record,
   compareMode: COMPARE_MODES[0],
 };
-if (data.screens.length === 0) state.tab = 'tests';
+data.records ??= [];
+if (data.records.some(mismatched)) state.onlyProblems = true;
+if (data.screens.length === 0 && state.tab === 'screens') state.tab = data.records.length ? 'records' : 'tests';
 if (fromHash.selected && data.screens.some((s) => s.name === fromHash.selected && !mismatched(s))) state.onlyProblems = false;
 
 function render() {
@@ -200,7 +315,8 @@ function render() {
   const selected = shown.find((s) => s.name === state.selected) ?? shown[0] ?? null;
   state.selected = selected?.name ?? state.selected;
   writeHash(state);
-  const body = state.tab === 'tests' ? testsView(data, state) : h('div', { class: 'body' }, nav(shown, selected, update), pane(data, shown, selected, state, update));
+  const views = { tests: () => testsView(data, state), records: () => recordsView(data, state, update), screens: () => h('div', { class: 'body' }, nav(shown, selected, update), pane(data, shown, selected, state, update)) };
+  const body = views[state.tab]();
   return [topBar(data, state, update), MODE_NOTICE[data.meta.mode] && data.screens.length ? h('p', { class: 'notice' }, MODE_NOTICE[data.meta.mode]) : null, body];
 }
 

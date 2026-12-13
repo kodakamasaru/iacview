@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from '../../../model/extract/facts.mjs';
-import { constant, reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
+import { reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
+import { constant } from '../../support/input.mjs';
 
 const factsOf = (resources) => extractFacts(toPlan({ resources, generatedFrom: '手書き', providers: { google: { name: 'google', expressions: { project: constant('here') } } } }));
 const grants = (facts) => facts.relations.filter((r) => r.type === 'grant');

@@ -44,12 +44,13 @@ const ready = async (html) => {
 };
 
 test('golden を書くモードでは、撮った画面を golden のファイルにする', () => {
-  assert.deepEqual(readdirSync(golden).sort(), ['steady.png', 'varied.png']);
+  assert.deepEqual(readdirSync(golden).sort(), ['records', 'steady.png', 'varied.png']);
+  assert.deepEqual(readdirSync(join(golden, 'records')).sort(), ['steady-index.md', 'varied-index.md']);
 });
 
 test('golden と違う画面と golden の無い画面があるとテストが落ち、Markdown に違う画面とピクセル数を書く', () => {
   assert.notEqual(changed.status, 0);
-  assert.match(changed.markdown, /✅ 成功 1 件　❌ 失敗 1 件/);
+  assert.match(changed.markdown, /✅ 成功 1 件　❌ 失敗 2 件/);
   assert.match(changed.markdown, /golden と違う画面が 2 枚ある（全 3 枚）/);
   assert.match(changed.markdown, /\| Lambda とキューを見る \| テーブルを消した処理フロー（`varied`） \| [\d,]+ ピクセル \|/);
   assert.match(changed.markdown, /\| Lambda とキューを見る \| 新しく撮る処理フロー（`added`） \| golden が無い \|/);
@@ -147,10 +148,34 @@ test('HTML: 「この画面を開く」は、その画面の model と表示の�
   await close();
 });
 
+test('Markdown に、golden と違う記録と、違う行の数を書く', () => {
+  assert.match(changed.markdown, /golden と違う記録が 1 件ある（全 2 件）/);
+  assert.match(changed.markdown, /\| テーブルを消した索引（`varied-index`） \| 1 行 \|/);
+});
+
+test('HTML: 記録のタブに、golden と違う記録の変わった行を出し、全文は表のまま読める', async () => {
+  const { page, errors, close } = await ready(changed.html);
+  await page.getByRole('tab', { name: /記録（違い 1）/ }).click();
+  assert.deepEqual(await page.locator('.nav [data-record]').evaluateAll((els) => els.map((e) => e.dataset.record)), ['varied-index']);
+  const removed = await page.locator('.line-diff .removed').allInnerTexts();
+  assert.deepEqual(removed.map((line) => line.match(/aws_\w+\.\w+/)?.[0]), ['aws_dynamodb_table.events']);
+  assert.equal(await page.locator('.line-diff .added').count(), 0);
+  await page.getByText('全文（今回）').click();
+  assert.equal(await page.locator('.pane.record details[open] table th').innerText(), 'リソース');
+  await page.getByRole('button', { name: 'すべて' }).click();
+  await page.locator('.nav [data-record="steady-index"]').click();
+  assert.equal(await page.locator('.pane .pill').innerText(), 'golden と同じ');
+  assert.equal(new URLSearchParams(page.url().split('#')[1]).get('record'), 'steady-index');
+  assert.deepEqual(errors, []);
+  await close();
+});
+
 test('HTML: テストのタブに、失敗したテストと理由を出す', async () => {
   const { page, errors, close } = await ready(changed.html);
-  await page.getByRole('tab', { name: /テスト（失敗 1）/ }).click();
-  assert.match(await page.locator('.test-list .reason').innerText(), /varied: golden と [\d,]+ ピクセル違う/);
+  await page.getByRole('tab', { name: /テスト（失敗 2）/ }).click();
+  const reasons = (await page.locator('.test-list .reason').allInnerTexts()).join('\n');
+  assert.match(reasons, /varied: golden と [\d,]+ ピクセル違う/);
+  assert.match(reasons, /varied-index: 記録が golden と違う/);
   assert.deepEqual(errors, []);
   await close();
 });
@@ -158,7 +183,7 @@ test('HTML: テストのタブに、失敗したテストと理由を出す', as
 test('golden と比べないモードでは、撮った画面をそのまま載せ、比べていないと書く', async () => {
   const unchecked = run('unchecked', { golden, variant: 'changed' });
   assert.equal(unchecked.status, 0, unchecked.output);
-  assert.match(unchecked.markdown, /golden と比べていない（npm run golden か CI で比べる）。撮った画面は 3 枚。/);
+  assert.match(unchecked.markdown, /golden と比べていない（pnpm run golden か CI で比べる）。撮った画面は 3 枚。/);
   const { page, errors, close } = await ready(unchecked.html);
   assert.match(await page.locator('.notice').innerText(), /golden と比べていない/);
   assert.deepEqual(await navItems(page), ['steady', 'varied', 'added']);

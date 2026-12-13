@@ -297,16 +297,18 @@ export function splitter(addressesOf, addressOf, self) {
     if (value instanceof Default) return { value: value.value, unknown: false };
     if (Array.isArray(value)) {
       const items = value.map((item) => splitValue(item, attr, hidden));
-      if (value.some(isBlock) && value.every((item) => isBlock(item) || isOpen(item))) return { value: items.map((i) => i.value ?? {}), expr: items.map((i) => i.expr), unknown: items.map((i) => i.unknown) };
+      const sensitive = items.some((i) => i.sensitive) ? { sensitive: items.map((i) => i.sensitive ?? false) } : {};
+      if (value.some(isBlock) && value.every((item) => isBlock(item) || isOpen(item))) return { value: items.map((i) => i.value ?? {}), expr: items.map((i) => i.expr), unknown: items.map((i) => i.unknown), ...sensitive };
       const refs = items.flatMap((i) => i.expr.references ?? []);
-      return { value: items.map((i) => i.value ?? null), expr: refs.length ? { references: refs } : { constant_value: value }, unknown: items.map((i) => i.unknown) };
+      return { value: items.map((i) => i.value ?? null), expr: refs.length ? { references: refs } : sensitive.sensitive ? {} : { constant_value: value }, unknown: items.map((i) => i.unknown), ...sensitive };
     }
     if (isBlock(value)) {
       const parts = Object.entries(value).filter(([, v]) => v !== undefined).map(([k, v]) => [k, splitValue(v, k, hidden || isSensitive(k))]);
       const merged = (pick) => Object.fromEntries(parts.flatMap(([k, part]) => (pick(part) === undefined ? [] : [[k, pick(part)]])));
-      return { value: merged((p) => p.value), expr: merged((p) => p.expr), unknown: merged((p) => p.unknown || undefined) };
+      const sensitive = merged((p) => p.sensitive || undefined);
+      return { value: merged((p) => p.value), expr: merged((p) => p.expr), unknown: merged((p) => p.unknown || undefined), ...(Object.keys(sensitive).length ? { sensitive } : {}) };
     }
-    if (hidden && value != null && typeof value !== 'boolean') return { value: '(sensitive)', expr: {}, unknown: false };
+    if (hidden && value != null && typeof value !== 'boolean') return { value, expr: {}, unknown: false, sensitive: true };
     return { value, expr: { constant_value: value }, unknown: false };
   }
   return splitValue;
@@ -337,7 +339,7 @@ export function toResources(instances) {
 
   const finish = (draft) => {
     const split = splitter(addressesOf, addressOf, draft)(draft.attrs);
-    return { type: draft.type, name: nameOf(draft), mode: draft.mode ?? 'managed', values: split.value, expressions: split.expr, unknown: split.unknown, conditional: draft.conditional };
+    return { type: draft.type, name: nameOf(draft), mode: draft.mode ?? 'managed', values: split.value, expressions: split.expr, unknown: split.unknown, ...(split.sensitive ? { sensitive: split.sensitive } : {}), conditional: draft.conditional };
   };
   const resources = drafts.map(finish);
   return [...resources, ...[...external.values()].map(finish)];

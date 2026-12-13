@@ -6,7 +6,7 @@ import { renderPanel } from './panel.js';
 import { withRemovedHiddenFromViews } from './diff.js';
 import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, CERTAINTY_LEGEND, DIFF_LEGEND } from './views.js';
 import { h } from './dom.js';
-import { embedded } from './embedded.js';
+import { embedded, parsedData } from './embedded.js';
 import { parseHash, writeHash } from './hash.js';
 import { createIndexPage } from './indexPage.js';
 import { NOT_SELECTED, axisOfNode, createPermissionPage, isPermissionPage, permissionItem as itemOf, permissionRows } from './permissionPage.js';
@@ -127,6 +127,15 @@ function detailLevel() {
   return serviceFrames().every((f) => collapsed.has(f)) ? 'service' : 'resource';
 }
 
+function withSelectionShown(next) {
+  const id = next.selection?.type === 'node' ? next.selection.id : null;
+  const { parents } = model.views[next.view];
+  const ancestors = new Set();
+  for (let cur = id && parents[id]; cur; cur = parents[cur]) ancestors.add(cur);
+  if (ancestors.size === 0) return next;
+  return { ...next, collapsed: { ...next.collapsed, [next.view]: new Set([...next.collapsed[next.view]].filter((g) => !ancestors.has(g))) } };
+}
+
 function focusId() {
   return state.selection?.type === 'node' ? state.selection.id : null;
 }
@@ -196,12 +205,8 @@ const actions = {
     setState({ collapsed: { ...state.collapsed, [state.view]: next }, ...(opening ? { selection: { type: 'node', id } } : {}) });
   },
   focusNode: (id) => {
-    const { parents } = model.views[state.view];
-    const ancestors = [];
-    for (let cur = parents[id]; cur; cur = parents[cur]) ancestors.push(cur);
-    const collapsed = new Set([...state.collapsed[state.view]].filter((g) => !ancestors.includes(g)));
     pendingFocus = id;
-    setState({ selection: { type: 'node', id }, code: null, collapsed: { ...state.collapsed, [state.view]: collapsed } });
+    setState(withSelectionShown({ ...state, selection: { type: 'node', id }, code: null }));
   },
   setDetail: (level) => {
     pendingFit = { kind: 'all' };
@@ -296,18 +301,25 @@ function renderChrome() {
 function searchableNodes() {
   const view = model.views[state.view];
   const groups = new Set(Object.values(view.parents));
-  return view.nodes.map((id) => model.nodes.find((n) => n.id === id)).filter((n) => n && !groups.has(n.id) && n.id !== 'internet');
+  const ranged = state.view === 'flow' && state.flowRoots.length ? new Set(rangeOf(model.views.flow.edges, state.flowRoots).nodes) : null;
+  return view.nodes
+    .filter((id) => !ranged || ranged.has(id))
+    .map((id) => model.nodes.find((n) => n.id === id))
+    .filter((n) => n && !groups.has(n.id) && n.id !== 'internet');
 }
 
+const searchLabel = (n) => `${n.name}（${n.kind}）`;
+
 function renderSearchList() {
-  els.searchList.replaceChildren(...searchableNodes().map((n) => h('option', { value: n.name, label: n.kind })));
+  els.searchList.replaceChildren(...searchableNodes().map((n) => h('option', { value: searchLabel(n) })));
 }
 
 function findNode(query) {
   const q = query.trim().toLowerCase();
   if (!q) return null;
   const nodes = searchableNodes();
-  return (nodes.find((n) => n.name.toLowerCase() === q) ?? nodes.find((n) => `${n.kind} ${n.name}`.toLowerCase().includes(q)))?.id ?? null;
+  const exact = (text) => text.toLowerCase() === q;
+  return (nodes.find((n) => exact(searchLabel(n))) ?? nodes.find((n) => exact(n.name)) ?? nodes.find((n) => `${n.kind} ${n.name}`.toLowerCase().includes(q)))?.id ?? null;
 }
 
 function onSearch() {
@@ -329,7 +341,7 @@ function detailToggle() {
 
 function diffLegend() {
   if (!diffOn() || !showsGraph()) return [];
-  return DIFF_LEGEND.map((item) => h('li', {}, [diffSwatch(item.status, tokens), item.text]));
+  return DIFF_LEGEND.map((item) => h('li', { 'data-diff': item.status }, [diffSwatch(item.status, tokens), item.text]));
 }
 
 function diffCounts(label, counts) {
@@ -394,6 +406,8 @@ async function renderGraph() {
     cy.elements().remove();
     cy.add(elements);
     cy.style(cyStyle(tokens, state.view, { diff: diffOn(), labelEnd: permissionPage() && state.permissionAxis === 'target' ? 'source' : 'target' }));
+    applyLayers();
+    applyMarks();
   });
   const layoutEles = cy.elements().not(outboundRoutesThatWouldLoopLayout());
   const layout = layoutEles.layout(layoutOptions(state.view, elements));
@@ -478,8 +492,7 @@ function selectedNodes(sel, parents, collapsed) {
   return selectableOn(model, state.view, sel.id ?? sel.address).reduce((acc, x) => acc.union(cy.getElementById(visibleOwner(x, parents, collapsed))), cy.collection());
 }
 
-function applySelection() {
-  applyLayers();
+function selectionScope() {
   const sel = state.selection;
   const active = sel && sel.type !== 'problems';
   const { parents } = model.views[state.view];
@@ -490,19 +503,34 @@ function applySelection() {
     : isEdge
       ? cy.edges().filter((e) => e.data('edgeIds').some((id) => sel.ids.includes(id)))
       : selectedNodes(sel, parents, collapsed);
-  const scope = isEdge ? target : target.union(target.descendants());
-  routeEdges();
-  cy.elements().removeClass('faded selected neighbor');
-  if (target.empty()) return;
+  return { target, scope: isEdge ? target : target.union(target.descendants()), isEdge };
+}
 
+function applyMarks() {
+  const { target, scope, isEdge } = selectionScope();
+  for (const [name, marked] of Object.entries(selectionMarks(target, scope, isEdge))) {
+    const current = cy.elements(`.${name}`);
+    current.not(marked).removeClass(name);
+    marked.not(current).addClass(name);
+  }
+  return target;
+}
+
+function applySelection() {
+  applyLayers();
+  routeEdges();
+  const target = applyMarks();
+  if (target.nonempty()) keepVisible(target);
+}
+
+function selectionMarks(target, scope, isEdge) {
+  const none = cy.collection();
+  if (target.empty()) return { faded: none, selected: none, neighbor: none };
   const range = state.view === 'flow' && !isEdge ? rangeOf(model.views.flow.edges, target.map((n) => n.id())) : null;
   const edges = range ? cy.edges().filter((e) => e.data('edgeIds').some((id) => range.edges.includes(id))) : scope.connectedEdges().not('.layer-off');
   const focus = isEdge ? target.union(target.connectedNodes()) : scope.union(edges).union(edges.connectedNodes());
   const keep = focus.union(focus.ancestors());
-  cy.elements().not(keep).addClass('faded');
-  target.addClass('selected');
-  if (!isEdge) edges.addClass('neighbor');
-  keepVisible(target);
+  return { faded: cy.elements().not(keep), selected: target, neighbor: isEdge ? none : edges };
 }
 
 function initCy() {
@@ -620,6 +648,7 @@ function onKey(evt) {
     }
     return;
   }
+  if (evt.ctrlKey || evt.metaKey || evt.altKey) return;
   if (state.view === 'unified' && (evt.key === '[' || evt.key === ']')) {
     actions.setDetail(evt.key === '[' ? 'service' : 'resource');
     return;
@@ -658,7 +687,7 @@ async function fetchModel() {
   const modelPath = requested && /^[\w./-]+\.json$/.test(requested) && !requested.includes('..') ? requested : 'model.json';
   const res = await fetch(`${import.meta.env.BASE_URL}${modelPath}`);
   if (!res.ok) throw new Error(`model.json 読み込み失敗（HTTP ${res.status}）`);
-  return res.json();
+  return parsedData(await res.text());
 }
 
 async function main() {
@@ -666,10 +695,10 @@ async function main() {
     loadedModel = embedded('infralens-model') ?? (await fetchModel());
     model = loadedModel;
   } catch (err) {
-    els.panel.replaceChildren(h('div', { class: 'panel-empty' }, [h('h2', {}, '読み込み失敗'), h('p', {}, err.message), h('p', {}, [h('code', {}, 'npm run model'), ' で生成'])]));
+    els.panel.replaceChildren(h('div', { class: 'panel-empty' }, [h('h2', {}, '読み込み失敗'), h('p', {}, err.message), h('p', {}, [h('code', {}, 'pnpm run model'), ' で生成'])]));
     return;
   }
-  state = withoutDiffLeftovers({ ...state, collapsed: { ...state.collapsed, unified: new Set([...(model.views.unified?.collapsed ?? []), ...serviceFrames()]) } });
+  state = withSelectionShown(withoutDiffLeftovers({ ...state, collapsed: { ...state.collapsed, unified: new Set([...(model.views.unified?.collapsed ?? []), ...serviceFrames()]) } }));
   applyDiffMode();
   await document.fonts.ready;
   tokens = readTokens();
@@ -690,7 +719,7 @@ async function main() {
     const current = selectedId(state.selection);
     const next = selectedId(fromHash.selection);
     const layersChanged = fromHash.layers.join() !== state.layers.join();
-    if (fromHash.view !== state.view || next !== current || layersChanged || fromHash.diff !== state.diff || JSON.stringify(fromHash.indexFilters) !== JSON.stringify(state.indexFilters) || fromHash.indexQuery !== state.indexQuery || fromHash.permissionMode !== state.permissionMode || fromHash.permissionAxis !== state.permissionAxis || fromHash.permissionItem !== state.permissionItem) setState({ ...fromHash, flowRoots: fromHash.view === state.view ? state.flowRoots : [] });
+    if (fromHash.view !== state.view || next !== current || layersChanged || fromHash.diff !== state.diff || JSON.stringify(fromHash.indexFilters) !== JSON.stringify(state.indexFilters) || fromHash.indexQuery !== state.indexQuery || fromHash.permissionMode !== state.permissionMode || fromHash.permissionAxis !== state.permissionAxis || fromHash.permissionItem !== state.permissionItem) setState(withSelectionShown({ ...state, ...fromHash, flowRoots: fromHash.view === state.view ? state.flowRoots : [] }));
   });
   await render();
 }

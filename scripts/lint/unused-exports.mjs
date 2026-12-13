@@ -22,12 +22,15 @@ const programOf = (path) => parse(readFileSync(join(ROOT, path), 'utf8'), { ecma
 
 function exportedNames(program) {
   return program.body.flatMap((node) => {
-    if (node.type !== 'ExportNamedDeclaration' || node.source) return [];
+    if (node.type === 'ExportDefaultDeclaration') return ['default'];
+    if (node.type !== 'ExportNamedDeclaration') return [];
     if (node.declaration?.declarations) return node.declaration.declarations.map((d) => d.id.name);
     if (node.declaration?.id) return [node.declaration.id.name];
     return node.specifiers.map((s) => s.exported.name);
   });
 }
+
+const wildcardExports = (path, program) => program.body.filter((node) => node.type === 'ExportAllDeclaration').map(() => `${path}: export * は名前を追えないので、読む名前を並べる`);
 
 function importsOf(path, program) {
   return program.body.flatMap((node) => {
@@ -38,10 +41,13 @@ function importsOf(path, program) {
   });
 }
 
-const used = new Set(IMPORTERS.flatMap((dir) => [...walk(dir)]).flatMap((path) => importsOf(path, programOf(path))).map(([target, name]) => `${target}#${name}`));
-const unused = EXPORTERS.flatMap((dir) => [...walk(dir)])
-  .filter((path) => !/\.test\./.test(path) && !used.has(`${path}#*`))
-  .flatMap((path) => exportedNames(programOf(path)).filter((name) => !used.has(`${path}#${name}`)).map((name) => `${path}: ${name} を読むファイルがない。export を外すか、使わないなら消す`));
+const isTest = (path) => /\.test\./.test(path) || path.startsWith('test/');
+const used = new Set(IMPORTERS.flatMap((dir) => [...walk(dir)]).filter((path) => !isTest(path)).flatMap((path) => importsOf(path, programOf(path))).map(([target, name]) => `${target}#${name}`));
+const exporters = EXPORTERS.flatMap((dir) => [...walk(dir)]).filter((path) => !isTest(path));
+const unused = [
+  ...exporters.flatMap((path) => wildcardExports(path, programOf(path))),
+  ...exporters.filter((path) => !used.has(`${path}#*`)).flatMap((path) => exportedNames(programOf(path)).filter((name) => !used.has(`${path}#${name}`)).map((name) => `${path}: ${name} を本体で読むファイルがない。テストだけが読むなら test/ に移し、使わないなら消す`)),
+];
 for (const line of unused) console.error(line);
 if (unused.length) {
   console.error(`${unused.length} 件`);

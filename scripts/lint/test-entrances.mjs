@@ -6,7 +6,6 @@ import { parse } from 'acorn';
 const ROOT = process.cwd();
 const ENTRANCES = new Set([
   'model/cli.mjs',
-  'model/model.mjs',
   'model/schema.mjs',
   'model/extract/facts.mjs',
   'model/extract/iac/load.mjs',
@@ -17,6 +16,7 @@ const ENTRANCES = new Set([
   'model/derive/html.mjs',
 ]);
 const TEST_FILE = /\.test\.m?js$/;
+const isChecked = (path) => TEST_FILE.test(path) || (path.startsWith('test/') && /\.m?js$/.test(path));
 const TEST_HOMES = ['test/', 'scripts/'];
 const SKIPPED = new Set(['node_modules', 'dist', '.git', '.claude', 'fixtures', 'samples', 'infra']);
 
@@ -25,7 +25,7 @@ function* walk(dir) {
     if (SKIPPED.has(entry)) continue;
     const path = dir ? `${dir}/${entry}` : entry;
     if (statSync(join(ROOT, path)).isDirectory()) yield* walk(path);
-    else if (TEST_FILE.test(entry)) yield path;
+    else if (isChecked(path)) yield path;
   }
 }
 
@@ -35,6 +35,7 @@ function importedPaths(text) {
     if (!node || typeof node.type !== 'string') return;
     if ((node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') && node.source) found.push(node.source.value);
     if (node.type === 'ImportExpression') found.push(node.source.type === 'Literal' ? node.source.value : null);
+    if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'require') found.push(node.arguments[0]?.type === 'Literal' ? node.arguments[0].value : null);
     for (const value of Object.values(node)) {
       if (Array.isArray(value)) value.forEach(visit);
       else if (value && typeof value === 'object') visit(value);
@@ -44,7 +45,8 @@ function importedPaths(text) {
   return found;
 }
 
-const allowedFor = (path) => (target) => ENTRANCES.has(target) || target.startsWith('test/') || (path.startsWith('scripts/') && target.startsWith('scripts/'));
+const usesTooling = (path) => path.startsWith('scripts/') || !TEST_FILE.test(path);
+const allowedFor = (path) => (target) => ENTRANCES.has(target) || target.startsWith('test/') || (usesTooling(path) && target.startsWith('scripts/'));
 
 function violations(path, text) {
   if (!TEST_HOMES.some((home) => path.startsWith(home))) return [`${path}: テストは test/ に置く。実装の隣に置かない`];

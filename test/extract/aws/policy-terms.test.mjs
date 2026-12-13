@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractFacts } from '../../../model/extract/facts.mjs';
-import { constant, reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
+import { reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
 import { readStack } from '../../../model/extract/iac/load.mjs';
 import { planPositions } from '../../support/plan-positions.mjs';
 import { checkAll, summaryOf, weakened } from '../../support/unread-invariant.mjs';
-import { factsOf as factsOfInput, planDocument } from '../../support/input.mjs';
+import { constant, factsOf as factsOfInput, planDocument } from '../../support/input.mjs';
 
 const dir = fileURLToPath(new URL('../../fixtures/review/fix5-policy/tf/', import.meta.url));
 const doc = () => JSON.parse(readFileSync(`${dir}/plan.json`, 'utf8'));

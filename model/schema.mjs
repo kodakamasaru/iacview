@@ -16,7 +16,8 @@ export const CIDR = endpointKind('cidr');
 export const PRINCIPAL = endpointKind('principal');
 export const PRESET = endpointKind('preset');
 export const EXTERNAL = endpointKind('external');
-export const VALUE_ENDPOINTS = Object.freeze([CIDR, PRINCIPAL, PRESET, EXTERNAL]);
+export const LABEL_GROUP = endpointKind('labeled');
+export const VALUE_ENDPOINTS = Object.freeze([CIDR, PRINCIPAL, PRESET, EXTERNAL, LABEL_GROUP]);
 
 export function endpointValue(id) {
   if (id === ANY_TARGET) return '*';

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from '../../../model/extract/facts.mjs';
-import { constant, toPlan } from '../../../model/extract/iac/intermediate.mjs';
+import { toPlan } from '../../../model/extract/iac/intermediate.mjs';
+import { constant } from '../../support/input.mjs';
 
 const exposureOf = (cluster) => {
   const facts = extractFacts(toPlan({ resources: [cluster], generatedFrom: '手書き', providers: { google: { name: 'google', expressions: { project: constant('here') } } } }));

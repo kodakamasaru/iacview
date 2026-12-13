@@ -1,7 +1,7 @@
 import { blocksOf, refsOf, refsOfType, referencing, valueAt, UNKNOWN, resourcesOfType } from '../plan.mjs';
 import { stripIndex } from '../address.mjs';
 import { attributeText } from '../terraform/source.mjs';
-import { PENDING, settingRows } from '../settings.mjs';
+import { PENDING, settingRows, shown } from '../settings.mjs';
 import { withManagedTwins } from './twins.mjs';
 
 const rows = settingRows;
@@ -52,23 +52,25 @@ function natGateway(r, ctx) {
   };
 }
 
+const endpointText = (l) => `${shown(valueAt(l, 'protocol'))}:${shown(valueAt(l, 'port'))}`;
+
 function listenerText(l, index) {
-  const v = l.values;
-  const action = blocksOf(v.default_action)[0] ?? {};
+  const action = blocksOf(l.values.default_action)[0] ?? {};
   const tg = blocksOf(l.expressions.default_action).flatMap((a) => refsOf(a.target_group_arn, index))[0];
   if (action.type === 'redirect') {
     const rd = action.redirect?.[0] ?? {};
-    return `${v.protocol}:${v.port} → リダイレクト ${rd.protocol}:${rd.port} (${rd.status_code?.replace('HTTP_', '')})`;
+    return `${endpointText(l)} → リダイレクト ${shown(rd.protocol)}:${shown(rd.port)} (${shown(rd.status_code?.replace('HTTP_', ''))})`;
   }
-  return `${v.protocol}:${v.port} → ${tg ? nameOf(index, tg) : action.type}`;
+  return `${endpointText(l)} → ${tg ? nameOf(index, tg) : shown(action.type)}`;
 }
 
 function loadBalancer(r, ctx) {
   const listeners = referencing(ctx.index, r.address, 'aws_lb_listener');
   const https = listeners.find((l) => l.values.protocol === 'HTTPS');
-  const scheme = r.values.internal ? 'internal' : 'internet-facing';
+  const internal = valueAt(r, 'internal');
+  const scheme = internal === UNKNOWN ? PENDING : internal ? 'internal' : 'internet-facing';
   return {
-    summary: `${scheme} · ${listeners.map((l) => `${l.values.protocol}:${l.values.port}`).join(', ')}`,
+    summary: summaryOf([scheme, listeners.map(endpointText).join(', ')]),
     settings: rows([
       ['スキーム', scheme],
       ...listeners.map((l) => ['リスナー', listenerText(l, ctx.index)]),
@@ -148,11 +150,13 @@ function lambdaFunction(r, ctx) {
 
 function dbInstance(r) {
   const v = r.values;
-  const storage = v.max_allocated_storage ? `${v.allocated_storage}〜${v.max_allocated_storage} GB` : `${v.allocated_storage} GB`;
+  const allocated = shown(valueAt(r, 'allocated_storage'));
+  const storage = v.max_allocated_storage ? `${allocated}〜${v.max_allocated_storage} GB` : `${allocated} GB`;
+  const engine = `${shown(valueAt(r, 'engine'))} ${v.engine_version ?? ''}`.trim();
   return {
-    summary: `${v.engine} ${v.engine_version ?? ''} · ${v.instance_class}${v.multi_az ? ' · Multi-AZ' : ''}`,
+    summary: summaryOf([engine, shown(valueAt(r, 'instance_class')), v.multi_az ? 'Multi-AZ' : null]),
     settings: rows([
-      ['エンジン', `${v.engine} ${v.engine_version ?? ''}`.trim()],
+      ['エンジン', engine],
       ['インスタンスクラス', valueAt(r, 'instance_class')],
       ['ストレージ', `${v.storage_type ?? ''} ${storage}`.trim()],
       ['Multi-AZ', valueAt(r, 'multi_az')],
@@ -172,7 +176,7 @@ function dynamoTable(r) {
   return {
     summary: `${v.billing_mode === 'PAY_PER_REQUEST' ? 'オンデマンド' : 'プロビジョンド'} · ${keys}`,
     settings: rows([
-      ['キャパシティ', v.billing_mode === 'PAY_PER_REQUEST' ? 'オンデマンド' : `プロビジョンド（R ${v.read_capacity} / W ${v.write_capacity}）`],
+      ['キャパシティ', v.billing_mode === 'PAY_PER_REQUEST' ? 'オンデマンド' : `プロビジョンド（R ${shown(valueAt(r, 'read_capacity'))} / W ${shown(valueAt(r, 'write_capacity'))}）`],
       ['キー', keys],
       ['PITR', v.point_in_time_recovery?.[0]?.enabled],
       ['暗号化', v.server_side_encryption?.[0]?.enabled ? 'KMS' : 'AWS 所有キー'],
@@ -208,7 +212,7 @@ function sqsQueue(r, ctx) {
   const maxReceive = firstMatch(codeOf(ctx.sources, r.address), /maxReceiveCount\s*=\s*(\d+)/);
   const isDlqOf = resourcesOfType(ctx.index, 'aws_sqs_queue').find((q) => refsOf(q.expressions.redrive_policy, ctx.index).includes(r.address));
   return {
-    summary: [`可視性 ${seconds(v.visibility_timeout_seconds)}`, `保持 ${seconds(v.message_retention_seconds)}`, dlq ? 'DLQ あり' : isDlqOf ? 'DLQ' : null].filter(Boolean).join(' · '),
+    summary: [`可視性 ${shown(seconds(valueAt(r, 'visibility_timeout_seconds')))}`, `保持 ${shown(seconds(valueAt(r, 'message_retention_seconds')))}`, dlq ? 'DLQ あり' : isDlqOf ? 'DLQ' : null].filter(Boolean).join(' · '),
     settings: rows([
       ['種類', v.fifo_queue ? 'FIFO' : '標準'],
       ['可視性タイムアウト', seconds(valueAt(r, 'visibility_timeout_seconds'))],

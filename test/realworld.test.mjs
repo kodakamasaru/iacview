@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFacts } from '../model/extract/facts.mjs';
 import { deriveModel } from '../model/derive/model.mjs';
-import { buildModel } from '../model/model.mjs';
 import { evaluate } from '../model/evaluate/evaluate.mjs';
 import { cfg, edgesOf, factsWithSource, makePlan, pairsOf, refs, relationsOf, val } from './support/model.mjs';
+import { buildModel } from './support/input.mjs';
 
 test('module の output と var をたどって、モジュールの外と中のリソースを結ぶ', () => {
   const plan = makePlan({
@@ -100,7 +100,7 @@ test('インスタンスの指定: x["key"] はそのインスタンス、x[each
   });
   const facts = extractFacts(plan);
   assert.deepEqual(pairsOf(facts, 'references'), ['aws_lambda_function.f -> aws_s3_bucket.this["raw"]']);
-  assert.deepEqual(pairsOf(facts, 'runs-as'), ['aws_ecs_service.svc["web"] -> aws_iam_role.task["web"]', 'aws_ecs_service.svc["admin"] -> aws_iam_role.task["admin"]']);
+  assert.deepEqual(pairsOf(facts, 'runs-as'), ['aws_ecs_service.svc["admin"] -> aws_iam_role.task["admin"]', 'aws_ecs_service.svc["web"] -> aws_iam_role.task["web"]']);
   assert.deepEqual(pairsOf(facts, 'in-subnet'), ['aws_instance.app[0] -> aws_subnet.app[0]', 'aws_instance.app[1] -> aws_subnet.app[1]']);
 });
 
@@ -1156,7 +1156,9 @@ function egressPlan(egress) {
     ],
   });
 }
-const blocked = (plan) => extractFacts(plan).relations.filter((r) => r.type === 'egress-blocked').map((r) => [r.from, r.to]);
+const egressPairs = (plan, unread) => extractFacts(plan).relations.filter((r) => r.type === 'egress-blocked' && Boolean(r.detail.unread) === unread).map((r) => [r.from, r.to]);
+const blocked = (plan) => egressPairs(plan, false);
+const unreadBlocked = (plan) => egressPairs(plan, true);
 
 test('送信先が別の SG だけなら、受信の許可があっても届かない組にする', () => {
   assert.deepEqual(blocked(egressPlan({ to: 'c' })), [['aws_instance.a', 'aws_instance.b']]);
@@ -1209,7 +1211,9 @@ test('宛先の SG を変数で書いても、ID の値で突き合わせる', (
 
 test('宛先の SG が plan の外なら、読めないルールとして届かないと言わない', () => {
   const rule = pair(`${EGRESS}.a`, EGRESS, { security_group_id: sgRef('a'), referenced_security_group_id: refs('var.b_id') }, { ...tcp443, referenced_security_group_id: 'sg-outside' });
-  assert.deepEqual(blocked(planOf(...sgs('a', 'b'), instance('x', 'a'), instance('y', 'b'), ingressFromA, rule)), []);
+  const plan = planOf(...sgs('a', 'b'), instance('x', 'a'), instance('y', 'b'), ingressFromA, rule);
+  assert.deepEqual(blocked(plan), []);
+  assert.deepEqual(unreadBlocked(plan), [['aws_instance.x', 'aws_instance.y']]);
 });
 
 test('付け先の読めない送信のルールがあれば、どの SG も閉じているとは言わない', () => {
@@ -1219,7 +1223,9 @@ test('付け先の読めない送信のルールがあれば、どの SG も閉�
 
 test('送信元の SG の一部が plan の外なら、届かないと言わない', () => {
   const x = pair('aws_instance.x', 'aws_instance', { vpc_security_group_ids: { references: [`${SG}.a.id`, `${SG}.a`, 'var.extra'] } }, { vpc_security_group_ids: ['sg-a', 'sg-outside'] });
-  assert.deepEqual(blocked(planOf(...sgs('a', 'b', 'c'), x, instance('y', 'b'), ingressFromA, egressTo('a', 'a', 'c'))), []);
+  const plan = planOf(...sgs('a', 'b', 'c'), x, instance('y', 'b'), ingressFromA, egressTo('a', 'a', 'c'));
+  assert.deepEqual(blocked(plan), []);
+  assert.deepEqual(unreadBlocked(plan), [['aws_instance.x', 'aws_instance.y']]);
 });
 
 test('番号で書いたプロトコルも名前と同じに読む', () => {
@@ -1306,7 +1312,9 @@ test('ポートの読めない送信ルールでは、届かないと言わな�
 
 test('AWS が SG を足す種類は、付いている SG を読み切れないので届かないと言わない', () => {
   const cluster = pair('aws_eks_cluster.c', 'aws_eks_cluster', { vpc_config: [{ security_group_ids: refs(`${SG}.a.id`, `${SG}.a`) }] }, { vpc_config: [{ security_group_ids: ['sg-a'] }] });
-  assert.deepEqual(blocked(planOf(...sgs('a', 'b'), cluster, instance('y', 'b'), ingressFromA)), []);
+  const plan = planOf(...sgs('a', 'b'), cluster, instance('y', 'b'), ingressFromA);
+  assert.deepEqual(blocked(plan), []);
+  assert.deepEqual(unreadBlocked(plan), [['aws_eks_cluster.c', 'aws_instance.y']]);
 });
 
 test('Deny を重ねた文書からも読み、文字列にしかない Deny はあることを残す', () => {

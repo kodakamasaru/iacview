@@ -29,6 +29,11 @@ test('絞っている権限は既定で指摘しない。pattern と unknown は
   assert.deepEqual(evaluate(grantFacts('unknown', 'unknown')), []);
 });
 
+test('権限の主体が読めない処理は、無制限の権限を未評価にする', () => {
+  const facts = { resources: [{ ...resource('vm'), identity: 'unknown' }], relations: [] };
+  assert.deepEqual(summary(evaluate(facts)), ['unevaluated broad-permission vm']);
+});
+
 test('pattern-permission と unknown-permission は設定で有効にできる', () => {
   assert.deepEqual(summary(evaluate(grantFacts('pattern', 'listed'), { rules: { 'pattern-permission': 'warning' } })), ['warning pattern-permission fn']);
   assert.deepEqual(summary(evaluate(grantFacts('unknown', 'unknown'), { rules: { 'unknown-permission': 'error' } })), ['error unknown-permission fn']);
@@ -49,7 +54,7 @@ test('同じ主体の権限は1件にまとめる', () => {
   const more = { ...facts, relations: [...facts.relations, grant('identity', 'preset:Everything', 'all', 'all', [])] };
   const findings = evaluate(more);
   assert.equal(findings.length, 1);
-  assert.match(findings[0].message, /ses:SendEmail.*Everything/);
+  assert.equal(findings[0].message, '無制限の権限（Everything, ses:SendEmail）');
 });
 
 test('インターネットから届く入口以外のリソースは warning にする', () => {

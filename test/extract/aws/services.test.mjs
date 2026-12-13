@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { buildModel } from '../../../model/model.mjs';
 import { extractFacts } from '../../../model/extract/facts.mjs';
+import { buildModel } from '../../support/input.mjs';
 
 const plan = JSON.parse(readFileSync(fileURLToPath(new URL('../../fixtures/services/plan.json', import.meta.url)), 'utf8'));
 const facts = extractFacts(plan);

@@ -5,7 +5,7 @@ import { closeBrowser, openViewer, workerPlan } from '../../support/viewer.mjs';
 
 after(closeBrowser);
 
-const { screens, unusedGoldens } = goldens(import.meta.url);
+const { screens, record, unusedGoldens } = goldens(import.meta.url);
 const changed = process.env.REPORT_FIXTURE_VARIANT === 'changed';
 const modelWithout = (without) => modelOf(factsOf(workerPlan({ without })));
 
@@ -18,5 +18,11 @@ test('Lambda とキューを見る', screens(async (shoot) => {
   if (changed) await shoot(varied.page, 'added', '新しく撮る処理フロー');
   await varied.close();
 }));
+
+test('Lambda とキューの索引を記録する', () => {
+  const names = (without) => modelWithout(without).views.index.nodes.map((id) => `| ${id} |`);
+  record('steady-index', '索引', '変えていない索引', ['| リソース |', '| --- |', ...names([])].join('\n'));
+  record('varied-index', '索引', 'テーブルを消した索引', ['| リソース |', '| --- |', ...names(changed ? ['aws_dynamodb_table.events', 'aws_lambda_event_source_mapping.stream'] : [])].join('\n'));
+});
 
 test('どのシナリオも撮らない golden が無い', unusedGoldens);

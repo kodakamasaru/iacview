@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
 import { Expr, jsonOf, summarize } from './intrinsics.mjs';
 import { snake } from './types.mjs';
+import { schemaSensitive } from '../../aws/sensitive.mjs';
 
 export const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
 export const isObject = (v) => v != null && typeof v === 'object' && !(v instanceof Expr) && !Array.isArray(v);
@@ -15,12 +15,7 @@ const NUMERIC_ATTRS = new Set([
   'visibility_timeout_seconds', 'write_capacity',
 ]);
 const TAG_PROPERTIES = new Set(['Tags', 'FileSystemTags', 'HostedZoneTags']);
-const SENSITIVE_IN_PROVIDER_SCHEMA = JSON.parse(readFileSync(new URL('./sensitive-attributes.json', import.meta.url), 'utf8'));
-const SENSITIVE_IN_SEPARATE_TERRAFORM_RESOURCE = Object.freeze({
-  aws_secretsmanager_secret: ['secret_string', 'generate_secret_string'],
-});
-const SENSITIVE_OF_TYPE = { ...SENSITIVE_IN_PROVIDER_SCHEMA, ...SENSITIVE_IN_SEPARATE_TERRAFORM_RESOURCE };
-export const isSensitive = (type, attr) => Boolean(SENSITIVE_OF_TYPE[type]?.includes(attr));
+export const isSensitive = (type, attr) => schemaSensitive(type).includes(attr);
 
 const coerceScalar = (value, attr) => {
   if (value === 'true') return true;

@@ -12,12 +12,13 @@ import { policyContext } from './policy.mjs';
 import { iamServiceOf } from './arn.mjs';
 import { explicitFlows, imageUses, taskDefinitionUses } from './wiring.mjs';
 import { subnetsOf, securityGroupsOf, subnetTables, normalizeSgRules, routesOf, hasSgOutside, hasSubnetOutside, hasUnplacedEgress } from './network.mjs';
-import { externalTargets, groupsOfIdentity, resourceDenies, roleBindings, roleDenies, rolePermissions, resourcePolicies, trustedBy } from './iam.mjs';
+import { externalTargets, groupsOfIdentity, resourceDenies, roleBindings, unreadIdentities, roleDenies, rolePermissions, resourcePolicies, trustedBy } from './iam.mjs';
 import { withDenies } from './deny.mjs';
 import { knownTargets } from './references.mjs';
 import { grantDetail, operationsOf } from './grants.mjs';
 import { exposureOf } from './exposure.mjs';
 import { prepareAws } from './prepare.mjs';
+import { schemaSensitive } from './sensitive.mjs';
 import { ANY_TARGET, CIDR, PRINCIPAL } from '../../schema.mjs';
 
 function placementRelations(index, nodeResources) {
@@ -83,7 +84,7 @@ function egressRelations(rules) {
 // https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/eks_cluster.html.markdown
 const SG_ADDED_BY_AWS = new Set(['aws_eks_cluster']);
 
-const opensTo = (rule, targetSgs, targetRanges, ports) => rule.unread || (samePorts(rule.ports, ports) && (rule.cidrs.some((cidr) => cidrRelation(cidr, targetRanges) !== 'apart') || rule.sourceSgs.some((sg) => targetSgs.includes(sg))));
+const opensTo = (rule, targetSgs, targetRanges, ports) => !rule.unread && (samePorts(rule.ports, ports) && (rule.cidrs.some((cidr) => cidrRelation(cidr, targetRanges) !== 'apart') || rule.sourceSgs.some((sg) => targetSgs.includes(sg))));
 
 // https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/security_group.html.markdown
 function blockedPaths(index, rules, relations, nodes) {
@@ -98,17 +99,30 @@ function blockedPaths(index, rules, relations, nodes) {
   const subnetOutside = new Set(nodes.filter((r) => hasSubnetOutside(r, index)).map((r) => r.address));
   const placedRanges = subnetRanges(relations, (subnet) => [index.get(subnet)?.values.cidr_block ?? []].flat());
   const rangesOf = (node) => (subnetOutside.has(node) ? [] : placedRanges(node));
-  const blocked = (source, target, ports) => {
+  const egressOf = (source, target, ports) => {
     const sgs = sgsOf(source);
-    return !outside.has(source) && !outside.has(target) && sgs.every(readable) && !sgs.flatMap((sg) => bySg.get(sg) ?? []).some((rule) => opensTo(rule, sgsOf(target), rangesOf(target), ports));
+    const rules = sgs.flatMap((sg) => bySg.get(sg) ?? []);
+    if (rules.some((rule) => opensTo(rule, sgsOf(target), rangesOf(target), ports))) return 'open';
+    return outside.has(source) || outside.has(target) || !sgs.every(readable) || rules.some((rule) => rule.unread) ? 'unread' : 'blocked';
   };
   return relations
     .filter((r) => r.type === 'firewall-allow' && r.detail.cidr === undefined)
     .flatMap((allow) =>
       (members.get(allow.from) ?? []).flatMap(({ from: source }) =>
         (members.get(allow.to) ?? [])
-          .filter(({ from: target }) => target !== source && blocked(source, target, allow.detail.ports))
-          .map(({ from: target }) => relation({ type: 'egress-blocked', from: source, to: target, detail: { ports: allow.detail.ports }, evidence: [...allow.evidence, ...sgsOf(source).flatMap((sg) => (bySg.get(sg) ?? []).map((rule) => ({ address: rule.address })))], key: allow.id })),
+          .filter(({ from: target }) => target !== source)
+          .map(({ from: target }) => ({ target, state: egressOf(source, target, allow.detail.ports) }))
+          .filter(({ state }) => state !== 'open')
+          .map(({ target, state }) =>
+            relation({
+              type: 'egress-blocked',
+              from: source,
+              to: target,
+              detail: { ports: allow.detail.ports, ...(state === 'unread' ? { unread: true } : {}) },
+              evidence: [...allow.evidence, ...sgsOf(source).flatMap((sg) => (bySg.get(sg) ?? []).map((rule) => ({ address: rule.address })))],
+              key: allow.id,
+            }),
+          ),
       ),
     );
 }
@@ -264,6 +278,7 @@ export const awsCloud = Object.freeze({
   accountAliases,
   identifierAttrs: ['arn', 'bucket', 'function_name'],
   alwaysMarkedSensitive,
+  schemaSensitive,
   prepare: prepareAws,
   context: policyContext,
   relations: ({ index, ctx, sources, nodes }) => [
@@ -274,6 +289,7 @@ export const awsCloud = Object.freeze({
     ...artifactRelations(index),
     ...genericRelations(index, nodes),
   ],
+  unreadIdentities: ({ index }) => unreadIdentities(index, roleBindings(index)),
   exposure: ({ index, ctx, nodes, relations }) => exposureOf(nodes, index, relations, resourcePolicies(index, ctx)),
   settings(r, { index, ctx, sources }) {
     if (r.type !== 'aws_iam_role') return settingsOf(r, { index, sources, external: [] });

@@ -99,16 +99,16 @@ function countByStatus(items) {
   return Object.fromEntries([DIFF_STATUS.added, DIFF_STATUS.removed, DIFF_STATUS.changed].map((s) => [s, unique.filter((d) => d === s).length]));
 }
 
-const findingKey = (x) => JSON.stringify([x.rule, x.target, x.message]);
+const findingKey = (x) => JSON.stringify([x.rule, x.target]);
 
 const isEvaluated = (x) => x.severity !== 'unevaluated';
 
 function diffFindings(findings, beforeFindings) {
-  const beforeKeys = new Set(beforeFindings.map(findingKey));
-  const afterKeys = new Set(findings.map(findingKey));
+  const evaluatedBefore = new Set(beforeFindings.filter(isEvaluated).map(findingKey));
+  const stillReported = new Set(findings.map(findingKey));
   return {
-    findings: findings.map((x) => ({ ...x, diff: beforeKeys.has(findingKey(x)) || !isEvaluated(x) ? DIFF_STATUS.unchanged : DIFF_STATUS.added })),
-    resolved: beforeFindings.filter((x) => isEvaluated(x) && !afterKeys.has(findingKey(x))),
+    findings: findings.map((x) => ({ ...x, diff: evaluatedBefore.has(findingKey(x)) || !isEvaluated(x) ? DIFF_STATUS.unchanged : DIFF_STATUS.added })),
+    resolved: beforeFindings.filter((x) => isEvaluated(x) && !stillReported.has(findingKey(x))),
   };
 }
 

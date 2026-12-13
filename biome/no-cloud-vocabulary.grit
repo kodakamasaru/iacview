@@ -6,6 +6,6 @@ or { JsStringLiteralExpression(), JsTemplateExpression() } as $hit where {
     and { $filename <: r".*/(?:model/evaluate|model/derive|model/facts|viewer/src|model/extract/(?:literals|facts|clouds|relation)\.mjs).*", $hit <: r"(?s).*(?:aws_|google_|azurerm_|azuread_|AWS::).*" }
   },
   $filename <: not r".*\.test\..*",
-  $filename <: not r".*/(?:aws|gcp|azure)/.*",
-  register_diagnostic(span=$hit, message="層の共通部分に IaC やクラウド固有の語彙を書かない。抽出器が解決した事実を読み、種類の表は <層>/<クラウド名>/ に置く（docs/technology-neutral.md を参照）")
+  $filename <: not r".*/model/derive/[^/]+/.*",
+  register_diagnostic(span=$hit, message="層の共通部分に IaC やクラウド固有の語彙を書かない。抽出器が解決した事実を読み、種類の表は model/derive/<クラウド名>/ に置く（docs/technology-neutral.md を参照）")
 }

@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { extractFacts } from '../../../model/extract/facts.mjs';
-import { constant, reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
+import { reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
+import { constant } from '../../support/input.mjs';
 import { evaluate } from '../../../model/evaluate/evaluate.mjs';
 import { deriveModel } from '../../../model/derive/model.mjs';
 
@@ -24,7 +25,7 @@ test('評価器を変えずに、同じ考え方の問題を指摘する', () =>
     'internet-reachable azurerm_linux_virtual_machine.public インターネットから到達（tcp/22）',
     'internet-reachable azurerm_linux_web_app.public インターネットから到達（公開エンドポイント）',
     'internet-reachable azurerm_mssql_server.open インターネットから到達（公開ポリシー）',
-    'internet-reachable azurerm_storage_account.public インターネットから到達（公開エンドポイント, 公開 ACL）',
+    'internet-reachable azurerm_storage_account.public インターネットから到達（公開 ACL, 公開エンドポイント）',
   ]);
 });
 

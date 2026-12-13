@@ -1,3 +1,4 @@
+import { isGoneAfterApply } from './terraform/changes.mjs';
 import { instanceKey, stripIndex } from './address.mjs';
 import { IDENTIFIER_ATTRS, MIN_IDENTIFIER_LENGTH, identifierIndex, moduleInstancesOf, valueBlocks, withInstances } from './instances.mjs';
 import { annotate, buildScopes, createResolver, eachBlocksFor, eachValuesFor, localEntryRefs } from './scopes.mjs';
@@ -12,7 +13,10 @@ export function indexPlan(plan, { locals = {}, dynamics = {}, moduleMapArgs = {}
 
   const changes = new Map((plan.resource_changes ?? []).map((r) => [r.address, r]));
   const fromChanges = [...changes.values()].map((c) => ({ ...c, values: c.change?.after ?? {}, sensitive_values: c.change?.after_sensitive }));
-  const instances = byAddressEarlierWins([...walkResources(plan.planned_values?.root_module)], [...walkResources(plan.prior_state?.values?.root_module)], fromChanges);
+  const gone = new Set([...changes.values()].filter(isGoneAfterApply).map((c) => c.address));
+  const instances = new Map(
+    [...byAddressEarlierWins([...walkResources(plan.planned_values?.root_module)], [...walkResources(plan.prior_state?.values?.root_module)], fromChanges)].filter(([address]) => !gone.has(address)),
+  );
 
   const masks = masksOf(plan);
 

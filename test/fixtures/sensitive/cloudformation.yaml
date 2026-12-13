@@ -1,0 +1,15 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Parameters:
+  Pw:
+    Type: String
+    Default: Zq7Kx9Wm
+Resources:
+  Db:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      Engine: mysql
+      MasterUserPassword: !Ref Pw
+      AllocatedStorage: '20'
+      Tags:
+        - Key: Owner
+          Value: !Ref Pw

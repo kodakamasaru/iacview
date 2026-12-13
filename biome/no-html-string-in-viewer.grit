@@ -4,6 +4,9 @@ or {
   or { JsStaticMemberExpression(), JsStaticMemberAssignment(), JsComputedMemberExpression(), JsComputedMemberAssignment() } as $hit where {
     $hit <: r"(?s).*[.\[]\s*['\"`]?(?:innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|createContextualFragment|srcdoc)['\"`]?\s*\]?"
   },
+  or { JsPropertyObjectMember(), JsShorthandPropertyObjectMember() } as $hit where {
+    $hit <: r"(?s)\s*\[?\s*['\"`]?(?:innerHTML|outerHTML|srcdoc)['\"`]?\s*\]?\s*(?::.*)?"
+  },
   `document.write($_)` as $hit,
   `document.writeln($_)` as $hit
 } where {

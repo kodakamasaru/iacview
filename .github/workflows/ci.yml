@@ -15,26 +15,36 @@ jobs:
       INFRALENS_GOLDEN: compare
     permissions:
       contents: read
-      pull-requests: write
-      actions: write
+    outputs:
+      artifact-url: ${{ steps.report.outputs.artifact-url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: コンテナの中の git にリポジトリを信頼させる
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - run: npm ci
+      - name: pnpm を入れる（版は package.json の packageManager）
+        uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e
+        with:
+          node-version-file: false
+          install: false
+      - name: 依存パッケージを入れる（lockfile のまま。供給網の設定は pnpm-workspace.yaml）
+        run: pnpm install --frozen-lockfile
       - name: lint
-        run: npm run lint
+        run: pnpm run lint
       - name: テスト（結果と、画面を golden と比べたレポートを書く）
-        run: npm test -- --report e2e-report --sha "${{ github.event.pull_request.head.sha || github.sha }}"
+        run: pnpm test --report e2e-report --sha "${{ github.event.pull_request.head.sha || github.sha }}"
       - name: ビルド
-        run: npm run build
+        run: pnpm run build
       - name: レポートを上げる
         id: report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: e2e-report
-          path: e2e-report/index.html
+          path: |
+            e2e-report/index.html
+            e2e-report/test-report.md
           if-no-files-found: ignore
       - name: サマリーにテストの結果を書く
         if: always()
@@ -44,19 +54,46 @@ jobs:
             echo >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ -f e2e-report/test-report.md ]; then cat e2e-report/test-report.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+  comment:
+    needs: check
+    if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.check.outputs.artifact-url != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-report
+          path: e2e-report
       - name: PR にテストの結果をコメントする（push しなおしたら書き換える）
-        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('e2e-report/test-report.md') != ''
+        if: hashFiles('e2e-report/test-report.md') != ''
         run: >-
           node scripts/ci-report.mjs comment
           --pr "${{ github.event.pull_request.number }}"
           --report e2e-report/test-report.md
           --sha "${{ github.event.pull_request.head.sha }}"
-          --artifact-url "${{ steps.report.outputs.artifact-url }}"
+          --artifact-url "${{ needs.check.outputs.artifact-url }}"
           --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         env:
           GITHUB_TOKEN: ${{ github.token }}
+
+  prune:
+    needs: check
+    if: always() && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: 開いている PR の無い古いレポートを消す
-        if: always() && github.event_name == 'push'
         run: node scripts/ci-report.mjs prune --run-id "${{ github.run_id }}"
         env:
           GITHUB_TOKEN: ${{ github.token }}

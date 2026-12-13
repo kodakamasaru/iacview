@@ -1,4 +1,6 @@
-import { instanceKey, stripIndex } from './address.mjs';
+import { inAddressOrder } from './plan-order.mjs';
+import { instanceKey, moduleKeys, stripIndex } from './address.mjs';
+import { preparedBy } from './synthesized.mjs';
 import { indexPlan, allRefsOf, shownOf } from './plan.mjs';
 import { sensitiveExpressions, sensitiveStrings } from './sensitive.mjs';
 import { CLOUDS, NO_CLOUD, cloudOf, displayNameOf, isNodeResource } from './clouds.mjs';
@@ -50,7 +52,7 @@ function relatedResources(address, index, peripheral) {
 
 function nameHints(r) {
   const moduleName = r.modulePath?.split('.').filter((p) => p !== 'module').at(-1);
-  return [instanceKey(r.address), moduleName, r.name].filter(Boolean);
+  return [instanceKey(r.address), moduleName, r.name, ...moduleKeys(r.address).toReversed()].map((hint) => hint ?? null);
 }
 
 function sourceAliases(index, sources) {
@@ -59,7 +61,7 @@ function sourceAliases(index, sources) {
 
 const withoutEmptyItems = (setting) => (setting.items ? { ...setting, items: setting.items.filter((item) => item != null) } : setting);
 
-function resourceFact(r, { index, ctxs, sources, isNode, plan, exposure, regions, peripheral }) {
+function resourceFact(r, { index, ctxs, sources, isNode, plan, exposure, unknownIdentities, regions, peripheral }) {
   const cloud = cloudOf(r.type);
   const region = cloud.region(r, plan);
   const account = cloud.account(plan, r.providerKey, r);
@@ -85,7 +87,7 @@ function resourceFact(r, { index, ctxs, sources, isNode, plan, exposure, regions
   };
   if (!isNode && !(base.managed && role === 'delivery')) return base;
   const { summary, settings, trustedBy } = cloud.settings({ ...r, ...shownOf(r) }, { index, ctx: ctxs.get(cloud), sources });
-  return { ...base, ...(exposure.has(r.address) ? { exposure: exposure.get(r.address) } : {}), summary, settings: settings.map(withoutEmptyItems), ...(trustedBy ? { trustedBy } : {}), ...relatedResources(r.address, index, peripheral) };
+  return { ...base, ...(exposure.has(r.address) ? { exposure: exposure.get(r.address) } : {}), ...(unknownIdentities.has(r.address) ? { identity: 'unknown' } : {}), summary, settings: settings.map(withoutEmptyItems), ...(trustedBy ? { trustedBy } : {}), ...relatedResources(r.address, index, peripheral) };
 }
 
 function unsupportedResources(index) {
@@ -111,12 +113,14 @@ function maskKeepingRelationIdsDistinct(facts, secrets, addresses) {
 }
 
 const alwaysMarkedAttrsOf = (type, values) => cloudOf(type).alwaysMarkedSensitive?.(type, values) ?? [];
+const schemaSensitiveOf = (type) => cloudOf(type).schemaSensitive?.(type) ?? [];
 
-export function extractFacts(plan, rawSources = {}, scanned = {}) {
-  const secrets = sensitiveStrings(plan, alwaysMarkedAttrsOf);
+export function extractFacts(writtenPlan, rawSources = {}, scanned = {}) {
+  const plan = inAddressOrder(writtenPlan);
+  const secrets = sensitiveStrings(plan, alwaysMarkedAttrsOf, schemaSensitiveOf);
   const hidden = sensitiveExpressions(plan, scanned.locals);
   const sources = Object.fromEntries(Object.entries(rawSources).map(([k, s]) => [k, { ...s, code: maskExpressions(s.code, hidden.get(k) ?? []) }]));
-  const index = CLOUDS.reduce((acc, cloud) => cloud.prepare(acc), indexPlan(plan, { ...scanned, identifierAttrs: CLOUDS.flatMap((cloud) => cloud.identifierAttrs ?? []) }));
+  const index = CLOUDS.reduce((acc, cloud) => preparedBy(cloud, acc), indexPlan(plan, { ...scanned, identifierAttrs: CLOUDS.flatMap((cloud) => cloud.identifierAttrs ?? []) }));
   const nodeResources = [...index.values()].filter(isNodeResource);
   const nodeIds = new Set(nodeResources.map((r) => r.address));
   const ctxs = new Map(CLOUDS.map((cloud) => [cloud, cloud.context(index, rawSources, secrets, scanned.localTexts ?? {})]));
@@ -128,6 +132,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
   );
   const exposures = CLOUDS.map((cloud) => cloud.exposure({ index, ctx: ctxs.get(cloud), nodes: nodesOf(cloud), relations: written }));
   const states = new Map(exposures.flatMap((e) => [...e.states]));
+  const unknownIdentities = new Set(CLOUDS.flatMap((cloud) => cloud.unreadIdentities?.({ index }) ?? []));
   const relations = uniqueIds(withConditionBasis([...written, ...internetRelations(exposures.flatMap((e) => e.accesses), INTERNET_ID)], index));
 
   const mentioned = new Set(relations.flatMap((r) => [r.from, r.to]));
@@ -135,7 +140,7 @@ export function extractFacts(plan, rawSources = {}, scanned = {}) {
   const peripheral = peripheralReferences(index);
   const resources = [...index.values()]
     .filter((r) => nodeIds.has(r.address) || mentioned.has(r.address) || (r.mode === 'managed' && cloudOf(r.type).structural.has(r.type)))
-    .map((r) => resourceFact(r, { index, ctxs, sources, isNode: nodeIds.has(r.address), plan, exposure: states, regions, peripheral }));
+    .map((r) => resourceFact(r, { index, ctxs, sources, isNode: nodeIds.has(r.address), plan, exposure: states, unknownIdentities, regions, peripheral }));
 
   return maskKeepingRelationIdsDistinct({
     schema: FACTS_SCHEMA,

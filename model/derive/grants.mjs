@@ -11,8 +11,11 @@ export function baselinePurposes(f, role) {
   return { purposes: [...new Set(grants.flatMap((r) => r.detail.actions.flatMap((a) => baselinePurpose(a, type) ?? [])))], via: grants.map((r) => r.id) };
 }
 
+const isUnknownTarget = (r) => r.detail.scope?.targets === 'unknown';
+const isBeyondBaseline = (f, r) => r.to !== ANY_TARGET || r.detail.actions.some((a) => !isBaselineAction(a, f.resource(r.from)?.type));
+
 export function directGrants(f) {
-  return f.relations('grant').filter((r) => !isPreset(r) && r.detail.scope?.targets !== 'unknown' && (r.to !== ANY_TARGET || r.detail.actions.some((a) => !isBaselineAction(a, f.resource(r.from)?.type))));
+  return f.relations('grant').filter((r) => !isPreset(r) && !isUnknownTarget(r) && isBeyondBaseline(f, r));
 }
 
 function scopeLabel({ service, access }) {
@@ -52,6 +55,18 @@ function presetGrants(f) {
       const scope = { service: r.detail.services[0], access: r.detail.access };
       return { role: r.from, service: scope.service, access: scope.access, label: `${scopeLabel(scope)}（${PRESET.valueOf(r.to)}）`, actions: [], ...joinedBasis([r]), via: [r.id], evidence: r.evidence };
     });
+}
+
+const isUnread = (r) => isUnknownTarget(r) || r.detail.actions.length === 0;
+
+function unreadActionGrant(r) {
+  return { role: r.from, service: '*', access: 'all', label: '（actions 不明）', actions: [], ...joinedBasis([r]), via: [r.id], evidence: r.evidence };
+}
+
+export function unclearGrants(f) {
+  const unclear = f.relations('grant').filter((r) => !isPreset(r) && r.to === ANY_TARGET && isUnread(r));
+  const [unreadActions, unknownTargets] = [unclear.filter((r) => r.detail.actions.length === 0), unclear.filter((r) => r.detail.actions.length > 0 && isBeyondBaseline(f, r))];
+  return [...groupedGrants(f, unknownTargets), ...unreadActions.map(unreadActionGrant)];
 }
 
 export function broadGrants(f) {

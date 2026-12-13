@@ -1,0 +1,59 @@
+# すべてのルールを出す見本の問題の一覧（設定: test/fixtures/catalog/rules.json）
+
+##### 問題（45 件）
+
+- ✕ app 入口の迂回（site）（entry-bypass）
+- ▲ fix5-cond インターネットから到達（公開ポリシー）（internet-reachable）
+- ▲ fix5-cond-pending インターネットから到達（公開ポリシー）（internet-reachable）
+- ▲ fix5-plain インターネットから到達（公開ポリシー）（internet-reachable）
+- ▲ fix5-mixed インターネットから到達（公開ポリシー）（internet-reachable）
+- ▲ fix5-named インターネットから到達（公開ポリシー）（internet-reachable）
+- ▲ ipv4-behind-v6-deny インターネットから到達（tcp/22）（internet-reachable）
+- ▲ ipv6-only インターネットから到達（tcp/443）（internet-reachable）
+- ▲ outside-account インターネットから到達（tcp/8080）（internet-reachable）
+- ▲ web (gcp) インターネットから到達（tcp/80, tcp/22）（internet-reachable）
+- ▲ app インターネットから到達（tcp/80, tcp/22）（internet-reachable）
+- ▲ open インターネットから到達（公開ポリシー）（internet-reachable）
+- ▲ hook インターネットから到達（公開エンドポイント）（internet-reachable）
+- ▲ dns-open インターネットから到達（公開エンドポイント）（internet-reachable）
+- ▲ open インターネットから到達（公開エンドポイント）（internet-reachable）
+- ▲ events インターネットから到達（公開ポリシー）（internet-reachable）
+- ▲ policed インターネットから到達（公開ポリシー）（internet-reachable）
+- ▲ shared インターネットから到達（公開ポリシー）（internet-reachable）
+- ▲ separate_access インターネットから到達（公開ポリシー）（internet-reachable）
+- ▲ deep-legacy インターネットから到達（公開 ACL）（internet-reachable）
+- ▲ deep-default-object-acl インターネットから到達（公開 ACL）（internet-reachable）
+- ▲ deep-object-acl インターネットから到達（公開 ACL）（internet-reachable）
+- ▲ web (egress) アウトバウンド未許可（api、tcp/443）（egress-blocked）
+- ▲ fix5-role-cond 無制限の権限（*:*）（broad-permission）
+- ▲ fix5-nested 無制限の権限（*:*）（broad-permission）
+- ▲ group:admins@example.com 無制限の権限（roles/editor）（broad-permission）
+- ▲ user:root@example.com 無制限の権限（roles/owner）（broad-permission）
+- ▲ internal 無制限の権限（storage:objects.get/objects.list）（broad-permission）
+- ▲ hook 無制限の権限（storage:objects.get/objects.list）（broad-permission）
+- ▲ app 無制限の権限（storage:objects.get/objects.list）（broad-permission）
+- ▲ open 無制限の権限（storage:objects.get/objects.list）（broad-permission）
+- ▲ pool 無制限の権限（storage:objects.get/objects.list）（broad-permission）
+- ▲ fix5-concat パターン指定の権限（s3:GetObject）（pattern-permission）
+- ▲ fix5-nested パターン指定の権限（s3:GetObject）（pattern-permission）
+- ▲ fix5-concat 範囲不明の権限（*）（unknown-permission）
+- ▲ user:a@example.com 範囲不明の権限（roles/run.invoker）（unknown-permission）
+- ▲ web (gcp) 範囲不明の権限（WRITER, roles/iam.serviceAccountUser, roles/owner, roles/secretmanager.secretAccessor, roles/storage.admin, roles/viewer）（unknown-permission）
+- ▲ 未確定 範囲不明の権限（module.gcp.google_secret_manager_secret.encoded）（unknown-permission）
+- ▲ internal 範囲不明の権限（roles/secretmanager.admin）（unknown-permission）
+- ▲ hook 範囲不明の権限（roles/secretmanager.admin）（unknown-permission）
+- ▲ app 範囲不明の権限（roles/secretmanager.admin）（unknown-permission）
+- ▲ open 範囲不明の権限（roles/secretmanager.admin）（unknown-permission）
+- ▲ pool 範囲不明の権限（roles/secretmanager.admin）（unknown-permission）
+- ▲ user:alice@example.com 範囲不明の権限（roles/storage.admin）（unknown-permission）
+- ▲ module.gcp.google_project.other 範囲不明の権限（roles/storage.objectViewer）（unknown-permission）
+- ？ fix5-compact 到達性 未評価（internet-reachable）
+- ？ fix5-concat-local 到達性 未評価（internet-reachable）
+- ？ fix5-concat-var 到達性 未評価（internet-reachable）
+- ？ fix5-distinct 到達性 未評価（internet-reachable）
+- ？ fix5-element 到達性 未評価（internet-reachable）
+- ？ fix5-mixed-var 到達性 未評価（internet-reachable）
+- ？ default-network 到達性 未評価（internet-reachable）
+- ？ encoded 到達性 未評価（internet-reachable）
+- ？ batch アウトバウンド 未評価（worker、tcp/443）（egress-blocked）
+- ？ fix5-concat 権限 未評価（broad-permission）

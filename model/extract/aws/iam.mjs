@@ -64,6 +64,23 @@ export function roleBindings(index) {
   return [...direct, ...ecs, ...ec2, ...emr, ...scheduler, ...appRunner, ...redshiftServerless];
 }
 
+const isUnreadRef = (expr) => Boolean(expr?.unreadLocal);
+
+function identityExpressions(r, index) {
+  const own = Object.keys(ROLE_ATTRIBUTES).map((attr) => r.expressions[attr]);
+  if (r.type === 'aws_ecs_service') {
+    const defs = withManagedTwins(refsOfType(r.expressions.task_definition, index, 'aws_ecs_task_definition'), index).map((td) => index.get(td).expressions);
+    return [...own, r.expressions.task_definition, ...defs.flatMap((def) => [def.task_role_arn, def.execution_role_arn])];
+  }
+  if (r.type === 'aws_instance') return [...own, r.expressions.iam_instance_profile];
+  return own;
+}
+
+export function unreadIdentities(index, bindings) {
+  const bound = new Set(bindings.map((b) => b.compute));
+  return [...index.values()].filter(isNodeResource).filter((r) => !bound.has(r.address) && identityExpressions(r, index).some(isUnreadRef)).map((r) => r.address);
+}
+
 const UNREAD_POLICY = '未確定のポリシー';
 const managedEvidence = (customer) => (customer ? '顧客管理ポリシー' : 'AWS 管理ポリシー');
 

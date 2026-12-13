@@ -48,11 +48,22 @@ function mayAllow(rule, { targetGroups, sourceRanges, targetRanges }) {
 }
 
 function denied(rules, ports, pair) {
-  if (rules.some((r) => r.detail.unread)) return false;
   const matching = rules.filter((r) => r.detail.access === 'deny' && denies(r, pair) && covers(r.detail.ports, ports));
   if (matching.length === 0) return false;
   const first = Math.min(...matching.map((r) => r.detail.priority));
   return !rules.some((r) => r.detail.access === 'allow' && r.detail.priority < first && samePorts(r.detail.ports, ports) && mayAllow(r, pair));
+}
+
+const isUnread = (rules) => rules.some((r) => r.detail.unread);
+
+function blockedRelation({ allow, source, target, blocking, unread }) {
+  if (blocking.length) {
+    return relation({ type: 'egress-blocked', from: source, to: target, detail: { ports: allow.detail.ports }, evidence: [...allow.evidence, ...blocking.flat().filter((r) => r.detail.access === 'deny').flatMap((r) => r.evidence)], key: allow.id });
+  }
+  if (unread.length) {
+    return relation({ type: 'egress-blocked', from: source, to: target, detail: { ports: allow.detail.ports, unread: true }, evidence: [...allow.evidence, ...unread.flat().filter((r) => r.detail.unread).flatMap((r) => r.evidence)], key: allow.id });
+  }
+  return null;
 }
 
 export function denyBlockedPaths(relations, rangesOf = () => []) {
@@ -76,9 +87,9 @@ export function denyBlockedPaths(relations, rangesOf = () => []) {
           .filter(({ from: target }) => target !== source)
           .flatMap(({ from: target }) => {
             const pair = { targetGroups: groupsOf(target), sourceRanges: rangesOf(source), targetRanges: rangesOf(target) };
-            const blocking = sets.filter((set) => denied(set, allow.detail.ports, pair));
-            if (blocking.length === 0) return [];
-            return [relation({ type: 'egress-blocked', from: source, to: target, detail: { ports: allow.detail.ports }, evidence: [...allow.evidence, ...blocking.flat().filter((r) => r.detail.access === 'deny').flatMap((r) => r.evidence)], key: allow.id })];
+            const blocking = sets.filter((set) => !isUnread(set) && denied(set, allow.detail.ports, pair));
+            const unread = sets.filter(isUnread);
+            return [blockedRelation({ allow, source, target, blocking, unread })].filter(Boolean);
           });
       }),
     );

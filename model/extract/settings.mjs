@@ -2,6 +2,8 @@ import { UNKNOWN } from './plan.mjs';
 
 export const PENDING = '未確定';
 
+export const shown = (value) => (value === UNKNOWN || value == null ? PENDING : value);
+
 function settingValue(value, suffix = '') {
   if (value === UNKNOWN || (Array.isArray(value) && value.includes(null))) return { value: PENDING, pending: true };
   if (value == null || value === '') return null;

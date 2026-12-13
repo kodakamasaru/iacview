@@ -1,0 +1,6 @@
+{"format_version":"1.2","terraform_version":"1.9.0",
+"planned_values":{"root_module":{"resources":[
+ {"address":"azurerm_linux_virtual_machine.vm1","mode":"managed","type":"azurerm_linux_virtual_machine","name":"vm1","values":{"name":"vm1","size":"Standard_B1s","admin_username":"azureuser","admin_password":"Zq7Kx9Wm","location":"japaneast","tags":{"note":"Zq7Kx9Wm"}},"sensitive_values":{"admin_password":true,"tags":{}}}
+]}},
+"resource_changes":[{"address":"azurerm_linux_virtual_machine.vm1","mode":"managed","type":"azurerm_linux_virtual_machine","name":"vm1","change":{"actions":["create"],"before":null,"after":{"name":"vm1","size":"Standard_B1s","admin_username":"azureuser","admin_password":"Zq7Kx9Wm","location":"japaneast","tags":{"note":"Zq7Kx9Wm"}},"after_unknown":{"id":true},"before_sensitive":false,"after_sensitive":{"admin_password":true,"tags":{}}}}],
+"configuration":{"root_module":{"variables":{"pw":{}},"resources":[{"address":"azurerm_linux_virtual_machine.vm1","mode":"managed","type":"azurerm_linux_virtual_machine","name":"vm1","expressions":{"admin_password":{"references":["var.pw"]},"tags":{"references":["var.pw"]}}}]}}}

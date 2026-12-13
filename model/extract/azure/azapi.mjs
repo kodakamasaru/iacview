@@ -1,4 +1,5 @@
 import { allRefsOf } from '../plan.mjs';
+import { redact } from '../sensitive.mjs';
 import { attributesOf } from '../iac/arm/attributes.mjs';
 import { Open, Reference } from '../iac/arm/expressions.mjs';
 import { roleAttrs, splitter, TARGET_ATTRS } from '../iac/arm/resources.mjs';
@@ -65,7 +66,7 @@ function converted(r, index) {
   return {
     ...rest,
     type,
-    values: { ...split.value, ...common(r.values), ...parent.values },
+    values: { ...redact(split.value, split.sensitive), ...common(r.values), ...parent.values },
     expressions: { ...resolvedExpr(split.expr), ...common(r.expressions), ...parent.expressions },
     unknown: { ...split.unknown, ...common(r.unknown), ...parent.unknown },
   };

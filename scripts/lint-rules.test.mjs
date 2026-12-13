@@ -18,7 +18,7 @@ function lint(path, code) {
     cpSync(join(ROOT, 'biome'), join(dir, 'biome'), { recursive: true });
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), code);
-    const results = [spawnSync(BIOME, ['lint', path], { cwd: dir, encoding: 'utf8' }), spawnSync(process.execPath, [COMMENTS, path], { cwd: dir, encoding: 'utf8' }), ...(/\.test\./.test(path) ? [spawnSync(process.execPath, [TEST_ENTRANCES, path], { cwd: dir, encoding: 'utf8' })] : [])];
+    const results = [...(/\.m?js$/.test(path) ? [spawnSync(BIOME, ['lint', path], { cwd: dir, encoding: 'utf8' })] : []), spawnSync(process.execPath, [COMMENTS, path], { cwd: dir, encoding: 'utf8' }), ...(path.startsWith('test/') ? [spawnSync(process.execPath, [TEST_ENTRANCES, path], { cwd: dir, encoding: 'utf8' })] : [])];
     return { failed: results.some((res) => res.status !== 0), output: results.map((res) => `${res.stdout}${res.stderr}`).join('') };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -70,10 +70,28 @@ const VIOLATIONS = [
   ['ビューアで添字から innerHTML に入れる', 'viewer/src/x.js', "export const f = (el, v) => {\n  el['innerHTML'] = v;\n};\n"],
   ['ビューアで insertAdjacentHTML を呼ぶ', 'viewer/src/x.js', "export const f = (el, v) => el.insertAdjacentHTML('beforeend', v);\n"],
   ['ビューアで document.write を呼ぶ', 'viewer/src/x.js', 'export const f = (v) => document.write(v);\n'],
+  ['表示器で引用符付きのキーで重大度を決める', 'model/derive/x.mjs', "export const f = { 'severity': 'error' };\n"],
+  ['表示器で計算されたキーで重大度を決める', 'model/derive/x.mjs', "export const f = { ['severity']: 'error' };\n"],
+  ['表示器で省略記法で重大度を決める', 'model/derive/x.mjs', "const severity = 'error';\nexport const f = { severity };\n"],
+  ['表示器で代入で重大度を決める', 'model/derive/x.mjs', "export const f = (x) => {\n  x.severity = 'error';\n};\n"],
+  ['ビューアで Object.assign から innerHTML に入れる', 'viewer/src/x.js', 'export const f = (el, v) => Object.assign(el, { innerHTML: v });\n'],
+  ['ビューアで要素の属性に srcdoc を渡す', 'viewer/src/x.js', "export const f = (h, v) => h('iframe', { srcdoc: v });\n"],
+  ['require で層をまたぐ', 'model/derive/x.mjs', "import { createRequire } from 'node:module';\nconst load = createRequire(import.meta.url);\nexport const x = load('../extract/plan.mjs');\n"],
+  ['評価器にクラウドごとの置き場所を作る', 'model/evaluate/aws/x.mjs', "export const type = 'aws_lb';\n"],
+  ['scripts のコメント', 'scripts/x.mjs', '// 説明\nexport const a = 1;\n'],
+  ['scripts の使わない変数', 'scripts/x.mjs', 'const unused = 1;\nexport const a = 2;\n'],
+  ['テストの補助が内部を読む', 'test/support/x.mjs', "export { indexPlan } from '../../model/extract/plan.mjs';\n"],
+  ['テストが内部を require で読む', 'test/x.test.mjs', "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);\nexport const p = require('../model/extract/plan.mjs');\n"],
 ];
+
+const UNPROCESSED = /No files were processed/;
+const cleanCodeFor = (path) => (path.endsWith('.css') ? '.a { margin: 0; }\n' : 'export const a = 1;\n');
 
 for (const [name, path, code] of VIOLATIONS) {
   test(`lint が止める: ${name}`, () => {
+    const clean = lint(path, cleanCodeFor(path));
+    assert.equal(clean.failed, false, `${path} は違反が無くても lint を通らない: ${clean.output}`);
+    assert.doesNotMatch(clean.output, UNPROCESSED);
     assert.ok(lint(path, code).failed, `${path} が lint を通った`);
   });
 }
@@ -120,19 +138,42 @@ function lintExports(files) {
   }
 }
 
-test('lint が止める: どのファイルも読まない export', () => {
-  const res = lintExports({ 'model/a.mjs': 'export const used = 1;\nexport const unused = 2;\n', 'model/b.mjs': "import { used } from './a.mjs';\nexport const b = used;\n", 'test/b.test.mjs': "import { b } from '../model/b.mjs';\nb;\n" });
-  assert.notEqual(res.status, 0);
-  assert.match(res.stderr, /model\/a\.mjs: unused/);
-  assert.doesNotMatch(res.stderr, /: used |: b /);
-});
+const EXPORT_VIOLATIONS = [
+  ['どのファイルも読まない export', { 'model/a.mjs': 'export const used = 1;\nexport const unused = 2;\n', 'model/cli.mjs': "import { used } from './a.mjs';\nused;\n" }, /model\/a\.mjs: unused /],
+  ['テストだけが読む export', { 'model/a.mjs': 'export const a = 1;\n', 'test/x.test.mjs': "import { a } from '../model/a.mjs';\na;\n" }, /model\/a\.mjs: a /],
+  ['どのファイルも読まない export default', { 'viewer/src/v.js': 'export default 1;\n' }, /viewer\/src\/v\.js: default /],
+  ['再輸出した名前を読まない', { 'model/a.mjs': 'export const a = 1;\n', 'model/b.mjs': "export { a as renamed } from './a.mjs';\n" }, /model\/b\.mjs: renamed /],
+  ['export *', { 'model/a.mjs': 'export const a = 1;\n', 'model/b.mjs': "export * from './a.mjs';\n", 'model/cli.mjs': "import * as all from './b.mjs';\nall;\n" }, /model\/b\.mjs: export \*/],
+];
 
-test('lint が止めない: テストやビューアや名前空間の import で読む export', () => {
+for (const [name, files, expected] of EXPORT_VIOLATIONS) {
+  test(`lint が止める: ${name}`, () => {
+    const res = lintExports(files);
+    assert.notEqual(res.status, 0);
+    assert.match(res.stderr, expected);
+  });
+}
+
+test('lint が止めない: 本体、ビューア、名前空間の import で読む export', () => {
   const res = lintExports({
     'model/a.mjs': 'export const a = 1;\n',
     'model/b.mjs': 'export const b = 1;\nexport const c = 2;\n',
     'viewer/src/v.js': 'export default 1;\n',
-    'test/x.test.mjs': "import { a } from '../model/a.mjs';\nimport * as all from '../model/b.mjs';\nimport v from '../viewer/src/v.js';\n[a, all, v];\n",
+    'viewer/src/main.js': "import v from './v.js';\nv;\n",
+    'model/cli.mjs': "import { a } from './a.mjs';\nimport * as all from './b.mjs';\n[a, all];\n",
   });
   assert.equal(res.status, 0, res.stderr);
+});
+
+test('lint が止める: 引数なしの検査でも、テストの補助が内部を読むこと', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'infralens-lint-'));
+  try {
+    mkdirSync(join(dir, 'test/support'), { recursive: true });
+    writeFileSync(join(dir, 'test/support/x.mjs'), "export { indexPlan } from '../../model/extract/plan.mjs';\n");
+    const res = spawnSync(process.execPath, [TEST_ENTRANCES], { cwd: dir, encoding: 'utf8' });
+    assert.notEqual(res.status, 0);
+    assert.match(res.stderr, /test\/support\/x\.mjs/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

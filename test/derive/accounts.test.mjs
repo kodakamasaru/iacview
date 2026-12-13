@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildModel } from '../../model/model.mjs';
+import { buildModel } from '../support/input.mjs';
 
 const REGION = { region: { constant_value: 'ap-northeast-1' } };
 const assumeRole = (arn) => ({ ...REGION, assume_role: [{ role_arn: { constant_value: arn } }] });

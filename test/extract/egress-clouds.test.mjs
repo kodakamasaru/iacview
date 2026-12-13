@@ -60,7 +60,9 @@ test('Azure の送信の規則は、受信の許可に混ざらない', () => {
 });
 
 const resources = (plan, type) => plan.planned_values.root_module.resources.filter((r) => r.type === type);
-const pathsOf = (plan) => extractFacts(plan).relations.filter((r) => r.type === 'egress-blocked').map((r) => [r.from, r.to]);
+const egressPaths = (plan, unread) => extractFacts(plan).relations.filter((r) => r.type === 'egress-blocked' && Boolean(r.detail.unread) === unread).map((r) => [r.from, r.to]);
+const pathsOf = (plan) => egressPaths(plan, false);
+const unreadPathsOf = (plan) => egressPaths(plan, true);
 const ASG = 'azurerm_application_security_group';
 const RULE = 'azurerm_network_security_rule';
 const az = (plan, type, name, values, expressions = {}) => withResource(plan, { address: `${type}.${name}`, type, provider: 'azurerm', values }, expressions);
@@ -120,6 +122,7 @@ test('Azure の向きの読めない規則があれば、言い切らない', ()
   az(plan, RULE, 'odd', { name: 'odd', access: 'Allow', priority: 100, protocol: '*', destination_port_range: '*', destination_address_prefix: '*', network_security_group_name: nsg.values.name }, { network_security_group_name: refs(`${nsg.address}.name`, nsg.address) });
   (plan.resource_changes ??= []).push({ address: `${RULE}.odd`, type: RULE, name: 'odd', mode: 'managed', change: { actions: ['create'], after: {}, after_unknown: { direction: true } } });
   assert.deepEqual(pathsOf(plan), []);
+  assert.notDeepEqual(unreadPathsOf(plan), []);
 });
 
 const FIREWALL = 'google_compute_firewall';
@@ -145,14 +148,16 @@ test('GCP の全宛先の拒否で届かない組を出す。優先する許可�
   assert.deepEqual(pathsOf(gcpFirewall(gcpClosed(), 'ok', { priority: 100, allow: [{ protocol: 'all', ports: [] }], destination_ranges: ['0.0.0.0/0'] })), []);
 });
 
-test('GCP の対象の読めない許可があれば、届かないと言わない', () => {
-  assert.deepEqual(pathsOf(gcpFirewall(gcpClosed(), 'unread', { priority: 100, allow: [{ protocol: 'all', ports: [] }] }, { ...network, target_tags: refs('var.tags') }, { target_tags: true })), []);
+test('GCP の対象の読めない許可があれば、届かないと言わず、言い切れない組として残す', () => {
+  const plan = gcpFirewall(gcpClosed(), 'unread', { priority: 100, allow: [{ protocol: 'all', ports: [] }] }, { ...network, target_tags: refs('var.tags') }, { target_tags: true });
+  assert.deepEqual(pathsOf(plan), []);
+  assert.notDeepEqual(unreadPathsOf(plan), []);
 });
 
 test('GCP のネットワークを名前で書いた許可も読む。読めないネットワークの許可があれば言い切らない', () => {
   const name = resources(fixture('gcp'), 'google_compute_network')[0].values.name;
   const named = extractFacts(gcpFirewall(gcpClosed(), 'named', { priority: 100, network: name, allow: [{ protocol: 'all', ports: [] }] }, { network: { constant_value: name } }));
-  assert.deepEqual(named.relations.filter((r) => r.type === 'egress-blocked'), []);
+  assert.deepEqual(named.relations.filter((r) => r.type === 'egress-blocked' && !r.detail.unread), []);
   assert.ok(named.relations.some((r) => r.type === 'firewall-egress' && r.detail.access === 'allow' && r.detail.rule === `${FIREWALL}.named`));
   assert.deepEqual(pathsOf(gcpFirewall(gcpClosed(), 'other', { priority: 100, network: 'no-such-network', allow: [{ protocol: 'all', ports: [] }] }, { network: { constant_value: 'no-such-network' } })), []);
 });

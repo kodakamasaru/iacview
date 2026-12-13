@@ -2,8 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { extractFacts } from '../model/extract/facts.mjs';
-import { buildModel } from '../model/model.mjs';
-import { factsOf, factsOfPath, modelOf } from './support/input.mjs';
+import { buildModel, factsOf, factsOfPath, modelOf } from './support/input.mjs';
 import { cfg, factsWithSource, makePlan, pairsOf, refs, val } from './support/model.mjs';
 
 const INFRA = new URL('../infra/', import.meta.url).pathname;
@@ -202,5 +201,5 @@ test('処理フローは Internet と、実行時にリクエストが通らな�
   assert.ok(!model.views.flow.nodes.includes('internet'));
   const types = ['aws_codepipeline', 'aws_codebuild_project', 'aws_ecr_repository', 'aws_route53_zone', 'aws_lb'];
   const offPath = extractFacts(makePlan({ root: { resources: types.map((t) => cfg(`${t}.x`, t)) }, planned: types.map((t) => val(`${t}.x`, t)) })).resources.map((r) => [r.type, r.offPath === true]);
-  assert.deepEqual(offPath, [['aws_codepipeline', true], ['aws_codebuild_project', true], ['aws_ecr_repository', true], ['aws_route53_zone', true], ['aws_lb', false]]);
+  assert.deepEqual(Object.fromEntries(offPath), { aws_codepipeline: true, aws_codebuild_project: true, aws_ecr_repository: true, aws_route53_zone: true, aws_lb: false });
 });

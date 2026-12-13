@@ -1,0 +1,312 @@
+{
+  "resources": [
+    {
+      "type": "google_compute_network",
+      "name": "closed",
+      "values": {
+        "name": "closed"
+      }
+    },
+    {
+      "type": "google_compute_subnetwork",
+      "name": "closed-a",
+      "values": {
+        "name": "closed-a",
+        "ip_cidr_range": "10.0.1.0/24"
+      },
+      "expressions": {
+        "network": {
+          "references": [
+            "google_compute_network.closed.id",
+            "google_compute_network.closed"
+          ]
+        }
+      }
+    },
+    {
+      "type": "google_compute_subnetwork",
+      "name": "closed-b",
+      "values": {
+        "name": "closed-b",
+        "ip_cidr_range": "10.0.2.0/24"
+      },
+      "expressions": {
+        "network": {
+          "references": [
+            "google_compute_network.closed.id",
+            "google_compute_network.closed"
+          ]
+        }
+      }
+    },
+    {
+      "type": "google_compute_instance",
+      "name": "web",
+      "values": {
+        "name": "web",
+        "zone": "us-central1-a",
+        "tags": [
+          "web"
+        ]
+      },
+      "expressions": {
+        "network_interface": [
+          {
+            "subnetwork": {
+              "references": [
+                "google_compute_subnetwork.closed-a.id",
+                "google_compute_subnetwork.closed-a"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "google_compute_instance",
+      "name": "api",
+      "values": {
+        "name": "api",
+        "zone": "us-central1-a",
+        "tags": [
+          "api"
+        ]
+      },
+      "expressions": {
+        "network_interface": [
+          {
+            "subnetwork": {
+              "references": [
+                "google_compute_subnetwork.closed-b.id",
+                "google_compute_subnetwork.closed-b"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "google_compute_firewall",
+      "name": "closed-in",
+      "values": {
+        "name": "closed-in",
+        "direction": "INGRESS",
+        "priority": 1000,
+        "allow": [
+          {
+            "protocol": "tcp",
+            "ports": [
+              "443"
+            ]
+          }
+        ],
+        "deny": [],
+        "source_tags": [
+          "web"
+        ],
+        "target_tags": [
+          "api"
+        ]
+      },
+      "expressions": {
+        "network": {
+          "references": [
+            "google_compute_network.closed.id",
+            "google_compute_network.closed"
+          ]
+        }
+      }
+    },
+    {
+      "type": "google_compute_firewall",
+      "name": "closed-deny",
+      "values": {
+        "name": "closed-deny",
+        "direction": "EGRESS",
+        "priority": 1000,
+        "allow": [],
+        "deny": [
+          {
+            "protocol": "all"
+          }
+        ],
+        "destination_ranges": [
+          "0.0.0.0/0"
+        ]
+      },
+      "expressions": {
+        "network": {
+          "references": [
+            "google_compute_network.closed.id",
+            "google_compute_network.closed"
+          ]
+        }
+      }
+    },
+    {
+      "type": "google_compute_network",
+      "name": "unread",
+      "values": {
+        "name": "unread"
+      }
+    },
+    {
+      "type": "google_compute_subnetwork",
+      "name": "unread-a",
+      "values": {
+        "name": "unread-a",
+        "ip_cidr_range": "10.1.1.0/24"
+      },
+      "expressions": {
+        "network": {
+          "references": [
+            "google_compute_network.unread.id",
+            "google_compute_network.unread"
+          ]
+        }
+      }
+    },
+    {
+      "type": "google_compute_subnetwork",
+      "name": "unread-b",
+      "values": {
+        "name": "unread-b",
+        "ip_cidr_range": "10.1.2.0/24"
+      },
+      "expressions": {
+        "network": {
+          "references": [
+            "google_compute_network.unread.id",
+            "google_compute_network.unread"
+          ]
+        }
+      }
+    },
+    {
+      "type": "google_compute_instance",
+      "name": "batch",
+      "values": {
+        "name": "batch",
+        "zone": "us-central1-a",
+        "tags": [
+          "batch"
+        ]
+      },
+      "expressions": {
+        "network_interface": [
+          {
+            "subnetwork": {
+              "references": [
+                "google_compute_subnetwork.unread-a.id",
+                "google_compute_subnetwork.unread-a"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "google_compute_instance",
+      "name": "worker",
+      "values": {
+        "name": "worker",
+        "zone": "us-central1-a",
+        "tags": [
+          "worker"
+        ]
+      },
+      "expressions": {
+        "network_interface": [
+          {
+            "subnetwork": {
+              "references": [
+                "google_compute_subnetwork.unread-b.id",
+                "google_compute_subnetwork.unread-b"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "google_compute_firewall",
+      "name": "unread-in",
+      "values": {
+        "name": "unread-in",
+        "direction": "INGRESS",
+        "priority": 1000,
+        "allow": [
+          {
+            "protocol": "tcp",
+            "ports": [
+              "443"
+            ]
+          }
+        ],
+        "deny": [],
+        "source_tags": [
+          "batch"
+        ],
+        "target_tags": [
+          "worker"
+        ]
+      },
+      "expressions": {
+        "network": {
+          "references": [
+            "google_compute_network.unread.id",
+            "google_compute_network.unread"
+          ]
+        }
+      }
+    },
+    {
+      "type": "google_compute_firewall",
+      "name": "unread-deny",
+      "values": {
+        "name": "unread-deny",
+        "direction": "EGRESS",
+        "priority": 1000,
+        "allow": [],
+        "deny": [
+          {
+            "protocol": "all"
+          }
+        ],
+        "destination_ranges": [
+          "0.0.0.0/0"
+        ]
+      },
+      "expressions": {
+        "network": {
+          "references": [
+            "google_compute_network.unread.id",
+            "google_compute_network.unread"
+          ]
+        }
+      }
+    },
+    {
+      "type": "google_compute_firewall",
+      "name": "unread-allow",
+      "values": {
+        "name": "unread-allow",
+        "direction": "EGRESS",
+        "priority": 1,
+        "allow": [],
+        "deny": []
+      },
+      "expressions": {
+        "network": {
+          "references": [
+            "google_compute_network.unread.id",
+            "google_compute_network.unread"
+          ]
+        }
+      },
+      "unknown": {
+        "destination_ranges": true
+      }
+    }
+  ]
+}

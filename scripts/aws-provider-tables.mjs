@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const PROVIDER_VERSION = '6.75.0';
-const SENSITIVE_TABLE = new URL('../model/extract/iac/cloudformation/sensitive-attributes.json', import.meta.url);
+const SENSITIVE_TABLE = new URL('../model/extract/aws/sensitive-attributes.json', import.meta.url);
 const EXCLUSIONS = new URL('../test/fixtures/coverage/aws-exclusions.json', import.meta.url);
 const LISTED = new URL('../test/fixtures/coverage/aws.txt', import.meta.url);
 

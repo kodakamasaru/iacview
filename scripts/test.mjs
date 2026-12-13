@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { ensureViewerBuilt } from './viewer-build.mjs';
 
 const PATTERNS = ['test/**/*.test.mjs', 'scripts/*.test.mjs'];
 const REPORTER = new URL('./test-report.mjs', import.meta.url).pathname;
@@ -11,6 +12,7 @@ const BUILDER = new URL('./report.mjs', import.meta.url).pathname;
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { report: { type: 'string' }, sha: { type: 'string' } } });
 const patterns = positionals.length ? positionals : PATTERNS;
+ensureViewerBuilt();
 
 if (!values.report) {
   const res = spawnSync(process.execPath, ['--test', ...patterns], { stdio: 'inherit' });
