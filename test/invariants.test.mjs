@@ -151,3 +151,11 @@ for (const path of plans(FIXTURES)) {
     assert.deepEqual(same, []);
   });
 }
+
+for (const path of plans(FIXTURES)) {
+  test(`権限の表は、正本の権限をどれも行に載せる: ${path.slice(FIXTURES.length)}`, () => {
+    const facts = factsOfPath(path, dirname(path));
+    const listed = new Set(modelOf(facts).views.permission.table.rows.flatMap((row) => row.via));
+    assert.deepEqual(facts.relations.filter((r) => r.type === 'grant' && !listed.has(r.id)).map((r) => r.id), []);
+  });
+}

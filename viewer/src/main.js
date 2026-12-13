@@ -6,7 +6,7 @@ import { renderPanel } from './panel.js';
 import { withRemovedHiddenFromViews } from './diff.js';
 import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, CERTAINTY_LEGEND, DIFF_LEGEND } from './views.js';
 import { h } from './dom.js';
-import { embedded } from './embedded.js';
+import { embedded, parsedData } from './embedded.js';
 import { parseHash, writeHash } from './hash.js';
 import { createIndexPage } from './indexPage.js';
 import { NOT_SELECTED, axisOfNode, createPermissionPage, isPermissionPage, permissionItem as itemOf, permissionRows } from './permissionPage.js';
@@ -671,7 +671,7 @@ async function fetchModel() {
   const modelPath = requested && /^[\w./-]+\.json$/.test(requested) && !requested.includes('..') ? requested : 'model.json';
   const res = await fetch(`${import.meta.env.BASE_URL}${modelPath}`);
   if (!res.ok) throw new Error(`model.json 読み込み失敗（HTTP ${res.status}）`);
-  return res.json();
+  return parsedData(await res.text());
 }
 
 async function main() {

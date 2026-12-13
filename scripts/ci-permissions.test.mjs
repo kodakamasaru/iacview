@@ -5,12 +5,18 @@ import { parse } from 'yaml';
 
 const workflow = parse(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
 const jobs = Object.entries(workflow.jobs);
-const runsProjectCode = (job) => job.steps.some((step) => /\bnpm\b|\bnpx\b/.test(step.run ?? ''));
-const writes = (job) => Object.entries(job.permissions ?? {}).filter(([, level]) => level === 'write').map(([scope]) => scope);
+const DEFAULT_BRANCH = '${{ github.event.repository.default_branch }}';
+const writes = (job) => Object.values(job.permissions ?? {}).includes('write');
+const checkouts = (job) => job.steps.filter((step) => step.uses?.startsWith('actions/checkout@'));
+const installs = (job) => job.steps.filter((step) => /\b(?:npm|npx|yarn|pnpm)\b/.test(step.run ?? '') || step.uses?.startsWith('actions/setup-node@'));
 
-test('CI: 依存パッケージやテストを動かすジョブは、書き込みの権限を持たない', () => {
-  assert.ok(jobs.some(([, job]) => runsProjectCode(job)));
-  for (const [name, job] of jobs) if (runsProjectCode(job)) assert.deepEqual(writes(job), [], name);
+test('CI: 書き込みの権限を持つジョブは、既定のブランチのコードだけを動かし、依存パッケージを入れない', () => {
+  const writers = jobs.filter(([, job]) => writes(job));
+  assert.ok(writers.length > 0);
+  for (const [name, job] of writers) {
+    assert.deepEqual(checkouts(job).map((step) => step.with?.ref), checkouts(job).map(() => DEFAULT_BRANCH), name);
+    assert.deepEqual(installs(job), [], name);
+  }
 });
 
 test('CI: どのジョブも権限を明示し、checkout は認証情報を残さない', () => {

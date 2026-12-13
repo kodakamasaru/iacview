@@ -1,6 +1,6 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { click, closeBrowser, hashOf, openViewer, press, renderedBoxes } from '../support/viewer.mjs';
+import { click, closeBrowser, hashOf, openViewer, press, renderedBoxes, settled } from '../support/viewer.mjs';
 import { factsOfPath, modelOf } from '../support/input.mjs';
 
 after(closeBrowser);
@@ -8,34 +8,92 @@ after(closeBrowser);
 const fixture = (path) => new URL(`../fixtures/${path}`, import.meta.url).pathname;
 const model = modelOf(factsOfPath(fixture('azure/plan.json')));
 
-const BROKEN_HASHES = [
-  'view=index&filter=%7Bbroken',
-  'view=index&filter=%5B1%5D',
-  'view=index&filter=%7B%22kind%22%3A%22x%22%7D',
-  'view=index&filter=null',
-  'view=unified&node=no-such-node',
-  'view=unified&resource=no.such',
-  'view=unified&layers=nope',
-  'view=permission&mode=nope&axis=nope&item=no-such-item',
-  'view=nope',
-];
+function random(seed) {
+  let state = seed;
+  return () => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return state / 2147483648;
+  };
+}
 
-for (const hash of BROKEN_HASHES) {
-  test(`壊れた URL でも画面が出る: ${hash}`, async () => {
-    const viewer = await openViewer(model, { hash });
-    assert.deepEqual(viewer.errors, []);
-    assert.ok(await viewer.page.evaluate(() => document.getElementById('panel').childElementCount > 0));
-    await viewer.close();
+const KEYS = ['view', 'node', 'resource', 'layers', 'mode', 'axis', 'item', 'filter', 'q', 'diff', 'zzz'];
+const VIEW_NAMES = Object.keys(model.views);
+const NODE_IDS = model.nodes.map((n) => n.id);
+
+function randomHash(next) {
+  const pick = (list) => list[Math.floor(next() * list.length)];
+  const junk = () => pick(['', 'nope', '%', '{', '[1]', 'null', '{"kind":"x"}', '{"kind":["x"]}', '{"a":[1,{}]}', 'a,b,,c', 'あいう', 'x'.repeat(500), '__proto__', 'constructor']);
+  const valueOf = (key) => {
+    const valid = { view: VIEW_NAMES, node: NODE_IDS, resource: NODE_IDS, layers: ['network,data', 'permission', ''], mode: ['table', 'graph'], axis: ['source', 'target', 'role'], item: NODE_IDS, filter: ['{}'], q: ['a'], diff: ['0', '1'] }[key] ?? [];
+    return valid.length && next() < 0.5 ? pick(valid) : junk();
+  };
+  return KEYS.filter(() => next() < 0.4)
+    .map((key) => `${key}=${encodeURIComponent(valueOf(key))}`)
+    .join('&');
+}
+
+const panelShown = (page) => page.evaluate(() => document.getElementById('panel').childElementCount > 0 || document.body.dataset.view === 'index');
+const currentHash = (page) => page.evaluate(() => location.hash.slice(1));
+
+for (const seed of Array.from({ length: 24 }, (_, i) => i + 1)) {
+  const hash = randomHash(random(seed));
+  test(`どんな URL でも画面が出て、書き直した URL を開き直すと同じになる: 種 ${seed}`, async () => {
+    const first = await openViewer(model, { hash });
+    assert.deepEqual(first.errors, [], hash);
+    assert.ok(await panelShown(first.page), hash);
+    const written = await currentHash(first.page);
+    await first.close();
+    const again = await openViewer(model, { hash: written });
+    assert.deepEqual(again.errors, [], written);
+    assert.equal(await currentHash(again.page), written);
+    await again.close();
   });
 }
 
-test('畳まれた枠の中のノードを URL で開くと、そのノードが見える', async () => {
-  const [frame] = model.views.unified.serviceFrames;
-  const inside = Object.keys(model.views.unified.parents).find((id) => model.views.unified.parents[id] === frame);
-  const viewer = await openViewer(model, { hash: `view=unified&node=${encodeURIComponent(inside)}` });
-  assert.ok(Object.keys(await renderedBoxes(viewer.page)).includes(inside));
-  assert.equal((await hashOf(viewer.page)).node, inside);
+test('開いたあとで URL を書き換えても、壊れた値で落ちない', async () => {
+  const viewer = await openViewer(model, { hash: 'view=unified' });
+  const next = random(1000);
+  for (let i = 0; i < 30; i += 1) {
+    const hash = randomHash(next);
+    await viewer.page.evaluate((h) => {
+      location.hash = h;
+    }, hash);
+    await settled(viewer.page);
+    assert.deepEqual(viewer.errors, [], hash);
+  }
   await viewer.close();
+});
+
+const OPERATIONS = ['1', '2', '3', '4', '5', 'd', '[', ']', 'Shift+Digit1', 'Shift+Digit2', 'Shift+Digit3', 'Escape', '+', '-', '0'];
+
+test('ランダムな操作のあとでも、URL を開き直すと同じ状態になる', async () => {
+  const viewer = await openViewer(model, { hash: 'view=unified' });
+  const next = random(2000);
+  for (let round = 0; round < 6; round += 1) {
+    for (let i = 0; i < 5; i += 1) await press(viewer.page, OPERATIONS[Math.floor(next() * OPERATIONS.length)]);
+    const nodes = await viewer.page.evaluate(() => window.__infralens.cy.nodes().map((n) => n.id()));
+    if (nodes.length) await viewer.page.evaluate((id) => window.__infralens.cy.getElementById(id).emit('tap'), nodes[Math.floor(next() * nodes.length)]);
+    await settled(viewer.page);
+    const written = await currentHash(viewer.page);
+    const again = await openViewer(model, { hash: written });
+    assert.equal(await currentHash(again.page), written);
+    assert.deepEqual(again.errors, [], written);
+    await again.close();
+  }
+  assert.deepEqual(viewer.errors, []);
+  await viewer.close();
+});
+
+test('どのノードも、URL で開くと図に見える', async () => {
+  for (const view of ['unified', 'flow', 'deploy']) {
+    const { nodes, parents } = model.views[view];
+    const groups = new Set(Object.values(parents));
+    for (const id of nodes.filter((n) => !groups.has(n))) {
+      const viewer = await openViewer(model, { hash: `view=${view}&node=${encodeURIComponent(id)}` });
+      assert.ok(Object.keys(await renderedBoxes(viewer.page)).includes(id), `${view} ${id}`);
+      await viewer.close();
+    }
+  }
 });
 
 const searchOptions = (page) => page.evaluate(() => [...document.querySelectorAll('#search-list option')].map((o) => o.value));

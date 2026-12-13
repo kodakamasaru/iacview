@@ -85,10 +85,10 @@ export function permissionTable(view, { kindOf, relationOf, trustedBy, typeOf = 
     const opaque = !serviceOperation && !(e.target && isScopeId(e.target)) && relations.some((r) => r.detail.scope?.targets === 'unknown');
     const excepted = commonExclusions(relations);
     const restrictions = [...new Set(relations.flatMap((r) => r.detail.denies ?? []).map((d) => denyLabel(d, nameOf)))];
-    return { id: e.id, role, sources, target: e.target, targetKind: kindOf(e.target), operations: operationLabels(relations, e.actions, purposesOf), policies: policies(relations), ...(excepted.length ? { except: exclusionNames(excepted, nameOf) } : {}), ...(restrictions.length ? { denies: restrictions } : {}), ...(relations.some((r) => r.detail.conditional) ? { qualifier: CONDITIONAL } : {}), ...(serviceOperation ? { targetLabel: UNKNOWN_TARGET } : {}), ...(opaque ? { opaque } : {}), operationsInferred: relations.some((r) => r.detail.operationsBasis === 'inferred'), serviceOperation, actions: e.actions, basis: e.basis };
+    return { id: e.id, via: e.via, role, sources, target: e.target, targetKind: kindOf(e.target), operations: operationLabels(relations, e.actions, purposesOf), policies: policies(relations), ...(excepted.length ? { except: exclusionNames(excepted, nameOf) } : {}), ...(restrictions.length ? { denies: restrictions } : {}), ...(relations.some((r) => r.detail.conditional) ? { qualifier: CONDITIONAL } : {}), ...(serviceOperation ? { targetLabel: UNKNOWN_TARGET } : {}), ...(opaque ? { opaque } : {}), operationsInferred: relations.some((r) => r.detail.operationsBasis === 'inferred'), serviceOperation, actions: e.actions, basis: e.basis };
   };
   const grants = view.edges.filter(isGrant).map((e) => row(e, e.source, sourcesOf(e.source)));
-  const drawn = new Set(view.edges.filter((e) => e.kind !== 'allow-unknown').flatMap((e) => e.via));
+  const drawn = new Set(view.edges.filter(isGrant).flatMap((e) => e.via));
   const targetLabelOf = (r) => (r.to !== ANY_TARGET ? (EXTERNAL.matches(r.to) ? EXTERNAL.valueOf(r.to) : nameOf(r.to)) : r.detail.scope.targets === 'unknown' ? UNKNOWN_TARGET : ALL_TARGETS);
   const undrawn = grantRelations.filter((r) => !drawn.has(r.id) && !isBaselineOnly(r, typeOf(r.from))).map((r) => ({
     ...row({ id: `grant:${r.id}`, via: [r.id], actions: r.detail.actions, basis: r.basis }, r.from, sourcesOf(r.from)),
@@ -103,7 +103,7 @@ export function permissionTable(view, { kindOf, relationOf, trustedBy, typeOf = 
   const basics = [...new Set([...assumed.keys(), ...granted])].flatMap((role) => {
     const { purposes, via } = baselineOf(role);
     if (purposes.length === 0 && granted.has(role)) return [];
-    return [{ id: `role:${role}`, role, sources: sourcesOf(role), target: null, targetKind: null, serviceOperation: true, targetLabel: purposes.length ? ALL_TARGETS : NO_GRANT, operations: purposes.length ? purposes : [NO_GRANT], policies: policies(relationsOf(via)), actions: [], basis: 'declared' }];
+    return [{ id: `role:${role}`, via, role, sources: sourcesOf(role), target: null, targetKind: null, serviceOperation: true, targetLabel: purposes.length ? ALL_TARGETS : NO_GRANT, operations: purposes.length ? purposes : [NO_GRANT], policies: policies(relationsOf(via)), actions: [], basis: 'declared' }];
   });
   const rows = [...grants, ...undrawn, ...basics, ...direct];
 
