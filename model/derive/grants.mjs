@@ -57,9 +57,16 @@ function presetGrants(f) {
     });
 }
 
-export function unknownTargetGrants(f) {
-  const unknown = f.relations('grant').filter((r) => !isPreset(r) && r.to === ANY_TARGET && isUnknownTarget(r) && isBeyondBaseline(f, r));
-  return groupedGrants(f, unknown).map((g) => ({ ...g, label: `${g.label}（対象不明）` }));
+const isUnread = (r) => isUnknownTarget(r) || r.detail.actions.length === 0;
+
+function unreadActionGrant(r) {
+  return { role: r.from, service: '*', access: 'all', label: '（actions 不明）', actions: [], ...joinedBasis([r]), via: [r.id], evidence: r.evidence };
+}
+
+export function unclearGrants(f) {
+  const unclear = f.relations('grant').filter((r) => !isPreset(r) && r.to === ANY_TARGET && isUnread(r));
+  const [unreadActions, unknownTargets] = [unclear.filter((r) => r.detail.actions.length === 0), unclear.filter((r) => r.detail.actions.length > 0 && isBeyondBaseline(f, r))];
+  return [...groupedGrants(f, unknownTargets), ...unreadActions.map(unreadActionGrant)];
 }
 
 export function broadGrants(f) {

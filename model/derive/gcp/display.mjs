@@ -34,7 +34,7 @@ export const gcpDisplay = Object.freeze({
   owns: (type) => type.startsWith('google_'),
   rows: SERVICE_DISPLAY,
   facets: GCP_INDEX_FACETS,
-  frameIcons: Object.freeze({ preset: 'gcp-iam', wildcard: 'gcp-iam', 'all-scope': 'gcp-iam' }),
+  frameIcons: Object.freeze({ preset: 'gcp-iam', wildcard: 'gcp-iam', 'permission-scope': 'gcp-iam' }),
   shortType,
   principal,
 });

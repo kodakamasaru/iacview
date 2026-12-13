@@ -109,9 +109,9 @@ test('同じ対象に 2 つのポリシーがあれば、どちらも列に出�
   assert.deepEqual(rows[0].policies.map((p) => [p.address, p.document]), [['aws_iam_role_policy.p1', 'data.aws_iam_policy_document.p1'], ['aws_iam_role_policy.p2', 'data.aws_iam_policy_document.p2']]);
 });
 
-test('線にならない許可があるロールを「なし」にしない', () => {
+test('範囲の読めない許可も、範囲不明への行にして「なし」にしない', () => {
   const notAction = rowsOf([runsAs, broad({ scope: { targets: 'all', actions: 'unknown' } })]);
-  assert.deepEqual(notAction.map((r) => [r.target, r.targetLabel, r.operations]), [[null, 'すべてのリソース', ['不明']]]);
+  assert.deepEqual(notAction.map((r) => [r.target, r.targetLabel, r.operations, r.opaque]), [['unknown-in:*', 'すべてのリソース', ['不明'], true]]);
   const external = rowsOf([runsAs, grant('external:arn:other', { scope: { targets: 'pattern', actions: 'all' }, actions: ['s3:*'], operations: { 's3:*': 'all' } })]);
   assert.deepEqual(external.map((r) => [r.targetLabel, r.outside, r.operations]), [['arn:other', true, ['すべて']]]);
   const unread = rowsOf([runsAs, grant('any:*', { scope: { targets: 'unknown', actions: 'listed' }, actions: ['s3:DeleteObject'], operations: { 's3:DeleteObject': 'write' } })]);

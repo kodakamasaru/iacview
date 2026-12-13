@@ -156,7 +156,7 @@ export const awsDisplay = Object.freeze({
     subnet: 'aws-private-subnet',
     preset: 'aws-iam-permissions',
     wildcard: 'aws-iam-permissions',
-    'all-scope': 'aws-iam-permissions',
+    'permission-scope': 'aws-iam-permissions',
   }),
   actions: awsActions,
   shortType,

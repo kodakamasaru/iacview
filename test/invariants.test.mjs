@@ -159,3 +159,10 @@ for (const path of plans(FIXTURES)) {
     assert.deepEqual(facts.relations.filter((r) => r.type === 'grant' && !listed.has(r.id)).map((r) => r.id), []);
   });
 }
+
+for (const path of plans(FIXTURES)) {
+  test(`権限の表で対象が空の行は、外部の対象か、役割の基本の権限だけ（ほかは図の線になる）: ${path.slice(FIXTURES.length)}`, () => {
+    const rows = modelOf(factsOfPath(path, dirname(path))).views.permission.table.rows;
+    assert.deepEqual(rows.filter((row) => !row.target && !row.outside && !row.serviceOperation).map((row) => row.id), []);
+  });
+}

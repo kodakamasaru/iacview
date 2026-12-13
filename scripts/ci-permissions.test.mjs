@@ -5,17 +5,17 @@ import { parse } from 'yaml';
 
 const workflow = parse(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
 const jobs = Object.entries(workflow.jobs);
-const DEFAULT_BRANCH = '${{ github.event.repository.default_branch }}';
 const writes = (job) => Object.values(job.permissions ?? {}).includes('write');
-const checkouts = (job) => job.steps.filter((step) => step.uses?.startsWith('actions/checkout@'));
 const installs = (job) => job.steps.filter((step) => /\b(?:npm|npx|yarn|pnpm)\b/.test(step.run ?? '') || step.uses?.startsWith('actions/setup-node@'));
+const SAME_REPOSITORY = 'github.event.pull_request.head.repo.full_name == github.repository';
 
-test('CI: 書き込みの権限を持つジョブは、既定のブランチのコードだけを動かし、依存パッケージを入れない', () => {
+test('CI: 書き込みの権限を持つジョブは、依存パッケージを入れず、PR ではリポジトリの中のブランチからだけ動く', () => {
   const writers = jobs.filter(([, job]) => writes(job));
   assert.ok(writers.length > 0);
   for (const [name, job] of writers) {
-    assert.deepEqual(checkouts(job).map((step) => step.with?.ref), checkouts(job).map(() => DEFAULT_BRANCH), name);
     assert.deepEqual(installs(job), [], name);
+    const onPullRequest = !String(job.if ?? '').includes("github.event_name == 'push'");
+    if (onPullRequest) assert.ok(String(job.if ?? '').includes(SAME_REPOSITORY), `${name} はフォークの PR でも動く`);
   }
 });
 

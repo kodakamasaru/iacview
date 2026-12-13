@@ -1,7 +1,7 @@
 import { portLabel } from '../labels.mjs';
 import { ANY_TARGET, CIDR, INTERNET_ID, PRESET, PRINCIPAL, isEverywhere } from '../schema.mjs';
 import { principalOf, resourceDisplay } from './display.mjs';
-import { accountId, isScopeId, scopeService } from './ids.mjs';
+import { accountId, isScopeId, isUnknownScopeId, scopeService, unknownScopeService } from './ids.mjs';
 
 export function resourceNode(r, prefix) {
   const { type, kind, category } = resourceDisplay(r);
@@ -67,7 +67,12 @@ export function syntheticNode(id, main, holderType) {
   if (isScopeId(id)) {
     const service = scopeService(id);
     const label = main.serviceName?.(service) ?? service;
-    return { ...base, id, type: 'all-scope', kind: service === '*' ? 'すべてのサービス' : label, name: service === '*' ? 'すべてのサービス' : `すべての ${label}`, category: 'security' };
+    return { ...base, id, type: 'permission-scope', kind: service === '*' ? 'すべてのサービス' : label, name: service === '*' ? 'すべてのサービス' : `すべての ${label}`, category: 'security' };
+  }
+  if (isUnknownScopeId(id)) {
+    const service = unknownScopeService(id);
+    const label = service === '*' ? null : (main.serviceName?.(service) ?? service);
+    return { ...base, id, type: 'permission-scope', kind: label ?? '範囲不明', name: label ? `${label}（範囲不明）` : '範囲不明', category: 'security' };
   }
   if (PRESET.matches(id)) return { ...base, id, type: 'preset', kind: '定義済みの権限', name: PRESET.valueOf(id), category: 'security' };
   return null;

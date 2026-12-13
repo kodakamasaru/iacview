@@ -13,6 +13,7 @@ const { screens, unusedGoldens } = goldens(import.meta.url);
 
 const ECS_FULLSTACK = join(REAL, 'ecs-fullstack/Infrastructure');
 const ECS_FARGATE = join(REAL, 'ecs-fargate/examples/fargate');
+const UNREAD_POLICY = join(REAL, '../review/fix4-policy/tf2');
 const API_DDB = join(REAL, 'apigw-lambda-ddb/apigw-lambda-dynamodb-terraform');
 const EVENTS = join(REAL, 'eventbridge-sns-lambda/eventbridge-sns-lambda-terraform');
 const LAMBDA = 'aws_lambda_function.apigw_lambda_ddb';
@@ -118,6 +119,23 @@ test('PR で SNS から Lambda を呼ぶ変更を見る', screens(async (shoot) 
   assert.deepEqual(errors, []);
   await close();
   previous.cleanup();
+}));
+
+test('範囲の読めない権限と、同じ名前のロールを見分ける', screens(async (shoot) => {
+  const unread = await opened(UNREAD_POLICY, `view=permission&mode=graph&axis=role&item=${encodeURIComponent('aws_iam_role.r2')}`);
+  assert.ok(await unread.page.evaluate(() => window.__infralens.cy.nodes().some((n) => String(n.data('name')).includes('範囲不明') && n.connectedEdges().length > 0)), '範囲不明の許可の線を出す');
+  await shoot(unread.page, 'permission-unclear-scope', '範囲の読めない権限を持つロールの権限の図');
+  assert.deepEqual(unread.errors, []);
+  await unread.close();
+
+  const { page, errors, close } = await opened(ECS_FARGATE, 'view=index');
+  await page.locator('#index-query').fill('IAM Role');
+  await settled(page);
+  const names = await page.locator('#index-table tbody tr').allTextContents();
+  assert.equal(new Set(names).size, names.length, '同じ名前の行が無い');
+  await shoot(page, 'same-name-roles', '同じ名前のロールを、モジュールと名前で見分けた一覧');
+  assert.deepEqual(errors, []);
+  await close();
 }));
 
 test('どのシナリオも撮らない golden が無い', unusedGoldens);

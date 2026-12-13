@@ -33,7 +33,7 @@ export const azureDisplay = Object.freeze({
   owns,
   rows: AZURE_DISPLAY,
   facets: AZURE_INDEX_FACETS,
-  frameIcons: Object.freeze({ account: 'azure-subscriptions', subnet: 'azure-subnet', preset: 'azure-managed-identities', wildcard: 'azure-managed-identities', 'all-scope': 'azure-managed-identities' }),
+  frameIcons: Object.freeze({ account: 'azure-subscriptions', subnet: 'azure-subnet', preset: 'azure-managed-identities', wildcard: 'azure-managed-identities', 'permission-scope': 'azure-managed-identities' }),
   shortType,
   principal: () => null,
 });
