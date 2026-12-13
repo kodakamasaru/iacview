@@ -308,6 +308,8 @@ export const CONNECTIONS = Object.freeze([
   { type: 'cloudflare_workers_route', from: 'zone_id', to: 'script', label: 'ルート' },
   { type: 'cloudflare_workers_custom_domain', from: 'zone_id', to: 'service', label: 'カスタムドメイン' },
   { type: 'cloudflare_queue_consumer', from: 'queue_id', to: 'script_name', label: '配信' },
+  { type: 'cloudflare_queue_consumer', from: 'queue_name', to: 'script_name', label: '配信' },
+  { type: 'cloudflare_workers_script', from: 'self', to: 'tail_consumers', label: 'ログ' },
   { type: 'cloudflare_r2_bucket_event_notification', from: 'bucket_name', to: 'queue_id', label: 'イベント通知' },
   { type: 'cloudflare_zero_trust_tunnel_cloudflared_config', from: 'tunnel_id', to: 'config', label: '転送' },
   { type: 'cloudflare_zero_trust_tunnel_cloudflared_route', from: 'tunnel_id', to: 'network', label: 'プライベートネットワーク' },

@@ -1,6 +1,6 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { closeBrowser, openFile, press, settled } from '../support/viewer.mjs';
 import { secretsOf } from '../support/plan-secrets.mjs';
@@ -68,7 +68,9 @@ for (const { name, dir, expected } of stacks) {
   test(`実例 ${name}: CLI が書いた図に、正解の線とノードを描き、機密値を出さない`, async () => {
     const { file, cleanup } = drawHtml(dir);
     const model = embeddedModel(readFileSync(file, 'utf8'));
-    const shown = secretsOf(JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'))).filter((secret) => model.includes(JSON.stringify(secret).slice(1, -1).replaceAll('<', '\\u003c')));
+    const planFile = join(dir, 'plan.json');
+    const secrets = existsSync(planFile) ? secretsOf(JSON.parse(readFileSync(planFile, 'utf8'))) : [];
+    const shown = secrets.filter((secret) => model.includes(JSON.stringify(secret).slice(1, -1).replaceAll('<', '\\u003c')));
     assert.deepEqual(shown.map((secret) => `${secret.slice(0, 3)}…`), []);
     const { page, errors, close } = await openFile(file, { width: 2400, height: 1400 });
     const checks = [];

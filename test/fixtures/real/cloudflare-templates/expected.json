@@ -1,0 +1,25 @@
+{
+  "microfrontend": {
+    "network": {
+      "edges": [
+        "internet -> data.cloudflare_zone.example_com",
+        "internet -> cloudflare_workers_script.microfrontend-template"
+      ]
+    },
+    "data": {
+      "edges": [
+        "data.cloudflare_zone.example_com -> cloudflare_workers_script.microfrontend-template",
+        "cloudflare_workers_script.microfrontend-template -> cloudflare_workers_script.worker-a",
+        "cloudflare_workers_script.microfrontend-template -> cloudflare_workers_script.worker-b"
+      ]
+    }
+  },
+  "openauth": {
+    "data": {
+      "edges": [
+        "cloudflare_workers_script.openauth-template -> cloudflare_workers_kv_namespace.AUTH_STORAGE",
+        "cloudflare_workers_script.openauth-template -> cloudflare_d1_database.AUTH_DB"
+      ]
+    }
+  }
+}

@@ -1,0 +1,108 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { extractFacts } from '../../../model/extract/facts.mjs';
+import { mergeStacks, readStack } from '../../../model/extract/iac/load.mjs';
+import { toPlan } from '../../../model/extract/iac/intermediate.mjs';
+import { evaluate } from '../../../model/evaluate/evaluate.mjs';
+
+const MONOREPO = new URL('../../fixtures/wrangler/monorepo/', import.meta.url).pathname;
+
+const factsOfStack = ({ plan, sources, ...scanned }) => extractFacts(plan, sources, scanned);
+const flowsOf = (facts) =>
+  facts.relations
+    .filter((r) => r.type === 'flow')
+    .map((r) => `${r.from} -> ${r.to} ${r.detail.label} ${r.basis}`)
+    .toSorted();
+const exposureOf = (facts) => Object.fromEntries(facts.resources.filter((r) => r.exposure).map((r) => [r.id, r.exposure]));
+
+test('Wrangler の設定のディレクトリを読み、Worker ごとにバインディング・ルート・キューの消費者の線を引く。入力に無い宛先は、ID で探すものはバインディングの名前で作る', () => {
+  const facts = factsOfStack(readStack(MONOREPO));
+  assert.deepEqual(flowsOf(facts), [
+    'cloudflare_queue.jobs -> cloudflare_workers_script.api 配信 declared',
+    'cloudflare_workers_script.api -> cloudflare_queue.jobs バインディング declared',
+    'cloudflare_workers_script.api -> cloudflare_r2_bucket.files バインディング declared',
+    'cloudflare_workers_script.api -> cloudflare_workers_kv_namespace.CACHE バインディング declared',
+    'cloudflare_workers_script.api -> cloudflare_workers_script.auth バインディング declared',
+    'cloudflare_workers_script.api-staging -> cloudflare_workers_kv_namespace.CACHE_2 バインディング declared',
+    'cloudflare_workers_script.auth -> cloudflare_d1_database.DB バインディング declared',
+    'cloudflare_workers_script.auth -> cloudflare_workflow.signup バインディング declared',
+    'cloudflare_workflow.signup -> cloudflare_workers_script.auth 実行 declared',
+    'data.cloudflare_zone.example_com -> cloudflare_workers_script.api カスタムドメイン declared',
+    'data.cloudflare_zone.example_com -> cloudflare_workers_script.api ルート declared',
+    'data.cloudflare_zone.example_com -> cloudflare_workers_script.api-staging カスタムドメイン declared',
+    'data.cloudflare_zone.example_com -> cloudflare_workers_script.api-staging ルート declared',
+  ]);
+});
+
+test('workers.dev は書いていなければ、ルートが無いときだけ有効。環境は別の Worker になり、ルートは受け継ぎ、バインディングは受け継がない', () => {
+  const facts = factsOfStack(readStack(MONOREPO));
+  assert.deepEqual(exposureOf(facts), {
+    'cloudflare_workers_script.api': 'private',
+    'cloudflare_workers_script.api-staging': 'public',
+    'cloudflare_workers_script.auth': 'private',
+    'data.cloudflare_zone.example_com': 'public',
+    'cloudflare_workers_kv_namespace.CACHE': 'private',
+    'cloudflare_r2_bucket.files': 'private',
+    'cloudflare_queue.jobs': 'private',
+    'cloudflare_d1_database.DB': 'private',
+    'cloudflare_workflow.signup': 'private',
+    'cloudflare_workers_kv_namespace.CACHE_2': 'private',
+  });
+});
+
+test('平文の変数は機密として伏せ、図の名前に出さない', () => {
+  const { plan } = readStack(`${MONOREPO}api/wrangler.toml`);
+  const worker = plan.planned_values.root_module.resources.find((r) => r.address === 'cloudflare_workers_script.api');
+  assert.deepEqual(worker.values.bindings.find((b) => b.name === 'MODE'), { type: 'plain_text', name: 'MODE', text: 'prod' });
+  const facts = factsOfStack(readStack(`${MONOREPO}api/wrangler.toml`));
+  assert.ok(!JSON.stringify(facts).includes('"prod"'));
+});
+
+test('読めない設定は、ファイルの名前と理由を挙げて止まる', () => {
+  assert.throws(() => readStack('wrangler.toml', undefined, Buffer.from('name = ')), /wrangler\.toml: 読めない Wrangler の設定/);
+});
+
+const terraform = {
+  name: 'tf',
+  sources: {},
+  plan: toPlan({
+    generatedFrom: '手書き',
+    resources: [
+      { type: 'cloudflare_zone', name: 'main', values: { name: 'example.com', id: 'zone-1', account: { id: 'acc1' } } },
+      { type: 'cloudflare_r2_bucket', name: 'files', values: { name: 'files', account_id: 'acc1' } },
+      { type: 'cloudflare_queue', name: 'jobs', values: { queue_name: 'jobs', account_id: 'acc1' } },
+      { type: 'cloudflare_zero_trust_access_application', name: 'api', values: { name: 'api', domain: 'api.example.com', type: 'self_hosted', account_id: 'acc1' } },
+    ],
+  }),
+};
+
+test('Terraform と組み合わせると、同じアカウントの同じ名前のゾーン・バケット・キューを推定で結び、Access の線もつながる', () => {
+  const facts = factsOfStack(mergeStacks([terraform, { name: 'workers', ...readStack(`${MONOREPO}api/wrangler.toml`) }]));
+  const flows = flowsOf(facts).filter((f) => !f.includes('api-staging'));
+  assert.deepEqual(flows, [
+    'module.tf.cloudflare_queue.jobs -> module.workers.cloudflare_workers_script.api 配信 inferred',
+    'module.tf.cloudflare_zero_trust_access_application.api -> module.workers.cloudflare_workers_script.api Access で保護 declared',
+    'module.tf.cloudflare_zone.main -> module.workers.cloudflare_workers_script.api カスタムドメイン inferred',
+    'module.tf.cloudflare_zone.main -> module.workers.cloudflare_workers_script.api ルート inferred',
+    'module.workers.cloudflare_workers_script.api -> module.tf.cloudflare_queue.jobs バインディング inferred',
+    'module.workers.cloudflare_workers_script.api -> module.tf.cloudflare_r2_bucket.files バインディング inferred',
+    'module.workers.cloudflare_workers_script.api -> module.workers.cloudflare_workers_kv_namespace.CACHE バインディング declared',
+    'module.workers.cloudflare_workers_script.api -> module.workers.cloudflare_workers_script.auth バインディング declared',
+  ]);
+  assert.ok(!facts.resources.some((r) => r.id.includes('data.cloudflare_zone')));
+});
+
+test('別のアカウントの同じ名前のバケットとは結ばない', () => {
+  const other = { ...terraform, plan: toPlan({ generatedFrom: '手書き', resources: [{ type: 'cloudflare_r2_bucket', name: 'files', values: { name: 'files', account_id: 'acc2' } }] }) };
+  const facts = factsOfStack(mergeStacks([other, { name: 'workers', ...readStack(`${MONOREPO}api/wrangler.toml`) }]));
+  assert.ok(flowsOf(facts).includes('module.workers.cloudflare_workers_script.api -> module.workers.cloudflare_r2_bucket.files バインディング declared'));
+});
+
+test('Access で守ったホスト名の Worker を staging の workers.dev でも公開すると、Access の迂回と到達の警告が出る', () => {
+  const facts = factsOfStack(mergeStacks([terraform, { name: 'workers', ...readStack(`${MONOREPO}api/wrangler.toml`) }]));
+  const warnings = evaluate(facts).filter((f) => f.severity === 'warning').map((f) => `${f.rule} ${f.target}`);
+  assert.deepEqual(warnings.toSorted(), [
+    'entry-bypass module.workers.cloudflare_workers_script.api-staging',
+    'internet-reachable module.workers.cloudflare_workers_script.api-staging',
+  ]);
+});

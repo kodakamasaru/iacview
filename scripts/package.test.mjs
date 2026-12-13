@@ -18,8 +18,8 @@ test('テスト、fixture、モデル、サンプルが入っていない', () =
   assert.deepEqual(unwanted, []);
 });
 
-test('実行時の依存は入口が読む yaml だけ。ビューアの依存はビルドで HTML に入る', () => {
-  assert.deepEqual(Object.keys(pkg.dependencies), ['yaml']);
+test('実行時の依存は入口が読む yaml と TOML だけ。ビューアの依存はビルドで HTML に入る', () => {
+  assert.deepEqual(Object.keys(pkg.dependencies), ['smol-toml', 'yaml']);
 });
 
 test('同梱するデータファイルは、どれも THIRD_PARTY_NOTICES.md に元と許諾が書いてある。書いてあるファイルは同梱される', () => {

@@ -5,10 +5,11 @@ import { publicVariable, sensitiveInputs } from '../sensitive.mjs';
 import { inputError, terraform } from './terraform.mjs';
 import { terragrunt } from './terragrunt.mjs';
 import { pulumi } from './pulumi/index.mjs';
+import { wrangler } from './wrangler/index.mjs';
 
 export { inputError };
 
-const FRONTENDS = Object.freeze([terraform, pulumi, arm, cloudformation, terragrunt]);
+const FRONTENDS = Object.freeze([terraform, pulumi, arm, cloudformation, terragrunt, wrangler]);
 
 function parseJson(text) {
   try {

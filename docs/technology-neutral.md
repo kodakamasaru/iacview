@@ -164,6 +164,21 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 **場所:** リージョンは持たず、すべて「グローバル」の枠に置く。アカウントの枠は `account_id`（`account.id`）、無ければ参照したゾーンのアカウント、plan に 1 つしか無ければそれ。機密の変数で渡した `account_id` は読まない。
 
+**ゾーンの読み込み:** `data "cloudflare_zone"` はノードにする（ゾーンは別の場所で作ることが多く、ルートとカスタムドメインの線の始まりになる）。同じ名前か ID の `cloudflare_zone` が入力にあれば、そちらにまとめる。
+
+**名前の解決:** バインディングやルートに書いた名前・ID は、同じスタックの中を先に探す。見つからなければ、同じアカウント（どちらかのアカウントが読めないときを含む）のほかのスタックを探し、見つけたものは `basis: 'inferred'`（`value-in-attribute`）にする。Cloudflare のバケット・キュー・Worker・ゾーンの名前はアカウントの中で一意なので、「名前の文字列はスタックの中でだけ解決する」の例外にしている。どこにも無い宛先は、合成したノード（`outsideInput`）にして、線を失わない。ID で探す宛先（KV、D1、Hyperdrive）の合成したノードは、バインディングの名前で呼ぶ。ルートのパターンとカスタムドメインのホスト名は、入力の中のゾーンのうち、名前が後ろに一致する最も長いものに結ぶ。
+
+**Wrangler:** `extract/iac/wrangler/` が設定を中間形の v5 の種類にする。Worker（`cloudflare_workers_script`、バインディングは v5 の形）、workers.dev（`cloudflare_workers_script_subdomain`）、ルート（`cloudflare_workers_route`、`custom_domain = true` なら `cloudflare_workers_custom_domain`）、Cron、キューの消費者、`script_name` の無い Workflow。ゾーンは `zone_name` か `zone_id` を `data "cloudflare_zone"` にする。仕様は https://developers.cloudflare.com/workers/wrangler/configuration/ 。
+
+| 設定 | 読み方 |
+|---|---|
+| `[env.<名前>]` | 別の Worker（`<name>-<環境>`、`name` があればそれ）。受け継ぐキーは上から受け継ぎ、バインディングと `vars` などは受け継がない |
+| `workers_dev` | 書いていなければ、ルートが無いときだけ有効 |
+| ID を書いていないバインディング | デプロイで作られるもの。名前で解決するバケット・キューなどは線になり、ID で解決する KV・D1 は読めない |
+| `vars` | 平文の値は図の名前に出さない |
+
+Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=wrangler.toml` のようにスタックを分ける。実例は `test/fixtures/real/cloudflare-templates/`（Cloudflare の Workers のテンプレート。plan は無く、ディレクトリをそのまま渡す）。Pages の設定（`pages_build_output_dir`）は読まない。
+
 **種類:** `test/fixtures/coverage/cloudflare.txt` の 292 種類は、`extract/cloudflare/services.mjs` でノード 74、部品 218 のどれかに入る（`test/extract/cloudflare/coverage.test.mjs`）。一覧と機密の属性の表は `scripts/cloudflare-provider-tables.mjs` が `terraform providers schema -json` から作る。
 
 ## Azure での確認
@@ -345,6 +360,7 @@ Pulumi が古い名前を残すために作った `<種類>_legacy`（`BucketAcl
 | `cdk.out` のディレクトリか `manifest.json` | 同上 | `manifest.json` の全スタック（ステージを含む） |
 | Serverless Framework のプロジェクト | 同上 | `.serverless/cloudformation-template-update-stack.json` |
 | テンプレートのディレクトリ | 同上 | 直下のテンプレートの全部。ネストで読むものを除く |
+| Wrangler の設定（`wrangler.toml`、`wrangler.json`、`wrangler.jsonc`）か、それを含むディレクトリ | `iac/wrangler/` | 設定の全部（`node_modules` と隠しディレクトリを除く）。同じ場所に TOML と JSON があれば JSON |
 
 ### CloudFormation
 
