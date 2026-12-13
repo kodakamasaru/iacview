@@ -1,5 +1,6 @@
 import { inAddressOrder } from './plan-order.mjs';
 import { instanceKey, moduleKeys, stripIndex } from './address.mjs';
+import { preparedBy } from './synthesized.mjs';
 import { indexPlan, allRefsOf, shownOf } from './plan.mjs';
 import { sensitiveExpressions, sensitiveStrings } from './sensitive.mjs';
 import { CLOUDS, NO_CLOUD, cloudOf, displayNameOf, isNodeResource } from './clouds.mjs';
@@ -119,7 +120,7 @@ export function extractFacts(writtenPlan, rawSources = {}, scanned = {}) {
   const secrets = sensitiveStrings(plan, alwaysMarkedAttrsOf, schemaSensitiveOf);
   const hidden = sensitiveExpressions(plan, scanned.locals);
   const sources = Object.fromEntries(Object.entries(rawSources).map(([k, s]) => [k, { ...s, code: maskExpressions(s.code, hidden.get(k) ?? []) }]));
-  const index = CLOUDS.reduce((acc, cloud) => cloud.prepare(acc), indexPlan(plan, { ...scanned, identifierAttrs: CLOUDS.flatMap((cloud) => cloud.identifierAttrs ?? []) }));
+  const index = CLOUDS.reduce((acc, cloud) => preparedBy(cloud, acc), indexPlan(plan, { ...scanned, identifierAttrs: CLOUDS.flatMap((cloud) => cloud.identifierAttrs ?? []) }));
   const nodeResources = [...index.values()].filter(isNodeResource);
   const nodeIds = new Set(nodeResources.map((r) => r.address));
   const ctxs = new Map(CLOUDS.map((cloud) => [cloud, cloud.context(index, rawSources, secrets, scanned.localTexts ?? {})]));

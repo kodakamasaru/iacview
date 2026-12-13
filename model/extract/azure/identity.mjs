@@ -5,6 +5,7 @@ import { displayName, isNodeResource, roleOf } from './catalog.mjs';
 import { matchesId, parseResourceId, sameText } from './resource-id.mjs';
 import { SERVICE_NODES } from './services.mjs';
 import { PRESET } from '../../schema.mjs';
+import { synthesized } from '../synthesized.mjs';
 
 const ASSIGNMENT = 'azurerm_role_assignment';
 const ROLE_DEFINITION = 'azurerm_role_definition';
@@ -26,11 +27,6 @@ function isUnreadIdentity(r, index) {
   return unread && isNodeResource(r) && referencing(index, r.address, ASSIGNMENT).some((a) => allRefsOf(a.expressions.principal_id, index).includes(r.address));
 }
 
-function syntheticResource({ address, type, values, location, providerKey }) {
-  const [name] = address.split('.').slice(-1);
-  return Object.freeze({ address, blockKey: address, modulePath: '', type, name, mode: 'managed', expressions: {}, values, unknown: {}, keyNamed: new Set(), ...(location ? { location } : {}), ...(providerKey ? { providerKey } : {}) });
-}
-
 const isPrincipal = (r) => r.mode === 'managed' && roleOf(r) === 'identity';
 
 function principalIn(assignment, index) {
@@ -49,7 +45,7 @@ const principalOf = (assignment, index) => principalIn(assignment, index) ?? ext
 function externalPrincipal(assignment, index) {
   const value = valueAt(assignment, 'principal_id');
   const known = typeof value === 'string' && value !== '' ? value : (allRefsOf(assignment.expressions.principal_id, index)[0] ?? assignment.name);
-  return syntheticResource({ address: externalPrincipalAddress(assignment), type: EXTERNAL_PRINCIPAL, values: { name: known }, providerKey: assignment.providerKey });
+  return synthesized(assignment, { address: externalPrincipalAddress(assignment), type: EXTERNAL_PRINCIPAL, values: { name: known } });
 }
 
 function locations(index) {
@@ -73,7 +69,7 @@ export function withAzureFacts(planned) {
   const located = owned.map((r) => [r.address, Object.freeze({ ...r, location: locationOf(r) })]);
   const identities = owned.filter((r) => hasSystemIdentity(r) || isUnreadIdentity(r, index)).map((r) => {
     const address = systemIdentityAddress(r.address);
-    return [address, syntheticResource({ address, type: SYSTEM_IDENTITY, values: { name: displayName(r) }, location: locationOf(r), providerKey: r.providerKey })];
+    return [address, synthesized(r, { address, type: SYSTEM_IDENTITY, values: { name: displayName(r) }, location: locationOf(r) })];
   });
   const withIdentities = new Map([...index, ...located, ...identities]);
   const external = resourcesOfType(withIdentities, ASSIGNMENT).filter((a) => !principalIn(a, withIdentities)).map((a) => [externalPrincipalAddress(a), externalPrincipal(a, withIdentities)]);

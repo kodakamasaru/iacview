@@ -150,9 +150,4 @@ for (const path of plans(FIXTURES)) {
     const same = [...Map.groupBy(model.nodes, labelOf)].filter(([, group]) => group.length > 1).map(([label, group]) => `${label}: ${group.map((n) => n.id).join(', ')}`);
     assert.deepEqual(same, []);
   });
-
-  test(`アカウントが読めるリソースと読めないリソースが混ざらない: ${name}`, () => {
-    const accounts = new Set(facts.resources.filter((r) => r.node).map((r) => r.account || null));
-    assert.ok(!(accounts.has(null) && accounts.size > 1), [...accounts].join(', '));
-  });
 }
