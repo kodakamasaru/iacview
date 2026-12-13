@@ -20,3 +20,12 @@ Microsoft は、これらのアイコンをアーキテクチャ図、トレー�
 `gcp-*.svg` は [Google Cloud 公式のアイコン](https://cloud.google.com/icons) です。同ページで配布されている `core-products-icons.zip`、`category-icons.zip`、`google-cloud-legacy-icons.zip` から `scripts/icons/gcp.mjs` でコピーしています（`viewBox` と同じ `width` / `height` 属性だけ変えています）。製品のアイコンが無いサービスは、分類のアイコンを使っています。
 
 配布物と配布ページに利用許諾の文面はありません。ページの案内は「図や技術文書などに使うための公式ライブラリ」です。利用条件は同ページと Google のブランド利用の案内に従います。
+
+## Cloudflare
+
+`cloudflare-*.svg` は [cloudflare/cloudflare-docs](https://github.com/cloudflare/cloudflare-docs/tree/fdfea8bce2d2279c4429b97e8927fe03c7201000/src/icons) の製品アイコンです。`scripts/icons/cloudflare.mjs` でコピーし、次の変更を加えています。
+
+- `viewBox` と同じ `width` / `height` 属性を付ける
+- 色を Cloudflare のオレンジ（`#F38020`）にする（ルートの `color` と `fill`、黒の `fill`）
+
+元の文書と画像は Cloudflare, Inc. の著作物で、Creative Commons Attribution 4.0 International（https://creativecommons.org/licenses/by/4.0/ 、https://github.com/cloudflare/cloudflare-docs/blob/production/LICENSE ）で公開されています。この許諾は商標の権利を含まないので、Cloudflare のロゴは使っていません。

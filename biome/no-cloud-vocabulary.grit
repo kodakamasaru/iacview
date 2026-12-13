@@ -3,7 +3,7 @@ language js
 or { JsStringLiteralExpression(), JsTemplateExpression() } as $hit where {
   or {
     and { $filename <: r".*/model/evaluate/.*", $hit <: r"(?s).*(?:firewall-allow|in-firewall|arn:).*" },
-    and { $filename <: r".*/(?:model/evaluate|model/derive|model/facts|viewer/src|model/extract/(?:literals|facts|clouds|relation)\.mjs).*", $hit <: r"(?s).*(?:aws_|google_|azurerm_|azuread_|AWS::).*" }
+    and { $filename <: r".*/(?:model/evaluate|model/derive|model/facts|viewer/src|model/extract/(?:literals|facts|clouds|relation)\.mjs).*", $hit <: r"(?s).*(?:aws_|google_|azurerm_|azuread_|cloudflare_|AWS::).*" }
   },
   $filename <: not r".*\.test\..*",
   $filename <: not r".*/model/derive/[^/]+/.*",

@@ -242,6 +242,16 @@ License（https://github.com/aws/serverless-application-model/blob/develop/LICEN
 
 元のソフトウェアは Mozilla Public License 2.0（https://mozilla.org/MPL/2.0/ 、https://github.com/hashicorp/terraform-provider-aws/blob/main/LICENSE ）で公開されている。
 
+## cloudflare/terraform-provider-cloudflare
+
+次の表は、cloudflare/terraform-provider-cloudflare v5.30.0 のスキーマ（`terraform providers schema -json` の出力）から、機密の属性の名前だけを抜き出したもの。作り方は `scripts/cloudflare-provider-tables.mjs`。
+
+| このリポジトリのファイル | 元 | 変更 |
+|---|---|---|
+| `model/extract/cloudflare/sensitive-attributes.json` | https://github.com/cloudflare/terraform-provider-cloudflare/tree/v5.30.0 | リソースの種類ごとに、`sensitive` な属性の名前だけを、入れ子の属性は `.` でつないで残す |
+
+元のソフトウェアは Apache License 2.0（https://github.com/cloudflare/terraform-provider-cloudflare/blob/v5.30.0/LICENSE ）で公開されている（全文は上の aws/serverless-application-model の節にある）。
+
 ## pulumi/pulumi-aws、pulumi/pulumi-gcp、pulumi/pulumi-azure
 
 次の表は、Pulumi の各プロバイダのスキーマ、Terraform との対応表、bridge-metadata.json から、種類と属性の名前の対応だけを抜き出したもの。作り方は `scripts/pulumi-tables.mjs`。各ファイルの `source` に元の版を書いている。

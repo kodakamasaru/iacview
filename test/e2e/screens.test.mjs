@@ -12,7 +12,7 @@ import { clickNode, closeBrowser, hashOf, openFile, press, settled } from '../su
 after(closeBrowser);
 
 const { screens, record, unusedGoldens, missing } = goldens(import.meta.url);
-const CLOUDS = ['aws', 'gcp', 'azure'];
+const CLOUDS = ['aws', 'gcp', 'azure', 'cloudflare'];
 const ICONS = new URL('../../viewer/public/icons/', import.meta.url);
 const COVERAGE = new URL('../fixtures/coverage/', import.meta.url);
 

@@ -1,9 +1,10 @@
 import { awsDisplay } from './aws/display.mjs';
 import { azureDisplay } from './azure/display.mjs';
+import { cloudflareDisplay } from './cloudflare/display.mjs';
 import { datadogDisplay } from './datadog/display.mjs';
 import { gcpDisplay } from './gcp/display.mjs';
 
-const CLOUD_DISPLAYS = Object.freeze([awsDisplay, gcpDisplay, azureDisplay, datadogDisplay]);
+const CLOUD_DISPLAYS = Object.freeze([awsDisplay, gcpDisplay, azureDisplay, cloudflareDisplay, datadogDisplay]);
 
 const GENERIC_DISPLAY = Object.freeze({
   internet: { icon: 'internet', stage: 'entry' },
