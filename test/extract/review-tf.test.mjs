@@ -182,7 +182,7 @@ test('手書き: plan の外の顧客管理ポリシーは、範囲 unknown の 
   const managed = attachment({ values: { policy_arn: 'arn:aws:iam::aws:policy/AdministratorAccess' } });
   assert.deepEqual(grants(handFacts([role, managed])), ['aws_iam_role.r preset:AdministratorAccess all/all']);
   const facts = handFacts([{ ...role, values: { name: 'r', managed_policy_arns: ['arn:aws:iam::123456789012:policy/x'] } }]);
-  assert.deepEqual(facts.relations.find((r) => r.type === 'grant').detail, { scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], known: false });
+  assert.deepEqual(facts.relations.find((r) => r.type === 'grant').detail, { scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], known: false, unread: true });
 });
 
 test('手書き: data で引いた AWS 管理ポリシーと、plan の中の顧客管理ポリシーは今までどおり読む', () => {

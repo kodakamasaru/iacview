@@ -37,9 +37,10 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `resource.exposure` | `public` / `private` / `unknown` | 外部アドレス、IGW への経路、SG、公開ポリシー、公開 ACL、認証なしの URL、公開エンドポイントの設定 |
 | `internet-access` | 届く経路とポート | SG の許可と経路の根拠 |
 | `deny` | 許可を打ち消すかもしれない Deny | AWS のポリシーの Deny の文。条件付きがあるので許可は消さず、効くかもしれない許可の `detail.denies` に添える。どの許可に効くかの照合はクラウドの知識なので抽出器が解決する。`excludedTargets` と `excludedActions` は NotResource と NotAction で除く対象。ソースの文字列にしかない Deny は `unread`。特定の相手への Deny は `partial` |
-| `egress-blocked` | 受信は許可されているのに、送信で届かない組 | AWS は SG が付いているものの和で効くので、送信元のすべての SG のルールを読めていて、宛先のどの SG にも CIDR にも開いていないときだけ。CIDR は相手のサブネットの範囲と比べ、重ならないと分かるものだけ外す。ルールの無い plan の SG は閉じている（作るときに既定の全許可が取り除かれる。CloudFormation は `SecurityGroupEgress` を書かなければ全許可が残る）。Azure と GCP は既定で通るので、ルールの組（NSG、インスタンス）のどれかに全宛先の拒否があり、それより優先する許可が無いときだけ。拒否の CIDR は相手のサブネットをすべて含むときだけ当たるとする。Azure の宛先の `Internet` は VNet の外だけを指す。読めないルールが組にあれば言い切らない |
+| `egress-blocked` | 受信は許可されているのに、送信で届かない組 | AWS は SG が付いているものの和で効くので、送信元のすべての SG のルールを読めていて、宛先のどの SG にも CIDR にも開いていないときだけ。CIDR は相手のサブネットの範囲と比べ、重ならないと分かるものだけ外す。ルールの無い plan の SG は閉じている（作るときに既定の全許可が取り除かれる。CloudFormation は `SecurityGroupEgress` を書かなければ全許可が残る）。Azure と GCP は既定で通るので、ルールの組（NSG、インスタンス）のどれかに全宛先の拒否があり、それより優先する許可が無いときだけ。拒否の CIDR は相手のサブネットをすべて含むときだけ当たるとする。Azure の宛先の `Internet` は VNet の外だけを指す。読めないルールや plan の外の SG があって言い切れない組は `detail.unread` を付けて出し、評価器は未評価にする |
 | `runs-as` | 処理が使う権限の主体 | 実行ロールなど |
-| `grant.detail.scope` | 対象と操作の範囲（`all` / `pattern` / `listed` / `unknown`）。絞り込まず、すべての権限を記録する | `*` と `s3:*` は `all`、`bucket/*` と `s3:Get*` は `pattern`。サービスの意味は解釈しない。管理ポリシーは `AdministratorAccess` だけ `all`、ほかは `unknown` |
+| `resource.identity: 'unknown'` | 権限の主体を書いているが読めない。評価器は権限のルールを未評価にする | ロールの属性、ECS のタスク定義、インスタンスプロファイルの参照がソース無しで解決できない |
+| `grant.detail.scope` | 対象と操作の範囲（`all` / `pattern` / `listed` / `unknown`）。絞り込まず、すべての権限を記録する | `*` と `s3:*` は `all`、`bucket/*` と `s3:Get*` は `pattern`。サービスの意味は解釈しない。管理ポリシーは `AdministratorAccess` だけ `all`、ほかは `unknown`。名前で書いた権限の中身を解釈しない `unknown` と違い、ポリシーの値が読めない、plan の外の顧客管理ポリシーなど入力から読めないものには `detail.unread` を付け、評価器は使う処理を未評価にする |
 | `grant.to` | リソースの ID、`any:*`（すべての対象）、`preset:<名前>`（定義済みの権限のまとまり）、`external:<値>`（書かれた対象のうち、入力のどのリソースにも合わないもの）。`external:` の値は書かれたままで、解釈は抽出器の中に閉じる。図の線にしない | ポリシーの `Resource` の ARN が plan の中のノードに合わないと `external:<ARN>`。範囲は同じ規則で `pattern` / `listed` |
 
 `role` は実体の分類に限る。「公開してよいか」は持たせない。

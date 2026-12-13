@@ -134,6 +134,7 @@ export const azureCloud = Object.freeze({
   prepare: withAzureFacts,
   context: () => null,
   relations: ({ index, nodes }) => [...placementRelations(index, nodes), ...firewallWithEgress(index, nodes), ...permissionRelations(index, nodes), ...flowRelations(index, nodes)],
+  unreadIdentities: () => [],
   exposure: ({ index, nodes }) => exposureOf(nodes, index),
   settings: (r) => settingsOf(r),
 });

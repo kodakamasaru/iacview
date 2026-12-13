@@ -28,6 +28,7 @@ const CLOUD_KEYS = Object.freeze({
   context: REQUIRED,
   relations: REQUIRED,
   exposure: REQUIRED,
+  unreadIdentities: REQUIRED,
   identifierAttrs: OPTIONAL,
   alwaysMarkedSensitive: OPTIONAL,
   detached: OPTIONAL,

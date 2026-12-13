@@ -1,11 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { factsOfPath } from './support/input.mjs';
+import { evaluate } from '../model/evaluate/evaluate.mjs';
+import { deriveDiffModel } from '../model/derive/diff.mjs';
+import { factsOf, factsOfPath, modelOf } from './support/input.mjs';
 
 const FIXTURES = new URL('./fixtures/', import.meta.url).pathname;
 const BASES = new Set(['declared', 'resolved', 'inferred']);
+const EMPTY = mkdtempSync(join(tmpdir(), 'infralens-no-source-'));
+const NO_CHANGE = { added: 0, removed: 0, changed: 0 };
 
 function* plans(dir) {
   for (const entry of readdirSync(dir)) {
@@ -23,5 +28,50 @@ for (const path of plans(FIXTURES)) {
     const inferredWithoutRule = facts.relations.filter((r) => r.basis === 'inferred' && !r.rule).map((r) => r.id);
     assert.deepEqual(unknownBasis, []);
     assert.deepEqual(inferredWithoutRule, []);
+  });
+}
+
+const reversedModule = (mod) => mod && { ...mod, resources: mod.resources?.toReversed(), child_modules: mod.child_modules?.map(reversedModule).toReversed() };
+const reversedConfig = (mod) =>
+  mod && {
+    ...mod,
+    resources: mod.resources?.toReversed(),
+    module_calls: mod.module_calls && Object.fromEntries(Object.entries(mod.module_calls).toReversed().map(([name, call]) => [name, { ...call, module: reversedConfig(call.module) }])),
+  };
+
+function reversedPlan(plan) {
+  return {
+    ...plan,
+    resource_changes: plan.resource_changes?.toReversed(),
+    planned_values: plan.planned_values && { ...plan.planned_values, root_module: reversedModule(plan.planned_values.root_module) },
+    prior_state: plan.prior_state?.values && { ...plan.prior_state, values: { ...plan.prior_state.values, root_module: reversedModule(plan.prior_state.values.root_module) } },
+    configuration: plan.configuration && { ...plan.configuration, root_module: reversedConfig(plan.configuration.root_module) },
+  };
+}
+
+const terraformPlans = [...plans(FIXTURES)].filter((path) => JSON.parse(readFileSync(path, 'utf8')).planned_values);
+const keyOf = (x) => JSON.stringify([x.rule, x.target]);
+const isProblem = (x) => x.severity !== 'unevaluated';
+
+for (const path of terraformPlans) {
+  const name = path.slice(FIXTURES.length);
+  const dir = dirname(path);
+  const facts = factsOfPath(path, dir);
+
+  test(`plan の並び順で図が変わらない: ${name}`, () => {
+    const reversed = factsOf(reversedPlan(JSON.parse(readFileSync(path, 'utf8'))), { dir, name: 'plan.json' });
+    assert.deepEqual(modelOf(reversed), modelOf(facts));
+  });
+
+  test(`同じ時点どうしの差分は無い: ${name}`, () => {
+    const findings = evaluate(facts);
+    const { diff } = deriveDiffModel(facts, facts, findings, findings).meta;
+    assert.deepEqual(diff, { edges: NO_CHANGE, nodes: NO_CHANGE, findings: { added: 0, removed: 0 }, resolvedFindings: [] });
+  });
+
+  test(`ソースを外しても問題は黙って消えず、未評価として残る: ${name}`, () => {
+    const withoutSource = new Set(evaluate(factsOf(readFileSync(path, 'utf8'), { dir: EMPTY, name: 'plan.json' })).map(keyOf));
+    const lost = evaluate(facts).filter(isProblem).filter((x) => !withoutSource.has(keyOf(x))).map((x) => `${x.rule} ${x.target} ${x.message}`);
+    assert.deepEqual(lost, []);
   });
 }

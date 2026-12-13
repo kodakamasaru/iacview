@@ -73,5 +73,6 @@ export const gcpCloud = Object.freeze({
     ];
   },
   exposure: exposureOf,
+  unreadIdentities: () => [],
   settings: (r) => settingsOf(r),
 });

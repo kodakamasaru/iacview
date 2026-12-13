@@ -32,6 +32,7 @@ export const datadogCloud = Object.freeze({
   prepare: (index) => index,
   context: () => null,
   relations: () => [],
+  unreadIdentities: () => [],
   exposure: () => ({ states: new Map(), accesses: [] }),
   settings: settingsOf,
 });

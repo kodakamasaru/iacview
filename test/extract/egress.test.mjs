@@ -11,8 +11,11 @@ const vm = (name, subnetName) => ({ type: 'google_compute_instance', name, value
 const firewall = (name, values, unknown) => ({ type: 'google_compute_firewall', name, values: { name, direction: 'EGRESS', priority: 1000, allow: [], deny: [], ...values }, expressions: { network: ref('google_compute_network.n') }, ...(unknown ? { unknown } : {}) });
 const ingress = firewall('in', { direction: 'INGRESS', allow: [{ protocol: 'tcp', ports: ['443'] }], source_tags: ['a'], target_tags: ['b'] });
 const pair = [network, subnet('sa', '10.0.1.0/24'), subnet('sb', '10.0.2.0/24'), vm('a', 'sa'), vm('b', 'sb'), ingress];
-const blocked = (relations) => relations.filter((r) => r.type === 'egress-blocked').map((r) => [r.from, r.to]);
-const pairs = (...rules) => blocked(extractFacts(toPlan({ resources: [...pair, ...rules], generatedFrom: 'test' }), {}).relations);
+const egressPairs = (unread) => (relations) => relations.filter((r) => r.type === 'egress-blocked' && Boolean(r.detail.unread) === unread).map((r) => [r.from, r.to]);
+const blocked = egressPairs(false);
+const relationsOf = (rules) => extractFacts(toPlan({ resources: [...pair, ...rules], generatedFrom: 'test' }), {}).relations;
+const pairs = (...rules) => blocked(relationsOf(rules));
+const unreadPairs = (...rules) => egressPairs(true)(relationsOf(rules));
 const denyAll = (values = {}, name = 'deny') => firewall(name, { deny: [{ protocol: 'all' }], destination_ranges: ['0.0.0.0/0'], ...values });
 const allowOut = (name, values) => firewall(name, { allow: [{ protocol: 'tcp', ports: ['443'] }], destination_ranges: ['0.0.0.0/0'], ...values });
 const AB = [['google_compute_instance.a', 'google_compute_instance.b']];
@@ -37,6 +40,7 @@ test('拒否が許可のポートを覆わなければ、届かないとは言�
 test('宛先が一部の拒否と、読めないルールでは言い切らない', () => {
   assert.deepEqual(pairs(denyAll({ destination_ranges: ['192.168.0.0/16'] })), []);
   assert.deepEqual(pairs(denyAll(), firewall('unread', { priority: 1 }, { destination_ranges: true })), []);
+  assert.deepEqual(unreadPairs(denyAll(), firewall('unread', { priority: 1 }, { destination_ranges: true })), AB);
 });
 
 test('送信のルールが無ければ、届かないとは言わない', () => {

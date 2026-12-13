@@ -126,7 +126,7 @@ test('CloudFormation（手書き）: 公開の設定がパラメータなら unk
     'aws_s3_bucket.B': 'unknown',
     'aws_s3_bucket.Blocked': 'unknown',
   });
-  assert.deepEqual(facts.relations.filter((r) => r.type === 'internet-access').map((r) => r.to), ['aws_transfer_server.TfDefault', 'aws_eks_cluster.EksDefault']);
+  assert.deepEqual(facts.relations.filter((r) => r.type === 'internet-access').map((r) => r.to), ['aws_eks_cluster.EksDefault', 'aws_transfer_server.TfDefault']);
 });
 
 const ref = (...addresses) => ({ references: addresses });

@@ -109,10 +109,11 @@ export function operationsOf(actions) {
   return { operations: Object.fromEntries(actions.map((a) => [a, operationOf(a)])), operationsBasis: 'inferred' };
 }
 
-const opaqueDetail = () => ({ scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], known: false });
+const opaqueDetail = () => ({ scope: { targets: 'unknown', actions: 'unknown' }, actions: [], services: [], known: false, unread: true });
 
 export function grantDetail({ target, actions, patterned, managed, customer, targetsUnread, excludedTargets = [], excludedActions = [] }) {
   if (customer) return opaqueDetail();
   if (managed) return managedDetail(managed);
-  return { scope: { targets: scopeOfTargets(target, patterned, targetsUnread), actions: scopeOfActions(actions) }, actions, services: [...new Set(actions.map(serviceOf))], ...operationsOf(actions), ...(excludedTargets.length ? { excludedTargets } : {}), ...(excludedActions.length ? { excludedActions } : {}) };
+  const scope = { targets: scopeOfTargets(target, patterned, targetsUnread), actions: scopeOfActions(actions) };
+  return { scope, ...(Object.values(scope).includes('unknown') ? { unread: true } : {}), actions, services: [...new Set(actions.map(serviceOf))], ...operationsOf(actions), ...(excludedTargets.length ? { excludedTargets } : {}), ...(excludedActions.length ? { excludedActions } : {}) };
 }
