@@ -88,7 +88,7 @@ export function permissionTable(view, { kindOf, relationOf, trustedBy, typeOf = 
     return { id: e.id, role, sources, target: e.target, targetKind: kindOf(e.target), operations: operationLabels(relations, e.actions, purposesOf), policies: policies(relations), ...(excepted.length ? { except: exclusionNames(excepted, nameOf) } : {}), ...(restrictions.length ? { denies: restrictions } : {}), ...(relations.some((r) => r.detail.conditional) ? { qualifier: CONDITIONAL } : {}), ...(serviceOperation ? { targetLabel: UNKNOWN_TARGET } : {}), ...(opaque ? { opaque } : {}), operationsInferred: relations.some((r) => r.detail.operationsBasis === 'inferred'), serviceOperation, actions: e.actions, basis: e.basis };
   };
   const grants = view.edges.filter(isGrant).map((e) => row(e, e.source, sourcesOf(e.source)));
-  const drawn = new Set(view.edges.flatMap((e) => e.via));
+  const drawn = new Set(view.edges.filter((e) => e.kind !== 'allow-unknown').flatMap((e) => e.via));
   const targetLabelOf = (r) => (r.to !== ANY_TARGET ? (EXTERNAL.matches(r.to) ? EXTERNAL.valueOf(r.to) : nameOf(r.to)) : r.detail.scope.targets === 'unknown' ? UNKNOWN_TARGET : ALL_TARGETS);
   const undrawn = grantRelations.filter((r) => !drawn.has(r.id) && !isBaselineOnly(r, typeOf(r.from))).map((r) => ({
     ...row({ id: `grant:${r.id}`, via: [r.id], actions: r.detail.actions, basis: r.basis }, r.from, sourcesOf(r.from)),

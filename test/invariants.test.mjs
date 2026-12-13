@@ -132,3 +132,27 @@ for (const path of plans(FIXTURES)) {
     assert.deepEqual(facts.relations.flatMap((r) => [r.from, r.to].filter((id) => !isEndpoint(id)).map((id) => `${r.type} ${id}`)), []);
   });
 }
+
+const ALL_RULES = { rules: { 'pattern-permission': 'warning', 'unknown-permission': 'warning' } };
+
+for (const path of plans(FIXTURES)) {
+  const name = path.slice(FIXTURES.length);
+  const facts = factsOfPath(path, dirname(path));
+  const model = modelOf(facts, ALL_RULES);
+
+  test(`指摘の対象は、どれかの図に描かれる: ${name}`, () => {
+    const drawn = new Set(Object.entries(model.views).filter(([view]) => view !== 'index').flatMap(([, v]) => v.nodes));
+    assert.deepEqual(model.findings.filter((x) => !drawn.has(x.target)).map((x) => `${x.rule} ${x.target}`), []);
+  });
+
+  test(`別のノードが同じ表示名にならない: ${name}`, () => {
+    const labelOf = (n) => (n.type === 'region' ? `${n.kind}|${n.id}` : `${n.kind}|${n.name}`);
+    const same = [...Map.groupBy(model.nodes, labelOf)].filter(([, group]) => group.length > 1).map(([label, group]) => `${label}: ${group.map((n) => n.id).join(', ')}`);
+    assert.deepEqual(same, []);
+  });
+
+  test(`アカウントが読めるリソースと読めないリソースが混ざらない: ${name}`, () => {
+    const accounts = new Set(facts.resources.filter((r) => r.node).map((r) => r.account || null));
+    assert.ok(!(accounts.has(null) && accounts.size > 1), [...accounts].join(', '));
+  });
+}

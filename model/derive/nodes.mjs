@@ -21,6 +21,15 @@ export function resourceNode(r, prefix) {
   };
 }
 
+function distinctNames(group, hintsOf) {
+  const hints = group.map(hintsOf);
+  const varying = [...new Set(hints.flatMap((h) => [...h.keys()]))].filter((i) => new Set(hints.map((h) => h[i])).size > 1);
+  const single = varying.find((i) => new Set(hints.map((h) => h[i])).size === group.length);
+  const suffixOf = (h) => (single === undefined ? varying : [single]).map((i) => h[i]).filter(Boolean).join(' / ');
+  const names = group.map((n, i) => (suffixOf(hints[i]) ? `${n.name} (${suffixOf(hints[i])})` : n.name));
+  return new Set(names).size === group.length ? names : group.map((n) => n.address);
+}
+
 export function disambiguate(nodes, f) {
   const keyOf = (n) => `${n.kind}|${n.name}`;
   const groups = Map.groupBy(nodes, keyOf);
@@ -29,8 +38,8 @@ export function disambiguate(nodes, f) {
     [...groups.values()]
       .filter((g) => g.length > 1 && g.every((n) => n.address))
       .flatMap((g) => {
-        const level = [0, 1, 2].find((i) => new Set(g.map((n) => hintsOf(n)[i])).size === g.length) ?? 2;
-        return g.map((n) => [n.id, `${n.name} (${hintsOf(n)[level] ?? hintsOf(n).at(-1)})`]);
+        const names = distinctNames(g, hintsOf);
+        return g.map((n, i) => [n.id, names[i]]);
       }),
   );
   return nodes.map((n) => (renamed.has(n.id) ? { ...n, name: renamed.get(n.id) } : n));

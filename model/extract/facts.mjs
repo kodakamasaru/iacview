@@ -1,5 +1,5 @@
 import { inAddressOrder } from './plan-order.mjs';
-import { instanceKey, stripIndex } from './address.mjs';
+import { instanceKey, moduleKeys, stripIndex } from './address.mjs';
 import { indexPlan, allRefsOf, shownOf } from './plan.mjs';
 import { sensitiveExpressions, sensitiveStrings } from './sensitive.mjs';
 import { CLOUDS, NO_CLOUD, cloudOf, displayNameOf, isNodeResource } from './clouds.mjs';
@@ -51,7 +51,7 @@ function relatedResources(address, index, peripheral) {
 
 function nameHints(r) {
   const moduleName = r.modulePath?.split('.').filter((p) => p !== 'module').at(-1);
-  return [instanceKey(r.address), moduleName, r.name].filter(Boolean);
+  return [instanceKey(r.address), moduleName, r.name, ...moduleKeys(r.address).toReversed()].map((hint) => hint ?? null);
 }
 
 function sourceAliases(index, sources) {
