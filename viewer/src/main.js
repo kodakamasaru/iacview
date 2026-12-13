@@ -127,6 +127,15 @@ function detailLevel() {
   return serviceFrames().every((f) => collapsed.has(f)) ? 'service' : 'resource';
 }
 
+function withSelectionShown(next) {
+  const id = next.selection?.type === 'node' ? next.selection.id : null;
+  const { parents } = model.views[next.view];
+  const ancestors = new Set();
+  for (let cur = id && parents[id]; cur; cur = parents[cur]) ancestors.add(cur);
+  if (ancestors.size === 0) return next;
+  return { ...next, collapsed: { ...next.collapsed, [next.view]: new Set([...next.collapsed[next.view]].filter((g) => !ancestors.has(g))) } };
+}
+
 function focusId() {
   return state.selection?.type === 'node' ? state.selection.id : null;
 }
@@ -196,12 +205,8 @@ const actions = {
     setState({ collapsed: { ...state.collapsed, [state.view]: next }, ...(opening ? { selection: { type: 'node', id } } : {}) });
   },
   focusNode: (id) => {
-    const { parents } = model.views[state.view];
-    const ancestors = [];
-    for (let cur = parents[id]; cur; cur = parents[cur]) ancestors.push(cur);
-    const collapsed = new Set([...state.collapsed[state.view]].filter((g) => !ancestors.includes(g)));
     pendingFocus = id;
-    setState({ selection: { type: 'node', id }, code: null, collapsed: { ...state.collapsed, [state.view]: collapsed } });
+    setState(withSelectionShown({ ...state, selection: { type: 'node', id }, code: null }));
   },
   setDetail: (level) => {
     pendingFit = { kind: 'all' };
@@ -296,18 +301,25 @@ function renderChrome() {
 function searchableNodes() {
   const view = model.views[state.view];
   const groups = new Set(Object.values(view.parents));
-  return view.nodes.map((id) => model.nodes.find((n) => n.id === id)).filter((n) => n && !groups.has(n.id) && n.id !== 'internet');
+  const ranged = state.view === 'flow' && state.flowRoots.length ? new Set(rangeOf(model.views.flow.edges, state.flowRoots).nodes) : null;
+  return view.nodes
+    .filter((id) => !ranged || ranged.has(id))
+    .map((id) => model.nodes.find((n) => n.id === id))
+    .filter((n) => n && !groups.has(n.id) && n.id !== 'internet');
 }
 
+const searchLabel = (n) => `${n.name}（${n.kind}）`;
+
 function renderSearchList() {
-  els.searchList.replaceChildren(...searchableNodes().map((n) => h('option', { value: n.name, label: n.kind })));
+  els.searchList.replaceChildren(...searchableNodes().map((n) => h('option', { value: searchLabel(n) })));
 }
 
 function findNode(query) {
   const q = query.trim().toLowerCase();
   if (!q) return null;
   const nodes = searchableNodes();
-  return (nodes.find((n) => n.name.toLowerCase() === q) ?? nodes.find((n) => `${n.kind} ${n.name}`.toLowerCase().includes(q)))?.id ?? null;
+  const exact = (text) => text.toLowerCase() === q;
+  return (nodes.find((n) => exact(searchLabel(n))) ?? nodes.find((n) => exact(n.name)) ?? nodes.find((n) => `${n.kind} ${n.name}`.toLowerCase().includes(q)))?.id ?? null;
 }
 
 function onSearch() {
@@ -620,6 +632,7 @@ function onKey(evt) {
     }
     return;
   }
+  if (evt.ctrlKey || evt.metaKey || evt.altKey) return;
   if (state.view === 'unified' && (evt.key === '[' || evt.key === ']')) {
     actions.setDetail(evt.key === '[' ? 'service' : 'resource');
     return;
@@ -669,7 +682,7 @@ async function main() {
     els.panel.replaceChildren(h('div', { class: 'panel-empty' }, [h('h2', {}, '読み込み失敗'), h('p', {}, err.message), h('p', {}, [h('code', {}, 'npm run model'), ' で生成'])]));
     return;
   }
-  state = withoutDiffLeftovers({ ...state, collapsed: { ...state.collapsed, unified: new Set([...(model.views.unified?.collapsed ?? []), ...serviceFrames()]) } });
+  state = withSelectionShown(withoutDiffLeftovers({ ...state, collapsed: { ...state.collapsed, unified: new Set([...(model.views.unified?.collapsed ?? []), ...serviceFrames()]) } }));
   applyDiffMode();
   await document.fonts.ready;
   tokens = readTokens();
@@ -690,7 +703,7 @@ async function main() {
     const current = selectedId(state.selection);
     const next = selectedId(fromHash.selection);
     const layersChanged = fromHash.layers.join() !== state.layers.join();
-    if (fromHash.view !== state.view || next !== current || layersChanged || fromHash.diff !== state.diff || JSON.stringify(fromHash.indexFilters) !== JSON.stringify(state.indexFilters) || fromHash.indexQuery !== state.indexQuery || fromHash.permissionMode !== state.permissionMode || fromHash.permissionAxis !== state.permissionAxis || fromHash.permissionItem !== state.permissionItem) setState({ ...fromHash, flowRoots: fromHash.view === state.view ? state.flowRoots : [] });
+    if (fromHash.view !== state.view || next !== current || layersChanged || fromHash.diff !== state.diff || JSON.stringify(fromHash.indexFilters) !== JSON.stringify(state.indexFilters) || fromHash.indexQuery !== state.indexQuery || fromHash.permissionMode !== state.permissionMode || fromHash.permissionAxis !== state.permissionAxis || fromHash.permissionItem !== state.permissionItem) setState(withSelectionShown({ ...state, ...fromHash, flowRoots: fromHash.view === state.view ? state.flowRoots : [] }));
   });
   await render();
 }
