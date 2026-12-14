@@ -32,9 +32,11 @@ function merged(expressions) {
   return expressions.reduce((all, e) => into(all, structuredClone(e)), {});
 }
 
+const stemOf = (path) => path.split('.').at(-1).replace(NAME_SUFFIX, '');
+const guessedExactly = (path, types) => types.some((type) => type.endsWith(`_${stemOf(path)}`));
+
 function targetsFor(path, types) {
-  const stem = path.split('.').at(-1).replace(NAME_SUFFIX, '');
-  const words = stem.split('_');
+  const words = stemOf(path).split('_');
   for (let i = 0; i < words.length; i += 1) {
     const tail = words.slice(i).join('_');
     const named = types.filter((type) => type.endsWith(`_${tail}`));
@@ -52,7 +54,7 @@ function cloudOf(cloud) {
   const kinds = new Map(factsOf(listed.map((type) => ({ type, name: 'x', values: {} }))).resources.map((r) => [r.type, { node: r.node, role: r.role, offPath: Boolean(r.offPath) }]));
   const isNode = (type) => Boolean(kinds.get(type)?.node);
   const targetTypesOf = (type, path) => targetsFor(path, listed).filter((t) => t !== type || isNode(t));
-  return { listed, factsOf, kinds, isNode, targetTypesOf };
+  return { listed, factsOf, kinds, isNode, targetTypesOf, guessed: (path) => !guessedExactly(path, listed) };
 }
 
 function readingsWith({ listed, factsOf, targetTypesOf }, cloud) {
@@ -122,6 +124,8 @@ function reasonProblem(context, key, [reading, reason, pair]) {
   const [type, path] = key.split(' ');
   const declared = pair && '先' in pair ? [pair.先].flat().filter(Boolean) : null;
   const targets = declared ?? context.targetTypesOf(type, path);
+  const needsTarget = ['ノードでない', '所属'].includes(reason) && context.isNode(type) && !declared && context.guessed(path);
+  if (needsTarget) return `${key}: ${reason} だが、指す先を名前から推せない。表の 3 つめに 先 を書く`;
   const checks = {
     参照の線: () => reading === 'generic' || '読み方が generic でない',
     詳細: () => reading === 'attached' || '読み方が attached でない',

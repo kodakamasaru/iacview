@@ -2,8 +2,8 @@ import { subnetRanges } from '../subnet-ranges.mjs';
 import { denyBlockedPaths, egressRule, unreadEgressRule } from '../egress.mjs';
 import { resourcesOfType } from '../plan.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
-import { referenceFlows, tableFlows } from '../links.mjs';
-import { CONNECTIONS } from './services.mjs';
+import { namedFlows, referenceFlows, tableFlows } from '../links.mjs';
+import { ATTRIBUTE_FLOWS, CONNECTIONS } from './services.mjs';
 import { displayName, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, readsType, roleOf } from './catalog.mjs';
 import { asgsOf, normalizeNsgEgress, normalizeNsgRules, nsgsOf, subnetCidrs, subnetsOf, SUBNET, vnetOfSubnet, vnetsOf, wholeUnreadNsgs } from './network.mjs';
 import { identityBindings, roleGrants, withAzureFacts } from './identity.mjs';
@@ -75,7 +75,8 @@ const NOT_LINKED = new Set(['network', 'subnet', 'identity']);
 
 function flowRelations(index, nodes) {
   const isTarget = (address) => isNodeResource(index.get(address)) && !NOT_LINKED.has(roleOf(index.get(address)));
-  const known = [...tableFlows(CONNECTIONS, index, isTarget), ...wiringFlows(index, nodes, isTarget)];
+  const wired = [...tableFlows(CONNECTIONS, index, isTarget), ...wiringFlows(index, nodes, isTarget)];
+  const known = [...wired, ...namedFlows(ATTRIBUTE_FLOWS, nodes, index, isTarget, wired)];
   const pairs = new Set(known.flatMap((r) => [`${r.from}|${r.to}`, `${r.to}|${r.from}`]));
   return [...known, ...referenceFlows(nodes, index, isTarget).filter((r) => !pairs.has(`${r.from}|${r.to}`))];
 }

@@ -295,6 +295,12 @@ export const PART_TYPES = Object.freeze(new Set([
   'google_monitoring_metric_descriptor',
 ]));
 
+export const ATTRIBUTE_FLOWS = Object.freeze([
+  { attribute: /(?:^|_)kms_key_name$|(?:^|_)encryption_key_name$|^cmek_key_name$/, targets: /^google_kms_crypto_key$/, label: '暗号化' },
+  { attribute: /^secret_id$/, targets: /^google_secret_manager_secret$/, label: 'シークレット' },
+  { attribute: /^bucket_name$/, targets: /^google_storage_bucket$/, label: 'Cloud Storage' },
+]);
+
 export const CONNECTIONS = Object.freeze([
   { type: 'google_pubsub_subscription', from: 'topic', to: 'self', label: '配信' },
   { type: 'google_pubsub_subscription', from: 'self', to: 'push_config.push_endpoint', label: 'push' },

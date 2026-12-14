@@ -4,7 +4,7 @@ import { samePorts } from '../egress.mjs';
 import { requiredRefOfType, resourcesOfType } from '../plan.mjs';
 import { publicVariable } from '../sensitive.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
-import { attributeFlows, referenceFlows, tableFlows } from '../links.mjs';
+import { namedFlows, referenceFlows, tableFlows } from '../links.mjs';
 import { ATTRIBUTE_FLOWS, CONNECTIONS } from './services.mjs';
 import { displayName, isGenericNode, isGlobalType, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, readsType, roleOf, STRUCTURAL_TYPES } from './catalog.mjs';
 import { settingsOf } from './settings.mjs';
@@ -181,9 +181,7 @@ function genericRelations(index, nodes, drawn) {
   const isTarget = (address) => isNodeResource(index.get(address)) && !NOT_LINKED.has(roleOf(index.get(address)));
   const pairOf = (r) => [r.from, r.to].sort().join('|');
   const tabled = tableFlows(CONNECTIONS, index, isTarget);
-  const tabledPairs = new Set([...tabled, ...drawn.filter((r) => r.type === 'flow')].map(pairOf));
-  const named = attributeFlows(ATTRIBUTE_FLOWS, nodes, index, isTarget).filter((r) => !tabledPairs.has(pairOf(r)));
-  const wired = [...tabled, ...[...Map.groupBy(named, pairOf).values()].map(([first]) => first)];
+  const wired = [...tabled, ...namedFlows(ATTRIBUTE_FLOWS, nodes, index, isTarget, [...tabled, ...drawn.filter((r) => r.type === 'flow')])];
   const wiredPairs = new Set(wired.map(pairOf));
   return [...wired, ...referenceFlows(nodes.filter(isGenericNode), index, isTarget).filter((r) => !wiredPairs.has(pairOf(r)))];
 }

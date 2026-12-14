@@ -1,7 +1,7 @@
 import { relation } from '../relation.mjs';
-import { referenceFlows, tableFlows } from '../links.mjs';
+import { namedFlows, referenceFlows, tableFlows } from '../links.mjs';
 import { displayName, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, readsType, roleOf, serviceOf, variantOf } from './catalog.mjs';
-import { CONNECTIONS } from './services.mjs';
+import { ATTRIBUTE_FLOWS, CONNECTIONS } from './services.mjs';
 import { resourceRegion, primaryRegion, resourceProject, projectAliases } from './location.mjs';
 import { withGcpLiteralRefs } from './literals.mjs';
 import { egressRelations, egressRules, firewallMembers, firewallRelations, firewallRules, hasFirewallPolicy, placementRelations } from './network.mjs';
@@ -26,7 +26,8 @@ function artifactRelations(nodes, index) {
 
 function genericRelations(index, nodes, artifacts) {
   const isTarget = (address) => isNodeResource(index.get(address)) && !NOT_LINKED.has(roleOf(index.get(address)));
-  const wired = [...tableFlows(CONNECTIONS, index, isTarget), ...loadBalancerFlows(index, roleOf)];
+  const tabled = [...tableFlows(CONNECTIONS, index, isTarget), ...loadBalancerFlows(index, roleOf)];
+  const wired = [...tabled, ...namedFlows(ATTRIBUTE_FLOWS, nodes, index, isTarget, [...tabled, ...artifacts])];
   const pairOf = (r) => [r.from, r.to].sort().join('|');
   const known = new Set([...wired, ...artifacts].map(pairOf));
   return [...wired, ...referenceFlows(nodes, index, isTarget).filter((r) => !known.has(pairOf(r)))];

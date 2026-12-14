@@ -91,6 +91,15 @@ export const PART_TYPES = Object.freeze(new Set([
   'azurerm_monitor_diagnostic_setting', 'azurerm_monitor_metric_alert', 'azurerm_site_recovery_fabric', 'azurerm_site_recovery_replicated_vm',
 ]));
 
+export const ATTRIBUTE_FLOWS = Object.freeze([
+  { attribute: /(?:^|_)key_vault_key_id$|(?:^|_)disk_encryption_set_id$|^key_id$|^managed_hsm_key_id$/, targets: /^azurerm_(?:key_vault_key|disk_encryption_set|key_vault_managed_hardware_security_module_key)$/, label: '暗号化' },
+  { attribute: /(?:^|_)key_vault_secret_id$/, targets: /^azurerm_key_vault_secret$/, label: 'シークレット' },
+  { attribute: /^key_vault_id$/, targets: /^azurerm_key_vault$/, label: 'Key Vault' },
+  { attribute: /(?:^|_)storage_account_(?:id|name)$/, targets: /^azurerm_storage_account$/, label: 'ストレージ' },
+  { attribute: /(?:^|_)log_analytics_workspace_id$|^workspace_id$|^application_insights_id$/, targets: /^azurerm_(?:log_analytics_workspace|application_insights)$/, label: 'ログ出力' },
+  { attribute: /^container_registry_id$/, targets: /^azurerm_container_registry$/, label: 'イメージ取得' },
+]);
+
 export const CONNECTIONS = Object.freeze([
   { type: 'azurerm_private_endpoint', from: 'self', to: 'private_service_connection.private_connection_resource_id', label: 'プライベート接続' },
   { type: 'azurerm_monitor_diagnostic_setting', from: 'target_resource_id', to: 'log_analytics_workspace_id', label: 'ログ出力' },

@@ -1,4 +1,4 @@
-import { allRefsOf, refsAtKeys, refsOf } from './plan.mjs';
+import { allRefsOf, refsAtKeys, refsAtPath, refsOf } from './plan.mjs';
 import { relation } from './relation.mjs';
 
 export function referenceFlows(nodes, index, isTarget) {
@@ -27,7 +27,7 @@ export function tableFlows(table, index, isTarget) {
 function refsUnder(resource, path, index) {
   if (path === '*') return allRefsOf(resource.expressions, index);
   const [top, ...rest] = path.split('.');
-  return rest.length ? allRefsOf(resource.expressions?.[top], index) : refsOf(resource.expressions?.[top], index);
+  return rest.length ? refsAtPath(resource.expressions?.[top], rest, index) : refsOf(resource.expressions?.[top], index);
 }
 
 function refsAlong(resource, path, index) {
@@ -35,7 +35,7 @@ function refsAlong(resource, path, index) {
   return hops.reduce((found, hop) => found.flatMap((a) => refsUnder(index.get(a), hop, index)), refsUnder(resource, first, index));
 }
 
-export function attributeFlows(rows, nodes, index, isTarget) {
+function attributeFlows(rows, nodes, index, isTarget) {
   return nodes.flatMap((r) =>
     rows.flatMap(({ attribute, targets, label, inbound }) =>
       [...new Set(refsAtKeys(r.expressions, (key) => attribute.test(key), index))]
@@ -46,4 +46,11 @@ export function attributeFlows(rows, nodes, index, isTarget) {
         }),
     ),
   );
+}
+
+export function namedFlows(rows, nodes, index, isTarget, known) {
+  const pairOf = (r) => [r.from, r.to].sort().join('|');
+  const taken = new Set(known.map(pairOf));
+  const fresh = attributeFlows(rows, nodes, index, isTarget).filter((r) => !taken.has(pairOf(r)));
+  return [...Map.groupBy(fresh, pairOf).values()].map(([first]) => first);
 }

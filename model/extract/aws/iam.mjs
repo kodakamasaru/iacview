@@ -7,7 +7,7 @@ import { resourcesForArn } from './arn.mjs';
 import { maskText } from '../config.mjs';
 import { ANY_TARGET, EXTERNAL, PRESET } from '../../schema.mjs';
 
-const NESTED_ROLE = /(?:^|_)role(?:_arn)?$/;
+const NESTED_ROLE = /(?:^|_)role(?:_arn)?$|^sns_caller_arn$|^credentials_arn$/;
 
 const ROLE_ATTRIBUTES = Object.freeze({
   role: '実行ロール',

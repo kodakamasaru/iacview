@@ -318,7 +318,7 @@
     "cloudflare_zero_trust_access_group zone_id": ["nothing", "線を引かない種類"],
     "cloudflare_zero_trust_access_identity_provider account_id": ["attached", "所属"],
     "cloudflare_zero_trust_access_identity_provider config": ["generic", "設定"],
-    "cloudflare_zero_trust_access_identity_provider saml_certificate_set_id": ["attached", "所属"],
+    "cloudflare_zero_trust_access_identity_provider saml_certificate_set_id": ["attached", "設定"],
     "cloudflare_zero_trust_access_identity_provider zone_id": ["nothing", "線を引かない種類"],
     "cloudflare_zero_trust_access_infrastructure_target account_id": ["attached", "所属"],
     "cloudflare_zero_trust_access_key_configuration account_id": ["nothing", "所属"],

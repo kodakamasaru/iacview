@@ -179,6 +179,14 @@ export function refsAtKeys(expr, matches, index) {
     .flatMap(([key, value]) => (matches(key) ? allRefsOf(value, index) : refsAtKeys(value, matches, index)));
 }
 
+export function refsAtPath(expr, segments, index) {
+  if (Array.isArray(expr)) return expr.flatMap((e) => refsAtPath(e, segments, index));
+  if (expr == null || typeof expr !== 'object') return [];
+  if (!segments.length || segments[0] === '*' || Object.keys(expr).some((key) => EXPRESSION_KEYS.has(key))) return allRefsOf(expr, index);
+  const [segment, ...rest] = segments;
+  return refsAtPath(expr[segment], rest, index);
+}
+
 export const blocksOf = (tree) => (Array.isArray(tree) ? tree.filter((block) => block != null) : []);
 
 export function constOf(expr) {
