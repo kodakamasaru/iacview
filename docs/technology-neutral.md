@@ -185,7 +185,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=wrangler.toml` のようにスタックを分ける。実例は `test/fixtures/real/cloudflare-templates/`（Cloudflare の Workers のテンプレート。plan は無く、ディレクトリをそのまま渡す）。Pages の Durable Objects のバインディングは `script_name` が必須で、その名前の Worker の読み込み（`data "cloudflare_workers_script"`）に結ぶ。同じ名前の Worker が入力にあればそちらにまとめる。
 
-**ほかを指す属性:** AWS・Azure・GCP も同じ表を持つ（`<クラウド>-references.txt` と `.json`）。Cloudflare の `cloudflare-references.txt` は、プロバイダのスキーマのうち、ほかのリソースを指す形の名前（`*_id`、`*_name` など）の属性の一覧（`node scripts/reference-candidates.mjs cloudflare <スキーマ>` で作る）。`test/extract/references/<クラウド>.test.mjs` が、それぞれに参照を入れた plan を入口に渡し、線になるか、汎用の「参照」の線だけか、詳細に付くだけか、何もしないかを確かめる。線にならない属性は `cloudflare-references.json` に理由とともに書き、`未対応` が線にすべきで、まだしていないものの一覧になる。名前の文字列で照合する関係（ホスト名など）はこの検査の外で、構成の見本で確かめる。
+**ほかを指す属性:** AWS・Azure・GCP も同じ表を持つ（`<クラウド>-references.txt` と `.json`）。Cloudflare の `cloudflare-references.txt` は、プロバイダのスキーマのうち、ほかのリソースを指す形の名前（`*_id`、`*_name` など）の属性の一覧（`node scripts/reference-candidates.mjs cloudflare <スキーマ>` で作る）。`test/extract/references/<クラウド>.test.mjs` が、それぞれに参照を入れた plan を入口に渡し、線になるか、汎用の「参照」の線だけか、詳細に付くだけか、何もしないかを確かめる。線にならない属性は `cloudflare-references.json` に理由とともに書き、`未対応` が線にすべきで、まだしていないものの一覧になる。理由は検査が中身を確かめる。`ノードでない` は自分か指す先がノードでないこと、`所属` は指す先が置き場所（network、subnet）かノードでないこと、`組` と `先を指定` は表の 3 つめに書いた相手や先を入れた plan で、その属性が関係を変えることを確かめる。名前から指す先を推せないときは 3 つめに `先` を書き、リソースでないもの（AZ、アカウント ID）は `先: null` と書く。線になる属性は、関係の種類・ラベル・指す先の種類を `<クラウド>-reference-lines.txt` に記録し、規則が別の種類に当たり始めると差分で分かる（`node scripts/reference-lines.mjs <クラウド>` で書き直す）。名前の文字列で照合する関係（ホスト名など）はこの検査の外で、構成の見本で確かめる。
 
 **種類:** `test/fixtures/coverage/cloudflare.txt` の 292 種類は、`extract/cloudflare/services.mjs` でノード 74、部品 218 のどれかに入る（`test/extract/cloudflare/coverage.test.mjs`）。一覧と機密の属性の表は `scripts/cloudflare-provider-tables.mjs` が `terraform providers schema -json` から作る。
 
@@ -412,7 +412,7 @@ CloudFormation と Terraform の比較は `model/extract/iac/cloudformation/clou
 
 `CONNECTIONS` の `from` と `to` は `type` のリソースの属性。`'self'` はそのリソース自身、`'a>b'` は `a` が指すリソースの `b` の属性、`'*'` はそのリソースの参照のすべて。部品の先の本体につなぐときに使う。表に書いた組には参照の線を引かない。
 
-`ATTRIBUTE_FLOWS` は種類を問わず、属性の名前で決まる線（`kms_key_id` は暗号化、`secret_arn` はシークレット、`topic_arn` は通知、`elb_name` はターゲットなど）。入れ子のブロックの中も読み、`inbound` の行は向きを逆にする。`CONNECTIONS` に書いた組と同じ組には引かない。入れ子のブロックの `role` / `role_arn` の IAM ロールは runs-as になる。Azure も入れ子の `*identity_id` のユーザー割り当て ID を runs-as にする。
+`ATTRIBUTE_FLOWS` は種類を問わず、属性の名前と指す先の種類（`targets`、必須）で決まる線（`kms_key_id` は暗号化、`secret_arn` はシークレット、`topic_arn` は通知、`elb_name` はターゲットなど）。入れ子のブロックの中も読み、`inbound` の行は向きを逆にする。`CONNECTIONS` に書いた組と同じ組には引かない。入れ子のブロックの `role` / `role_arn` の IAM ロールは runs-as になる。Azure も入れ子の `*identity_id` のユーザー割り当て ID を runs-as にする。
 
 ほかを指す属性のうち線にしないものは、自分か指す先が図のノードでないもの（ロググループ、セキュリティグループのルール、API の部品、Front Door の部品など）で、`<クラウド>-references.json` に `ノードでない` と書く。
 

@@ -332,6 +332,12 @@ export const CONNECTIONS = Object.freeze([
   { type: 'cloudflare_workers_cron_trigger', from: 'self', to: 'script_name', label: '定期実行' },
   { type: 'cloudflare_zero_trust_tunnel_cloudflared_route', from: 'tunnel_id', to: 'virtual_network_id', label: 'プライベートネットワーク' },
   { type: 'cloudflare_logpush_job', from: 'self', to: 'destination_conf', label: 'ログ出力' },
+  { type: 'cloudflare_ruleset', from: 'self', to: 'zone_id', label: 'ルール' },
+  { type: 'cloudflare_snippet', from: 'self', to: 'zone_id', label: 'スニペット' },
+  { type: 'cloudflare_waiting_room', from: 'self', to: 'zone_id', label: '待合室' },
+  { type: 'cloudflare_api_shield', from: 'self', to: 'zone_id', label: 'API 保護' },
+  { type: 'cloudflare_zero_trust_access_application', from: 'self', to: 'zone_id', label: '認証' },
+  ...['custom_hostname', 'regional_hostname', 'web3_hostname', 'load_balancer', 'spectrum_application'].map((kind) => ({ type: `cloudflare_${kind}`, from: 'zone_id', to: 'self', label: 'ホスト名' })),
 ]);
 
 export const serviceOf = (type) => (type.startsWith('cloudflare_') ? type.slice('cloudflare_'.length).split('_')[0] : null);

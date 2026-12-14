@@ -8,7 +8,7 @@
     "設定": "ヘッダー・ポート・メトリクス・アプリの設定の名前など、設定の中身で、図のリソースを指さない",
     "未対応": "線にすべきだが、まだ線にしていない",
     "ノードでない": "自分か指す先を図のノードにしない（ロググループ・ルールや API の部品・ネットワークの部品・共有や保護の付け外し）。親の詳細か、到達性などほかの事実で読む",
-    "組": "ほかの属性と組で線になる。この検査は属性を 1 つずつ試すので、単独では線にならない"
+    "組": "ほかの属性と組で線になる。組の相手は表の 3 つめに書き、検査は相手を入れた plan で、この属性が関係を変えるかを確かめる"
   },
   "属性": {
     "azurerm_aadb2c_directory domain_name": ["generic", "参照の線"],
@@ -669,7 +669,7 @@
     "azurerm_site_recovery_replicated_vm resource_group_name": ["nothing", "所属"],
     "azurerm_site_recovery_replicated_vm source_recovery_fabric_name": ["nothing", "ノードでない"],
     "azurerm_site_recovery_replicated_vm source_recovery_protection_container_name": ["nothing", "ノードでない"],
-    "azurerm_site_recovery_replicated_vm source_vm_id": ["nothing", "組"],
+    "azurerm_site_recovery_replicated_vm source_vm_id": ["nothing", "組", {"相手":[["self","recovery_vault_name","azurerm_recovery_services_vault"]],"先":"azurerm_linux_virtual_machine"}],
     "azurerm_site_recovery_replicated_vm target_availability_set_id": ["nothing", "ノードでない"],
     "azurerm_site_recovery_replicated_vm target_boot_diagnostic_storage_account_id": ["attached", "所属"],
     "azurerm_site_recovery_replicated_vm target_capacity_reservation_group_id": ["nothing", "ノードでない"],

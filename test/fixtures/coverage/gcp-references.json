@@ -289,7 +289,7 @@
     "google_scc_notification_config config_id": ["attached", "自分の名前"],
     "google_secret_manager_secret secret_id": ["generic", "参照の線"],
     "google_secure_source_manager_instance instance_id": ["generic", "参照の線"],
-    "google_service_account account_id": ["attached", "所属"],
+    "google_service_account account_id": ["attached", "自分の名前"],
     "google_service_account_key service_account_id": ["attached", "所属"],
     "google_service_directory_namespace namespace_id": ["generic", "参照の線"],
     "google_service_directory_service service_id": ["attached", "自分の名前"],

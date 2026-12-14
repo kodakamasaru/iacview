@@ -37,9 +37,9 @@ function refsAlong(resource, path, index) {
 
 export function attributeFlows(rows, nodes, index, isTarget) {
   return nodes.flatMap((r) =>
-    rows.flatMap(({ attribute, label, inbound }) =>
+    rows.flatMap(({ attribute, targets, label, inbound }) =>
       [...new Set(refsAtKeys(r.expressions, (key) => attribute.test(key), index))]
-        .filter((other) => other !== r.address && isTarget(other))
+        .filter((other) => other !== r.address && isTarget(other) && targets.test(index.get(other).type))
         .map((other) => {
           const [from, to] = inbound ? [other, r.address] : [r.address, other];
           return relation({ type: 'flow', from, to, detail: { label }, evidence: [{ text: label, address: r.address }], key: `${r.address}>${label}` });
