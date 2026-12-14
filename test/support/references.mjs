@@ -41,13 +41,14 @@ export function readingsOf(cloud) {
   const listed = linesOf(`${cloud}.txt`);
   const factsOf = (resources) => extractFacts(toPlan({ resources, generatedFrom: 'references' }), {});
   const nodeTypes = new Set(factsOf(listed.map((type) => ({ type, name: 'x', values: {} }))).resources.filter((r) => r.node).map((r) => r.type));
-  const targets = listed.map((type) => ({ type, name: 't', values: {} }));
   const addressOf = (type) => `${type}.t`;
   const byType = Map.groupBy(candidatesOf(cloud), ([type]) => type);
   const readings = {};
   for (const [type, list] of byType) {
     const paths = list.map(([, path]) => path);
-    const expressionOf = (path) => expressionAt(path, targetsFor(path, listed).filter((t) => t !== type || nodeTypes.has(t)).map(addressOf));
+    const targetTypesOf = (path) => targetsFor(path, listed).filter((t) => t !== type || nodeTypes.has(t));
+    const targets = [...new Set(paths.flatMap(targetTypesOf))].map((t) => ({ type: t, name: 't', values: {} }));
+    const expressionOf = (path) => expressionAt(path, targetTypesOf(path).map(addressOf));
     const factsWith = (chosen) => factsOf([{ type, name: 's', values: {}, expressions: merged(chosen.map(expressionOf)) }, ...targets]);
     const signature = (facts) => ({
       meaningful: new Set(facts.relations.filter((r) => r.detail?.label !== GENERIC_LABEL).map((r) => JSON.stringify(r))),
@@ -65,4 +66,26 @@ export function readingsOf(cloud) {
     }
   }
   return readings;
+}
+
+const ledgerFile = (cloud) => new URL(`${cloud}-references.json`, COVERAGE);
+
+export function ledgerProblems(cloud) {
+  const { 理由: reasons, 属性: ledger } = JSON.parse(readFileSync(ledgerFile(cloud), 'utf8'));
+  const readings = readingsOf(cloud);
+  const candidates = new Set(candidatesOf(cloud).map(([type, path]) => `${type} ${path}`));
+  return [
+    ...Object.entries(readings)
+      .filter(([key, reading]) => reading !== 'line' && ledger[key]?.[0] !== reading)
+      .map(([key, reading]) => (ledger[key] ? `${key}: 表は ${ledger[key][0]}、実際は ${reading}` : `${key}: ${reading}（表に理由が無い）`)),
+    ...Object.keys(ledger)
+      .filter((key) => readings[key] === 'line')
+      .map((key) => `${key}: 線になったので表から消す`),
+    ...Object.keys(ledger)
+      .filter((key) => !candidates.has(key))
+      .map((key) => `${key}: 候補に無い`),
+    ...Object.entries(ledger)
+      .filter(([, [, reason]]) => !(reason in reasons))
+      .map(([key, [, reason]]) => `${key}: 理由 ${reason} が無い`),
+  ];
 }

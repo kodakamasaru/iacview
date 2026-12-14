@@ -44,7 +44,7 @@ IaC とクラウドの固有の知識は、層の中で閉じ込める。層を�
 - コメントは書かない。外部の制約は出典の URL だけを書く。コメントが要ると感じたら、名前と構造を疑う（`scripts/lint/comments.mjs`）。コメントを消すだけの編集には Claude Code のフックが、コメントが要った理由を問い、実装を直すように返す（`scripts/hooks/comment-only-removal.mjs`）
 - テストは入口に入力を渡して出力を確かめる。実装の内部を import しない（`scripts/lint/test-entrances.mjs`）。ビューアは `test/viewer/` の E2E で、描画された座標で確かめる
 - 入口から届かないコードは残さない。どこからも読まれない export と変数は lint で落ちる（`scripts/lint/unused-exports.mjs`、biome の `noUnusedVariables`）。テストのためだけの表は本体に置かず、`test/fixtures/` に置く
-- プロバイダのスキーマでほかのリソースを指す属性は、線になるか、線にしない理由を `test/fixtures/coverage/<クラウド>-references.json` に書く（`test/extract/references.test.mjs`）。`未対応` はまだ線にしていないものの一覧
+- プロバイダのスキーマでほかのリソースを指す属性は、線になるか、線にしない理由を `test/fixtures/coverage/<クラウド>-references.json` に書く（`test/extract/references/<クラウド>.test.mjs`）。`未対応` はまだ線にしていないものの一覧
 - 層の依存と判定の語彙は `biome.json` と `biome/*.grit`。落ちたらルールを緩めず、コードを正しい層に移す。ルールが効いていることは `scripts/lint-rules.test.mjs` が確かめる
 
 ## 確認の仕方
