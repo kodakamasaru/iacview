@@ -5,6 +5,7 @@ import { relation } from '../relation.mjs';
 const listOf = (value) => (Array.isArray(value) ? value : []);
 const usable = (value) => typeof value === 'string' && value !== '';
 const hasRules = (rules) => listOf(rules).length > 0;
+const hasConditions = (rules, index) => ['require', 'exclude'].some((kind) => hasRules(rules.values?.[kind]) || refsOf(rules.expressions?.[kind], index).length > 0);
 
 const APPLICATION = 'cloudflare_zero_trust_access_application';
 const POLICY = 'cloudflare_zero_trust_access_policy';
@@ -37,7 +38,7 @@ const UNREAD = PRINCIPAL.of('unread');
 const anyUnread = (mask) => mask === true || (mask != null && typeof mask === 'object' && Object.values(mask).some(anyUnread));
 
 function principalsOfPolicy(policy, index) {
-  const grouped = refsOf(policy.expressions?.include, index).filter((a) => [GROUP, SERVICE_TOKEN].includes(index.get(a).type));
+  const grouped = refsOf(policy.expressions?.include, index).filter((a) => a !== policy.address && [GROUP, SERVICE_TOKEN].includes(index.get(a).type));
   const read = listOf(policy.values?.include).flatMap((rule) => principalsOfRule(rule, index));
   return [...new Set([...grouped, ...read, ...(anyUnread(policy.unknown?.include) ? [UNREAD] : [])])];
 }
@@ -59,7 +60,7 @@ function accessGrants(index) {
     policiesOf(app, index)
       .filter((policy) => GRANTING.has(policy.values.decision))
       .flatMap((policy) => {
-        const conditional = hasRules(policy.values.require) || hasRules(policy.values.exclude);
+        const conditional = hasConditions(policy, index);
         return principalsOfPolicy(policy, index).map((from) =>
           relation({
             type: 'grant',
@@ -72,6 +73,22 @@ function accessGrants(index) {
         );
       }),
   );
+}
+
+function groupGrants(index) {
+  return resourcesOfType(index, GROUP).flatMap((group) => {
+    const conditional = hasConditions(group, index);
+    return principalsOfPolicy(group, index).map((from) =>
+      relation({
+        type: 'grant',
+        from,
+        to: group.address,
+        detail: { scope: { targets: 'listed', actions: 'listed' }, actions: ['member'], services: [], ...(conditional ? { conditional } : {}), ...(from === UNREAD ? { unread: true } : {}) },
+        evidence: [{ text: 'Access グループ', address: group.address }],
+        key: `${group.address}>${from}`,
+      }),
+    );
+  });
 }
 
 function resourcesOfPolicy(resources) {
@@ -137,4 +154,4 @@ function memberGrants(index) {
   });
 }
 
-export const grantRelations = (index) => [...accessGrants(index), ...tokenGrants(index), ...memberGrants(index)];
+export const grantRelations = (index) => [...accessGrants(index), ...groupGrants(index), ...tokenGrants(index), ...memberGrants(index)];

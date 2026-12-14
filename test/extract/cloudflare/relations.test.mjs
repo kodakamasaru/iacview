@@ -107,3 +107,58 @@ test('読み込んだ D1 と KV は、同じ名前の作るものがあればそ
   ]);
   assert.deepEqual(flows, ['cloudflare_workers_script.w cloudflare_d1_database.main バインディング declared', 'cloudflare_workers_script.w data.cloudflare_workers_kv_namespace.other バインディング declared']);
 });
+
+test('Pages と R2 のカスタムドメインは、ゾーンから線を引き、Access のホスト名でも守られる', () => {
+  const zone = { type: 'cloudflare_zone', name: 'z', values: { name: 'example.com' } };
+  const project = { type: 'cloudflare_pages_project', name: 'site', values: { name: 'corporate' } };
+  const bucket = { type: 'cloudflare_r2_bucket', name: 'b', values: { name: 'assets' } };
+  const flows = flowsOf([
+    zone,
+    project,
+    bucket,
+    { type: 'cloudflare_pages_domain', name: 'd', values: { name: 'www.example.com', project_name: 'corporate' } },
+    { type: 'cloudflare_r2_custom_domain', name: 'r', values: { domain: 'assets.example.com', bucket_name: 'assets' }, unknown: { zone_id: true } },
+    { type: 'cloudflare_zero_trust_access_application', name: 'a', values: { name: 'site', domain: 'www.example.com', type: 'self_hosted' } },
+  ]);
+  assert.deepEqual(flows, [
+    'cloudflare_zero_trust_access_application.a cloudflare_pages_project.site Access で保護 declared',
+    'cloudflare_zone.z cloudflare_pages_project.site カスタムドメイン declared',
+    'cloudflare_zone.z cloudflare_r2_bucket.b カスタムドメイン declared',
+  ]);
+});
+
+test('Tunnel のホスト名のルートは、同じホスト名を守る Access アプリケーションから Tunnel へ線を引く', () => {
+  const tunnel = { type: 'cloudflare_zero_trust_tunnel_cloudflared', name: 't', values: { name: 'office' } };
+  const route = { type: 'cloudflare_zero_trust_network_hostname_route', name: 'r', values: { hostname: 'wiki.internal.example' }, expressions: { tunnel_id: reference('cloudflare_zero_trust_tunnel_cloudflared.t.id', 'cloudflare_zero_trust_tunnel_cloudflared.t') } };
+  const app = { type: 'cloudflare_zero_trust_access_application', name: 'a', values: { name: 'wiki', domain: 'wiki.internal.example', type: 'self_hosted' } };
+  assert.deepEqual(flowsOf([tunnel, route, app]), ['cloudflare_zero_trust_access_application.a cloudflare_zero_trust_tunnel_cloudflared.t Access で保護 declared']);
+});
+
+test('入れ子に書いた ID と名前も、plan の中のリソースへ線を引き、一覧の中の ID で見つけたものは推定にする', () => {
+  const flows = flowsOf([
+    { type: 'cloudflare_r2_bucket', name: 'b', values: { name: 'events' } },
+    { type: 'cloudflare_pipeline_sink', name: 's', values: { name: 'events', type: 'r2', config: { bucket: 'events', account_id: 'a-1' } } },
+    { type: 'cloudflare_zero_trust_access_ai_controls_mcp_server', name: 'm', values: { id: 'docs', hostname: 'https://mcp.example.com' } },
+    { type: 'cloudflare_zero_trust_access_ai_controls_mcp_portal', name: 'p', values: { id: 'portal', hostname: 'portal.example.com', servers: [{ server_id: 'docs' }] } },
+    { type: 'cloudflare_ai_gateway', name: 'g', values: { id: 'gw' } },
+    { type: 'cloudflare_ai_search_instance', name: 'i', values: { id: 'search', ai_gateway_id: 'gw' } },
+  ]);
+  assert.deepEqual(flows, [
+    'cloudflare_ai_search_instance.i cloudflare_ai_gateway.g AI Gateway declared',
+    'cloudflare_pipeline_sink.s cloudflare_r2_bucket.b 書き込み declared',
+    'cloudflare_zero_trust_access_ai_controls_mcp_portal.p cloudflare_zero_trust_access_ai_controls_mcp_server.m 転送 inferred',
+  ]);
+});
+
+test('Access グループは、含める主体からグループへの権限になり、除外や必須の条件があれば条件付きにする', () => {
+  const token = { type: 'cloudflare_zero_trust_access_service_token', name: 'ci', values: { name: 'ci' } };
+  const grants = factsOf([
+    token,
+    { type: 'cloudflare_zero_trust_access_group', name: 'staff', values: { name: 'staff', include: [{ email_domain: { domain: 'example.com' } }], require: [{ geo: { country_code: 'JP' } }] } },
+    { type: 'cloudflare_zero_trust_access_group', name: 'bots', values: { name: 'bots', include: [] }, expressions: { include: reference('cloudflare_zero_trust_access_service_token.ci.id', 'cloudflare_zero_trust_access_service_token.ci') } },
+  ])
+    .relations.filter((r) => r.type === 'grant')
+    .map((r) => `${r.from} ${r.to} ${r.detail.actions} ${r.detail.conditional ?? false}`)
+    .toSorted();
+  assert.deepEqual(grants, ['cloudflare_zero_trust_access_service_token.ci cloudflare_zero_trust_access_group.bots member false', 'principal:email_domain:example.com cloudflare_zero_trust_access_group.staff member true']);
+});

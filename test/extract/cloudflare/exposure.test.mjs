@@ -29,7 +29,7 @@ test('R2 は公開ドメインがあれば公開、無ければ非公開', () =>
   const open = { type: 'cloudflare_r2_bucket', name: 'open', values: { name: 'assets' } };
   const closed = { type: 'cloudflare_r2_bucket', name: 'closed', values: { name: 'logs' } };
   const domain = { type: 'cloudflare_r2_custom_domain', name: 'd', values: { domain: 'assets.example.com' }, expressions: { bucket_name: ref('cloudflare_r2_bucket.open', 'name') } };
-  assert.deepEqual(exposureOf(factsOf([open, closed, domain])), { 'cloudflare_r2_bucket.open': 'public', 'cloudflare_r2_bucket.closed': 'private' });
+  assert.deepEqual(exposureOf(factsOf([open, closed, domain])), { 'cloudflare_r2_bucket.open': 'public', 'cloudflare_r2_bucket.closed': 'private', 'cloudflare_zone.assets_example_com': 'public' });
 });
 
 test('Access で守った Worker が workers.dev でも公開されていると、入口の迂回を指摘する', () => {

@@ -14,15 +14,23 @@ function protectedHosts(app) {
   return [v.domain, ...listOf(v.self_hosted_domains), ...listOf(v.destinations).map((d) => d?.uri)].map(hostOf).filter(Boolean);
 }
 
+const SERVED_BY = Object.freeze({
+  cloudflare_workers_custom_domain: { host: 'hostname', target: 'service' },
+  cloudflare_workers_route: { host: 'pattern', target: 'script' },
+  cloudflare_pages_domain: { host: 'name', target: 'project_name' },
+  cloudflare_r2_custom_domain: { host: 'domain', target: 'bucket_name' },
+  cloudflare_zero_trust_network_hostname_route: { host: 'hostname', target: 'tunnel_id' },
+});
+
 function servedHosts(r, index) {
   const v = r.values ?? {};
   if (r.type === 'cloudflare_zero_trust_tunnel_cloudflared_config') {
     const tunnels = refsOf(r.expressions?.tunnel_id, index);
     return listOf(v.config?.ingress).map((rule) => hostOf(rule?.hostname)).filter(Boolean).flatMap((host) => tunnels.map((target) => ({ host, target, part: r.address })));
   }
-  if (r.type === 'cloudflare_workers_custom_domain') return refsOf(r.expressions?.service, index).map((target) => ({ host: hostOf(v.hostname), target, part: r.address })).filter((s) => s.host);
-  if (r.type === 'cloudflare_workers_route') return refsOf(r.expressions?.script, index).map((target) => ({ host: hostOf(v.pattern), target, part: r.address })).filter((s) => s.host);
-  return [];
+  const served = SERVED_BY[r.type];
+  const host = served && hostOf(v[served.host]);
+  return host ? refsOf(r.expressions?.[served.target], index).map((target) => ({ host, target, part: r.address })) : [];
 }
 
 function matchedTargets(hosts, served) {

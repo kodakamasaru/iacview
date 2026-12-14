@@ -22,8 +22,12 @@ const NAMED_ATTRIBUTES = Object.freeze({
   cloudflare_queue_consumer: { queue_id: QUEUES, queue_name: QUEUE_NAMES, script_name: WORKERS },
   cloudflare_r2_bucket_event_notification: { bucket_name: BUCKETS, queue_id: QUEUES },
   cloudflare_r2_managed_domain: { bucket_name: BUCKETS },
-  cloudflare_r2_custom_domain: { bucket_name: BUCKETS },
+  cloudflare_r2_custom_domain: { bucket_name: BUCKETS, zone_id: ZONES },
   cloudflare_worker_version: { worker_id: [['cloudflare_worker', 'id']] },
+  cloudflare_pages_domain: { project_name: [['cloudflare_pages_project', 'name']] },
+  cloudflare_ai_search_instance: { ai_gateway_id: [['cloudflare_ai_gateway', 'id']] },
+  cloudflare_pipeline_sink: { 'config.bucket': BUCKETS },
+  cloudflare_zero_trust_access_ai_controls_mcp_portal: { 'servers.server_id': [['cloudflare_zero_trust_access_ai_controls_mcp_server', 'id']] },
 });
 
 const BINDING_TARGETS = Object.freeze({
@@ -70,7 +74,7 @@ function namedIn(candidates, pairs, value) {
 
 const withResolved = (expr, found) => (found.length ? { ...(expr ?? {}), resolved: [...new Set([...(expr?.resolved ?? []), ...found])] } : expr);
 
-const HOSTS_OF_ZONE = Object.freeze({ cloudflare_workers_route: 'pattern', cloudflare_workers_custom_domain: 'hostname' });
+const HOSTS_OF_ZONE = Object.freeze({ cloudflare_workers_route: 'pattern', cloudflare_workers_custom_domain: 'hostname', cloudflare_pages_domain: 'name', cloudflare_r2_custom_domain: 'domain' });
 
 const hostOf = (value) => (usable(value) ? value.replace(/^\*?\.?/, '').split('/')[0].toLowerCase() : null);
 
@@ -111,10 +115,18 @@ function pagesBindingsOf(r) {
   );
 }
 
+function valuesAt(value, keys) {
+  if (Array.isArray(value)) return value.flatMap((v) => valuesAt(v, keys));
+  if (!keys.length) return [value];
+  return valuesAt(objectOf(value)[keys[0]], keys.slice(1));
+}
+
 function lookupsOf(r, index) {
-  const named = Object.entries(NAMED_ATTRIBUTES[r.type] ?? {})
-    .filter(([attr]) => refsOf(r.expressions?.[attr], index).length === 0)
-    .map(([attr, pairs]) => ({ attr: attr === 'zone_name' ? 'zone_id' : attr, pairs, value: r.values?.[attr] }));
+  const named = Object.entries(NAMED_ATTRIBUTES[r.type] ?? {}).flatMap(([path, pairs]) => {
+    const [top, ...rest] = path.split('.');
+    if (refsOf(r.expressions?.[top], index).length) return [];
+    return valuesAt(r.values?.[top], rest).map((value) => ({ attr: top === 'zone_name' ? 'zone_id' : top, pairs, value }));
+  });
   const bindings = BINDING_HOLDERS.has(r.type)
     ? bindingsOf(r).flatMap((binding) => Object.entries(BINDING_TARGETS[binding?.type] ?? {}).map(([key, pairs]) => ({ attr: binding.type === 'tail_consumer' ? 'tail_consumers' : 'bindings', pairs, value: binding[key], label: isIdKey(key) ? binding.name : undefined })))
     : [];

@@ -140,8 +140,8 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | 正本 | AWS | Cloudflare | 読み方 |
 |---|---|---|---|
 | `role: entry` | ALB、CloudFront など | ゾーン、ロードバランサー、Spectrum、Pages、Tunnel、Access アプリケーション、カスタムホスト名など | 種類で決める |
-| `flow` | 参照と配線の表 | ルート・カスタムドメイン（ゾーン → Worker）、バインディング（Worker → KV・R2・D1・Queue・ほかの Worker など）、キューの消費者、R2 のイベント通知、Tunnel の転送とプライベートネットワーク、DNS レコード（ゾーン → 内容が指すもの）、ロードバランサーのプール | バインディングやルートに名前や ID の文字列を書いたものは、plan の中の同じ名前・ID のリソースに解決する。ID で見つけたものは `basis: 'inferred'` |
-| `flow`（Access） | | Access アプリケーション → 同じホスト名を受ける Tunnel・Worker | アプリケーションの `domain`、`self_hosted_domains`、`destinations` と、Tunnel の `ingress` の `hostname`、Worker のカスタムドメインとルートを比べる。ワイルドカードで合ったものは `basis: 'inferred'` |
+| `flow` | 参照と配線の表 | ルート・カスタムドメイン（ゾーン → Worker・Pages・R2）、バインディング（Worker → KV・R2・D1・Queue・ほかの Worker など）、キューの消費者、R2 のイベント通知、Tunnel の転送とプライベートネットワーク、DNS レコード（ゾーン → 内容が指すもの）、ロードバランサーのプール、Spectrum の宛先（Worker・仮想ネットワーク）、AI Search → AI Gateway、Pipelines のシンク → R2、VPC サービスの宛先、インフラのターゲットの仮想ネットワーク、MCP ポータル → MCP サーバー | バインディングやルートに名前や ID の文字列を書いたものは、plan の中の同じ名前・ID のリソースに解決する。ID で見つけたものは `basis: 'inferred'` |
+| `flow`（Access） | | Access アプリケーション → 同じホスト名を受ける Tunnel・Worker・Pages・R2 | アプリケーションの `domain`、`self_hosted_domains`、`destinations` と、Tunnel の `ingress` とホスト名のルートの `hostname`、Worker のカスタムドメインとルート、Pages と R2 のカスタムドメインを比べる。ワイルドカードで合ったものは `basis: 'inferred'` |
 | `grant` | ロールに付けたポリシー | Access ポリシー、API トークン、アカウントのメンバー | 下の表 |
 | `exposure`、`internet-access` | 経路 + SG + アドレス | 下の表 | |
 
@@ -150,6 +150,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | 主体 | `grant.to` | `scope` |
 |---|---|---|
 | Access ポリシーの `include`（`principal:email:<アドレス>`、`principal:everyone` など。Access グループとサービストークンは plan の中のノード） | Access アプリケーション | `listed`。`require` か `exclude` があれば `conditional`。読めない `include` は `principal:unread` から `detail.unread` |
+| Access グループの `include`（書き方はポリシーと同じ） | Access グループ | `listed`、操作は `member`。`require` か `exclude` があれば `conditional` |
 | API トークン、アカウントのトークン | `resources` のキーが `*` なら `any:*`（`all`）、plan の中のゾーンの ID ならそのゾーン（`listed`）、ほかは `preset:<キー>`（`unknown`） | 操作は `unknown`（権限グループの ID の意味は解釈しない） |
 | アカウントのメンバー（`principal:email:<アドレス>`） | `preset:<ロールの ID>` | `unknown` |
 
