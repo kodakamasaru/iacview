@@ -11,10 +11,15 @@ const provisionedName = (worker, bindingName) => `${worker.name}-${String(bindin
 
 const readOf = (type, name, values) => ({ address: `data.${type}.${labelOf(name)}`, type, name: labelOf(name), values });
 
+const databaseRead = (b, worker) => {
+  const name = usable(b.database_name) ? b.database_name : provisionedName(worker, b.binding);
+  return readOf('cloudflare_d1_database', name, { name, database_id: b.database_id });
+};
+
 const BINDINGS = Object.freeze([
   ['kv_namespaces', (b, w) => (usable(b.id) ? { binding: binding('kv_namespace', b.binding, { namespace_id: b.id }) } : { binding: binding('kv_namespace', b.binding, {}), read: readOf('cloudflare_workers_kv_namespace', provisionedName(w, b.binding), { title: provisionedName(w, b.binding) }) })],
   ['r2_buckets', (b, w) => ({ binding: binding('r2_bucket', b.binding, { bucket_name: usable(b.bucket_name) ? b.bucket_name : provisionedName(w, b.binding), jurisdiction: b.jurisdiction }) })],
-  ['d1_databases', (b, w) => (usable(b.database_id) ? { binding: binding('d1', b.binding, { id: b.database_id }) } : { binding: binding('d1', b.binding, {}), read: readOf('cloudflare_d1_database', b.database_name ?? provisionedName(w, b.binding), { name: usable(b.database_name) ? b.database_name : provisionedName(w, b.binding) }) })],
+  ['d1_databases', (b, w) => (!usable(b.database_name) && usable(b.database_id) ? { binding: binding('d1', b.binding, { id: b.database_id }) } : { binding: binding('d1', b.binding, {}), read: databaseRead(b, w) })],
   ['services', (b) => ({ binding: binding('service', b.binding, { service: b.service, entrypoint: b.entrypoint }) })],
   ['hyperdrive', (b) => ({ binding: binding('hyperdrive', b.binding, { id: b.id }) })],
   ['vectorize', (b) => ({ binding: binding('vectorize', b.binding, { index_name: b.index_name }) })],
@@ -74,7 +79,7 @@ function workerResources(worker) {
   const crons = listOf(worker.triggers?.crons);
   const made = bindingsOf(worker);
   return [
-    { type: 'cloudflare_workers_script', name: label, values: { script_name: worker.name, ...account, compatibility_date: worker.compatibility_date, main_module: worker.main, bindings: made.map((m) => m.binding), tail_consumers: listOf(worker.tail_consumers).map((t) => ({ service: t.service, environment: t.environment })) }, ...(made.some((m) => m.read) ? { expressions: { bindings: reference(made.filter((m) => m.read).flatMap((m) => [`${m.read.address}.id`, m.read.address])) } } : {}) },
+    { type: 'cloudflare_workers_script', name: label, values: { script_name: worker.name, ...account, compatibility_date: worker.compatibility_date, main_module: worker.main, bindings: made.map((m) => m.binding), tail_consumers: listOf(worker.tail_consumers).map((t) => ({ service: t.service, environment: t.environment })) }, ...(made.some((m) => m.read) ? { expressions: { bindings: referenceTo(made.map((m) => m.read).filter(Boolean)) } } : {}) },
     { type: 'cloudflare_workers_script_subdomain', name: label, values: { script_name: worker.name, enabled: workersDev, ...account } },
     ...routes,
     ...(crons.length ? [{ type: 'cloudflare_workers_cron_trigger', name: label, values: { script_name: worker.name, schedules: crons.map((cron) => ({ cron })), ...account } }] : []),
@@ -97,41 +102,61 @@ function pagesDeployment(config, own) {
 
 const byBinding = (list, value) => Object.fromEntries(listOf(list).filter((b) => usable(b?.binding)).map((b) => [b.binding, withoutUndefined(value(b))]));
 
+function pagesReads(deployment) {
+  const databases = listOf(deployment.d1_databases).filter((b) => usable(b?.binding) && usable(b.database_name)).map((b) => databaseRead(b, deployment));
+  const objects = listOf(deployment.durable_objects?.bindings).filter((b) => usable(b?.script_name)).map((b) => readOf('cloudflare_workers_script', b.script_name, { script_name: b.script_name }));
+  return [...databases, ...objects];
+}
+
 function pagesBindings(deployment) {
   return {
     compatibility_date: deployment.compatibility_date,
     compatibility_flags: deployment.compatibility_flags,
     kv_namespaces: byBinding(deployment.kv_namespaces, (b) => ({ namespace_id: b.id })),
-    d1_databases: byBinding(deployment.d1_databases, (b) => ({ id: b.database_id })),
+    d1_databases: byBinding(deployment.d1_databases, (b) => (usable(b.database_name) ? {} : { id: b.database_id })),
     r2_buckets: byBinding(deployment.r2_buckets, (b) => ({ name: b.bucket_name, jurisdiction: b.jurisdiction })),
     services: byBinding(deployment.services, (b) => ({ service: b.service, environment: b.environment, entrypoint: b.entrypoint })),
     queue_producers: byBinding(deployment.queues?.producers, (b) => ({ name: b.queue })),
     hyperdrive_bindings: byBinding(deployment.hyperdrive, (b) => ({ id: b.id })),
     vectorize_bindings: byBinding(deployment.vectorize, (b) => ({ index_name: b.index_name })),
     analytics_engine_datasets: byBinding(deployment.analytics_engine_datasets, (b) => ({ dataset: b.dataset })),
+    durable_object_namespaces: Object.fromEntries(listOf(deployment.durable_objects?.bindings).filter((b) => usable(b?.name)).map((b) => [b.name, {}])),
     ai_bindings: deployment.ai?.binding ? { [deployment.ai.binding]: {} } : {},
     env_vars: Object.fromEntries(Object.entries(deployment.vars ?? {}).map(([name, value]) => [name, { type: 'plain_text', value: typeof value === 'string' ? value : JSON.stringify(value) }])),
   };
 }
 
+const asData = (reads) => [...new Map(reads.map((read) => [read.address, read])).values()].map(({ type, name, values }) => ({ type, name, mode: 'data', values }));
+const referenceTo = (reads) => reference(reads.flatMap((read) => [`${read.address}.id`, read.address]));
+
 export function pagesResources(config) {
   if (!usable(config.name)) return [];
   const env = config.env ?? {};
-  const deployment = (name) => pagesBindings(pagesDeployment(config, env[name]));
+  const deployments = ['production', 'preview'].map((name) => [name, pagesDeployment(config, env[name])]);
+  const reads = deployments.flatMap(([, deployment]) => pagesReads(deployment));
   const account = usable(config.account_id) ? { account_id: config.account_id } : {};
-  return [{ type: 'cloudflare_pages_project', name: labelOf(config.name), values: withoutUndefined({ name: config.name, ...account, deployment_configs: { production: deployment('production'), preview: deployment('preview') } }) }];
+  const project = {
+    type: 'cloudflare_pages_project',
+    name: labelOf(config.name),
+    values: withoutUndefined({ name: config.name, ...account, deployment_configs: Object.fromEntries(deployments.map(([name, deployment]) => [name, pagesBindings(deployment)])) }),
+    ...(reads.length ? { expressions: { deployment_configs: referenceTo(reads) } } : {}),
+  };
+  return [...asData(reads).map((r) => ({ ...r, values: withoutUndefined(r.values) })), project];
 }
 
 function withoutUndefined(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-function readResources(workers) {
-  const reads = workers.flatMap((w) => bindingsOf(w).map((m) => m.read).filter(Boolean));
-  return [...new Map(reads.map((read) => [read.address, read])).values()].map(({ type, name, values }) => ({ type, name, mode: 'data', values }));
-}
+const readResources = (workers) => asData(workers.flatMap((w) => bindingsOf(w).map((m) => m.read).filter(Boolean)));
 
 export function toResources(workers) {
   const named = workers.filter((w) => usable(w.name));
   return [...zoneResources(named), ...readResources(named), ...named.flatMap(workerResources)].map((r) => ({ ...r, values: withoutUndefined(r.values) }));
+}
+
+export function withoutDuplicateReads(resources) {
+  const keyOf = (r) => `${r.mode ?? 'managed'}.${r.type}.${r.name}`;
+  const merged = Map.groupBy(resources, keyOf);
+  return [...merged.values()].map(([first, ...rest]) => (rest.length && first.mode === 'data' ? { ...first, values: Object.assign({}, ...[first, ...rest].map((r) => r.values)) } : first));
 }

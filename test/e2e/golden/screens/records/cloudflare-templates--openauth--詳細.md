@@ -2,10 +2,10 @@
 
 Worker
 
-#### openauth-template
+#### template
 
 2025-10-08
-cloudflare_workers_script.openauth-template
+openauth-template · cloudflare_workers_script.openauth-template
 
 ##### 問題（1 件）
 
@@ -17,7 +17,7 @@ cloudflare_workers_script.openauth-template
 2025-10-08
 **エントリ**
 src/index.ts
-全項目（9 件）
+全項目（8 件）
 **bindings**
 **1**
 **name**
@@ -27,8 +27,6 @@ afec91ff3f7e4b0b9b9323fc6cf5ff85
 **type**
 kv_namespace
 **2**
-**id**
-d4dfb2e9-2fd3-4d04-9c83-57b4336a5958
 **name**
 AUTH_DB
 **type**
@@ -48,8 +46,8 @@ openauth-template
 
 ###### 出力（2 件）
 
+- D1 template-auth-db バインディング 依存
 - Workers KV AUTH_STORAGE バインディング 依存
-- D1 AUTH_DB バインディング 依存
 
 ###### 関連（1 件）
 
@@ -65,26 +63,32 @@ cloudflare_workers_script.openauth-template（ソースなし）
 
 D1
 
-#### AUTH_DB
+#### template-auth-db
 
-cloudflare_d1_database.AUTH_DB
+openauth-template-auth-db
+openauth-template-auth-db · data.cloudflare_d1_database.openauth-template-auth-db
 
 ##### 設定
 
-**id**
+**名前**
+openauth-template-auth-db
+全項目（2 件）
+**database_id**
 d4dfb2e9-2fd3-4d04-9c83-57b4336a5958
+**name**
+openauth-template-auth-db
 
 ##### つながり
 
 ###### 入力（1 件）
 
-- Worker openauth-template バインディング 依存
+- Worker template バインディング 依存
 
 ##### 視点
 
 索引 NW 処理フロー デプロイ 権限
 ソース
-cloudflare_d1_database.AUTH_DB（ソースなし）
+data.cloudflare_d1_database.openauth-template-auth-db（ソースなし）
 
 ---
 
@@ -103,7 +107,7 @@ afec91ff3f7e4b0b9b9323fc6cf5ff85
 
 ###### 入力（1 件）
 
-- Worker openauth-template バインディング 依存
+- Worker template バインディング 依存
 
 ##### 視点
 

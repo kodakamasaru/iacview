@@ -6,8 +6,8 @@ const WORKERS = Object.freeze([['cloudflare_workers_script', 'script_name'], ['c
 const QUEUES = Object.freeze([['cloudflare_queue', 'queue_id'], ['cloudflare_queue', 'id']]);
 const QUEUE_NAMES = Object.freeze([['cloudflare_queue', 'queue_name']]);
 const BUCKETS = Object.freeze([['cloudflare_r2_bucket', 'name']]);
-const NAMESPACES = Object.freeze([['cloudflare_workers_kv_namespace', 'id']]);
-const DATABASES = Object.freeze([['cloudflare_d1_database', 'id'], ['cloudflare_d1_database', 'uuid']]);
+const NAMESPACES = Object.freeze([['cloudflare_workers_kv_namespace', 'id'], ['cloudflare_workers_kv_namespace', 'namespace_id']]);
+const DATABASES = Object.freeze([['cloudflare_d1_database', 'id'], ['cloudflare_d1_database', 'uuid'], ['cloudflare_d1_database', 'database_id']]);
 const HYPERDRIVES = Object.freeze([['cloudflare_hyperdrive_config', 'id']]);
 
 const ZONES = Object.freeze([['cloudflare_zone', 'id'], ['cloudflare_zone', 'name']]);
@@ -122,7 +122,7 @@ function lookupsOf(r, index) {
 }
 
 function resolverOf(index) {
-  const candidates = [...index.values()].filter((c) => isSupportedType(c.type) && (c.mode === 'managed' || c.type === 'cloudflare_zone'));
+  const candidates = [...index.values()].filter((c) => isSupportedType(c.type) && (c.mode === 'managed' || (c.type in READ_IDENTITIES && !c.sameAs)));
   const canonical = (address) => index.get(address)?.sameAs ?? address;
   return (r, pairs, value) => {
     const pool = (near) => candidates.filter((c) => c.address !== r.address && sameStack(c, r) === near && sameAccount(c, r));
@@ -133,11 +133,11 @@ function resolverOf(index) {
 }
 
 function withReadTwins(index) {
-  const all = [...index.values()].filter((r) => r.type in READ_IDENTITIES);
-  const reads = all.filter((r) => r.mode === 'data').toSorted((a, b) => a.address.localeCompare(b.address));
+  const all = [...index.values()];
+  const reads = all.filter((r) => r.mode === 'data' && r.type in READ_IDENTITIES).toSorted((a, b) => a.address.localeCompare(b.address));
   const managed = all.filter((r) => r.mode === 'managed');
-  const same = (read, other, pairs) => read.type === other.type && sameAccount(read, other) && pairs.some(([own, theirs]) => usable(read.values?.[own]) && other.values?.[theirs] === read.values[own]);
-  const ownPairs = (type) => READ_IDENTITIES[type].map(([own]) => [own, own]);
+  const same = (read, other, pairs) => sameAccount(read, other) && pairs.some(([own, theirs, type = read.type]) => other.type === type && usable(read.values?.[own]) && other.values?.[theirs] === read.values[own]);
+  const ownPairs = (type) => READ_IDENTITIES[type].map(([own]) => [own, own, type]);
   const twinOf = (read) => managed.find((m) => same(read, m, READ_IDENTITIES[read.type])) ?? reads.find((other) => other.address < read.address && same(read, other, ownPairs(read.type)));
   const canonical = new Map();
   for (const read of reads) {

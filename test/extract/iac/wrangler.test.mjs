@@ -24,8 +24,8 @@ test('Wrangler の設定のディレクトリを読み、Worker ごとにバイ�
     'cloudflare_workers_script.api -> cloudflare_workers_kv_namespace.CACHE バインディング declared',
     'cloudflare_workers_script.api -> cloudflare_workers_script.auth バインディング declared',
     'cloudflare_workers_script.api-staging -> cloudflare_workers_kv_namespace.CACHE_2 バインディング declared',
-    'cloudflare_workers_script.auth -> cloudflare_d1_database.DB バインディング declared',
     'cloudflare_workers_script.auth -> cloudflare_workflow.signup バインディング declared',
+    'cloudflare_workers_script.auth -> data.cloudflare_d1_database.users バインディング declared',
     'cloudflare_workflow.signup -> cloudflare_workers_script.auth 実行 declared',
     'data.cloudflare_zone.example_com -> cloudflare_workers_script.api カスタムドメイン declared',
     'data.cloudflare_zone.example_com -> cloudflare_workers_script.api ルート declared',
@@ -44,7 +44,7 @@ test('workers.dev は書いていなければ、ルートが無いときだけ�
     'cloudflare_workers_kv_namespace.CACHE': 'private',
     'cloudflare_r2_bucket.files': 'private',
     'cloudflare_queue.jobs': 'private',
-    'cloudflare_d1_database.DB': 'private',
+    'data.cloudflare_d1_database.users': 'private',
     'cloudflare_workflow.signup': 'private',
     'cloudflare_workers_kv_namespace.CACHE_2': 'private',
   });
@@ -153,15 +153,43 @@ test('Terraform に同じ名前のデータベースと KV があれば、読ん
 test('Pages の設定は Pages のプロジェクトにし、本番とプレビューのバインディングをどちらも線にする', () => {
   const facts = factsOfStack(readStack(`${PROVISIONED}site/wrangler.toml`));
   assert.deepEqual(flowsOf(facts), [
-    'cloudflare_pages_project.site -> cloudflare_d1_database.DB バインディング declared',
     'cloudflare_pages_project.site -> cloudflare_workers_kv_namespace.CACHE バインディング declared',
     'cloudflare_pages_project.site -> cloudflare_workers_kv_namespace.CACHE_2 バインディング declared',
-    'cloudflare_pages_project.site -> cloudflare_workers_script.shop バインディング declared',
+    'cloudflare_pages_project.site -> data.cloudflare_d1_database.users バインディング declared',
+    'cloudflare_pages_project.site -> data.cloudflare_workers_script.shop バインディング declared',
   ]);
   assert.equal(exposureOf(facts)['cloudflare_pages_project.site'], 'public');
 });
 
-test('Pages と Worker を同じディレクトリで読むと、サービスバインディングで Worker に結ぶ', () => {
+test('Pages と Worker を同じディレクトリで読むと、Durable Objects とサービスバインディングの Worker、同じ名前の D1 をそれぞれ 1 つにまとめる', () => {
   const facts = factsOfStack(readStack(PROVISIONED));
-  assert.ok(flowsOf(facts).includes('cloudflare_pages_project.site -> cloudflare_workers_script.shop バインディング declared'));
+  const pages = flowsOf(facts).filter((f) => f.startsWith('cloudflare_pages_project.site'));
+  assert.deepEqual(pages, [
+    'cloudflare_pages_project.site -> cloudflare_workers_kv_namespace.CACHE バインディング declared',
+    'cloudflare_pages_project.site -> cloudflare_workers_kv_namespace.CACHE_2 バインディング declared',
+    'cloudflare_pages_project.site -> cloudflare_workers_script.shop バインディング declared',
+    'cloudflare_pages_project.site -> data.cloudflare_d1_database.users バインディング declared',
+  ]);
+  assert.equal(facts.resources.filter((r) => r.id.endsWith('cloudflare_d1_database.users')).length, 1);
+  assert.ok(!facts.resources.some((r) => r.id === 'data.cloudflare_workers_script.shop'));
+});
+
+test('Pages の D1 は database_id でも Terraform のデータベースに結び、Durable Objects は script_name の Worker に結ぶ', () => {
+  const tf = {
+    name: 'tf',
+    sources: {},
+    plan: toPlan({
+      generatedFrom: '手書き',
+      resources: [
+        { type: 'cloudflare_d1_database', name: 'main', values: { name: 'main-db', uuid: 'd1-users', account_id: 'acc1' } },
+        { type: 'cloudflare_worker', name: 'shop', values: { name: 'shop', account_id: 'acc1' } },
+      ],
+    }),
+  };
+  const facts = factsOfStack(mergeStacks([tf, { name: 'site', ...readStack(`${PROVISIONED}site/wrangler.toml`) }]));
+  const pages = flowsOf(facts).filter((f) => !f.includes('kv_namespace'));
+  assert.deepEqual(pages, [
+    'module.site.cloudflare_pages_project.site -> module.tf.cloudflare_d1_database.main バインディング inferred',
+    'module.site.cloudflare_pages_project.site -> module.tf.cloudflare_worker.shop バインディング inferred',
+  ]);
 });

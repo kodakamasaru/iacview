@@ -15,6 +15,7 @@ export const READ_IDENTITIES = Object.freeze({
   cloudflare_d1_database: [['name', 'name'], ['database_id', 'uuid'], ['database_id', 'id'], ['id', 'id']],
   cloudflare_r2_bucket: [['bucket_name', 'name'], ['name', 'name']],
   cloudflare_queue: [['queue_name', 'queue_name'], ['queue_id', 'queue_id']],
+  cloudflare_workers_script: [['script_name', 'script_name'], ['script_name', 'name', 'cloudflare_worker']],
 });
 const isOwnRead = (resource) => resource.mode === 'data' && resource.type in READ_IDENTITIES && !resource.sameAs;
 export const isNodeResource = (resource) => (resource.mode === 'managed' || isOwnRead(resource)) && resource.type in SERVICE_NODES;
