@@ -181,6 +181,8 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=wrangler.toml` のようにスタックを分ける。実例は `test/fixtures/real/cloudflare-templates/`（Cloudflare の Workers のテンプレート。plan は無く、ディレクトリをそのまま渡す）。Pages の Durable Objects のバインディングは `script_name` が必須で、その名前の Worker の読み込み（`data "cloudflare_workers_script"`）に結ぶ。同じ名前の Worker が入力にあればそちらにまとめる。
 
+**ほかを指す属性:** `test/fixtures/coverage/cloudflare-references.txt` は、プロバイダのスキーマのうち、ほかのリソースを指す形の名前（`*_id`、`*_name` など）の属性の一覧（`node scripts/reference-candidates.mjs cloudflare <スキーマ>` で作る）。`test/extract/references.test.mjs` が、それぞれに参照を入れた plan を入口に渡し、線になるか、汎用の「参照」の線だけか、詳細に付くだけか、何もしないかを確かめる。線にならない属性は `cloudflare-references.json` に理由とともに書き、`未対応` が線にすべきで、まだしていないものの一覧になる。名前の文字列で照合する関係（ホスト名など）はこの検査の外で、構成の見本で確かめる。
+
 **種類:** `test/fixtures/coverage/cloudflare.txt` の 292 種類は、`extract/cloudflare/services.mjs` でノード 74、部品 218 のどれかに入る（`test/extract/cloudflare/coverage.test.mjs`）。一覧と機密の属性の表は `scripts/cloudflare-provider-tables.mjs` が `terraform providers schema -json` から作る。
 
 ## Azure での確認
