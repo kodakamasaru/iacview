@@ -4,8 +4,8 @@ import { samePorts } from '../egress.mjs';
 import { requiredRefOfType, resourcesOfType } from '../plan.mjs';
 import { publicVariable } from '../sensitive.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
-import { referenceFlows, tableFlows } from '../links.mjs';
-import { CONNECTIONS } from './services.mjs';
+import { attributeFlows, referenceFlows, tableFlows } from '../links.mjs';
+import { ATTRIBUTE_FLOWS, CONNECTIONS } from './services.mjs';
 import { displayName, isGenericNode, isGlobalType, isNetworkOnly, isNodeResource, isOffPath, isSupportedType, readsType, roleOf, STRUCTURAL_TYPES } from './catalog.mjs';
 import { settingsOf } from './settings.mjs';
 import { policyContext } from './policy.mjs';
@@ -177,10 +177,13 @@ function artifactRelations(index) {
 
 const NOT_LINKED = new Set(['network', 'subnet', 'identity']);
 
-function genericRelations(index, nodes) {
+function genericRelations(index, nodes, drawn) {
   const isTarget = (address) => isNodeResource(index.get(address)) && !NOT_LINKED.has(roleOf(index.get(address)));
   const pairOf = (r) => [r.from, r.to].sort().join('|');
-  const wired = tableFlows(CONNECTIONS, index, isTarget);
+  const tabled = tableFlows(CONNECTIONS, index, isTarget);
+  const tabledPairs = new Set([...tabled, ...drawn.filter((r) => r.type === 'flow')].map(pairOf));
+  const named = attributeFlows(ATTRIBUTE_FLOWS, nodes, index, isTarget).filter((r) => !tabledPairs.has(pairOf(r)));
+  const wired = [...tabled, ...[...Map.groupBy(named, pairOf).values()].map(([first]) => first)];
   const wiredPairs = new Set(wired.map(pairOf));
   return [...wired, ...referenceFlows(nodes.filter(isGenericNode), index, isTarget).filter((r) => !wiredPairs.has(pairOf(r)))];
 }
@@ -281,14 +284,10 @@ export const awsCloud = Object.freeze({
   schemaSensitive,
   prepare: prepareAws,
   context: policyContext,
-  relations: ({ index, ctx, sources, nodes }) => [
-    ...firewallRelations(index, nodes),
-    ...routeRelations(index),
-    ...permissionRelations(index, ctx),
-    ...dataRelations(index, ctx, sources),
-    ...artifactRelations(index),
-    ...genericRelations(index, nodes),
-  ],
+  relations: ({ index, ctx, sources, nodes }) => {
+    const data = dataRelations(index, ctx, sources);
+    return [...firewallRelations(index, nodes), ...routeRelations(index), ...permissionRelations(index, ctx), ...data, ...artifactRelations(index), ...genericRelations(index, nodes, data)];
+  },
   unreadIdentities: ({ index }) => unreadIdentities(index, roleBindings(index)),
   exposure: ({ index, ctx, nodes, relations }) => exposureOf(nodes, index, relations, resourcePolicies(index, ctx)),
   settings(r, { index, ctx, sources }) {

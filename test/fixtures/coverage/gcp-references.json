@@ -6,7 +6,8 @@
     "詳細": "読んで親や詳細に出すが、線にはしない。線にすべきかは個別に確かめていない",
     "自分の名前": "候補の形の名前だが、ほかを指さず、このリソース自身の名前",
     "設定": "ヘッダー・ポート・メトリクス・アプリの設定の名前など、設定の中身で、図のリソースを指さない",
-    "未対応": "線にすべきだが、まだ線にしていない"
+    "未対応": "線にすべきだが、まだ線にしていない",
+    "ノードでない": "自分か指す先を図のノードにしない（ロググループ・ルールや API の部品・ネットワークの部品・共有や保護の付け外し）。親の詳細か、到達性などほかの事実で読む"
   },
   "属性": {
     "google_active_directory_domain domain_name": ["generic", "参照の線"],
@@ -88,7 +89,7 @@
     "google_bigquery_table table_id": ["nothing", "自分の名前"],
     "google_bigquery_table table_replication_info.source_dataset_id": ["attached", "詳細"],
     "google_bigquery_table table_replication_info.source_project_id": ["attached", "所属"],
-    "google_bigquery_table table_replication_info.source_table_id": ["nothing", "未対応"],
+    "google_bigquery_table table_replication_info.source_table_id": ["nothing", "ノードでない"],
     "google_bigtable_instance cluster.cluster_id": ["generic", "参照の線"],
     "google_bigtable_instance cluster.kms_key_name": ["generic", "参照の線"],
     "google_bigtable_table instance_name": ["attached", "詳細"],
@@ -98,7 +99,7 @@
     "google_cloudbuild_trigger trigger_template.project_id": ["generic", "参照の線"],
     "google_clouddeploy_delivery_pipeline serial_pipeline.stages.target_id": ["attached", "詳細"],
     "google_clouddeploy_target associated_entities.entity_id": ["attached", "詳細"],
-    "google_clouddeploy_target multi_target.target_ids": ["nothing", "未対応"],
+    "google_clouddeploy_target multi_target.target_ids": ["nothing", "ノードでない"],
     "google_clouddomains_registration domain_name": ["generic", "参照の線"],
     "google_cloudfunctions_function kms_key_name": ["generic", "参照の線"],
     "google_cloudfunctions_function secret_environment_variables.project_id": ["generic", "参照の線"],
@@ -225,7 +226,7 @@
     "google_firestore_document document_id": ["nothing", "自分の名前"],
     "google_folder display_name": ["attached", "自分の名前"],
     "google_gke_hub_membership membership_id": ["nothing", "自分の名前"],
-    "google_gke_hub_namespace scope_id": ["nothing", "未対応"],
+    "google_gke_hub_namespace scope_id": ["nothing", "ノードでない"],
     "google_gke_hub_namespace scope_namespace_id": ["attached", "詳細"],
     "google_gke_hub_scope scope_id": ["nothing", "自分の名前"],
     "google_gkeonprem_vmware_cluster vcenter.storage_policy_name": ["generic", "参照の線"],

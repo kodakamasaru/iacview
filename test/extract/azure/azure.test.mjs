@@ -236,3 +236,33 @@ test('手書き: Azure AD の主体は既定のサブスクリプションの枠
   assert.equal(resource('azuread_group.a', f).displayName, 'admins');
   assert.equal(resource('azuread_group.a', f).account, SUBSCRIPTION);
 });
+
+test('暗号化やキーコンテナー参照のブロックにあるユーザー割り当て ID も runs-as にする', () => {
+  const node = (type, name, expressions = {}) => ({ type, name, values: {}, expressions });
+  const facts = extractFacts(toPlan({
+    generatedFrom: 'test',
+    resources: [
+      node('azurerm_user_assigned_identity', 'cmk'),
+      node('azurerm_user_assigned_identity', 'kv'),
+      node('azurerm_storage_account', 'data', { customer_managed_key: [{ user_assigned_identity_id: reference(['azurerm_user_assigned_identity.cmk.id', 'azurerm_user_assigned_identity.cmk']) }] }),
+      node('azurerm_linux_web_app', 'app', { key_vault_reference_identity_id: reference(['azurerm_user_assigned_identity.kv.id', 'azurerm_user_assigned_identity.kv']) }),
+    ],
+  }));
+  const runsAs = facts.relations.filter((r) => r.type === 'runs-as').map((r) => `${r.from} -> ${r.to}`);
+  assert.ok(runsAs.includes('azurerm_storage_account.data -> azurerm_user_assigned_identity.cmk'), runsAs.join('\n'));
+  assert.ok(runsAs.includes('azurerm_linux_web_app.app -> azurerm_user_assigned_identity.kv'), runsAs.join('\n'));
+});
+
+test('Site Recovery の複製は、元の VM から Recovery Services コンテナーへの線にする', () => {
+  const node = (type, name, expressions = {}) => ({ type, name, values: {}, expressions });
+  const facts = extractFacts(toPlan({
+    generatedFrom: 'test',
+    resources: [
+      node('azurerm_recovery_services_vault', 'dr'),
+      node('azurerm_linux_virtual_machine', 'app'),
+      node('azurerm_site_recovery_replicated_vm', 'app', { source_vm_id: reference(['azurerm_linux_virtual_machine.app.id', 'azurerm_linux_virtual_machine.app']), recovery_vault_name: reference(['azurerm_recovery_services_vault.dr.name', 'azurerm_recovery_services_vault.dr']) }),
+    ],
+  }));
+  const flows = facts.relations.filter((r) => r.type === 'flow').map((r) => `${r.from} -> ${r.to}: ${r.detail.label}`);
+  assert.ok(flows.includes('azurerm_linux_virtual_machine.app -> azurerm_recovery_services_vault.dr: レプリケーション'), flows.join('\n'));
+});

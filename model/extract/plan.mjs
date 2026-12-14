@@ -169,6 +169,16 @@ export function allRefsOf(expr, index) {
   return [...new Set([...own, ...nested])];
 }
 
+const EXPRESSION_KEYS = new Set(['references', 'constant_value', 'resolved']);
+
+export function refsAtKeys(expr, matches, index) {
+  if (Array.isArray(expr)) return expr.flatMap((e) => refsAtKeys(e, matches, index));
+  if (expr == null || typeof expr !== 'object') return [];
+  return Object.entries(expr)
+    .filter(([key]) => !EXPRESSION_KEYS.has(key))
+    .flatMap(([key, value]) => (matches(key) ? allRefsOf(value, index) : refsAtKeys(value, matches, index)));
+}
+
 export const blocksOf = (tree) => (Array.isArray(tree) ? tree.filter((block) => block != null) : []);
 
 export function constOf(expr) {

@@ -102,4 +102,5 @@ export const CONNECTIONS = Object.freeze([
   { type: 'azurerm_eventgrid_system_topic', from: 'source_resource_id', to: 'self', label: 'イベント発行' },
   { type: 'azurerm_traffic_manager_azure_endpoint', from: 'profile_id', to: 'target_resource_id', label: '振り分け' },
   { type: 'azurerm_cdn_endpoint', from: 'profile_name', to: 'origin.host_name', label: 'オリジン' },
+  { type: 'azurerm_site_recovery_replicated_vm', from: 'source_vm_id', to: 'recovery_vault_name', label: 'レプリケーション' },
 ]);

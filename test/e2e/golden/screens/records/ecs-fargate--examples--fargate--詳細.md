@@ -1095,9 +1095,10 @@ ex-vol
 
 ##### つながり
 
-###### 出力（1 件）
+###### 出力（2 件）
 
 - IAM Role fargate (ecs_task_definition / task_exec) 実行ロール 権限の利用
+- IAM Role fargate (ecs_task_definition / tasks) タスクロール 権限の利用
 
 ###### 関連（2 件）
 
@@ -1915,6 +1916,10 @@ ex-fargate
 https://github.com/terraform-aws-modules/terraform-aws-ecs
 
 ##### つながり
+
+###### 入力（1 件）
+
+- ECS タスク定義 fargate-standalone タスクロール 権限の利用
 
 ###### 関連（1 件）
 

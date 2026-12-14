@@ -245,6 +245,27 @@ export const PART_TYPES = Object.freeze(new Set([
 const iotActions = ['dynamodb.table_name', 'dynamodbv2.put_item', 'firehose.delivery_stream_name', 'kinesis.stream_name', 'lambda.function_arn', 's3.bucket_name', 'sns.target_arn', 'sqs.queue_url', 'step_functions.state_machine_name'];
 const appsyncSources = ['dynamodb_config.table_name', 'elasticsearch_config.endpoint', 'event_bridge_config.event_bus_arn', 'http_config.endpoint', 'lambda_config.function_arn', 'opensearchservice_config.endpoint', 'relational_database_config.http_endpoint_config'];
 
+export const ATTRIBUTE_FLOWS = Object.freeze([
+  { attribute: /(?:^|_)kms_(?:master_)?key_(?:id|arn)$|^key_arn$|^kms_key$/, label: '暗号化' },
+  { attribute: /(?:^|_)secret_(?:arn|id)$|^secrets_manager_arn$/, label: 'シークレット' },
+  { attribute: /(?:^|_)log_group_(?:name|names|arn)$|^destination_arn$|^audit_destination_arn$|^delivery_stream_arn$/, label: 'ログ出力' },
+  { attribute: /(?:^|_)topic_arn$/, label: '通知' },
+  { attribute: /(?:^|_)queue_arn$/, label: 'イベント' },
+  { attribute: /^domain_arn$|^index_name$/, label: '配信' },
+  { attribute: /^msk_cluster_arn$|^eks_cluster_arn$/, label: '接続' },
+  { attribute: /(?:^|_)bucket_(?:name|arn)$|^source_bucket_arn$/, label: 'S3' },
+  { attribute: /^(?:acm_)?certificate_(?:arn|authority_arns)$|^trust_store_id$/, label: '証明書' },
+  { attribute: /^(?:user|identity)_pool_id$/, label: '認証' },
+  { attribute: /^lambda_function_arn$/, label: '呼び出し' },
+  { attribute: /^vpc_endpoint_ids$/, label: 'プライベート接続', inbound: true },
+  { attribute: /^service_network_arn$/, label: '接続' },
+  { attribute: /^elb_name$/, label: 'ターゲット', inbound: true },
+  { attribute: /^replication_group_id$/, label: 'レプリケーション' },
+  { attribute: /^copy_source_arn$/, label: '認証情報' },
+  { attribute: /^source_arn$/, label: 'メール送信' },
+  { attribute: /^transit_gateway_id$/, label: '接続' },
+]);
+
 export const CONNECTIONS = Object.freeze([
   { type: 'aws_wafv2_web_acl_association', from: 'web_acl_arn', to: 'resource_arn', label: 'WAF' },
   { type: 'aws_cloudfront_distribution', from: 'web_acl_id', to: 'self', label: 'WAF' },
@@ -255,6 +276,9 @@ export const CONNECTIONS = Object.freeze([
   ...iotActions.map((to) => ({ type: 'aws_iot_topic_rule', from: 'self', to, label: 'IoT ルール' })),
   { type: 'aws_cognito_user_pool', from: 'self', to: 'lambda_config.*', label: 'トリガー' },
   { type: 'aws_glue_crawler', from: 'self', to: 'database_name', label: 'カタログ' },
+  { type: 'aws_glue_crawler', from: 'self', to: 'catalog_target.database_name', label: 'カタログ' },
+  { type: 'aws_kinesis_firehose_delivery_stream', from: 'self', to: 'iceberg_configuration.destination_table_configuration.database_name', label: '配信' },
+  { type: 'aws_ecs_service', from: 'alarms.alarm_names', to: 'self', label: '監視' },
   { type: 'aws_glue_trigger', from: 'predicate.conditions', to: 'actions.job_name', label: 'トリガー' },
   { type: 'aws_elb', from: 'self', to: 'instances', label: 'ターゲット' },
   { type: 'aws_elb_attachment', from: 'elb', to: 'instance', label: 'ターゲット' },
@@ -272,6 +296,8 @@ export const CONNECTIONS = Object.freeze([
   { type: 'aws_dms_replication_task', from: 'source_endpoint_arn>*', to: 'self', label: '移行元' },
   { type: 'aws_dms_replication_task', from: 'self', to: 'target_endpoint_arn>*', label: '移行先' },
   { type: 'aws_storagegateway_nfs_file_share', from: 'gateway_arn', to: 'location_arn', label: 'ファイル共有' },
+  { type: 'aws_api_gateway_stage', from: 'rest_api_id', to: 'access_log_settings.destination_arn', label: 'ログ出力' },
+  { type: 'aws_apigatewayv2_stage', from: 'api_id', to: 'access_log_settings.destination_arn', label: 'ログ出力' },
   { type: 'aws_storagegateway_smb_file_share', from: 'gateway_arn', to: 'location_arn', label: 'ファイル共有' },
   { type: 'aws_sagemaker_endpoint', from: 'self', to: 'endpoint_config_name>production_variants.model_name', label: 'モデル' },
   { type: 'aws_bedrockagent_agent_knowledge_base_association', from: 'agent_id', to: 'knowledge_base_id', label: 'ナレッジベース' },

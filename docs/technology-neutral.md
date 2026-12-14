@@ -412,6 +412,10 @@ CloudFormation と Terraform の比較は `model/extract/iac/cloudformation/clou
 
 `CONNECTIONS` の `from` と `to` は `type` のリソースの属性。`'self'` はそのリソース自身、`'a>b'` は `a` が指すリソースの `b` の属性、`'*'` はそのリソースの参照のすべて。部品の先の本体につなぐときに使う。表に書いた組には参照の線を引かない。
 
+`ATTRIBUTE_FLOWS` は種類を問わず、属性の名前で決まる線（`kms_key_id` は暗号化、`secret_arn` はシークレット、`topic_arn` は通知、`elb_name` はターゲットなど）。入れ子のブロックの中も読み、`inbound` の行は向きを逆にする。`CONNECTIONS` に書いた組と同じ組には引かない。入れ子のブロックの `role` / `role_arn` の IAM ロールは runs-as になる。Azure も入れ子の `*identity_id` のユーザー割り当て ID を runs-as にする。
+
+ほかを指す属性のうち線にしないものは、自分か指す先が図のノードでないもの（ロググループ、セキュリティグループのルール、API の部品、Front Door の部品など）で、`<クラウド>-references.json` に `ノードでない` と書く。
+
 ### 運用の種類
 
 監視、バックアップ、統制、費用、証明書、パラメータは、実行時のリクエストが通らない。抽出器は `offPath` にし、表示器は `category: 'operations'` にする。索引の「運用」に出て、NW と処理フローには置かない。権限の視点には、許可の事実として出る。

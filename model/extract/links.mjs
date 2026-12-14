@@ -1,4 +1,4 @@
-import { allRefsOf, refsOf } from './plan.mjs';
+import { allRefsOf, refsAtKeys, refsOf } from './plan.mjs';
 import { relation } from './relation.mjs';
 
 export function referenceFlows(nodes, index, isTarget) {
@@ -33,4 +33,17 @@ function refsUnder(resource, path, index) {
 function refsAlong(resource, path, index) {
   const [first, ...hops] = path.split('>');
   return hops.reduce((found, hop) => found.flatMap((a) => refsUnder(index.get(a), hop, index)), refsUnder(resource, first, index));
+}
+
+export function attributeFlows(rows, nodes, index, isTarget) {
+  return nodes.flatMap((r) =>
+    rows.flatMap(({ attribute, label, inbound }) =>
+      [...new Set(refsAtKeys(r.expressions, (key) => attribute.test(key), index))]
+        .filter((other) => other !== r.address && isTarget(other))
+        .map((other) => {
+          const [from, to] = inbound ? [other, r.address] : [r.address, other];
+          return relation({ type: 'flow', from, to, detail: { label }, evidence: [{ text: label, address: r.address }], key: `${r.address}>${label}` });
+        }),
+    ),
+  );
 }
