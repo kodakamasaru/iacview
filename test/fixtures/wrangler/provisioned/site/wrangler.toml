@@ -1,0 +1,22 @@
+name = "site"
+pages_build_output_dir = "./dist"
+compatibility_date = "2025-01-01"
+account_id = "acc1"
+
+[[kv_namespaces]]
+binding = "CACHE"
+id = "kv-pages"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "users"
+database_id = "d1-users"
+
+[[services]]
+binding = "API"
+service = "shop"
+
+[env.preview]
+[[env.preview.kv_namespaces]]
+binding = "CACHE"
+id = "kv-preview"

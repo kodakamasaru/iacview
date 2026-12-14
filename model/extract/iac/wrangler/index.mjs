@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { toPlan } from '../intermediate.mjs';
 import { CONFIG_FILE, parseConfig, workersOf } from './config.mjs';
-import { toResources } from './resources.mjs';
+import { pagesResources, toResources } from './resources.mjs';
 
 const SKIPPED = new Set(['node_modules', 'dist', 'build']);
 
@@ -30,7 +30,9 @@ export const wrangler = Object.freeze({
   detect: ({ path, isDirectory }) => (isDirectory ? configFiles(path).next().done === false : CONFIG_FILE.test(path)),
   read({ path, text, isDirectory }) {
     const files = isDirectory ? preferred([...configFiles(path)]) : [path];
-    const workers = files.flatMap((file) => workersOf(readConfig(isDirectory ? relative(path, file) : file, isDirectory ? readFileSync(file, 'utf8') : text)));
-    return { plan: toPlan({ resources: toResources(workers), generatedFrom: 'wrangler' }), sources: {}, unreadModules: [] };
+    const configs = files.map((file) => readConfig(isDirectory ? relative(path, file) : file, isDirectory ? readFileSync(file, 'utf8') : text));
+    const isPages = (config) => typeof config.pages_build_output_dir === 'string';
+    const resources = [...toResources(configs.filter((c) => !isPages(c)).flatMap(workersOf)), ...configs.filter(isPages).flatMap(pagesResources)];
+    return { plan: toPlan({ resources, generatedFrom: 'wrangler' }), sources: {}, unreadModules: [] };
   },
 });

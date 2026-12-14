@@ -106,3 +106,62 @@ test('Access で守ったホスト名の Worker を staging の workers.dev で�
     'internet-reachable module.workers.cloudflare_workers_script.api-staging',
   ]);
 });
+
+const PROVISIONED = new URL('../../fixtures/wrangler/provisioned/', import.meta.url).pathname;
+
+test('ID の無いバインディングは、デプロイで作られる名前（<Worker>-<バインディング>）か database_name で読み、ノードにする', () => {
+  const facts = factsOfStack(readStack(`${PROVISIONED}shop/wrangler.jsonc`));
+  assert.deepEqual(flowsOf(facts), [
+    'cloudflare_workers_script.shop -> cloudflare_r2_bucket.shop-assets バインディング declared',
+    'cloudflare_workers_script.shop -> data.cloudflare_d1_database.shop-log-db バインディング declared',
+    'cloudflare_workers_script.shop -> data.cloudflare_d1_database.users バインディング declared',
+    'cloudflare_workers_script.shop -> data.cloudflare_workers_kv_namespace.shop-sessions バインディング declared',
+    'cloudflare_zone.shop_example_net -> cloudflare_workers_script.shop ルート inferred',
+  ]);
+});
+
+test('ゾーンを書いていないルートは、入力にゾーンが無ければホスト名で呼ぶゾーンを推定で置く', () => {
+  const facts = factsOfStack(readStack(`${PROVISIONED}shop/wrangler.jsonc`));
+  const zone = facts.relations.find((r) => r.type === 'flow' && r.detail.label === 'ルート');
+  assert.equal(zone.basis, 'inferred');
+  assert.equal(exposureOf(facts)['cloudflare_zone.shop_example_net'], 'public');
+});
+
+test('Terraform に同じ名前のデータベースと KV があれば、読んだものをそちらにまとめて推定で結ぶ', () => {
+  const tf = {
+    name: 'tf',
+    sources: {},
+    plan: toPlan({
+      generatedFrom: '手書き',
+      resources: [
+        { type: 'cloudflare_d1_database', name: 'users', values: { name: 'users', account_id: 'acc1' } },
+        { type: 'cloudflare_workers_kv_namespace', name: 'sessions', values: { title: 'shop-sessions', account_id: 'acc1' } },
+        { type: 'cloudflare_zone', name: 'net', values: { name: 'example.net', account: { id: 'acc1' } } },
+      ],
+    }),
+  };
+  const facts = factsOfStack(mergeStacks([tf, { name: 'shop', ...readStack(`${PROVISIONED}shop/wrangler.jsonc`) }]));
+  assert.deepEqual(flowsOf(facts), [
+    'module.shop.cloudflare_workers_script.shop -> module.shop.cloudflare_r2_bucket.shop-assets バインディング declared',
+    'module.shop.cloudflare_workers_script.shop -> module.shop.data.cloudflare_d1_database.shop-log-db バインディング declared',
+    'module.shop.cloudflare_workers_script.shop -> module.tf.cloudflare_d1_database.users バインディング inferred',
+    'module.shop.cloudflare_workers_script.shop -> module.tf.cloudflare_workers_kv_namespace.sessions バインディング inferred',
+    'module.tf.cloudflare_zone.net -> module.shop.cloudflare_workers_script.shop ルート inferred',
+  ]);
+});
+
+test('Pages の設定は Pages のプロジェクトにし、本番とプレビューのバインディングをどちらも線にする', () => {
+  const facts = factsOfStack(readStack(`${PROVISIONED}site/wrangler.toml`));
+  assert.deepEqual(flowsOf(facts), [
+    'cloudflare_pages_project.site -> cloudflare_d1_database.DB バインディング declared',
+    'cloudflare_pages_project.site -> cloudflare_workers_kv_namespace.CACHE バインディング declared',
+    'cloudflare_pages_project.site -> cloudflare_workers_kv_namespace.CACHE_2 バインディング declared',
+    'cloudflare_pages_project.site -> cloudflare_workers_script.shop バインディング declared',
+  ]);
+  assert.equal(exposureOf(facts)['cloudflare_pages_project.site'], 'public');
+});
+
+test('Pages と Worker を同じディレクトリで読むと、サービスバインディングで Worker に結ぶ', () => {
+  const facts = factsOfStack(readStack(PROVISIONED));
+  assert.ok(flowsOf(facts).includes('cloudflare_pages_project.site -> cloudflare_workers_script.shop バインディング declared'));
+});

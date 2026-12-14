@@ -1,11 +1,14 @@
 import { refsOf, sameStack } from '../plan.mjs';
 import { synthesized } from '../synthesized.mjs';
-import { isSupportedType } from './catalog.mjs';
+import { isSupportedType, READ_IDENTITIES } from './catalog.mjs';
 
 const WORKERS = Object.freeze([['cloudflare_workers_script', 'script_name'], ['cloudflare_worker', 'name']]);
 const QUEUES = Object.freeze([['cloudflare_queue', 'queue_id'], ['cloudflare_queue', 'id']]);
 const QUEUE_NAMES = Object.freeze([['cloudflare_queue', 'queue_name']]);
 const BUCKETS = Object.freeze([['cloudflare_r2_bucket', 'name']]);
+const NAMESPACES = Object.freeze([['cloudflare_workers_kv_namespace', 'id']]);
+const DATABASES = Object.freeze([['cloudflare_d1_database', 'id'], ['cloudflare_d1_database', 'uuid']]);
+const HYPERDRIVES = Object.freeze([['cloudflare_hyperdrive_config', 'id']]);
 
 const ZONES = Object.freeze([['cloudflare_zone', 'id'], ['cloudflare_zone', 'name']]);
 
@@ -24,14 +27,14 @@ const NAMED_ATTRIBUTES = Object.freeze({
 });
 
 const BINDING_TARGETS = Object.freeze({
-  kv_namespace: { namespace_id: [['cloudflare_workers_kv_namespace', 'id']] },
+  kv_namespace: { namespace_id: NAMESPACES },
   r2_bucket: { bucket_name: BUCKETS },
-  d1: { id: [['cloudflare_d1_database', 'id'], ['cloudflare_d1_database', 'uuid']], database_id: [['cloudflare_d1_database', 'id'], ['cloudflare_d1_database', 'uuid']] },
+  d1: { id: DATABASES, database_id: DATABASES },
   queue: { queue_name: QUEUE_NAMES },
   service: { service: WORKERS },
   durable_object_namespace: { script_name: WORKERS },
   tail_consumer: { service: WORKERS },
-  hyperdrive: { id: [['cloudflare_hyperdrive_config', 'id']] },
+  hyperdrive: { id: HYPERDRIVES },
   workflow: { workflow_name: [['cloudflare_workflow', 'workflow_name']] },
   secrets_store_secret: { store_id: [['cloudflare_secrets_store', 'id']] },
   dispatch_namespace: { namespace: [['cloudflare_workers_for_platforms_dispatch_namespace', 'namespace_name'], ['cloudflare_workers_for_platforms_dispatch_namespace', 'name']] },
@@ -45,6 +48,18 @@ const BINDING_TARGETS = Object.freeze({
 });
 
 const BINDING_HOLDERS = new Set(['cloudflare_workers_script', 'cloudflare_worker_version']);
+
+const PAGES_TARGETS = Object.freeze({
+  kv_namespaces: { namespace_id: NAMESPACES },
+  d1_databases: { id: DATABASES },
+  r2_buckets: { name: BUCKETS },
+  services: { service: WORKERS },
+  queue_producers: { name: QUEUE_NAMES },
+  hyperdrive_bindings: { id: HYPERDRIVES },
+});
+
+const isIdKey = (key) => /(?:^|_)id$/.test(key);
+const objectOf = (value) => (value != null && typeof value === 'object' && !Array.isArray(value) ? value : {});
 
 const usable = (value) => typeof value === 'string' && value !== '';
 
@@ -87,14 +102,23 @@ function bindingsOf(r) {
   return [...bindings, ...tails];
 }
 
+function pagesBindingsOf(r) {
+  if (r.type !== 'cloudflare_pages_project') return [];
+  return Object.values(objectOf(r.values?.deployment_configs)).flatMap((config) =>
+    Object.entries(PAGES_TARGETS).flatMap(([kind, keys]) =>
+      Object.entries(objectOf(objectOf(config)[kind])).flatMap(([name, binding]) => Object.entries(keys).map(([key, pairs]) => ({ attr: 'deployment_configs', pairs, value: objectOf(binding)[key], label: isIdKey(key) ? name : undefined }))),
+    ),
+  );
+}
+
 function lookupsOf(r, index) {
   const named = Object.entries(NAMED_ATTRIBUTES[r.type] ?? {})
     .filter(([attr]) => refsOf(r.expressions?.[attr], index).length === 0)
     .map(([attr, pairs]) => ({ attr: attr === 'zone_name' ? 'zone_id' : attr, pairs, value: r.values?.[attr] }));
   const bindings = BINDING_HOLDERS.has(r.type)
-    ? bindingsOf(r).flatMap((binding) => Object.entries(BINDING_TARGETS[binding?.type] ?? {}).map(([key, pairs]) => ({ attr: binding.type === 'tail_consumer' ? 'tail_consumers' : 'bindings', pairs, value: binding[key], label: /(?:^|_)id$/.test(key) ? binding.name : undefined })))
+    ? bindingsOf(r).flatMap((binding) => Object.entries(BINDING_TARGETS[binding?.type] ?? {}).map(([key, pairs]) => ({ attr: binding.type === 'tail_consumer' ? 'tail_consumers' : 'bindings', pairs, value: binding[key], label: isIdKey(key) ? binding.name : undefined })))
     : [];
-  return [...named, ...bindings].filter((l) => usable(l.value));
+  return [...named, ...bindings, ...pagesBindingsOf(r)].filter((l) => usable(l.value));
 }
 
 function resolverOf(index) {
@@ -108,15 +132,19 @@ function resolverOf(index) {
   };
 }
 
-function withZoneTwins(index) {
-  const managed = [...index.values()].filter((z) => z.type === 'cloudflare_zone' && z.mode === 'managed');
-  const twinOf = (z) => managed.find((m) => sameAccount(m, z) && ((usable(z.values?.name) && m.values?.name === z.values.name) || (usable(z.values?.id) && m.values?.id === z.values.id)));
-  return new Map(
-    [...index.entries()].map(([address, r]) => {
-      if (r.type !== 'cloudflare_zone' || r.mode !== 'data' || !twinOf(r)) return [address, r];
-      return [address, Object.freeze({ ...r, sameAs: twinOf(r).address })];
-    }),
-  );
+function withReadTwins(index) {
+  const all = [...index.values()].filter((r) => r.type in READ_IDENTITIES);
+  const reads = all.filter((r) => r.mode === 'data').toSorted((a, b) => a.address.localeCompare(b.address));
+  const managed = all.filter((r) => r.mode === 'managed');
+  const same = (read, other, pairs) => read.type === other.type && sameAccount(read, other) && pairs.some(([own, theirs]) => usable(read.values?.[own]) && other.values?.[theirs] === read.values[own]);
+  const ownPairs = (type) => READ_IDENTITIES[type].map(([own]) => [own, own]);
+  const twinOf = (read) => managed.find((m) => same(read, m, READ_IDENTITIES[read.type])) ?? reads.find((other) => other.address < read.address && same(read, other, ownPairs(read.type)));
+  const canonical = new Map();
+  for (const read of reads) {
+    const twin = twinOf(read);
+    if (twin) canonical.set(read.address, canonical.get(twin.address) ?? twin.address);
+  }
+  return new Map([...index.entries()].map(([address, r]) => [address, canonical.has(address) ? Object.freeze({ ...r, sameAs: canonical.get(address) }) : r]));
 }
 
 function mapResolved(expr, fn) {
@@ -131,18 +159,26 @@ function withLookups(index) {
   const zones = [...index.values()].filter((z) => z.type === 'cloudflare_zone' && !z.sameAs);
   const twins = new Set([...index.values()].filter((r) => r.sameAs).map((r) => r.address));
   const synthetic = new Map();
+  const synthesize = (r, type, key, label, values) => {
+    if (!synthetic.has(key)) {
+      const prefix = r.modulePath ? `${r.modulePath}.` : '';
+      const base = `${prefix}${type}.${labelOf(label)}`;
+      const taken = (address) => index.has(address) || [...synthetic.values()].some((s) => s.address === address);
+      const address = [base, ...Array.from({ length: synthetic.size + 1 }, (_, i) => `${base}_${i + 2}`)].find((a) => !taken(a));
+      synthetic.set(key, synthesized(r, { address, type, values, cloudflareAccount: r.cloudflareAccount, outsideInput: true }));
+    }
+    return [synthetic.get(key).address];
+  };
   const missing = (r, pairs, value, label) => {
     const [type] = pairs.find(([t]) => t in SYNTHESIZED_TYPES) ?? [];
     if (!type) return [];
-    const key = `${r.cloudflareAccount ?? ''}|${type}|${value}`;
-    if (!synthetic.has(key)) {
-      const prefix = r.modulePath ? `${r.modulePath}.` : '';
-      const base = `${prefix}${type}.${labelOf(usable(label) ? label : value)}`;
-      const taken = (address) => index.has(address) || [...synthetic.values()].some((s) => s.address === address);
-      const address = [base, ...Array.from({ length: synthetic.size + 1 }, (_, i) => `${base}_${i + 2}`)].find((a) => !taken(a));
-      synthetic.set(key, synthesized(r, { address, type, values: { [SYNTHESIZED_TYPES[type]]: value }, cloudflareAccount: r.cloudflareAccount, outsideInput: true }));
-    }
-    return [synthetic.get(key).address];
+    return synthesize(r, type, `${r.cloudflareAccount ?? ''}|${type}|${value}`, usable(label) ? label : value, { [SYNTHESIZED_TYPES[type]]: value });
+  };
+  const hostZone = (r) => {
+    const host = hostOf(r.values?.[HOSTS_OF_ZONE[r.type]]);
+    const id = r.values?.zone_id;
+    if (usable(id)) return synthesize(r, 'cloudflare_zone', `${r.cloudflareAccount ?? ''}|cloudflare_zone|${id}`, host ?? id, { id });
+    return host ? synthesize(r, 'cloudflare_zone', `${r.cloudflareAccount ?? ''}|cloudflare_zone|host:${host}`, host, {}) : [];
   };
   const updated = new Map(
     [...index.entries()].map(([address, r]) => {
@@ -154,8 +190,10 @@ function withLookups(index) {
         if (found.length) return { attr: l.attr, found, inferred: remote ? found : [] };
         return { attr: l.attr, found: missing(r, l.pairs, l.value, l.label), inferred: [] };
       });
-      const hosts = r.type in HOSTS_OF_ZONE && refsOf(expressions?.zone_id, index).length === 0 && !looked.some((l) => l.attr === 'zone_id' && l.found.length) ? zonesByHost(r, zones.filter((z) => sameAccount(z, r))) : [];
-      const all = [...looked, ...(hosts.length ? [{ attr: 'zone_id', found: hosts, inferred: hosts.filter((h) => !sameStack(index.get(h), r)) }] : [])];
+      const unzoned = r.type in HOSTS_OF_ZONE && refsOf(expressions?.zone_id, index).length === 0 && !looked.some((l) => l.attr === 'zone_id' && l.found.length);
+      const hosts = unzoned ? zonesByHost(r, zones.filter((z) => sameAccount(z, r))) : [];
+      const guessed = unzoned && !hosts.length ? hostZone(r) : [];
+      const all = [...looked, ...(hosts.length ? [{ attr: 'zone_id', found: hosts, inferred: hosts.filter((h) => !sameStack(index.get(h), r)) }] : []), ...(guessed.length ? [{ attr: 'zone_id', found: guessed, inferred: guessed }] : [])];
       if (!all.length && expressions === r.expressions && !viaTwin.length) return [address, r];
       const grouped = Map.groupBy(all, (l) => l.attr);
       const resolvedExpressions = Object.fromEntries([...grouped].map(([attr, list]) => [attr, withResolved(expressions?.[attr], list.flatMap((l) => l.found))]));
@@ -172,4 +210,4 @@ function allTwinRefs(expr, twins) {
   return [...(Array.isArray(expr.resolved) ? expr.resolved.filter((a) => twins.has(a)) : []), ...Object.entries(expr).filter(([k]) => k !== 'resolved').flatMap(([, v]) => allTwinRefs(v, twins))];
 }
 
-export const withNamedRefs = (index) => withLookups(withZoneTwins(index));
+export const withNamedRefs = (index) => withLookups(withReadTwins(index));

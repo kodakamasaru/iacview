@@ -9,8 +9,15 @@ const rowOf = (resource) => SERVICE_NODES[resource.type];
 
 export const roleOf = (resource) => rowOf(resource)?.role;
 export const isOffPath = (resource) => rowOf(resource)?.offPath === true;
-const isReadZone = (resource) => resource.mode === 'data' && resource.type === 'cloudflare_zone' && !resource.sameAs;
-export const isNodeResource = (resource) => (resource.mode === 'managed' || isReadZone(resource)) && resource.type in SERVICE_NODES;
+export const READ_IDENTITIES = Object.freeze({
+  cloudflare_zone: [['name', 'name'], ['id', 'id'], ['zone_id', 'id']],
+  cloudflare_workers_kv_namespace: [['title', 'title'], ['namespace_id', 'id'], ['id', 'id']],
+  cloudflare_d1_database: [['name', 'name'], ['database_id', 'uuid'], ['database_id', 'id'], ['id', 'id']],
+  cloudflare_r2_bucket: [['bucket_name', 'name'], ['name', 'name']],
+  cloudflare_queue: [['queue_name', 'queue_name'], ['queue_id', 'queue_id']],
+});
+const isOwnRead = (resource) => resource.mode === 'data' && resource.type in READ_IDENTITIES && !resource.sameAs;
+export const isNodeResource = (resource) => (resource.mode === 'managed' || isOwnRead(resource)) && resource.type in SERVICE_NODES;
 export { serviceOf };
 
 const NAME_KEYS = ['name', 'script_name', 'queue_name', 'title', 'hostname', 'domain', 'email', 'pattern', 'prefix', 'description'];

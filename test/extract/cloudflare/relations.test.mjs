@@ -60,6 +60,7 @@ test('Access アプリケーションは、同じホスト名を受ける Tunnel
     'cloudflare_zero_trust_access_application.exact cloudflare_zero_trust_tunnel_cloudflared.t Access で保護 declared',
     'cloudflare_zero_trust_access_application.wild cloudflare_workers_script.w Access で保護 inferred',
     'cloudflare_zero_trust_access_application.wild cloudflare_zero_trust_tunnel_cloudflared.t Access で保護 inferred',
+    'cloudflare_zone.api_example_com cloudflare_workers_script.w カスタムドメイン inferred',
   ]);
 });
 
@@ -75,4 +76,34 @@ test('DNS レコードは、ゾーンから内容が指すリソースへ線を�
   const tunnel = { type: 'cloudflare_zero_trust_tunnel_cloudflared', name: 't', values: { name: 'gcp' } };
   const record = { type: 'cloudflare_dns_record', name: 'r', values: { name: 'app', type: 'CNAME', proxied: true }, expressions: { zone_id: reference('cloudflare_zone.z.id', 'cloudflare_zone.z'), content: reference('cloudflare_zero_trust_tunnel_cloudflared.t.id', 'cloudflare_zero_trust_tunnel_cloudflared.t') } };
   assert.deepEqual(flowsOf([zone, tunnel, record]), ['cloudflare_zone.z cloudflare_zero_trust_tunnel_cloudflared.t DNS declared']);
+});
+
+test('Pages のバインディングに書いた ID と名前も、plan の中のリソースへ線を引く', () => {
+  const flows = flowsOf([
+    { type: 'cloudflare_pages_project', name: 'site', values: { name: 'site', deployment_configs: { production: { kv_namespaces: { CACHE: { namespace_id: 'kv-1' } }, r2_buckets: { FILES: { name: 'files' } } }, preview: { services: { API: { service: 'api' } } } } } },
+    { type: 'cloudflare_workers_kv_namespace', name: 'kv', values: { id: 'kv-1', title: 'cache' } },
+    { type: 'cloudflare_r2_bucket', name: 'b', values: { name: 'files' } },
+    worker,
+  ]);
+  assert.deepEqual(flows, [
+    'cloudflare_pages_project.site cloudflare_r2_bucket.b バインディング declared',
+    'cloudflare_pages_project.site cloudflare_workers_kv_namespace.kv バインディング inferred',
+    'cloudflare_pages_project.site cloudflare_workers_script.w バインディング declared',
+  ]);
+});
+
+test('ゾーンの ID が読めないルートは、入力のゾーンをホスト名で探し、無ければホスト名のゾーンを推定で置く', () => {
+  const route = (name, pattern) => ({ type: 'cloudflare_workers_route', name, values: { pattern, script: 'api' }, unknown: { zone_id: true } });
+  const flows = flowsOf([worker, route('a', 'api.example.com/*'), route('b', 'www.other.org/*'), { type: 'cloudflare_zone', name: 'z', values: { name: 'example.com' } }]);
+  assert.deepEqual(flows, ['cloudflare_zone.www_other_org cloudflare_workers_script.w ルート inferred', 'cloudflare_zone.z cloudflare_workers_script.w ルート declared']);
+});
+
+test('読み込んだ D1 と KV は、同じ名前の作るものがあればそちらにまとめ、無ければノードにする', () => {
+  const flows = flowsOf([
+    { ...worker, values: { ...worker.values, bindings: [] }, expressions: { bindings: reference('data.cloudflare_d1_database.users.id', 'data.cloudflare_d1_database.users', 'data.cloudflare_workers_kv_namespace.other.id', 'data.cloudflare_workers_kv_namespace.other') } },
+    { type: 'cloudflare_d1_database', name: 'users', mode: 'data', values: { name: 'users' } },
+    { type: 'cloudflare_d1_database', name: 'main', values: { name: 'users' } },
+    { type: 'cloudflare_workers_kv_namespace', name: 'other', mode: 'data', values: { title: 'other' } },
+  ]);
+  assert.deepEqual(flows, ['cloudflare_workers_script.w cloudflare_d1_database.main バインディング declared', 'cloudflare_workers_script.w data.cloudflare_workers_kv_namespace.other バインディング declared']);
 });

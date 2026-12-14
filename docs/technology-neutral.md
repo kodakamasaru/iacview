@@ -164,9 +164,9 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 **場所:** リージョンは持たず、すべて「グローバル」の枠に置く。アカウントの枠は `account_id`（`account.id`）、無ければ参照したゾーンのアカウント、plan に 1 つしか無ければそれ。機密の変数で渡した `account_id` は読まない。
 
-**ゾーンの読み込み:** `data "cloudflare_zone"` はノードにする（ゾーンは別の場所で作ることが多く、ルートとカスタムドメインの線の始まりになる）。同じ名前か ID の `cloudflare_zone` が入力にあれば、そちらにまとめる。
+**読み込んだリソース:** `data` のゾーン・KV・D1・R2・Queue はノードにする（別の場所で作ったものを指すことが多く、線の端になる）。同じアカウントで、同じ名前か ID の作るもの（`managed`）が入力にあればそちらに、無ければ先に読んだ同じ `data` にまとめる。比べる属性は `extract/cloudflare/catalog.mjs` の `READ_IDENTITIES`。
 
-**名前の解決:** バインディングやルートに書いた名前・ID は、同じスタックの中を先に探す。見つからなければ、同じアカウント（どちらかのアカウントが読めないときを含む）のほかのスタックを探し、見つけたものは `basis: 'inferred'`（`value-in-attribute`）にする。Cloudflare のバケット・キュー・Worker・ゾーンの名前はアカウントの中で一意なので、「名前の文字列はスタックの中でだけ解決する」の例外にしている。どこにも無い宛先は、合成したノード（`outsideInput`）にして、線を失わない。ID で探す宛先（KV、D1、Hyperdrive）の合成したノードは、バインディングの名前で呼ぶ。ルートのパターンとカスタムドメインのホスト名は、入力の中のゾーンのうち、名前が後ろに一致する最も長いものに結ぶ。
+**名前の解決:** バインディングやルートに書いた名前・ID は、同じスタックの中を先に探す。見つからなければ、同じアカウント（どちらかのアカウントが読めないときを含む）のほかのスタックを探し、見つけたものは `basis: 'inferred'`（`value-in-attribute`）にする。Cloudflare のバケット・キュー・Worker・ゾーンの名前はアカウントの中で一意なので、「名前の文字列はスタックの中でだけ解決する」の例外にしている。どこにも無い宛先は、合成したノード（`outsideInput`）にして、線を失わない。ID で探す宛先（KV、D1、Hyperdrive）の合成したノードは、バインディングの名前で呼ぶ。ルートのパターンとカスタムドメインのホスト名は、入力の中のゾーンのうち、名前が後ろに一致する最も長いものに結ぶ。ゾーンが読めず（ID が未確定か無い）、入力にも合うゾーンが無ければ、ホスト名で呼ぶゾーンを合成して `basis: 'inferred'` で結ぶ。ゾーンの ID を直書きしたものは、その ID のゾーンを合成する。Pages の `deployment_configs`（本番とプレビュー）のバインディングも、Worker と同じに名前・ID で探す。
 
 **Wrangler:** `extract/iac/wrangler/` が設定を中間形の v5 の種類にする。Worker（`cloudflare_workers_script`、バインディングは v5 の形）、workers.dev（`cloudflare_workers_script_subdomain`）、ルート（`cloudflare_workers_route`、`custom_domain = true` なら `cloudflare_workers_custom_domain`）、Cron、キューの消費者、`script_name` の無い Workflow。ゾーンは `zone_name` か `zone_id` を `data "cloudflare_zone"` にする。仕様は https://developers.cloudflare.com/workers/wrangler/configuration/ 。
 
@@ -174,10 +174,11 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 |---|---|
 | `[env.<名前>]` | 別の Worker（`<name>-<環境>`、`name` があればそれ）。受け継ぐキーは上から受け継ぎ、バインディングと `vars` などは受け継がない |
 | `workers_dev` | 書いていなければ、ルートが無いときだけ有効 |
-| ID を書いていないバインディング | デプロイで作られるもの。名前で解決するバケット・キューなどは線になり、ID で解決する KV・D1 は読めない |
+| ID を書いていないバインディング | デプロイで作られる（自動の準備）。KV と D1 は `data` の読み込みにし、名前は D1 の `database_name`、無ければ `<Worker の名前>-<バインディングの名前を小文字にし _ を - にしたもの>`（https://github.com/cloudflare/workers-sdk/blob/4bdaacb4b8dd9ed85df1b3b2ff3653758be82178/packages/wrangler/src/deployment-bundle/auto-provisioned-name.ts ）。R2・ディスパッチ名前空間・AI Search は同じ名前を書いたものとして探す |
+| `pages_build_output_dir` | Pages の設定。`cloudflare_pages_project` の `deployment_configs` にする。本番は `[env.production]`、プレビューは `[env.preview]`、無ければ上の設定。環境でバインディングを 1 つでも書けば、上のバインディングは受け継がない |
 | `vars` | 平文の値は図の名前に出さない |
 
-Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=wrangler.toml` のようにスタックを分ける。実例は `test/fixtures/real/cloudflare-templates/`（Cloudflare の Workers のテンプレート。plan は無く、ディレクトリをそのまま渡す）。Pages の設定（`pages_build_output_dir`）は読まない。
+Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=wrangler.toml` のようにスタックを分ける。実例は `test/fixtures/real/cloudflare-templates/`（Cloudflare の Workers のテンプレート。plan は無く、ディレクトリをそのまま渡す）。Pages の Durable Objects のバインディングは、宛ての Worker を持たないので線にしない。
 
 **種類:** `test/fixtures/coverage/cloudflare.txt` の 292 種類は、`extract/cloudflare/services.mjs` でノード 74、部品 218 のどれかに入る（`test/extract/cloudflare/coverage.test.mjs`）。一覧と機密の属性の表は `scripts/cloudflare-provider-tables.mjs` が `terraform providers schema -json` から作る。
 
