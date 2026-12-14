@@ -1,0 +1,13 @@
+name = "contact-form"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+workers_dev = false
+routes = [{ pattern = "www.example.com/api/contact", zone_name = "example.com" }]
+
+[[kv_namespaces]]
+binding = "RATE_LIMIT"
+id = "0f2ac74b498b48028cb68387c421e279"
+
+[[send_email]]
+name = "MAIL"
+destination_address = "info@example.com"

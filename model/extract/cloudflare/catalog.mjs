@@ -32,7 +32,11 @@ function fallbackName(resource) {
   return `${generic && moduleName ? moduleName : resource.name}${key === null ? '' : `[${key}]`}`;
 }
 
+const schedulesOf = (resource) => (Array.isArray(resource.values.schedules) ? resource.values.schedules.map((s) => s?.cron).filter(usable) : []);
+
 export function displayName(resource) {
+  const crons = schedulesOf(resource);
+  if (crons.length) return crons.join(', ');
   const key = NAME_KEYS.find((k) => usable(resource.values[k]));
   return key ? resource.values[key] : fallbackName(resource);
 }

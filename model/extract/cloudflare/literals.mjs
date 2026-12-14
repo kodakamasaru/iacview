@@ -94,6 +94,7 @@ const SYNTHESIZED_TYPES = Object.freeze({
   cloudflare_workers_script: 'script_name',
   cloudflare_hyperdrive_config: 'id',
   cloudflare_workflow: 'workflow_name',
+  cloudflare_pages_project: 'name',
 });
 
 const labelOf = (value) => value.replace(/[^\w-]/g, '_');
@@ -115,22 +116,39 @@ function pagesBindingsOf(r) {
   );
 }
 
+const pointsAtResource = (expr) => (expr?.references ?? []).some((a) => /(?:^|\.)cloudflare_\w+\.[^.]+/.test(a));
+
 function valuesAt(value, keys) {
   if (Array.isArray(value)) return value.flatMap((v) => valuesAt(v, keys));
   if (!keys.length) return [value];
   return valuesAt(objectOf(value)[keys[0]], keys.slice(1));
 }
 
+const PLATFORM_HOSTS = Object.freeze([
+  { pattern: /(?:^|\.)([a-z0-9-]+)\.pages\.dev$/, pairs: [['cloudflare_pages_project', 'name']] },
+  { pattern: /^([a-z0-9-]+)\.[a-z0-9-]+\.workers\.dev$/, pairs: WORKERS },
+  { pattern: /^([0-9a-f-]+)\.cfargotunnel\.com$/, pairs: [['cloudflare_zero_trust_tunnel_cloudflared', 'id']] },
+]);
+
+function platformHostsOf(r, index) {
+  if (r.type !== 'cloudflare_dns_record' || refsOf(r.expressions?.content, index).length || !usable(r.values?.content)) return [];
+  const host = r.values.content.toLowerCase().replace(/\.$/, '');
+  return PLATFORM_HOSTS.flatMap(({ pattern, pairs }) => {
+    const [, name] = host.match(pattern) ?? [];
+    return name ? [{ attr: 'content', pairs, value: name, guessed: true }] : [];
+  });
+}
+
 function lookupsOf(r, index) {
   const named = Object.entries(NAMED_ATTRIBUTES[r.type] ?? {}).flatMap(([path, pairs]) => {
     const [top, ...rest] = path.split('.');
-    if (refsOf(r.expressions?.[top], index).length) return [];
+    if (refsOf(r.expressions?.[top], index).length || pointsAtResource(r.expressions?.[top])) return [];
     return valuesAt(r.values?.[top], rest).map((value) => ({ attr: top === 'zone_name' ? 'zone_id' : top, pairs, value }));
   });
   const bindings = BINDING_HOLDERS.has(r.type)
     ? bindingsOf(r).flatMap((binding) => Object.entries(BINDING_TARGETS[binding?.type] ?? {}).map(([key, pairs]) => ({ attr: binding.type === 'tail_consumer' ? 'tail_consumers' : 'bindings', pairs, value: binding[key], label: isIdKey(key) ? binding.name : undefined })))
     : [];
-  return [...named, ...bindings, ...pagesBindingsOf(r)].filter((l) => usable(l.value));
+  return [...named, ...bindings, ...pagesBindingsOf(r), ...platformHostsOf(r, index)].filter((l) => usable(l.value));
 }
 
 function resolverOf(index) {
@@ -199,8 +217,8 @@ function withLookups(index) {
       const viaTwin = allTwinRefs(r.expressions, twins).map((a) => index.get(a).sameAs).filter((a) => !sameStack(index.get(a), r));
       const looked = lookupsOf(r, index).map((l) => {
         const { found, remote } = resolve(r, l.pairs, l.value);
-        if (found.length) return { attr: l.attr, found, inferred: remote ? found : [] };
-        return { attr: l.attr, found: missing(r, l.pairs, l.value, l.label), inferred: [] };
+        if (found.length) return { attr: l.attr, found, inferred: remote || l.guessed ? found : [] };
+        return { attr: l.attr, found: l.guessed ? [] : missing(r, l.pairs, l.value, l.label), inferred: [] };
       });
       const unzoned = r.type in HOSTS_OF_ZONE && refsOf(expressions?.zone_id, index).length === 0 && !looked.some((l) => l.attr === 'zone_id' && l.found.length);
       const hosts = unzoned ? zonesByHost(r, zones.filter((z) => sameAccount(z, r))) : [];

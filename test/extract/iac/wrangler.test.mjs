@@ -15,10 +15,12 @@ const flowsOf = (facts) =>
     .toSorted();
 const exposureOf = (facts) => Object.fromEntries(facts.resources.filter((r) => r.exposure).map((r) => [r.id, r.exposure]));
 
-test('Wrangler の設定のディレクトリを読み、Worker ごとにバインディング・ルート・キューの消費者の線を引く。入力に無い宛先は、ID で探すものはバインディングの名前で作る', () => {
+test('Wrangler の設定のディレクトリを読み、Worker ごとにバインディング・ルート・キューの消費者・定期実行の線を引く。入力に無い宛先は、ID で探すものはバインディングの名前で作る', () => {
   const facts = factsOfStack(readStack(MONOREPO));
   assert.deepEqual(flowsOf(facts), [
     'cloudflare_queue.jobs -> cloudflare_workers_script.api 配信 declared',
+    'cloudflare_workers_cron_trigger.api -> cloudflare_workers_script.api 定期実行 declared',
+    'cloudflare_workers_cron_trigger.api-staging -> cloudflare_workers_script.api-staging 定期実行 declared',
     'cloudflare_workers_script.api -> cloudflare_queue.jobs バインディング declared',
     'cloudflare_workers_script.api -> cloudflare_r2_bucket.files バインディング declared',
     'cloudflare_workers_script.api -> cloudflare_workers_kv_namespace.CACHE バインディング declared',
@@ -84,6 +86,7 @@ test('Terraform と組み合わせると、同じアカウントの同じ名前�
     'module.tf.cloudflare_zero_trust_access_application.api -> module.workers.cloudflare_workers_script.api Access で保護 declared',
     'module.tf.cloudflare_zone.main -> module.workers.cloudflare_workers_script.api カスタムドメイン inferred',
     'module.tf.cloudflare_zone.main -> module.workers.cloudflare_workers_script.api ルート inferred',
+    'module.workers.cloudflare_workers_cron_trigger.api -> module.workers.cloudflare_workers_script.api 定期実行 declared',
     'module.workers.cloudflare_workers_script.api -> module.tf.cloudflare_queue.jobs バインディング inferred',
     'module.workers.cloudflare_workers_script.api -> module.tf.cloudflare_r2_bucket.files バインディング inferred',
     'module.workers.cloudflare_workers_script.api -> module.workers.cloudflare_workers_kv_namespace.CACHE バインディング declared',
@@ -98,12 +101,14 @@ test('別のアカウントの同じ名前のバケットとは結ばない', ()
   assert.ok(flowsOf(facts).includes('module.workers.cloudflare_workers_script.api -> module.workers.cloudflare_r2_bucket.files バインディング declared'));
 });
 
-test('Access で守ったホスト名の Worker を staging の workers.dev でも公開すると、Access の迂回と到達の警告が出る', () => {
+test('Access で守ったホスト名の Worker を staging の workers.dev でも公開すると、Access の迂回と到達の警告が出て、守っていないカスタムドメインは認証の抜けになる', () => {
   const facts = factsOfStack(mergeStacks([terraform, { name: 'workers', ...readStack(`${MONOREPO}api/wrangler.toml`) }]));
   const warnings = evaluate(facts).filter((f) => f.severity === 'warning').map((f) => `${f.rule} ${f.target}`);
   assert.deepEqual(warnings.toSorted(), [
     'entry-bypass module.workers.cloudflare_workers_script.api-staging',
     'internet-reachable module.workers.cloudflare_workers_script.api-staging',
+    'unguarded-entry module.workers.cloudflare_workers_script.api',
+    'unguarded-entry module.workers.cloudflare_workers_script.api-staging',
   ]);
 });
 

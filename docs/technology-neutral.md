@@ -38,6 +38,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `internet-access` | 届く経路とポート | SG の許可と経路の根拠 |
 | `deny` | 許可を打ち消すかもしれない Deny | AWS のポリシーの Deny の文。条件付きがあるので許可は消さず、効くかもしれない許可の `detail.denies` に添える。どの許可に効くかの照合はクラウドの知識なので抽出器が解決する。`excludedTargets` と `excludedActions` は NotResource と NotAction で除く対象。ソースの文字列にしかない Deny は `unread`。特定の相手への Deny は `partial` |
 | `egress-blocked` | 受信は許可されているのに、送信で届かない組 | AWS は SG が付いているものの和で効くので、送信元のすべての SG のルールを読めていて、宛先のどの SG にも CIDR にも開いていないときだけ。CIDR は相手のサブネットの範囲と比べ、重ならないと分かるものだけ外す。ルールの無い plan の SG は閉じている（作るときに既定の全許可が取り除かれる。CloudFormation は `SecurityGroupEgress` を書かなければ全許可が残る）。Azure と GCP は既定で通るので、ルールの組（NSG、インスタンス）のどれかに全宛先の拒否があり、それより優先する許可が無いときだけ。拒否の CIDR は相手のサブネットをすべて含むときだけ当たるとする。Azure の宛先の `Internet` は VNet の外だけを指す。読めないルールや plan の外の SG があって言い切れない組は `detail.unread` を付けて出し、評価器は未評価にする |
+| `unguarded-entry` | 認証の入口で守っている対象に、認証を通らない入口からも届く。`detail.hosts` は認証を通らない入口の名前。認証の入口の範囲が読めないものは `detail.unread` を付け、評価器は未評価にする | AWS にはまだ無い。Cloudflare は Access アプリケーションのホスト名で守る Worker・Pages・Tunnel に、どのアプリケーションにも当たらないホスト名がある組 |
 | `runs-as` | 処理が使う権限の主体 | 実行ロールなど |
 | `resource.identity: 'unknown'` | 権限の主体を書いているが読めない。評価器は権限のルールを未評価にする | ロールの属性、ECS のタスク定義、インスタンスプロファイルの参照がソース無しで解決できない |
 | `grant.detail.scope` | 対象と操作の範囲（`all` / `pattern` / `listed` / `unknown`）。絞り込まず、すべての権限を記録する | `*` と `s3:*` は `all`、`bucket/*` と `s3:Get*` は `pattern`。サービスの意味は解釈しない。管理ポリシーは `AdministratorAccess` だけ `all`、ほかは `unknown`。名前で書いた権限の中身を解釈しない `unknown` と違い、ポリシーの値が読めない、plan の外の顧客管理ポリシーなど入力から読めないものには `detail.unread` を付け、評価器は使う処理を未評価にする |
@@ -140,7 +141,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | 正本 | AWS | Cloudflare | 読み方 |
 |---|---|---|---|
 | `role: entry` | ALB、CloudFront など | ゾーン、ロードバランサー、Spectrum、Pages、Tunnel、Access アプリケーション、カスタムホスト名など | 種類で決める |
-| `flow` | 参照と配線の表 | ルート・カスタムドメイン（ゾーン → Worker・Pages・R2）、バインディング（Worker → KV・R2・D1・Queue・ほかの Worker など）、キューの消費者、R2 のイベント通知、Tunnel の転送とプライベートネットワーク、DNS レコード（ゾーン → 内容が指すもの）、ロードバランサーのプール、Spectrum の宛先（Worker・仮想ネットワーク）、AI Search → AI Gateway、Pipelines のシンク → R2、VPC サービスの宛先、インフラのターゲットの仮想ネットワーク、MCP ポータル → MCP サーバー | バインディングやルートに名前や ID の文字列を書いたものは、plan の中の同じ名前・ID のリソースに解決する。ID で見つけたものは `basis: 'inferred'` |
+| `flow` | 参照と配線の表 | ルート・カスタムドメイン（ゾーン → Worker・Pages・R2）、バインディング（Worker → KV・R2・D1・Queue・ほかの Worker など）、キューの消費者、R2 のイベント通知、Tunnel の転送とプライベートネットワーク、DNS レコード（ゾーン → 内容が指すもの）、ロードバランサーのプール、Spectrum の宛先（Worker・仮想ネットワーク）、AI Search → AI Gateway、Pipelines のシンク → R2、VPC サービスの宛先、インフラのターゲットの仮想ネットワーク、MCP ポータル → MCP サーバー、Tunnel → 仮想ネットワーク → インフラのターゲット、Cron Trigger → Worker（定期実行）。DNS レコードの内容が `<プロジェクト>.pages.dev`・`<Worker>.<サブドメイン>.workers.dev`・`<Tunnel の ID>.cfargotunnel.com` なら、そのプロジェクト・Worker・Tunnel（`basis: 'inferred'`。pages.dev の名前は使われていると別の名前になる） | バインディングやルートに名前や ID の文字列を書いたものは、plan の中の同じ名前・ID のリソースに解決する。ID で見つけたものは `basis: 'inferred'` |
 | `flow`（Access） | | Access アプリケーション → 同じホスト名を受ける Tunnel・Worker・Pages・R2 | アプリケーションの `domain`、`self_hosted_domains`、`destinations` と、Tunnel の `ingress` とホスト名のルートの `hostname`、Worker のカスタムドメインとルート、Pages と R2 のカスタムドメインを比べる。ワイルドカードで合ったものは `basis: 'inferred'` |
 | `grant` | ロールに付けたポリシー | Access ポリシー、API トークン、アカウントのメンバー | 下の表 |
 | `exposure`、`internet-access` | 経路 + SG + アドレス | 下の表 | |
@@ -158,10 +159,12 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 | 実体 | `public` になる条件 | 読めないとき |
 |---|---|---|
-| 入口の種類（Tunnel を除く） | 常に。HTTP の種類は 80 と 443、ほかは全ポート | |
+| 入口の種類（Tunnel を除く） | 常に。HTTP の種類は 80 と 443、ほかは全ポート。Pages は `<名前>.pages.dev` とプレビューの `*.<名前>.pages.dev` の両方を Access アプリケーションのホスト名が覆うときだけ `private`（カスタムドメインを守っても pages.dev は残る） | |
 | Worker | workers.dev が有効（`cloudflare_worker` の `subdomain.enabled`、`cloudflare_workers_script_subdomain` の `enabled`） | 書いていなければ `unknown` |
-| R2 | 有効な `cloudflare_r2_managed_domain` か `cloudflare_r2_custom_domain` がある | `enabled` が未確定なら `unknown` |
+| R2 | 有効な `cloudflare_r2_managed_domain`（r2.dev）がある。カスタムドメインはゾーンを通るので、ゾーン → バケットの線にする | `enabled` が未確定なら `unknown` |
 | Tunnel、WARP Connector、KV、D1、Queue、Hyperdrive、Workflow、Secrets Store | 外から届くアドレスを持たない | |
+
+**認証の抜け（`unguarded-entry`）:** Access アプリケーションのホスト名で一部を守っている Worker・Pages・R2・Tunnel について、ルート・カスタムドメイン・Tunnel の `ingress`・ホスト名のルートのホスト名のうち、どのアプリケーションにも当たらないものを `detail.hosts` に挙げる。pages.dev は上の公開で扱い、ここには入れない。
 
 **場所:** リージョンは持たず、すべて「グローバル」の枠に置く。アカウントの枠は `account_id`（`account.id`）、無ければ参照したゾーンのアカウント、plan に 1 つしか無ければそれ。機密の変数で渡した `account_id` は読まない。
 

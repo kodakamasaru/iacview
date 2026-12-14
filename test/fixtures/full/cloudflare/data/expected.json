@@ -1,0 +1,27 @@
+{
+  "network": {
+    "edges": [
+      "internet -> module.tf.cloudflare_r2_bucket.events",
+      "internet -> module.workers.cloudflare_workers_script.app"
+    ],
+    "absent": [
+      "internet -> module.tf.cloudflare_r2_bucket.uploads",
+      "internet -> module.workers.cloudflare_workers_script.thumbnail"
+    ]
+  },
+  "data": {
+    "edges": [
+      "module.workers.cloudflare_workers_script.app -> module.tf.cloudflare_d1_database.app",
+      "module.workers.cloudflare_workers_script.app -> module.tf.cloudflare_r2_bucket.uploads",
+      "module.workers.cloudflare_workers_script.app -> module.workers.cloudflare_workers_kv_namespace.SESSIONS",
+      "module.workers.cloudflare_workers_script.app -> module.workers.cloudflare_hyperdrive_config.LEGACY",
+      "module.tf.cloudflare_r2_bucket.uploads -> module.tf.cloudflare_queue.uploaded",
+      "module.tf.cloudflare_queue.uploaded -> module.workers.cloudflare_workers_script.thumbnail",
+      "module.workers.cloudflare_workers_script.thumbnail -> module.tf.cloudflare_r2_bucket.uploads"
+    ]
+  },
+  "findings": [
+    "internet-reachable module.tf.cloudflare_r2_bucket.events インターネットから到達（公開エンドポイント）",
+    "internet-reachable module.workers.cloudflare_workers_script.app インターネットから到達（公開エンドポイント）"
+  ]
+}

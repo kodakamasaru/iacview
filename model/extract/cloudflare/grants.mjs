@@ -37,10 +37,20 @@ const UNREAD = PRINCIPAL.of('unread');
 
 const anyUnread = (mask) => mask === true || (mask != null && typeof mask === 'object' && Object.values(mask).some(anyUnread));
 
+const writtenKinds = (rule) => Object.entries(rule ?? {}).filter(([, value]) => value != null);
+
 function principalsOfPolicy(policy, index) {
   const grouped = refsOf(policy.expressions?.include, index).filter((a) => a !== policy.address && [GROUP, SERVICE_TOKEN].includes(index.get(a).type));
-  const read = listOf(policy.values?.include).flatMap((rule) => principalsOfRule(rule, index));
-  return [...new Set([...grouped, ...read, ...(anyUnread(policy.unknown?.include) ? [UNREAD] : [])])];
+  const referencedTypes = new Set(grouped.map((a) => index.get(a).type));
+  const resolvedByReference = (rule) => {
+    const kinds = writtenKinds(rule);
+    return kinds.length > 0 && kinds.every(([kind, value]) => kind in IDENTITY_RULES && referencedTypes.has(IDENTITY_RULES[kind][0]) && !usable(value[IDENTITY_RULES[kind][1]]));
+  };
+  const masks = policy.unknown?.include;
+  const rules = listOf(policy.values?.include).map((rule, i) => ({ rule, mask: Array.isArray(masks) ? masks[i] : undefined })).filter(({ rule }) => !resolvedByReference(rule));
+  const read = rules.flatMap(({ rule }) => principalsOfRule(rule, index));
+  const unread = masks === true || rules.some(({ mask }) => anyUnread(mask));
+  return [...new Set([...grouped, ...read, ...(unread ? [UNREAD] : [])])];
 }
 
 function policiesOf(app, index) {

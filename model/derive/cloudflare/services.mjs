@@ -24,6 +24,7 @@ export const SERVICE_DISPLAY = Object.freeze({
   cloudflare_worker: row('Worker', 'compute', 'workers', { family: 'Workers' }),
   cloudflare_workers_for_platforms_dispatch_namespace: row('ディスパッチ名前空間', 'compute', 'cloudflare-for-platforms', { family: 'Workers for Platforms' }),
   cloudflare_workflow: row('Workflow', 'compute', 'workflows', { family: 'Workers' }),
+  cloudflare_workers_cron_trigger: row('Cron Trigger', 'messaging', 'workers', { family: 'Workers', stage: 'trigger' }),
   cloudflare_pages_project: row('Pages', 'compute', 'pages', { stage: 'entry' }),
   cloudflare_snippet: row('Snippet', 'compute', 'rules', { stage: 'entry' }),
   cloudflare_workers_kv_namespace: row('Workers KV', 'database', 'kv'),

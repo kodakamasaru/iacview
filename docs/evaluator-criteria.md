@@ -32,6 +32,7 @@
 |---|---|---|
 | `internet-reachable` | 入口以外のリソースに、インターネットから届く | warning |
 | `entry-bypass` | 別の入口の後ろにあるのに、インターネットから直接も届く | warning |
+| `unguarded-entry` | 認証の入口で守っている対象に、認証を通らない入口からも届く | warning |
 | `egress-blocked` | 受信は許可されているのに、送信の許可が無くて届かない組 | warning |
 | `broad-permission` | 対象か操作を絞っていない権限（`scope` が `all`） | warning |
 | `pattern-permission` | パターンで指定した権限（`scope` が `pattern`） | off |

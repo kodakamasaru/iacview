@@ -1,0 +1,7 @@
+name = "sveltia-cms-auth"
+main = "src/index.js"
+compatibility_date = "2024-09-01"
+workers_dev = true
+
+[vars]
+ALLOWED_DOMAINS = "www.example.com"

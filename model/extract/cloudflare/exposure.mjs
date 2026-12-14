@@ -1,6 +1,7 @@
 import { ALL_PROTOCOLS, CIDR } from '../../schema.mjs';
 import { refsOf, resourcesOfType, UNKNOWN } from '../plan.mjs';
 import { relation } from '../relation.mjs';
+import { pagesGuarded } from './hostnames.mjs';
 
 const PUBLIC_ENTRIES = new Set([
   'cloudflare_zone',
@@ -67,12 +68,12 @@ function workerAccess(r, index) {
 }
 
 function bucketAccess(r, index) {
-  const parts = [...partsOf(index, 'cloudflare_r2_managed_domain', 'bucket_name', r.address), ...partsOf(index, 'cloudflare_r2_custom_domain', 'bucket_name', r.address)];
-  const decided = switchedOn(parts, 'enabled', true) ?? { state: 'private' };
-  return decided.part ? { state: 'public', access: endpoint(r.address, decided.part.address, '公開ドメイン') } : { state: decided.state };
+  const decided = switchedOn(partsOf(index, 'cloudflare_r2_managed_domain', 'bucket_name', r.address), 'enabled', true) ?? { state: 'private' };
+  return decided.part ? { state: 'public', access: endpoint(r.address, decided.part.address, 'r2.dev') } : { state: decided.state };
 }
 
 function accessOf(r, index) {
+  if (r.type === 'cloudflare_pages_project' && pagesGuarded(index, r)) return { state: 'private' };
   if (PUBLIC_ENTRIES.has(r.type)) return { state: 'public', access: endpoint(r.address, r.address, '公開エンドポイント') };
   if (OUTBOUND_ONLY.has(r.type) || NOT_ADDRESSED.has(r.type)) return { state: 'private' };
   if (r.type === 'cloudflare_workers_script' || r.type === 'cloudflare_worker') return workerAccess(r, index);

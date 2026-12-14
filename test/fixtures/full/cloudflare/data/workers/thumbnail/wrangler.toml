@@ -1,0 +1,11 @@
+name = "thumbnail"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+workers_dev = false
+
+[[queues.consumers]]
+queue = "uploaded"
+
+[[r2_buckets]]
+binding = "UPLOADS"
+bucket_name = "uploads"

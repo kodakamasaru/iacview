@@ -25,11 +25,18 @@ test('workers.dev を有効にした Worker は公開、無効は非公開、書
   });
 });
 
-test('R2 は公開ドメインがあれば公開、無ければ非公開', () => {
+test('R2 は r2.dev を有効にすると公開、カスタムドメインだけならゾーンの後ろで非公開', () => {
   const open = { type: 'cloudflare_r2_bucket', name: 'open', values: { name: 'assets' } };
+  const zoned = { type: 'cloudflare_r2_bucket', name: 'zoned', values: { name: 'media' } };
   const closed = { type: 'cloudflare_r2_bucket', name: 'closed', values: { name: 'logs' } };
-  const domain = { type: 'cloudflare_r2_custom_domain', name: 'd', values: { domain: 'assets.example.com' }, expressions: { bucket_name: ref('cloudflare_r2_bucket.open', 'name') } };
-  assert.deepEqual(exposureOf(factsOf([open, closed, domain])), { 'cloudflare_r2_bucket.open': 'public', 'cloudflare_r2_bucket.closed': 'private', 'cloudflare_zone.assets_example_com': 'public' });
+  const managed = { type: 'cloudflare_r2_managed_domain', name: 'm', values: { enabled: true }, expressions: { bucket_name: ref('cloudflare_r2_bucket.open', 'name') } };
+  const domain = { type: 'cloudflare_r2_custom_domain', name: 'd', values: { domain: 'media.example.com' }, expressions: { bucket_name: ref('cloudflare_r2_bucket.zoned', 'name') } };
+  assert.deepEqual(exposureOf(factsOf([open, zoned, closed, managed, domain])), {
+    'cloudflare_r2_bucket.open': 'public',
+    'cloudflare_r2_bucket.zoned': 'private',
+    'cloudflare_r2_bucket.closed': 'private',
+    'cloudflare_zone.media_example_com': 'public',
+  });
 });
 
 test('Access で守った Worker が workers.dev でも公開されていると、入口の迂回を指摘する', () => {
@@ -65,4 +72,23 @@ test('すべてのゾーンに効く API トークンは無制限の権限とし
   assert.deepEqual(grants, ['cloudflare_api_token.narrow cloudflare_zone.z listed', 'cloudflare_api_token.wide any:* all']);
   const broad = evaluate(facts).filter((f) => f.rule === 'broad-permission').map((f) => f.target);
   assert.deepEqual(broad, ['cloudflare_api_token.wide']);
+});
+
+test('Pages は pages.dev とプレビューの両方を Access で守ると直接は届かず、片方でも欠けると入口の迂回を指摘する', () => {
+  const app = (name, hosts) => ({ type: 'cloudflare_zero_trust_access_application', name, values: { name, type: 'self_hosted', self_hosted_domains: hosts } });
+  const project = (name) => ({ type: 'cloudflare_pages_project', name, values: { name } });
+  const facts = factsOf([project('both'), project('base'), app('a', ['both.pages.dev', '*.both.pages.dev']), app('b', ['base.pages.dev'])]);
+  assert.deepEqual(exposureOf(facts), { 'cloudflare_pages_project.both': 'private', 'cloudflare_pages_project.base': 'public', 'cloudflare_zero_trust_access_application.a': 'public', 'cloudflare_zero_trust_access_application.b': 'public' });
+  const findings = evaluate(facts).map((f) => `${f.rule} ${f.target}`);
+  assert.deepEqual(findings.filter((f) => f.startsWith('entry-bypass')), ['entry-bypass cloudflare_pages_project.base']);
+});
+
+test('Access で一部のホスト名だけ守る Worker は、守っていないホスト名を認証の抜けとして指摘し、どれも守らないものは指摘しない', () => {
+  const domain = (name, hostname, service) => ({ type: 'cloudflare_workers_custom_domain', name, values: { hostname, service } });
+  const app = { type: 'cloudflare_zero_trust_access_application', name: 'a', values: { name: 'admin', domain: 'admin.example.com', type: 'self_hosted' } };
+  const other = { type: 'cloudflare_workers_script', name: 'public', values: { script_name: 'site' } };
+  const findings = evaluate(factsOf([worker, other, app, domain('admin', 'admin.example.com', 'api'), domain('api', 'api.example.com', 'api'), domain('site', 'www.example.com', 'site')]))
+    .filter((f) => f.rule === 'unguarded-entry')
+    .map((f) => `${f.target} ${f.message}`);
+  assert.deepEqual(findings, ['cloudflare_workers_script.w 認証の抜け（api.example.com）']);
 });

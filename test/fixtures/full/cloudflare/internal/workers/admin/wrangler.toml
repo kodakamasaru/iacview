@@ -1,0 +1,13 @@
+name = "admin-api"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+workers_dev = false
+routes = [
+  { pattern = "admin.example.com", custom_domain = true },
+  { pattern = "api.example.com", custom_domain = true },
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "staff"
+database_id = "6f0a7b3e-6e9b-4b0a-9a51-3d3e8f1c2a10"

@@ -162,3 +162,25 @@ test('Access グループは、含める主体からグループへの権限に�
     .toSorted();
   assert.deepEqual(grants, ['cloudflare_zero_trust_access_service_token.ci cloudflare_zero_trust_access_group.bots member false', 'principal:email_domain:example.com cloudflare_zero_trust_access_group.staff member true']);
 });
+
+test('DNS レコードの内容が pages.dev・workers.dev・cfargotunnel.com なら、入力の中のそのプロジェクト・Worker・Tunnel へ推定で線を引き、入力に無いものと外のホストには引かない', () => {
+  const zone = { type: 'cloudflare_zone', name: 'z', values: { name: 'example.com' } };
+  const tunnel = { type: 'cloudflare_zero_trust_tunnel_cloudflared', name: 't', values: { id: 'c1744f8b-faa1-48a4-9e5c-02ac921467fa', name: 'office' } };
+  const record = (name, content) => ({ type: 'cloudflare_dns_record', name, values: { name: `${name}.example.com`, type: 'CNAME', content }, expressions: { zone_id: reference('cloudflare_zone.z.id', 'cloudflare_zone.z') } });
+  const flows = flowsOf([
+    zone,
+    tunnel,
+    worker,
+    { type: 'cloudflare_pages_project', name: 'site', values: { name: 'corporate' } },
+    record('www', 'corporate.pages.dev'),
+    record('api', 'api.my-team.workers.dev'),
+    record('wiki', 'c1744f8b-faa1-48a4-9e5c-02ac921467fa.cfargotunnel.com'),
+    record('docs', 'docs.pages.dev'),
+    record('news', 'custom.newsletter.example.net'),
+  ]);
+  assert.deepEqual(flows, [
+    'cloudflare_zone.z cloudflare_pages_project.site DNS inferred',
+    'cloudflare_zone.z cloudflare_workers_script.w DNS inferred',
+    'cloudflare_zone.z cloudflare_zero_trust_tunnel_cloudflared.t DNS inferred',
+  ]);
+});

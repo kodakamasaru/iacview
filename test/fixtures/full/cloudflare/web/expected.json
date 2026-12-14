@@ -1,0 +1,26 @@
+{
+  "network": {
+    "edges": [
+      "internet -> module.tf.cloudflare_zone.main",
+      "internet -> module.tf.cloudflare_pages_project.corporate",
+      "internet -> module.workers.cloudflare_workers_script.sveltia-cms-auth"
+    ],
+    "absent": [
+      "internet -> module.workers.cloudflare_workers_script.contact-form",
+      "internet -> module.tf.cloudflare_r2_bucket.media"
+    ]
+  },
+  "data": {
+    "edges": [
+      "module.tf.cloudflare_zone.main -> module.tf.cloudflare_pages_project.corporate",
+      "module.tf.cloudflare_zone.main -> module.tf.cloudflare_r2_bucket.media",
+      "module.tf.cloudflare_zone.main -> module.workers.cloudflare_workers_script.contact-form",
+      "module.workers.cloudflare_workers_script.contact-form -> module.workers.cloudflare_workers_kv_namespace.RATE_LIMIT"
+    ],
+    "nodes": ["module.tf.cloudflare_turnstile_widget.contact"]
+  },
+  "findings": [
+    "entry-bypass module.tf.cloudflare_pages_project.corporate 入口の迂回（example.com）",
+    "internet-reachable module.workers.cloudflare_workers_script.sveltia-cms-auth インターネットから到達（公開エンドポイント）"
+  ]
+}

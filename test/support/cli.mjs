@@ -8,6 +8,7 @@ import { ensureViewerBuilt } from '../../scripts/viewer-build.mjs';
 const ROOT = new URL('../../', import.meta.url).pathname;
 const CLI = join(ROOT, 'model/cli.mjs');
 export const REAL = join(ROOT, 'test/fixtures/real');
+export const FULL = join(ROOT, 'test/fixtures/full');
 
 const inputOf = (dir) => (existsSync(join(dir, 'plan.json')) ? [join(dir, 'plan.json'), dir] : [dir]);
 
