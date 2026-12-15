@@ -30,6 +30,9 @@
       "principal:unread -> module.tf.cloudflare_zero_trust_access_application.intranet"
     ]
   },
+  "unnamed": {
+    "module.tf.cloudflare_zero_trust_access_group.staff -> module.tf.cloudflare_zero_trust_access_identity_provider.google": "Access のルールは plan で 1 つの値にまとまり、どの参照がログイン方法かを属性の道筋で絞れない"
+  },
   "findings": [
     "entry-bypass module.tf.cloudflare_pages_project.intranet 入口の迂回（example.com, intranet）",
     "unguarded-entry module.workers.cloudflare_workers_script.admin-api 認証の抜け（api.example.com）"
