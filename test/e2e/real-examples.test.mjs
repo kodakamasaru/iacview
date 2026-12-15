@@ -1,18 +1,37 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { closeBrowser, openFile, press, settled } from '../support/viewer.mjs';
 import { secretsOf } from '../support/plan-secrets.mjs';
-import { REAL, drawHtml } from '../support/cli.mjs';
+import { FULL, REAL, drawHtml } from '../support/cli.mjs';
 
 after(closeBrowser);
 
 const COPY = '\u241f';
 
-const stacks = readdirSync(REAL).flatMap((id) =>
-  Object.entries(JSON.parse(readFileSync(join(REAL, id, 'expected.json'), 'utf8'))).map(([dir, expected]) => ({ id, dir: join(REAL, id, dir), name: `${id}/${dir}`, expected })),
+const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
+
+const GENERIC_LABEL = '参照';
+
+const realStacks = readdirSync(REAL).flatMap((id) =>
+  Object.entries(readJson(join(REAL, id, 'expected.json'))).map(([dir, { unnamed, ...expected }]) => ({ name: `${id}/${dir}`, dir: join(REAL, id, dir), plans: [join(REAL, id, dir, 'plan.json')], expected, unnamed })),
 );
+
+const STACK_DIRS = Object.freeze({ tf: 'terraform', workers: 'workers' });
+
+function fullStack(cloud, id) {
+  const dir = join(FULL, cloud, id);
+  const { findings, unnamed, ...expected } = readJson(join(dir, 'expected.json'));
+  const present = Object.entries(STACK_DIRS).filter(([, sub]) => existsSync(join(dir, sub)));
+  const planOf = (sub) => join(dir, sub, 'plan.json');
+  const stacks = present.map(([name, sub]) => (existsSync(planOf(sub)) ? `${name}=${planOf(sub)}:${join(dir, sub)}` : `${name}=${join(dir, sub)}`));
+  return { name: `全部入り ${cloud}/${id}`, dir, stacks, plans: present.map(([, sub]) => planOf(sub)), expected, findings, unnamed };
+}
+
+const fullStacks = readdirSync(FULL).flatMap((cloud) => readdirSync(join(FULL, cloud)).map((id) => fullStack(cloud, id)));
+
+const stacks = [...realStacks, ...fullStacks];
 
 const embeddedModel = (html) => html.match(/<script type="application\/json" id="infralens-model">([\s\S]*?)<\/script>/)[1];
 
@@ -64,11 +83,19 @@ function checksOf(view, expected, { edges, nodes, inside }) {
 
 const idsIn = (spec) => [...new Set([...(spec.edges ?? []), ...(spec.absent ?? [])].flatMap((line) => ends(line).ends))];
 
-for (const { name, dir, expected } of stacks) {
+const unnamedOf = (model) => [...new Set(Object.values(JSON.parse(model).views).flatMap((view) => (view.edges ?? []).filter((e) => e.kind === 'flow' && e.label === GENERIC_LABEL).map((e) => `${e.source} -> ${e.target}`)))].toSorted();
+
+const findingsOf = (model) => JSON.parse(model).findings.map((f) => `${f.rule} ${f.target} ${f.message}`).toSorted();
+
+for (const { name, dir, stacks: specs, plans, expected, findings, unnamed = {} } of stacks) {
   test(`実例 ${name}: CLI が書いた図に、正解の線とノードを描き、機密値を出さない`, async () => {
-    const { file, cleanup } = drawHtml(dir);
+    const { file, cleanup } = drawHtml(dir, { stacks: specs });
     const model = embeddedModel(readFileSync(file, 'utf8'));
-    const shown = secretsOf(JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'))).filter((secret) => model.includes(JSON.stringify(secret).slice(1, -1).replaceAll('<', '\\u003c')));
+    if (findings) assert.deepEqual(findingsOf(model), findings.toSorted());
+    assert.deepEqual(unnamedOf(model), Object.keys(unnamed).toSorted(), '名前の無い線は、expected.json の unnamed に理由と書いたものだけ');
+    assert.deepEqual(Object.entries(unnamed).filter(([, reason]) => typeof reason !== 'string' || !reason.trim()), [], 'unnamed には理由を書く');
+    const secrets = plans.filter((plan) => existsSync(plan)).flatMap((plan) => secretsOf(readJson(plan)));
+    const shown = secrets.filter((secret) => model.includes(JSON.stringify(secret).slice(1, -1).replaceAll('<', '\\u003c')));
     assert.deepEqual(shown.map((secret) => `${secret.slice(0, 3)}…`), []);
     const { page, errors, close } = await openFile(file, { width: 2400, height: 1400 });
     const checks = [];

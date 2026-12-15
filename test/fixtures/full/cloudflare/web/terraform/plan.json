@@ -1,0 +1,890 @@
+{
+ "format_version": "1.2",
+ "terraform_version": "1.17.3",
+ "variables": {
+  "account_id": {
+   "value": "0123456789abcdef0123456789abcdef"
+  },
+  "cloudflare_api_token": {
+   "value": "0000000000000000000000000000000000000000"
+  }
+ },
+ "planned_values": {
+  "root_module": {
+   "resources": [
+    {
+     "address": "cloudflare_dns_record.mail",
+     "mode": "managed",
+     "type": "cloudflare_dns_record",
+     "name": "mail",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "comment": null,
+      "comment_modified_on": null,
+      "content": "aspmx.l.google.com",
+      "data": null,
+      "include_shadow_metadata": false,
+      "name": "example.com",
+      "priority": 1,
+      "private_routing": null,
+      "proxied": false,
+      "ttl": 3600,
+      "type": "MX"
+     },
+     "sensitive_values": {
+      "settings": {},
+      "tags": []
+     }
+    },
+    {
+     "address": "cloudflare_dns_record.newsletter",
+     "mode": "managed",
+     "type": "cloudflare_dns_record",
+     "name": "newsletter",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "comment": null,
+      "comment_modified_on": null,
+      "content": "custom.newsletter-saas.example.net",
+      "data": null,
+      "include_shadow_metadata": false,
+      "name": "news.example.com",
+      "priority": null,
+      "private_routing": null,
+      "proxied": false,
+      "ttl": 3600,
+      "type": "CNAME"
+     },
+     "sensitive_values": {
+      "settings": {},
+      "tags": []
+     }
+    },
+    {
+     "address": "cloudflare_dns_record.www",
+     "mode": "managed",
+     "type": "cloudflare_dns_record",
+     "name": "www",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "comment": null,
+      "comment_modified_on": null,
+      "content": "corporate.pages.dev",
+      "data": null,
+      "include_shadow_metadata": false,
+      "name": "www.example.com",
+      "priority": null,
+      "private_routing": null,
+      "proxied": true,
+      "ttl": 1,
+      "type": "CNAME"
+     },
+     "sensitive_values": {
+      "settings": {},
+      "tags": []
+     }
+    },
+    {
+     "address": "cloudflare_pages_domain.www",
+     "mode": "managed",
+     "type": "cloudflare_pages_domain",
+     "name": "www",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "name": "www.example.com",
+      "project_name": "corporate"
+     },
+     "sensitive_values": {
+      "validation_data": {},
+      "verification_data": {}
+     }
+    },
+    {
+     "address": "cloudflare_pages_project.corporate",
+     "mode": "managed",
+     "type": "cloudflare_pages_project",
+     "name": "corporate",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "build_config": {
+       "build_command": "npm run build",
+       "destination_dir": "dist"
+      },
+      "name": "corporate",
+      "production_branch": "main",
+      "source": null
+     },
+     "sensitive_values": {
+      "build_config": {
+       "web_analytics_token": true
+      },
+      "build_image_auto_upgrade": {},
+      "canonical_deployment": {},
+      "deployment_configs": {},
+      "domains": [],
+      "latest_deployment": {}
+     }
+    },
+    {
+     "address": "cloudflare_r2_bucket.media",
+     "mode": "managed",
+     "type": "cloudflare_r2_bucket",
+     "name": "media",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "force_destroy": null,
+      "jurisdiction": "default",
+      "name": "corporate-media",
+      "storage_class": "Standard"
+     },
+     "sensitive_values": {}
+    },
+    {
+     "address": "cloudflare_r2_custom_domain.media",
+     "mode": "managed",
+     "type": "cloudflare_r2_custom_domain",
+     "name": "media",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "bucket_name": "corporate-media",
+      "ciphers": null,
+      "domain": "media.example.com",
+      "enabled": true,
+      "jurisdiction": "default",
+      "min_tls": null
+     },
+     "sensitive_values": {
+      "status": {}
+     }
+    },
+    {
+     "address": "cloudflare_turnstile_widget.contact",
+     "mode": "managed",
+     "type": "cloudflare_turnstile_widget",
+     "name": "contact",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "domains": [
+       "www.example.com"
+      ],
+      "mode": "managed",
+      "name": "contact",
+      "offlabel": false,
+      "region": "world"
+     },
+     "sensitive_values": {
+      "domains": [
+       false
+      ],
+      "secret": true
+     }
+    },
+    {
+     "address": "cloudflare_zone.main",
+     "mode": "managed",
+     "type": "cloudflare_zone",
+     "name": "main",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account": {
+       "id": "0123456789abcdef0123456789abcdef"
+      },
+      "name": "example.com",
+      "paused": false,
+      "type": "full"
+     },
+     "sensitive_values": {
+      "account": {},
+      "meta": {},
+      "name_servers": [],
+      "original_name_servers": [],
+      "owner": {},
+      "permissions": [],
+      "plan": {},
+      "tenant": {},
+      "tenant_unit": {},
+      "vanity_name_servers": []
+     }
+    }
+   ]
+  }
+ },
+ "resource_changes": [
+  {
+   "address": "cloudflare_dns_record.mail",
+   "mode": "managed",
+   "type": "cloudflare_dns_record",
+   "name": "mail",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "comment": null,
+     "comment_modified_on": null,
+     "content": "aspmx.l.google.com",
+     "data": null,
+     "include_shadow_metadata": false,
+     "name": "example.com",
+     "priority": 1,
+     "private_routing": null,
+     "proxied": false,
+     "ttl": 3600,
+     "type": "MX"
+    },
+    "after_unknown": {
+     "created_on": true,
+     "id": true,
+     "meta": true,
+     "modified_on": true,
+     "proxiable": true,
+     "settings": true,
+     "tags": true,
+     "tags_modified_on": true,
+     "zone_id": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "settings": {},
+     "tags": []
+    }
+   }
+  },
+  {
+   "address": "cloudflare_dns_record.newsletter",
+   "mode": "managed",
+   "type": "cloudflare_dns_record",
+   "name": "newsletter",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "comment": null,
+     "comment_modified_on": null,
+     "content": "custom.newsletter-saas.example.net",
+     "data": null,
+     "include_shadow_metadata": false,
+     "name": "news.example.com",
+     "priority": null,
+     "private_routing": null,
+     "proxied": false,
+     "ttl": 3600,
+     "type": "CNAME"
+    },
+    "after_unknown": {
+     "created_on": true,
+     "id": true,
+     "meta": true,
+     "modified_on": true,
+     "proxiable": true,
+     "settings": true,
+     "tags": true,
+     "tags_modified_on": true,
+     "zone_id": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "settings": {},
+     "tags": []
+    }
+   }
+  },
+  {
+   "address": "cloudflare_dns_record.www",
+   "mode": "managed",
+   "type": "cloudflare_dns_record",
+   "name": "www",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "comment": null,
+     "comment_modified_on": null,
+     "content": "corporate.pages.dev",
+     "data": null,
+     "include_shadow_metadata": false,
+     "name": "www.example.com",
+     "priority": null,
+     "private_routing": null,
+     "proxied": true,
+     "ttl": 1,
+     "type": "CNAME"
+    },
+    "after_unknown": {
+     "created_on": true,
+     "id": true,
+     "meta": true,
+     "modified_on": true,
+     "proxiable": true,
+     "settings": true,
+     "tags": true,
+     "tags_modified_on": true,
+     "zone_id": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "settings": {},
+     "tags": []
+    }
+   }
+  },
+  {
+   "address": "cloudflare_pages_domain.www",
+   "mode": "managed",
+   "type": "cloudflare_pages_domain",
+   "name": "www",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "name": "www.example.com",
+     "project_name": "corporate"
+    },
+    "after_unknown": {
+     "certificate_authority": true,
+     "created_on": true,
+     "domain_id": true,
+     "id": true,
+     "status": true,
+     "validation_data": true,
+     "verification_data": true,
+     "zone_tag": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "validation_data": {},
+     "verification_data": {}
+    }
+   }
+  },
+  {
+   "address": "cloudflare_pages_project.corporate",
+   "mode": "managed",
+   "type": "cloudflare_pages_project",
+   "name": "corporate",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "build_config": {
+      "build_command": "npm run build",
+      "destination_dir": "dist"
+     },
+     "name": "corporate",
+     "production_branch": "main",
+     "source": null
+    },
+    "after_unknown": {
+     "build_config": {
+      "build_caching": true,
+      "root_dir": true,
+      "web_analytics_tag": true,
+      "web_analytics_token": true
+     },
+     "build_image_auto_upgrade": true,
+     "canonical_deployment": true,
+     "created_on": true,
+     "deployment_configs": true,
+     "domains": true,
+     "framework": true,
+     "framework_version": true,
+     "id": true,
+     "latest_deployment": true,
+     "preview_script_name": true,
+     "production_script_name": true,
+     "subdomain": true,
+     "uses_functions": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "build_config": {
+      "web_analytics_token": true
+     },
+     "build_image_auto_upgrade": {},
+     "canonical_deployment": {},
+     "deployment_configs": {},
+     "domains": [],
+     "latest_deployment": {}
+    }
+   }
+  },
+  {
+   "address": "cloudflare_r2_bucket.media",
+   "mode": "managed",
+   "type": "cloudflare_r2_bucket",
+   "name": "media",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "force_destroy": null,
+     "jurisdiction": "default",
+     "name": "corporate-media",
+     "storage_class": "Standard"
+    },
+    "after_unknown": {
+     "creation_date": true,
+     "id": true,
+     "location": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "cloudflare_r2_custom_domain.media",
+   "mode": "managed",
+   "type": "cloudflare_r2_custom_domain",
+   "name": "media",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "bucket_name": "corporate-media",
+     "ciphers": null,
+     "domain": "media.example.com",
+     "enabled": true,
+     "jurisdiction": "default",
+     "min_tls": null
+    },
+    "after_unknown": {
+     "status": true,
+     "zone_id": true,
+     "zone_name": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "status": {}
+    }
+   }
+  },
+  {
+   "address": "cloudflare_turnstile_widget.contact",
+   "mode": "managed",
+   "type": "cloudflare_turnstile_widget",
+   "name": "contact",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "domains": [
+      "www.example.com"
+     ],
+     "mode": "managed",
+     "name": "contact",
+     "offlabel": false,
+     "region": "world"
+    },
+    "after_unknown": {
+     "bot_fight_mode": true,
+     "clearance_level": true,
+     "created_on": true,
+     "deployed_via": true,
+     "domains": [
+      false
+     ],
+     "ephemeral_id": true,
+     "id": true,
+     "last_modified_via": true,
+     "modified_on": true,
+     "secret": true,
+     "sitekey": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "domains": [
+      false
+     ],
+     "secret": true
+    }
+   }
+  },
+  {
+   "address": "cloudflare_zone.main",
+   "mode": "managed",
+   "type": "cloudflare_zone",
+   "name": "main",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account": {
+      "id": "0123456789abcdef0123456789abcdef"
+     },
+     "name": "example.com",
+     "paused": false,
+     "type": "full"
+    },
+    "after_unknown": {
+     "account": {},
+     "activated_on": true,
+     "cname_suffix": true,
+     "created_on": true,
+     "development_mode": true,
+     "id": true,
+     "meta": true,
+     "modified_on": true,
+     "name_servers": true,
+     "original_dnshost": true,
+     "original_name_servers": true,
+     "original_registrar": true,
+     "owner": true,
+     "permissions": true,
+     "plan": true,
+     "status": true,
+     "tenant": true,
+     "tenant_unit": true,
+     "vanity_name_servers": true,
+     "verification_key": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "account": {},
+     "meta": {},
+     "name_servers": [],
+     "original_name_servers": [],
+     "owner": {},
+     "permissions": [],
+     "plan": {},
+     "tenant": {},
+     "tenant_unit": {},
+     "vanity_name_servers": []
+    }
+   }
+  }
+ ],
+ "configuration": {
+  "provider_config": {
+   "cloudflare": {
+    "name": "cloudflare",
+    "full_name": "registry.terraform.io/cloudflare/cloudflare",
+    "version_constraint": "~> 5.30",
+    "expressions": {
+     "api_token": {
+      "references": [
+       "var.cloudflare_api_token"
+      ]
+     }
+    }
+   }
+  },
+  "root_module": {
+   "resources": [
+    {
+     "address": "cloudflare_dns_record.mail",
+     "mode": "managed",
+     "type": "cloudflare_dns_record",
+     "name": "mail",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "content": {
+       "constant_value": "aspmx.l.google.com"
+      },
+      "name": {
+       "constant_value": "example.com"
+      },
+      "priority": {
+       "constant_value": 1
+      },
+      "ttl": {
+       "constant_value": 3600
+      },
+      "type": {
+       "constant_value": "MX"
+      },
+      "zone_id": {
+       "references": [
+        "cloudflare_zone.main.id",
+        "cloudflare_zone.main"
+       ]
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_dns_record.newsletter",
+     "mode": "managed",
+     "type": "cloudflare_dns_record",
+     "name": "newsletter",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "content": {
+       "constant_value": "custom.newsletter-saas.example.net"
+      },
+      "name": {
+       "constant_value": "news.example.com"
+      },
+      "proxied": {
+       "constant_value": false
+      },
+      "ttl": {
+       "constant_value": 3600
+      },
+      "type": {
+       "constant_value": "CNAME"
+      },
+      "zone_id": {
+       "references": [
+        "cloudflare_zone.main.id",
+        "cloudflare_zone.main"
+       ]
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_dns_record.www",
+     "mode": "managed",
+     "type": "cloudflare_dns_record",
+     "name": "www",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "content": {
+       "constant_value": "corporate.pages.dev"
+      },
+      "name": {
+       "constant_value": "www.example.com"
+      },
+      "proxied": {
+       "constant_value": true
+      },
+      "ttl": {
+       "constant_value": 1
+      },
+      "type": {
+       "constant_value": "CNAME"
+      },
+      "zone_id": {
+       "references": [
+        "cloudflare_zone.main.id",
+        "cloudflare_zone.main"
+       ]
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_pages_domain.www",
+     "mode": "managed",
+     "type": "cloudflare_pages_domain",
+     "name": "www",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "name": {
+       "constant_value": "www.example.com"
+      },
+      "project_name": {
+       "references": [
+        "cloudflare_pages_project.corporate.name",
+        "cloudflare_pages_project.corporate"
+       ]
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_pages_project.corporate",
+     "mode": "managed",
+     "type": "cloudflare_pages_project",
+     "name": "corporate",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "build_config": {
+       "constant_value": {
+        "build_command": "npm run build",
+        "destination_dir": "dist"
+       }
+      },
+      "name": {
+       "constant_value": "corporate"
+      },
+      "production_branch": {
+       "constant_value": "main"
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_r2_bucket.media",
+     "mode": "managed",
+     "type": "cloudflare_r2_bucket",
+     "name": "media",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "name": {
+       "constant_value": "corporate-media"
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_r2_custom_domain.media",
+     "mode": "managed",
+     "type": "cloudflare_r2_custom_domain",
+     "name": "media",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "bucket_name": {
+       "references": [
+        "cloudflare_r2_bucket.media.name",
+        "cloudflare_r2_bucket.media"
+       ]
+      },
+      "domain": {
+       "constant_value": "media.example.com"
+      },
+      "enabled": {
+       "constant_value": true
+      },
+      "zone_id": {
+       "references": [
+        "cloudflare_zone.main.id",
+        "cloudflare_zone.main"
+       ]
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_turnstile_widget.contact",
+     "mode": "managed",
+     "type": "cloudflare_turnstile_widget",
+     "name": "contact",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "domains": {
+       "constant_value": [
+        "www.example.com"
+       ]
+      },
+      "mode": {
+       "constant_value": "managed"
+      },
+      "name": {
+       "constant_value": "contact"
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zone.main",
+     "mode": "managed",
+     "type": "cloudflare_zone",
+     "name": "main",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "name": {
+       "constant_value": "example.com"
+      }
+     },
+     "schema_version": 500
+    }
+   ],
+   "variables": {
+    "account_id": {},
+    "cloudflare_api_token": {
+     "sensitive": true
+    }
+   }
+  }
+ },
+ "relevant_attributes": [
+  {
+   "resource": "cloudflare_pages_project.corporate",
+   "attribute": [
+    "name"
+   ]
+  },
+  {
+   "resource": "cloudflare_r2_bucket.media",
+   "attribute": [
+    "name"
+   ]
+  },
+  {
+   "resource": "cloudflare_zone.main",
+   "attribute": [
+    "id"
+   ]
+  }
+ ],
+ "timestamp": "2026-12-14T03:56:00Z",
+ "applyable": true,
+ "complete": true,
+ "errored": false
+}

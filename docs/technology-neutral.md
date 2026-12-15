@@ -38,6 +38,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `internet-access` | 届く経路とポート | SG の許可と経路の根拠 |
 | `deny` | 許可を打ち消すかもしれない Deny | AWS のポリシーの Deny の文。条件付きがあるので許可は消さず、効くかもしれない許可の `detail.denies` に添える。どの許可に効くかの照合はクラウドの知識なので抽出器が解決する。`excludedTargets` と `excludedActions` は NotResource と NotAction で除く対象。ソースの文字列にしかない Deny は `unread`。特定の相手への Deny は `partial` |
 | `egress-blocked` | 受信は許可されているのに、送信で届かない組 | AWS は SG が付いているものの和で効くので、送信元のすべての SG のルールを読めていて、宛先のどの SG にも CIDR にも開いていないときだけ。CIDR は相手のサブネットの範囲と比べ、重ならないと分かるものだけ外す。ルールの無い plan の SG は閉じている（作るときに既定の全許可が取り除かれる。CloudFormation は `SecurityGroupEgress` を書かなければ全許可が残る）。Azure と GCP は既定で通るので、ルールの組（NSG、インスタンス）のどれかに全宛先の拒否があり、それより優先する許可が無いときだけ。拒否の CIDR は相手のサブネットをすべて含むときだけ当たるとする。Azure の宛先の `Internet` は VNet の外だけを指す。読めないルールや plan の外の SG があって言い切れない組は `detail.unread` を付けて出し、評価器は未評価にする |
+| `unguarded-entry` | 認証の入口で守っている対象に、認証を通らない入口からも届く。`detail.hosts` は認証を通らない入口の名前。認証の入口の範囲が読めないものは `detail.unread` を付け、評価器は未評価にする | AWS にはまだ無い。Cloudflare は Access アプリケーションのホスト名で守る Worker・Pages・Tunnel に、どのアプリケーションにも当たらないホスト名がある組 |
 | `runs-as` | 処理が使う権限の主体 | 実行ロールなど |
 | `resource.identity: 'unknown'` | 権限の主体を書いているが読めない。評価器は権限のルールを未評価にする | ロールの属性、ECS のタスク定義、インスタンスプロファイルの参照がソース無しで解決できない |
 | `grant.detail.scope` | 対象と操作の範囲（`all` / `pattern` / `listed` / `unknown`）。絞り込まず、すべての権限を記録する | `*` と `s3:*` は `all`、`bucket/*` と `s3:Get*` は `pattern`。サービスの意味は解釈しない。管理ポリシーは `AdministratorAccess` だけ `all`、ほかは `unknown`。名前で書いた権限の中身を解釈しない `unknown` と違い、ポリシーの値が読めない、plan の外の顧客管理ポリシーなど入力から読めないものには `detail.unread` を付け、評価器は使う処理を未評価にする |
@@ -130,6 +131,63 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 **種類:** `test/fixtures/coverage/gcp.txt` の 267 種類は、`extract/gcp/services.mjs` でノード 168、部品、除外 9 のどれかに入る（`coverage.test.mjs`）。実在は `terraform providers schema -json`（google / google-beta の 6.50 と 8.9）で確かめた。除外は、どちらの版にもリソースとして無い種類で、データソースだけのものと種類の呼び名だけのもの。
 
 **アイコン:** `viewer/public/icons/gcp-*.svg` は Google Cloud 公式の配布物（`scripts/icons/gcp.mjs`、`viewer/public/icons/NOTICE.md`）。
+
+## Cloudflare
+
+`extract/cloudflare/` と `derive/cloudflare/` にある。cloudflare/cloudflare プロバイダ 5 系の種類名だけを読む（4 系の `cloudflare_record` などは未対応）。実例は `test/fixtures/real/cloudflare-tunnel-gcp/`（Cloudflare のドキュメントの Tunnel と GCP の VM の例）。
+
+評価器を変えずに、Workers と Zero Trust の構成に同じ考え方の指摘を出す（`test/extract/cloudflare/`）。
+
+| 正本 | AWS | Cloudflare | 読み方 |
+|---|---|---|---|
+| `role: entry` | ALB、CloudFront など | ゾーン、ロードバランサー、Spectrum、Pages、Tunnel、Access アプリケーション、カスタムホスト名など | 種類で決める |
+| `flow` | 参照と配線の表 | ルート・カスタムドメイン（ゾーン → Worker・Pages・R2）、バインディング（Worker → KV・R2・D1・Queue・ほかの Worker など）、キューの消費者、R2 のイベント通知、Tunnel の転送とプライベートネットワーク、DNS レコード（ゾーン → 内容が指すもの）、ロードバランサーのプール、Spectrum の宛先（Worker・仮想ネットワーク）、AI Search → AI Gateway、Pipelines のシンク → R2、VPC サービスの宛先、インフラのターゲットの仮想ネットワーク、MCP ポータル → MCP サーバー、Tunnel → 仮想ネットワーク → インフラのターゲット、Cron Trigger → Worker（定期実行）。DNS レコードの内容が `<プロジェクト>.pages.dev`・`<Worker>.<サブドメイン>.workers.dev`・`<Tunnel の ID>.cfargotunnel.com` なら、そのプロジェクト・Worker・Tunnel（`basis: 'inferred'`。pages.dev の名前は使われていると別の名前になる） | バインディングやルートに名前や ID の文字列を書いたものは、plan の中の同じ名前・ID のリソースに解決する。ID で見つけたものは `basis: 'inferred'` |
+| `flow`（Access） | | Access アプリケーション → 同じホスト名を受ける Tunnel・Worker・Pages・R2 | アプリケーションの `domain`、`self_hosted_domains`、`destinations` と、Tunnel の `ingress` とホスト名のルートの `hostname`、Worker のカスタムドメインとルート、Pages と R2 のカスタムドメインを比べる。ワイルドカードで合ったものは `basis: 'inferred'` |
+| `grant` | ロールに付けたポリシー | Access ポリシー、API トークン、アカウントのメンバー | 下の表 |
+| `exposure`、`internet-access` | 経路 + SG + アドレス | 下の表 | |
+
+**権限:**
+
+| 主体 | `grant.to` | `scope` |
+|---|---|---|
+| Access ポリシーの `include`（`principal:email:<アドレス>`、`principal:everyone` など。Access グループとサービストークンは plan の中のノード） | Access アプリケーション | `listed`。`require` か `exclude` があれば `conditional`。読めない `include` は `principal:unread` から `detail.unread` |
+| Access グループの `include`（書き方はポリシーと同じ） | Access グループ | `listed`、操作は `member`。`require` か `exclude` があれば `conditional` |
+| API トークン、アカウントのトークン | `resources` のキーが `*` なら `any:*`（`all`）、plan の中のゾーンの ID ならそのゾーン（`listed`）、ほかは `preset:<キー>`（`unknown`） | 操作は `unknown`（権限グループの ID の意味は解釈しない） |
+| アカウントのメンバー（`principal:email:<アドレス>`） | `preset:<ロールの ID>` | `unknown` |
+
+**公開:**
+
+| 実体 | `public` になる条件 | 読めないとき |
+|---|---|---|
+| 入口の種類（Tunnel を除く） | 常に。HTTP の種類は 80 と 443、ほかは全ポート。Pages は `<名前>.pages.dev` とプレビューの `*.<名前>.pages.dev` の両方を Access アプリケーションのホスト名が覆うときだけ `private`（カスタムドメインを守っても pages.dev は残る） | |
+| Worker | workers.dev が有効（`cloudflare_worker` の `subdomain.enabled`、`cloudflare_workers_script_subdomain` の `enabled`） | 書いていなければ `unknown` |
+| R2 | 有効な `cloudflare_r2_managed_domain`（r2.dev）がある。カスタムドメインはゾーンを通るので、ゾーン → バケットの線にする | `enabled` が未確定なら `unknown` |
+| Tunnel、WARP Connector、KV、D1、Queue、Hyperdrive、Workflow、Secrets Store | 外から届くアドレスを持たない | |
+
+**認証の抜け（`unguarded-entry`）:** Access アプリケーションのホスト名で一部を守っている Worker・Pages・R2・Tunnel について、ルート・カスタムドメイン・Tunnel の `ingress`・ホスト名のルートのホスト名のうち、どのアプリケーションにも当たらないものを `detail.hosts` に挙げる。pages.dev は上の公開で扱い、ここには入れない。
+
+**場所:** リージョンは持たず、すべて「グローバル」の枠に置く。アカウントの枠は `account_id`（`account.id`）、無ければ参照したゾーンのアカウント、plan に 1 つしか無ければそれ。機密の変数で渡した `account_id` は読まない。
+
+**読み込んだリソース:** `data` のゾーン・KV・D1・R2・Queue・Worker はノードにする（別の場所で作ったものを指すことが多く、線の端になる）。同じアカウントで、同じ名前か ID の作るもの（`managed`）が入力にあればそちらに、無ければ先に読んだ同じ `data` にまとめる。まとめなかった `data` は、名前・ID で探す宛先の候補にもなる。比べる属性は `extract/cloudflare/catalog.mjs` の `READ_IDENTITIES`。
+
+**名前の解決:** バインディングやルートに書いた名前・ID は、同じスタックの中を先に探す。見つからなければ、同じアカウント（どちらかのアカウントが読めないときを含む）のほかのスタックを探し、見つけたものは `basis: 'inferred'`（`value-in-attribute`）にする。Cloudflare のバケット・キュー・Worker・ゾーンの名前はアカウントの中で一意なので、「名前の文字列はスタックの中でだけ解決する」の例外にしている。どこにも無い宛先は、合成したノード（`outsideInput`）にして、線を失わない。ID で探す宛先（KV、D1、Hyperdrive）の合成したノードは、バインディングの名前で呼ぶ。ルートのパターンとカスタムドメインのホスト名は、入力の中のゾーンのうち、名前が後ろに一致する最も長いものに結ぶ。ゾーンが読めず（ID が未確定か無い）、入力にも合うゾーンが無ければ、ホスト名で呼ぶゾーンを合成して `basis: 'inferred'` で結ぶ。ゾーンの ID を直書きしたものは、その ID のゾーンを合成する。Pages の `deployment_configs`（本番とプレビュー）のバインディングも、Worker と同じに名前・ID で探す。
+
+**Wrangler:** `extract/iac/wrangler/` が設定を中間形の v5 の種類にする。Worker（`cloudflare_workers_script`、バインディングは v5 の形）、workers.dev（`cloudflare_workers_script_subdomain`）、ルート（`cloudflare_workers_route`、`custom_domain = true` なら `cloudflare_workers_custom_domain`）、Cron、キューの消費者、`script_name` の無い Workflow。ゾーンは `zone_name` か `zone_id` を `data "cloudflare_zone"` にする。仕様は https://developers.cloudflare.com/workers/wrangler/configuration/ 。
+
+| 設定 | 読み方 |
+|---|---|
+| `[env.<名前>]` | 別の Worker（`<name>-<環境>`、`name` があればそれ）。受け継ぐキーは上から受け継ぎ、バインディングと `vars` などは受け継がない |
+| `workers_dev` | 書いていなければ、ルートが無いときだけ有効 |
+| ID を書いていないバインディング | デプロイで作られる（自動の準備）。KV と D1 は `data` の読み込みにし、名前は D1 の `database_name`、無ければ `<Worker の名前>-<バインディングの名前を小文字にし _ を - にしたもの>`（https://github.com/cloudflare/workers-sdk/blob/4bdaacb4b8dd9ed85df1b3b2ff3653758be82178/packages/wrangler/src/deployment-bundle/auto-provisioned-name.ts ）。R2・ディスパッチ名前空間・AI Search は同じ名前を書いたものとして探す |
+| D1 の `database_name` | ID があっても、名前と ID の `data` の読み込みにする。どちらかが合えば、ほかの設定・スタックの同じデータベースにまとまる |
+| `pages_build_output_dir` | Pages の設定。`cloudflare_pages_project` の `deployment_configs` にする。本番は `[env.production]`、プレビューは `[env.preview]`、無ければ上の設定。環境でバインディングを 1 つでも書けば、上のバインディングは受け継がない |
+| `vars` | 平文の値は図の名前に出さない |
+
+Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=wrangler.toml` のようにスタックを分ける。実例は `test/fixtures/real/cloudflare-templates/`（Cloudflare の Workers のテンプレート。plan は無く、ディレクトリをそのまま渡す）。Pages の Durable Objects のバインディングは `script_name` が必須で、その名前の Worker の読み込み（`data "cloudflare_workers_script"`）に結ぶ。同じ名前の Worker が入力にあればそちらにまとめる。
+
+**ほかを指す属性:** AWS・Azure・GCP も同じ表を持つ（`<クラウド>-references.txt` と `.json`）。Cloudflare の `cloudflare-references.txt` は、プロバイダのスキーマのうち、ほかのリソースを指す形の名前（`*_id`、`*_name` など）の属性の一覧（`node scripts/reference-candidates.mjs cloudflare <スキーマ>` で作る）。`test/extract/references/<クラウド>.test.mjs` が、それぞれに参照を入れた plan を入口に渡し、線になるか、汎用の「参照」の線だけか、詳細に付くだけか、何もしないかを確かめる。線にならない属性は `cloudflare-references.json` に理由とともに書き、`未対応` が線にすべきで、まだしていないものの一覧になる。理由は検査が中身を確かめ、確かめられない理由（「詳細」）は置かない。`ノードでない` は自分か指す先がノードでないこと、`所属` は指す先が置き場所（network、subnet）かノードでないこと、`組` と `先を指定` は表の 3 つめに書いた相手や先を入れた plan で、その属性が関係を変えることを確かめる。名前から指す先を推せない（属性の名前の語幹で終わる種類が無い）ときは、`ノードでない` と `所属` も 3 つめに `先` を書かないと落ち、リソースでないもの（AZ、アカウント ID）は `先: null` と書く。線になる属性は、関係の種類・ラベル・指す先の種類を `<クラウド>-reference-lines.txt` に記録し、規則が別の種類に当たり始めると差分で分かる（`node scripts/reference-lines.mjs <クラウド>` で書き直す）。名前の文字列で照合する関係（ホスト名など）はこの検査の外で、構成の見本で確かめる。
+
+**種類:** `test/fixtures/coverage/cloudflare.txt` の 292 種類は、`extract/cloudflare/services.mjs` でノード 74、部品 218 のどれかに入る（`test/extract/cloudflare/coverage.test.mjs`）。一覧と機密の属性の表は `scripts/cloudflare-provider-tables.mjs` が `terraform providers schema -json` から作る。
 
 ## Azure での確認
 
@@ -310,6 +368,7 @@ Pulumi が古い名前を残すために作った `<種類>_legacy`（`BucketAcl
 | `cdk.out` のディレクトリか `manifest.json` | 同上 | `manifest.json` の全スタック（ステージを含む） |
 | Serverless Framework のプロジェクト | 同上 | `.serverless/cloudformation-template-update-stack.json` |
 | テンプレートのディレクトリ | 同上 | 直下のテンプレートの全部。ネストで読むものを除く |
+| Wrangler の設定（`wrangler.toml`、`wrangler.json`、`wrangler.jsonc`）か、それを含むディレクトリ | `iac/wrangler/` | 設定の全部（`node_modules` と隠しディレクトリを除く）。同じ場所に TOML と JSON があれば JSON |
 
 ### CloudFormation
 
@@ -351,7 +410,11 @@ CloudFormation と Terraform の比較は `model/extract/iac/cloudformation/clou
 
 ### 配線の表
 
-`CONNECTIONS` の `from` と `to` は `type` のリソースの属性。`'self'` はそのリソース自身、`'a>b'` は `a` が指すリソースの `b` の属性、`'*'` はそのリソースの参照のすべて。部品の先の本体につなぐときに使う。表に書いた組には参照の線を引かない。
+`CONNECTIONS` の `from` と `to` は `type` のリソースの属性。`a.b.c` は入れ子のブロックをたどり、その道筋の参照だけを読む（属性の値を丸ごと式で書いたところから先は、その式の参照のすべて）。`'self'` はそのリソース自身、`'a>b'` は `a` が指すリソースの `b` の属性、`'*'` はそのリソースの参照のすべて。部品の先の本体につなぐときに使う。表に書いた組には参照の線を引かない。
+
+`ATTRIBUTE_FLOWS`（AWS・Azure・GCP の `services.mjs`）は、属性の名前と指す先の種類で決まる名前付きの線。行は 2 通りある。`attribute` の無い行は指す先の種類（`targets`）だけで名前を決め、属性の名前がその種類の名前の最後の 2 語以上を含むとき（`kms_key_id` → `aws_kms_key`、`target_logically_air_gapped_backup_vault_arn` → `aws_backup_vault`）に引く。1 語だけの一致（`group_name`、`key_name`、`host_name`）は別の種類を指すことが多いので引かない。属性の名前が種類を名指ししないもの（`destination_arn` はログ出力、`secret_arn` はシークレット、`elb_name` はターゲット）は `attribute` の行に書き、こちらが先に効く。`attribute` の無い行は、同じ種類どうしの参照には引かない。表の行はスキーマの候補（`test/fixtures/coverage/<クラウド>-references.txt`）と照らし、どの属性にも当たらない行と、指す先の種類の行だけで同じ線になる `attribute` の行は lint で落ちる（`scripts/lint/flow-rows.mjs`）。誤った線が出たら、条件を足さずに、行を消すか `CONNECTIONS` の明示の行にする。属性の名前から先が決まらない参照は、名前の無い線のままにする。入れ子のブロックの中も読み、`inbound` の行は向きを逆にする。`CONNECTIONS` に書いた組と同じ組には引かない。属性の名前が自分の種類を指すもの（`google_bigquery_dataset` の一番上の `dataset_id` など）は自分の名前なので、名前の規則では読まない。台帳でも、一番上の属性で名前が自分の種類を指すものは `参照の線` にできず、`自分の名前` にする（`test/support/references.mjs`）。入れ子のブロックの `role` / `role_arn` の IAM ロールは runs-as になる。Azure も入れ子の `*identity_id` のユーザー割り当て ID を runs-as にする。OpenSearch と Elasticsearch のドメインの `master_user_arn` に書いた IAM ロールやユーザーは、ドメインへの権限（grant、操作は `master_user`）になる。
+
+ほかを指す属性のうち線にしないものは、自分か指す先が図のノードでないもの（ロググループ、セキュリティグループのルール、API の部品、Front Door の部品など）で、`<クラウド>-references.json` に `ノードでない` と書く。
 
 ### 運用の種類
 

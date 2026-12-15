@@ -63,12 +63,22 @@ function markedValues(plan) {
   return [...fromStates, ...fromChanges];
 }
 
-const withSchemaMarks = (mask, attrs) => (attrs.length && mask !== true ? { ...(mask && typeof mask === 'object' ? mask : {}), ...Object.fromEntries(attrs.map((attr) => [attr, true])) } : mask);
+function markPath(mask, values, [head, ...rest]) {
+  if (mask === true) return mask;
+  const own = mask && typeof mask === 'object' && !Array.isArray(mask) ? mask : {};
+  if (rest.length === 0) return { ...own, [head]: true };
+  const inner = values?.[head];
+  if (Array.isArray(inner)) return { ...own, [head]: inner.map((item, i) => markPath(Array.isArray(own[head]) ? own[head][i] : undefined, item, rest)) };
+  if (inner && typeof inner === 'object') return { ...own, [head]: markPath(own[head], inner, rest) };
+  return mask;
+}
+
+const withSchemaMarks = (mask, paths, values) => paths.reduce((marked, path) => markPath(marked, values, path.split('.')), mask);
 
 export function sensitiveStrings(plan, alwaysMarkedAttrsOf = () => [], schemaSensitiveOf = () => []) {
   const marked = markedValues(plan).map((entry) => ({
     ...entry,
-    mask: entry.type ? withSchemaMarks(entry.mask, schemaSensitiveOf(entry.type)) : entry.mask,
+    mask: entry.type ? withSchemaMarks(entry.mask, schemaSensitiveOf(entry.type), entry.values) : entry.mask,
     always: entry.type ? alwaysMarkedAttrsOf(entry.type, entry.values ?? {}) : [],
   }));
   const published = new Set(marked.flatMap(({ values, mask }) => publishedLeaves(values, mask)));

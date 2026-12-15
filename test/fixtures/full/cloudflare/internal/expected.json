@@ -1,0 +1,40 @@
+{
+  "network": {
+    "edges": [
+      "internet -> module.tf.cloudflare_zone.main",
+      "internet -> module.tf.cloudflare_pages_project.intranet"
+    ],
+    "absent": [
+      "internet -> module.tf.cloudflare_pages_project.handbook",
+      "internet -> module.workers.cloudflare_workers_script.admin-api"
+    ]
+  },
+  "data": {
+    "edges": [
+      "module.tf.cloudflare_zone.main -> module.tf.cloudflare_pages_project.intranet",
+      "module.tf.cloudflare_zone.main -> module.tf.cloudflare_pages_project.handbook",
+      "module.tf.cloudflare_zone.main -> module.workers.cloudflare_workers_script.admin-api",
+      "module.tf.cloudflare_zero_trust_access_application.intranet -> module.tf.cloudflare_pages_project.intranet",
+      "module.tf.cloudflare_zero_trust_access_application.handbook -> module.tf.cloudflare_pages_project.handbook",
+      "module.tf.cloudflare_zero_trust_access_application.admin -> module.workers.cloudflare_workers_script.admin-api",
+      "module.workers.cloudflare_workers_script.admin-api -> module.workers.data.cloudflare_d1_database.staff"
+    ]
+  },
+  "permission": {
+    "edges": [
+      "module.tf.cloudflare_zero_trust_access_group.staff -> module.tf.cloudflare_zero_trust_access_application.intranet",
+      "module.tf.cloudflare_zero_trust_access_group.staff -> module.tf.cloudflare_zero_trust_access_application.admin",
+      "principal:email_domain:example.com -> module.tf.cloudflare_zero_trust_access_group.staff"
+    ],
+    "absent": [
+      "principal:unread -> module.tf.cloudflare_zero_trust_access_application.intranet"
+    ]
+  },
+  "unnamed": {
+    "module.tf.cloudflare_zero_trust_access_group.staff -> module.tf.cloudflare_zero_trust_access_identity_provider.google": "Access のルールは plan で 1 つの値にまとまり、どの参照がログイン方法かを属性の道筋で絞れない"
+  },
+  "findings": [
+    "entry-bypass module.tf.cloudflare_pages_project.intranet 入口の迂回（example.com, intranet）",
+    "unguarded-entry module.workers.cloudflare_workers_script.admin-api 認証の抜け（api.example.com）"
+  ]
+}

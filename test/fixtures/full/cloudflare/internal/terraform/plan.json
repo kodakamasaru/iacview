@@ -1,0 +1,1750 @@
+{
+ "format_version": "1.2",
+ "terraform_version": "1.17.3",
+ "variables": {
+  "account_id": {
+   "value": "0123456789abcdef0123456789abcdef"
+  },
+  "cloudflare_api_token": {
+   "value": "0000000000000000000000000000000000000000"
+  },
+  "google_client_secret": {
+   "value": "dummy-google-client-secret-for-plan"
+  }
+ },
+ "planned_values": {
+  "root_module": {
+   "resources": [
+    {
+     "address": "cloudflare_dns_record.intranet",
+     "mode": "managed",
+     "type": "cloudflare_dns_record",
+     "name": "intranet",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "comment": null,
+      "comment_modified_on": null,
+      "content": "intranet.pages.dev",
+      "data": null,
+      "include_shadow_metadata": false,
+      "name": "intranet.example.com",
+      "priority": null,
+      "private_routing": null,
+      "proxied": true,
+      "ttl": 1,
+      "type": "CNAME"
+     },
+     "sensitive_values": {
+      "settings": {},
+      "tags": []
+     }
+    },
+    {
+     "address": "cloudflare_pages_domain.handbook",
+     "mode": "managed",
+     "type": "cloudflare_pages_domain",
+     "name": "handbook",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "name": "handbook.example.com",
+      "project_name": "handbook"
+     },
+     "sensitive_values": {
+      "validation_data": {},
+      "verification_data": {}
+     }
+    },
+    {
+     "address": "cloudflare_pages_domain.intranet",
+     "mode": "managed",
+     "type": "cloudflare_pages_domain",
+     "name": "intranet",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "name": "intranet.example.com",
+      "project_name": "intranet"
+     },
+     "sensitive_values": {
+      "validation_data": {},
+      "verification_data": {}
+     }
+    },
+    {
+     "address": "cloudflare_pages_project.handbook",
+     "mode": "managed",
+     "type": "cloudflare_pages_project",
+     "name": "handbook",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "name": "handbook",
+      "production_branch": "main",
+      "source": null
+     },
+     "sensitive_values": {
+      "build_config": {},
+      "build_image_auto_upgrade": {},
+      "canonical_deployment": {},
+      "deployment_configs": {},
+      "domains": [],
+      "latest_deployment": {}
+     }
+    },
+    {
+     "address": "cloudflare_pages_project.intranet",
+     "mode": "managed",
+     "type": "cloudflare_pages_project",
+     "name": "intranet",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "name": "intranet",
+      "production_branch": "main",
+      "source": null
+     },
+     "sensitive_values": {
+      "build_config": {},
+      "build_image_auto_upgrade": {},
+      "canonical_deployment": {},
+      "deployment_configs": {},
+      "domains": [],
+      "latest_deployment": {}
+     }
+    },
+    {
+     "address": "cloudflare_zero_trust_access_application.admin",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_application",
+     "name": "admin",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "allow_authenticate_via_warp": null,
+      "allow_iframe": null,
+      "allowed_idps": null,
+      "app_launcher_logo_url": null,
+      "app_launcher_visible": true,
+      "auto_redirect_to_identity": null,
+      "bg_color": null,
+      "cors_headers": null,
+      "custom_deny_message": null,
+      "custom_deny_url": null,
+      "custom_non_identity_deny_url": null,
+      "custom_pages": null,
+      "domain": "admin.example.com",
+      "enable_binding_cookie": null,
+      "footer_links": null,
+      "header_bg_color": null,
+      "http_only_cookie_attribute": true,
+      "landing_page_design": null,
+      "logo_url": null,
+      "mfa_config": null,
+      "name": "admin",
+      "oauth_configuration": null,
+      "options_preflight_bypass": null,
+      "path_cookie_attribute": null,
+      "policies": [
+       {
+        "connection_rules": null,
+        "decision": null,
+        "exclude": null,
+        "include": null,
+        "mfa_config": null,
+        "name": null,
+        "precedence": 1,
+        "require": null,
+        "session_duration": null
+       }
+      ],
+      "read_service_tokens_from_header": null,
+      "saas_app": null,
+      "same_site_cookie_attribute": null,
+      "scim_config": null,
+      "service_auth_401_redirect": null,
+      "session_duration": "24h",
+      "skip_app_launcher_login_page": null,
+      "skip_interstitial": null,
+      "tags": null,
+      "target_criteria": null,
+      "type": "self_hosted",
+      "zone_id": null
+     },
+     "sensitive_values": {
+      "destinations": [],
+      "policies": [
+       {}
+      ],
+      "self_hosted_domains": []
+     }
+    },
+    {
+     "address": "cloudflare_zero_trust_access_application.handbook",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_application",
+     "name": "handbook",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "allow_authenticate_via_warp": null,
+      "allow_iframe": null,
+      "allowed_idps": null,
+      "app_launcher_logo_url": null,
+      "app_launcher_visible": true,
+      "auto_redirect_to_identity": null,
+      "bg_color": null,
+      "cors_headers": null,
+      "custom_deny_message": null,
+      "custom_deny_url": null,
+      "custom_non_identity_deny_url": null,
+      "custom_pages": null,
+      "enable_binding_cookie": null,
+      "footer_links": null,
+      "header_bg_color": null,
+      "http_only_cookie_attribute": true,
+      "landing_page_design": null,
+      "logo_url": null,
+      "mfa_config": null,
+      "name": "handbook",
+      "oauth_configuration": null,
+      "options_preflight_bypass": null,
+      "path_cookie_attribute": null,
+      "policies": [
+       {
+        "connection_rules": null,
+        "decision": null,
+        "exclude": null,
+        "include": null,
+        "mfa_config": null,
+        "name": null,
+        "precedence": 1,
+        "require": null,
+        "session_duration": null
+       }
+      ],
+      "read_service_tokens_from_header": null,
+      "saas_app": null,
+      "same_site_cookie_attribute": null,
+      "scim_config": null,
+      "self_hosted_domains": [
+       "*.handbook.pages.dev",
+       "handbook.example.com",
+       "handbook.pages.dev"
+      ],
+      "service_auth_401_redirect": null,
+      "session_duration": "24h",
+      "skip_app_launcher_login_page": null,
+      "skip_interstitial": null,
+      "tags": null,
+      "target_criteria": null,
+      "type": "self_hosted",
+      "zone_id": null
+     },
+     "sensitive_values": {
+      "destinations": [],
+      "policies": [
+       {}
+      ],
+      "self_hosted_domains": [
+       false,
+       false,
+       false
+      ]
+     }
+    },
+    {
+     "address": "cloudflare_zero_trust_access_application.intranet",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_application",
+     "name": "intranet",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "allow_authenticate_via_warp": null,
+      "allow_iframe": null,
+      "allowed_idps": null,
+      "app_launcher_logo_url": null,
+      "app_launcher_visible": true,
+      "auto_redirect_to_identity": null,
+      "bg_color": null,
+      "cors_headers": null,
+      "custom_deny_message": null,
+      "custom_deny_url": null,
+      "custom_non_identity_deny_url": null,
+      "custom_pages": null,
+      "domain": "intranet.example.com",
+      "enable_binding_cookie": null,
+      "footer_links": null,
+      "header_bg_color": null,
+      "http_only_cookie_attribute": true,
+      "landing_page_design": null,
+      "logo_url": null,
+      "mfa_config": null,
+      "name": "intranet",
+      "oauth_configuration": null,
+      "options_preflight_bypass": null,
+      "path_cookie_attribute": null,
+      "policies": [
+       {
+        "connection_rules": null,
+        "decision": null,
+        "exclude": null,
+        "include": null,
+        "mfa_config": null,
+        "name": null,
+        "precedence": 1,
+        "require": null,
+        "session_duration": null
+       }
+      ],
+      "read_service_tokens_from_header": null,
+      "saas_app": null,
+      "same_site_cookie_attribute": null,
+      "scim_config": null,
+      "service_auth_401_redirect": null,
+      "session_duration": "24h",
+      "skip_app_launcher_login_page": null,
+      "skip_interstitial": null,
+      "tags": null,
+      "target_criteria": null,
+      "type": "self_hosted",
+      "zone_id": null
+     },
+     "sensitive_values": {
+      "destinations": [],
+      "policies": [
+       {}
+      ],
+      "self_hosted_domains": []
+     }
+    },
+    {
+     "address": "cloudflare_zero_trust_access_group.staff",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_group",
+     "name": "staff",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "exclude": null,
+      "include": [
+       {
+        "any_valid_service_token": null,
+        "auth_context": null,
+        "auth_method": null,
+        "azure_ad": null,
+        "certificate": null,
+        "cloudflare_account_member": null,
+        "common_name": null,
+        "device_posture": null,
+        "email": null,
+        "email_domain": {
+         "domain": "example.com"
+        },
+        "email_list": null,
+        "everyone": null,
+        "external_evaluation": null,
+        "geo": null,
+        "github_organization": null,
+        "group": null,
+        "gsuite": null,
+        "ip": null,
+        "ip_list": null,
+        "linked_app_token": null,
+        "login_method": null,
+        "oidc": null,
+        "okta": null,
+        "saml": null,
+        "service_token": null,
+        "service_token_tag": null,
+        "user_risk_score": null
+       }
+      ],
+      "is_default": null,
+      "name": "staff",
+      "require": [
+       {
+        "any_valid_service_token": null,
+        "auth_context": null,
+        "auth_method": null,
+        "azure_ad": null,
+        "certificate": null,
+        "cloudflare_account_member": null,
+        "common_name": null,
+        "device_posture": null,
+        "email": null,
+        "email_domain": null,
+        "email_list": null,
+        "everyone": null,
+        "external_evaluation": null,
+        "geo": null,
+        "github_organization": null,
+        "group": null,
+        "gsuite": null,
+        "ip": null,
+        "ip_list": null,
+        "linked_app_token": null,
+        "login_method": {},
+        "oidc": null,
+        "okta": null,
+        "saml": null,
+        "service_token": null,
+        "service_token_tag": null,
+        "user_risk_score": null
+       }
+      ],
+      "zone_id": null
+     },
+     "sensitive_values": {
+      "include": [
+       {
+        "email_domain": {}
+       }
+      ],
+      "require": [
+       {
+        "login_method": {}
+       }
+      ]
+     }
+    },
+    {
+     "address": "cloudflare_zero_trust_access_identity_provider.google",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_identity_provider",
+     "name": "google",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "config": {
+       "apps_domain": "example.com",
+       "attributes": null,
+       "auth_url": null,
+       "authorization_server_id": null,
+       "centrify_account": null,
+       "centrify_app_id": null,
+       "certs_url": null,
+       "claims": null,
+       "client_id": "1234567890-abc.apps.googleusercontent.com",
+       "client_secret": "dummy-google-client-secret-for-plan",
+       "conditional_access_enabled": null,
+       "directory_id": null,
+       "email_attribute_name": null,
+       "email_claim_name": null,
+       "force_authn": null,
+       "header_attributes": null,
+       "idp_public_certs": null,
+       "issuer_url": null,
+       "login_page_auto_prompt": false,
+       "max_sso_url_length": null,
+       "metadata_url": null,
+       "okta_account": null,
+       "onelogin_account": null,
+       "ping_env_id": null,
+       "pkce_enabled": null,
+       "prompt": null,
+       "scopes": null,
+       "sign_request": null,
+       "sso_target_url": null,
+       "support_groups": null,
+       "token_url": null,
+       "use_login_hint": null
+      },
+      "name": "Google Workspace",
+      "read_only": null,
+      "saml_certificate_set_id": null,
+      "type": "google-apps",
+      "zone_id": null
+     },
+     "sensitive_values": {
+      "config": {
+       "client_secret": true
+      },
+      "saml_certificate_set": {},
+      "scim_config": {}
+     }
+    },
+    {
+     "address": "cloudflare_zero_trust_access_policy.staff",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_policy",
+     "name": "staff",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "approval_groups": null,
+      "approval_required": null,
+      "connection_rules": null,
+      "decision": "allow",
+      "exclude": null,
+      "include": [
+       {
+        "any_valid_service_token": null,
+        "auth_context": null,
+        "auth_method": null,
+        "azure_ad": null,
+        "certificate": null,
+        "cloudflare_account_member": null,
+        "common_name": null,
+        "device_posture": null,
+        "email": null,
+        "email_domain": null,
+        "email_list": null,
+        "everyone": null,
+        "external_evaluation": null,
+        "geo": null,
+        "github_organization": null,
+        "group": {},
+        "gsuite": null,
+        "ip": null,
+        "ip_list": null,
+        "linked_app_token": null,
+        "login_method": null,
+        "oidc": null,
+        "okta": null,
+        "saml": null,
+        "service_token": null,
+        "service_token_tag": null,
+        "user_risk_score": null
+       }
+      ],
+      "isolation_required": null,
+      "mfa_config": null,
+      "name": "staff only",
+      "policy_resolution_account_id": null,
+      "purpose_justification_prompt": null,
+      "purpose_justification_required": null,
+      "require": null,
+      "session_duration": null
+     },
+     "sensitive_values": {
+      "include": [
+       {
+        "group": {}
+       }
+      ]
+     }
+    },
+    {
+     "address": "cloudflare_zone.main",
+     "mode": "managed",
+     "type": "cloudflare_zone",
+     "name": "main",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account": {
+       "id": "0123456789abcdef0123456789abcdef"
+      },
+      "name": "example.com",
+      "paused": false,
+      "type": "full"
+     },
+     "sensitive_values": {
+      "account": {},
+      "meta": {},
+      "name_servers": [],
+      "original_name_servers": [],
+      "owner": {},
+      "permissions": [],
+      "plan": {},
+      "tenant": {},
+      "tenant_unit": {},
+      "vanity_name_servers": []
+     }
+    }
+   ]
+  }
+ },
+ "resource_changes": [
+  {
+   "address": "cloudflare_dns_record.intranet",
+   "mode": "managed",
+   "type": "cloudflare_dns_record",
+   "name": "intranet",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "comment": null,
+     "comment_modified_on": null,
+     "content": "intranet.pages.dev",
+     "data": null,
+     "include_shadow_metadata": false,
+     "name": "intranet.example.com",
+     "priority": null,
+     "private_routing": null,
+     "proxied": true,
+     "ttl": 1,
+     "type": "CNAME"
+    },
+    "after_unknown": {
+     "created_on": true,
+     "id": true,
+     "meta": true,
+     "modified_on": true,
+     "proxiable": true,
+     "settings": true,
+     "tags": true,
+     "tags_modified_on": true,
+     "zone_id": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "settings": {},
+     "tags": []
+    }
+   }
+  },
+  {
+   "address": "cloudflare_pages_domain.handbook",
+   "mode": "managed",
+   "type": "cloudflare_pages_domain",
+   "name": "handbook",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "name": "handbook.example.com",
+     "project_name": "handbook"
+    },
+    "after_unknown": {
+     "certificate_authority": true,
+     "created_on": true,
+     "domain_id": true,
+     "id": true,
+     "status": true,
+     "validation_data": true,
+     "verification_data": true,
+     "zone_tag": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "validation_data": {},
+     "verification_data": {}
+    }
+   }
+  },
+  {
+   "address": "cloudflare_pages_domain.intranet",
+   "mode": "managed",
+   "type": "cloudflare_pages_domain",
+   "name": "intranet",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "name": "intranet.example.com",
+     "project_name": "intranet"
+    },
+    "after_unknown": {
+     "certificate_authority": true,
+     "created_on": true,
+     "domain_id": true,
+     "id": true,
+     "status": true,
+     "validation_data": true,
+     "verification_data": true,
+     "zone_tag": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "validation_data": {},
+     "verification_data": {}
+    }
+   }
+  },
+  {
+   "address": "cloudflare_pages_project.handbook",
+   "mode": "managed",
+   "type": "cloudflare_pages_project",
+   "name": "handbook",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "name": "handbook",
+     "production_branch": "main",
+     "source": null
+    },
+    "after_unknown": {
+     "build_config": true,
+     "build_image_auto_upgrade": true,
+     "canonical_deployment": true,
+     "created_on": true,
+     "deployment_configs": true,
+     "domains": true,
+     "framework": true,
+     "framework_version": true,
+     "id": true,
+     "latest_deployment": true,
+     "preview_script_name": true,
+     "production_script_name": true,
+     "subdomain": true,
+     "uses_functions": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "build_config": {},
+     "build_image_auto_upgrade": {},
+     "canonical_deployment": {},
+     "deployment_configs": {},
+     "domains": [],
+     "latest_deployment": {}
+    }
+   }
+  },
+  {
+   "address": "cloudflare_pages_project.intranet",
+   "mode": "managed",
+   "type": "cloudflare_pages_project",
+   "name": "intranet",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "name": "intranet",
+     "production_branch": "main",
+     "source": null
+    },
+    "after_unknown": {
+     "build_config": true,
+     "build_image_auto_upgrade": true,
+     "canonical_deployment": true,
+     "created_on": true,
+     "deployment_configs": true,
+     "domains": true,
+     "framework": true,
+     "framework_version": true,
+     "id": true,
+     "latest_deployment": true,
+     "preview_script_name": true,
+     "production_script_name": true,
+     "subdomain": true,
+     "uses_functions": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "build_config": {},
+     "build_image_auto_upgrade": {},
+     "canonical_deployment": {},
+     "deployment_configs": {},
+     "domains": [],
+     "latest_deployment": {}
+    }
+   }
+  },
+  {
+   "address": "cloudflare_zero_trust_access_application.admin",
+   "mode": "managed",
+   "type": "cloudflare_zero_trust_access_application",
+   "name": "admin",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "allow_authenticate_via_warp": null,
+     "allow_iframe": null,
+     "allowed_idps": null,
+     "app_launcher_logo_url": null,
+     "app_launcher_visible": true,
+     "auto_redirect_to_identity": null,
+     "bg_color": null,
+     "cors_headers": null,
+     "custom_deny_message": null,
+     "custom_deny_url": null,
+     "custom_non_identity_deny_url": null,
+     "custom_pages": null,
+     "domain": "admin.example.com",
+     "enable_binding_cookie": null,
+     "footer_links": null,
+     "header_bg_color": null,
+     "http_only_cookie_attribute": true,
+     "landing_page_design": null,
+     "logo_url": null,
+     "mfa_config": null,
+     "name": "admin",
+     "oauth_configuration": null,
+     "options_preflight_bypass": null,
+     "path_cookie_attribute": null,
+     "policies": [
+      {
+       "connection_rules": null,
+       "decision": null,
+       "exclude": null,
+       "include": null,
+       "mfa_config": null,
+       "name": null,
+       "precedence": 1,
+       "require": null,
+       "session_duration": null
+      }
+     ],
+     "read_service_tokens_from_header": null,
+     "saas_app": null,
+     "same_site_cookie_attribute": null,
+     "scim_config": null,
+     "service_auth_401_redirect": null,
+     "session_duration": "24h",
+     "skip_app_launcher_login_page": null,
+     "skip_interstitial": null,
+     "tags": null,
+     "target_criteria": null,
+     "type": "self_hosted",
+     "zone_id": null
+    },
+    "after_unknown": {
+     "aud": true,
+     "destinations": true,
+     "id": true,
+     "policies": [
+      {
+       "id": true
+      }
+     ],
+     "self_hosted_domains": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "destinations": [],
+     "policies": [
+      {}
+     ],
+     "self_hosted_domains": []
+    }
+   }
+  },
+  {
+   "address": "cloudflare_zero_trust_access_application.handbook",
+   "mode": "managed",
+   "type": "cloudflare_zero_trust_access_application",
+   "name": "handbook",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "allow_authenticate_via_warp": null,
+     "allow_iframe": null,
+     "allowed_idps": null,
+     "app_launcher_logo_url": null,
+     "app_launcher_visible": true,
+     "auto_redirect_to_identity": null,
+     "bg_color": null,
+     "cors_headers": null,
+     "custom_deny_message": null,
+     "custom_deny_url": null,
+     "custom_non_identity_deny_url": null,
+     "custom_pages": null,
+     "enable_binding_cookie": null,
+     "footer_links": null,
+     "header_bg_color": null,
+     "http_only_cookie_attribute": true,
+     "landing_page_design": null,
+     "logo_url": null,
+     "mfa_config": null,
+     "name": "handbook",
+     "oauth_configuration": null,
+     "options_preflight_bypass": null,
+     "path_cookie_attribute": null,
+     "policies": [
+      {
+       "connection_rules": null,
+       "decision": null,
+       "exclude": null,
+       "include": null,
+       "mfa_config": null,
+       "name": null,
+       "precedence": 1,
+       "require": null,
+       "session_duration": null
+      }
+     ],
+     "read_service_tokens_from_header": null,
+     "saas_app": null,
+     "same_site_cookie_attribute": null,
+     "scim_config": null,
+     "self_hosted_domains": [
+      "*.handbook.pages.dev",
+      "handbook.example.com",
+      "handbook.pages.dev"
+     ],
+     "service_auth_401_redirect": null,
+     "session_duration": "24h",
+     "skip_app_launcher_login_page": null,
+     "skip_interstitial": null,
+     "tags": null,
+     "target_criteria": null,
+     "type": "self_hosted",
+     "zone_id": null
+    },
+    "after_unknown": {
+     "aud": true,
+     "destinations": true,
+     "domain": true,
+     "id": true,
+     "policies": [
+      {
+       "id": true
+      }
+     ],
+     "self_hosted_domains": [
+      false,
+      false,
+      false
+     ]
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "destinations": [],
+     "policies": [
+      {}
+     ],
+     "self_hosted_domains": [
+      false,
+      false,
+      false
+     ]
+    }
+   }
+  },
+  {
+   "address": "cloudflare_zero_trust_access_application.intranet",
+   "mode": "managed",
+   "type": "cloudflare_zero_trust_access_application",
+   "name": "intranet",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "allow_authenticate_via_warp": null,
+     "allow_iframe": null,
+     "allowed_idps": null,
+     "app_launcher_logo_url": null,
+     "app_launcher_visible": true,
+     "auto_redirect_to_identity": null,
+     "bg_color": null,
+     "cors_headers": null,
+     "custom_deny_message": null,
+     "custom_deny_url": null,
+     "custom_non_identity_deny_url": null,
+     "custom_pages": null,
+     "domain": "intranet.example.com",
+     "enable_binding_cookie": null,
+     "footer_links": null,
+     "header_bg_color": null,
+     "http_only_cookie_attribute": true,
+     "landing_page_design": null,
+     "logo_url": null,
+     "mfa_config": null,
+     "name": "intranet",
+     "oauth_configuration": null,
+     "options_preflight_bypass": null,
+     "path_cookie_attribute": null,
+     "policies": [
+      {
+       "connection_rules": null,
+       "decision": null,
+       "exclude": null,
+       "include": null,
+       "mfa_config": null,
+       "name": null,
+       "precedence": 1,
+       "require": null,
+       "session_duration": null
+      }
+     ],
+     "read_service_tokens_from_header": null,
+     "saas_app": null,
+     "same_site_cookie_attribute": null,
+     "scim_config": null,
+     "service_auth_401_redirect": null,
+     "session_duration": "24h",
+     "skip_app_launcher_login_page": null,
+     "skip_interstitial": null,
+     "tags": null,
+     "target_criteria": null,
+     "type": "self_hosted",
+     "zone_id": null
+    },
+    "after_unknown": {
+     "aud": true,
+     "destinations": true,
+     "id": true,
+     "policies": [
+      {
+       "id": true
+      }
+     ],
+     "self_hosted_domains": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "destinations": [],
+     "policies": [
+      {}
+     ],
+     "self_hosted_domains": []
+    }
+   }
+  },
+  {
+   "address": "cloudflare_zero_trust_access_group.staff",
+   "mode": "managed",
+   "type": "cloudflare_zero_trust_access_group",
+   "name": "staff",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "exclude": null,
+     "include": [
+      {
+       "any_valid_service_token": null,
+       "auth_context": null,
+       "auth_method": null,
+       "azure_ad": null,
+       "certificate": null,
+       "cloudflare_account_member": null,
+       "common_name": null,
+       "device_posture": null,
+       "email": null,
+       "email_domain": {
+        "domain": "example.com"
+       },
+       "email_list": null,
+       "everyone": null,
+       "external_evaluation": null,
+       "geo": null,
+       "github_organization": null,
+       "group": null,
+       "gsuite": null,
+       "ip": null,
+       "ip_list": null,
+       "linked_app_token": null,
+       "login_method": null,
+       "oidc": null,
+       "okta": null,
+       "saml": null,
+       "service_token": null,
+       "service_token_tag": null,
+       "user_risk_score": null
+      }
+     ],
+     "is_default": null,
+     "name": "staff",
+     "require": [
+      {
+       "any_valid_service_token": null,
+       "auth_context": null,
+       "auth_method": null,
+       "azure_ad": null,
+       "certificate": null,
+       "cloudflare_account_member": null,
+       "common_name": null,
+       "device_posture": null,
+       "email": null,
+       "email_domain": null,
+       "email_list": null,
+       "everyone": null,
+       "external_evaluation": null,
+       "geo": null,
+       "github_organization": null,
+       "group": null,
+       "gsuite": null,
+       "ip": null,
+       "ip_list": null,
+       "linked_app_token": null,
+       "login_method": {},
+       "oidc": null,
+       "okta": null,
+       "saml": null,
+       "service_token": null,
+       "service_token_tag": null,
+       "user_risk_score": null
+      }
+     ],
+     "zone_id": null
+    },
+    "after_unknown": {
+     "id": true,
+     "include": [
+      {
+       "email_domain": {}
+      }
+     ],
+     "require": [
+      {
+       "login_method": {
+        "id": true
+       }
+      }
+     ]
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "include": [
+      {
+       "email_domain": {}
+      }
+     ],
+     "require": [
+      {
+       "login_method": {}
+      }
+     ]
+    }
+   }
+  },
+  {
+   "address": "cloudflare_zero_trust_access_identity_provider.google",
+   "mode": "managed",
+   "type": "cloudflare_zero_trust_access_identity_provider",
+   "name": "google",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "config": {
+      "apps_domain": "example.com",
+      "attributes": null,
+      "auth_url": null,
+      "authorization_server_id": null,
+      "centrify_account": null,
+      "centrify_app_id": null,
+      "certs_url": null,
+      "claims": null,
+      "client_id": "1234567890-abc.apps.googleusercontent.com",
+      "client_secret": "dummy-google-client-secret-for-plan",
+      "conditional_access_enabled": null,
+      "directory_id": null,
+      "email_attribute_name": null,
+      "email_claim_name": null,
+      "force_authn": null,
+      "header_attributes": null,
+      "idp_public_certs": null,
+      "issuer_url": null,
+      "login_page_auto_prompt": false,
+      "max_sso_url_length": null,
+      "metadata_url": null,
+      "okta_account": null,
+      "onelogin_account": null,
+      "ping_env_id": null,
+      "pkce_enabled": null,
+      "prompt": null,
+      "scopes": null,
+      "sign_request": null,
+      "sso_target_url": null,
+      "support_groups": null,
+      "token_url": null,
+      "use_login_hint": null
+     },
+     "name": "Google Workspace",
+     "read_only": null,
+     "saml_certificate_set_id": null,
+     "type": "google-apps",
+     "zone_id": null
+    },
+    "after_unknown": {
+     "config": {
+      "enable_encryption": true,
+      "redirect_url": true,
+      "restrict_to_account_members": true
+     },
+     "id": true,
+     "saml_certificate_set": true,
+     "scim_config": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "config": {
+      "client_secret": true
+     },
+     "saml_certificate_set": {},
+     "scim_config": {}
+    }
+   }
+  },
+  {
+   "address": "cloudflare_zero_trust_access_policy.staff",
+   "mode": "managed",
+   "type": "cloudflare_zero_trust_access_policy",
+   "name": "staff",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "approval_groups": null,
+     "approval_required": null,
+     "connection_rules": null,
+     "decision": "allow",
+     "exclude": null,
+     "include": [
+      {
+       "any_valid_service_token": null,
+       "auth_context": null,
+       "auth_method": null,
+       "azure_ad": null,
+       "certificate": null,
+       "cloudflare_account_member": null,
+       "common_name": null,
+       "device_posture": null,
+       "email": null,
+       "email_domain": null,
+       "email_list": null,
+       "everyone": null,
+       "external_evaluation": null,
+       "geo": null,
+       "github_organization": null,
+       "group": {},
+       "gsuite": null,
+       "ip": null,
+       "ip_list": null,
+       "linked_app_token": null,
+       "login_method": null,
+       "oidc": null,
+       "okta": null,
+       "saml": null,
+       "service_token": null,
+       "service_token_tag": null,
+       "user_risk_score": null
+      }
+     ],
+     "isolation_required": null,
+     "mfa_config": null,
+     "name": "staff only",
+     "policy_resolution_account_id": null,
+     "purpose_justification_prompt": null,
+     "purpose_justification_required": null,
+     "require": null,
+     "session_duration": null
+    },
+    "after_unknown": {
+     "created_at": true,
+     "id": true,
+     "include": [
+      {
+       "group": {
+        "id": true
+       }
+      }
+     ],
+     "reusable": true,
+     "updated_at": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "include": [
+      {
+       "group": {}
+      }
+     ]
+    }
+   }
+  },
+  {
+   "address": "cloudflare_zone.main",
+   "mode": "managed",
+   "type": "cloudflare_zone",
+   "name": "main",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account": {
+      "id": "0123456789abcdef0123456789abcdef"
+     },
+     "name": "example.com",
+     "paused": false,
+     "type": "full"
+    },
+    "after_unknown": {
+     "account": {},
+     "activated_on": true,
+     "cname_suffix": true,
+     "created_on": true,
+     "development_mode": true,
+     "id": true,
+     "meta": true,
+     "modified_on": true,
+     "name_servers": true,
+     "original_dnshost": true,
+     "original_name_servers": true,
+     "original_registrar": true,
+     "owner": true,
+     "permissions": true,
+     "plan": true,
+     "status": true,
+     "tenant": true,
+     "tenant_unit": true,
+     "vanity_name_servers": true,
+     "verification_key": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "account": {},
+     "meta": {},
+     "name_servers": [],
+     "original_name_servers": [],
+     "owner": {},
+     "permissions": [],
+     "plan": {},
+     "tenant": {},
+     "tenant_unit": {},
+     "vanity_name_servers": []
+    }
+   }
+  }
+ ],
+ "configuration": {
+  "provider_config": {
+   "cloudflare": {
+    "name": "cloudflare",
+    "full_name": "registry.terraform.io/cloudflare/cloudflare",
+    "version_constraint": "~> 5.30",
+    "expressions": {
+     "api_token": {
+      "references": [
+       "var.cloudflare_api_token"
+      ]
+     }
+    }
+   }
+  },
+  "root_module": {
+   "resources": [
+    {
+     "address": "cloudflare_dns_record.intranet",
+     "mode": "managed",
+     "type": "cloudflare_dns_record",
+     "name": "intranet",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "content": {
+       "constant_value": "intranet.pages.dev"
+      },
+      "name": {
+       "constant_value": "intranet.example.com"
+      },
+      "proxied": {
+       "constant_value": true
+      },
+      "ttl": {
+       "constant_value": 1
+      },
+      "type": {
+       "constant_value": "CNAME"
+      },
+      "zone_id": {
+       "references": [
+        "cloudflare_zone.main.id",
+        "cloudflare_zone.main"
+       ]
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_pages_domain.handbook",
+     "mode": "managed",
+     "type": "cloudflare_pages_domain",
+     "name": "handbook",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "name": {
+       "constant_value": "handbook.example.com"
+      },
+      "project_name": {
+       "references": [
+        "cloudflare_pages_project.handbook.name",
+        "cloudflare_pages_project.handbook"
+       ]
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_pages_domain.intranet",
+     "mode": "managed",
+     "type": "cloudflare_pages_domain",
+     "name": "intranet",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "name": {
+       "constant_value": "intranet.example.com"
+      },
+      "project_name": {
+       "references": [
+        "cloudflare_pages_project.intranet.name",
+        "cloudflare_pages_project.intranet"
+       ]
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_pages_project.handbook",
+     "mode": "managed",
+     "type": "cloudflare_pages_project",
+     "name": "handbook",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "name": {
+       "constant_value": "handbook"
+      },
+      "production_branch": {
+       "constant_value": "main"
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_pages_project.intranet",
+     "mode": "managed",
+     "type": "cloudflare_pages_project",
+     "name": "intranet",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "name": {
+       "constant_value": "intranet"
+      },
+      "production_branch": {
+       "constant_value": "main"
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zero_trust_access_application.admin",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_application",
+     "name": "admin",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "domain": {
+       "constant_value": "admin.example.com"
+      },
+      "name": {
+       "constant_value": "admin"
+      },
+      "policies": {
+       "references": [
+        "cloudflare_zero_trust_access_policy.staff.id",
+        "cloudflare_zero_trust_access_policy.staff"
+       ]
+      },
+      "type": {
+       "constant_value": "self_hosted"
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zero_trust_access_application.handbook",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_application",
+     "name": "handbook",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "name": {
+       "constant_value": "handbook"
+      },
+      "policies": {
+       "references": [
+        "cloudflare_zero_trust_access_policy.staff.id",
+        "cloudflare_zero_trust_access_policy.staff"
+       ]
+      },
+      "self_hosted_domains": {
+       "constant_value": [
+        "handbook.example.com",
+        "handbook.pages.dev",
+        "*.handbook.pages.dev"
+       ]
+      },
+      "type": {
+       "constant_value": "self_hosted"
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zero_trust_access_application.intranet",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_application",
+     "name": "intranet",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "domain": {
+       "constant_value": "intranet.example.com"
+      },
+      "name": {
+       "constant_value": "intranet"
+      },
+      "policies": {
+       "references": [
+        "cloudflare_zero_trust_access_policy.staff.id",
+        "cloudflare_zero_trust_access_policy.staff"
+       ]
+      },
+      "session_duration": {
+       "constant_value": "24h"
+      },
+      "type": {
+       "constant_value": "self_hosted"
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zero_trust_access_group.staff",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_group",
+     "name": "staff",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "include": {
+       "constant_value": [
+        {
+         "email_domain": {
+          "domain": "example.com"
+         }
+        }
+       ]
+      },
+      "name": {
+       "constant_value": "staff"
+      },
+      "require": {
+       "references": [
+        "cloudflare_zero_trust_access_identity_provider.google.id",
+        "cloudflare_zero_trust_access_identity_provider.google"
+       ]
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zero_trust_access_identity_provider.google",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_identity_provider",
+     "name": "google",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "config": {
+       "references": [
+        "var.google_client_secret"
+       ]
+      },
+      "name": {
+       "constant_value": "Google Workspace"
+      },
+      "type": {
+       "constant_value": "google-apps"
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zero_trust_access_policy.staff",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_policy",
+     "name": "staff",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "decision": {
+       "constant_value": "allow"
+      },
+      "include": {
+       "references": [
+        "cloudflare_zero_trust_access_group.staff.id",
+        "cloudflare_zero_trust_access_group.staff"
+       ]
+      },
+      "name": {
+       "constant_value": "staff only"
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zone.main",
+     "mode": "managed",
+     "type": "cloudflare_zone",
+     "name": "main",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "name": {
+       "constant_value": "example.com"
+      }
+     },
+     "schema_version": 500
+    }
+   ],
+   "variables": {
+    "account_id": {},
+    "cloudflare_api_token": {
+     "sensitive": true
+    },
+    "google_client_secret": {
+     "default": "dummy-google-client-secret-for-plan",
+     "sensitive": true
+    }
+   }
+  }
+ },
+ "relevant_attributes": [
+  {
+   "resource": "cloudflare_pages_project.handbook",
+   "attribute": [
+    "name"
+   ]
+  },
+  {
+   "resource": "cloudflare_pages_project.intranet",
+   "attribute": [
+    "name"
+   ]
+  },
+  {
+   "resource": "cloudflare_zero_trust_access_group.staff",
+   "attribute": [
+    "id"
+   ]
+  },
+  {
+   "resource": "cloudflare_zero_trust_access_identity_provider.google",
+   "attribute": [
+    "id"
+   ]
+  },
+  {
+   "resource": "cloudflare_zone.main",
+   "attribute": [
+    "id"
+   ]
+  },
+  {
+   "resource": "cloudflare_zero_trust_access_policy.staff",
+   "attribute": [
+    "id"
+   ]
+  }
+ ],
+ "timestamp": "2026-12-14T03:57:15Z",
+ "applyable": true,
+ "complete": true,
+ "errored": false
+}

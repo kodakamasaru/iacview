@@ -1,0 +1,19 @@
+{
+  "network": {
+    "absent": [
+      "internet -> module.tf.cloudflare_workers_script.sitemap",
+      "internet -> module.workers.cloudflare_workers_script.daily-report",
+      "internet -> module.workers.cloudflare_workers_script.report-mailer"
+    ]
+  },
+  "data": {
+    "edges": [
+      "module.tf.cloudflare_workers_cron_trigger.sitemap -> module.tf.cloudflare_workers_script.sitemap",
+      "module.workers.cloudflare_workers_cron_trigger.daily-report -> module.workers.cloudflare_workers_script.daily-report",
+      "module.workers.cloudflare_workers_script.daily-report -> module.tf.cloudflare_d1_database.reports",
+      "module.workers.cloudflare_workers_script.daily-report -> module.tf.cloudflare_queue.jobs",
+      "module.tf.cloudflare_queue.jobs -> module.workers.cloudflare_workers_script.report-mailer"
+    ]
+  },
+  "findings": []
+}

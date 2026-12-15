@@ -127,7 +127,7 @@ export function extractFacts(writtenPlan, rawSources = {}, scanned = {}) {
   const nodesOf = (cloud) => nodeResources.filter((r) => cloud.owns(r.type));
 
   const written = withKeyNameBasis(
-    CLOUDS.flatMap((cloud) => cloud.relations({ index, ctx: ctxs.get(cloud), sources: rawSources, nodes: nodesOf(cloud) })),
+    CLOUDS.flatMap((cloud) => cloud.relations({ index, ctx: ctxs.get(cloud), sources: rawSources, nodes: nodesOf(cloud), isNode: isNodeResource })),
     index,
   );
   const exposures = CLOUDS.map((cloud) => cloud.exposure({ index, ctx: ctxs.get(cloud), nodes: nodesOf(cloud), relations: written }));

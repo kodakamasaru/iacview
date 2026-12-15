@@ -1,4 +1,4 @@
-import { blocksOf, refsOf, refsOfType, resourcesOfType, valueAt, UNKNOWN } from '../plan.mjs';
+import { blocksOf, refsAtKeys, refsOf, refsOfType, resourcesOfType, valueAt, UNKNOWN } from '../plan.mjs';
 import { unreadText } from '../terraform/unknown.mjs';
 import { withManagedTwins } from './twins.mjs';
 import { isNodeResource } from './catalog.mjs';
@@ -7,12 +7,15 @@ import { resourcesForArn } from './arn.mjs';
 import { maskText } from '../config.mjs';
 import { ANY_TARGET, EXTERNAL, PRESET } from '../../schema.mjs';
 
+const NESTED_ROLE = /(?:^|_)role(?:_arn)?$|^sns_caller_arn$|^credentials_arn$/;
+
 const ROLE_ATTRIBUTES = Object.freeze({
   role: '実行ロール',
   role_arn: 'サービスロール',
   service_role: 'サービスロール',
   iam_role_arn: 'サービスロール',
   execution_role_arn: '実行ロール',
+  task_role_arn: 'タスクロール',
   node_role_arn: 'ノードロール',
   iam_roles: '関連付けたロール',
   compute_role_arn: '実行ロール',
@@ -30,10 +33,16 @@ const ROLE_ATTRIBUTES = Object.freeze({
 });
 
 export function roleBindings(index) {
-  const direct = [...index.values()].filter(isNodeResource).flatMap((r) =>
+  const nodes = [...index.values()].filter(isNodeResource);
+  const direct = nodes.flatMap((r) =>
     Object.entries(ROLE_ATTRIBUTES).flatMap(([attr, as]) =>
       refsOfType(r.expressions[attr], index, 'aws_iam_role').map((role) => ({ compute: r.address, role, as, evidence: r.address })),
     ),
+  );
+  const nestedOf = (bound) => nodes.flatMap((r) =>
+    [...new Set(refsAtKeys(r.expressions, (key) => NESTED_ROLE.test(key), index))]
+      .filter((role) => index.get(role).type === 'aws_iam_role' && !bound.has(`${r.address}|${role}`))
+      .map((role) => ({ compute: r.address, role, as: 'サービスロール', evidence: r.address })),
   );
   const ecs = resourcesOfType(index, 'aws_ecs_service').flatMap((svc) =>
     withManagedTwins(refsOfType(svc.expressions.task_definition, index, 'aws_ecs_task_definition'), index).flatMap((td) => {
@@ -61,7 +70,8 @@ export function roleBindings(index) {
       refsOfType(index.get(ns).expressions.iam_roles, index, 'aws_iam_role').map((role) => ({ compute: w.address, role, as: ROLE_ATTRIBUTES.iam_roles, evidence: ns })),
     ),
   );
-  return [...direct, ...ecs, ...ec2, ...emr, ...scheduler, ...appRunner, ...redshiftServerless];
+  const known = [...direct, ...ecs, ...ec2, ...emr, ...scheduler, ...appRunner, ...redshiftServerless];
+  return [...known, ...nestedOf(new Set(known.map((b) => `${b.compute}|${b.role}`)))];
 }
 
 const isUnreadRef = (expr) => Boolean(expr?.unreadLocal);

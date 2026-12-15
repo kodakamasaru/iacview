@@ -91,6 +91,33 @@ export const PART_TYPES = Object.freeze(new Set([
   'azurerm_monitor_diagnostic_setting', 'azurerm_monitor_metric_alert', 'azurerm_site_recovery_fabric', 'azurerm_site_recovery_replicated_vm',
 ]));
 
+export const ATTRIBUTE_FLOWS = Object.freeze([
+  { attribute: /(?:^|_)key_vault_key_id$|(?:^|_)disk_encryption_set_id$|^key_id$|^key_name$|^managed_hsm_key_id$/, targets: /^azurerm_(?:key_vault_key|disk_encryption_set|key_vault_managed_hardware_security_module_key)$/, label: '暗号化' },
+  { attribute: /^source_vault_id$/, targets: /^azurerm_key_vault$/, label: 'Key Vault' },
+  { attribute: /^database_name$/, targets: /^azurerm_mssql_database$/, label: 'メタストア' },
+  { attribute: /^workspace_id$|^application_insights_id$/, targets: /^azurerm_(?:log_analytics_workspace|application_insights)$/, label: 'ログ出力' },
+  { attribute: /^(?:dedicated_)?host(?:_group)?_id$/, targets: /^azurerm_dedicated_host(?:_group)?$/, label: 'ホスト' },
+  { attribute: /^source_image_id$|^image_name$/, targets: /^azurerm_(?:image|shared_image)$/, label: 'イメージ' },
+  { targets: /^azurerm_(?:key_vault_key|disk_encryption_set|key_vault_managed_hardware_security_module_key)$/, label: '暗号化' },
+  { targets: /^azurerm_key_vault_secret$/, label: 'シークレット' },
+  { targets: /^azurerm_key_vault$/, label: 'Key Vault' },
+  { targets: /^azurerm_(?:service_plan|app_service_plan)$/, label: 'App Service プラン' },
+  { targets: /^azurerm_(?:container_app_environment|app_service_environment(?:_v3)?)$/, label: '環境' },
+  { targets: /^azurerm_(?:private_)?dns_zone$/, label: 'DNS' },
+  { targets: /^azurerm_(?:machine_learning|synapse)_workspace$/, label: 'ワークスペース' },
+  { targets: /^azurerm_managed_disk$/, label: 'ディスク' },
+  { targets: /^azurerm_dedicated_host(?:_group)?$/, label: 'ホスト' },
+  { targets: /^azurerm_(?:firewall_policy|web_application_firewall_policy)$/, label: 'ポリシー' },
+  { targets: /^azurerm_(?:virtual_hub|virtual_wan)$/, label: '仮想ハブ' },
+  { targets: /^azurerm_kubernetes_cluster$/, label: 'クラスター' },
+  { targets: /^azurerm_storage_account$/, label: 'ストレージ' },
+  { targets: /^azurerm_(?:log_analytics_workspace|application_insights)$/, label: 'ログ出力' },
+  { targets: /^azurerm_container_registry$/, label: 'イメージ取得' },
+  { targets: /^azurerm_search_service$/, label: '検索' },
+  { targets: /^azurerm_(?:backup_vault|data_protection_backup_vault|recovery_services_vault)$/, label: 'バックアップ' },
+  { targets: /^azurerm_logic_app_integration_account$/, label: '統合アカウント' },
+]);
+
 export const CONNECTIONS = Object.freeze([
   { type: 'azurerm_private_endpoint', from: 'self', to: 'private_service_connection.private_connection_resource_id', label: 'プライベート接続' },
   { type: 'azurerm_monitor_diagnostic_setting', from: 'target_resource_id', to: 'log_analytics_workspace_id', label: 'ログ出力' },
@@ -102,4 +129,5 @@ export const CONNECTIONS = Object.freeze([
   { type: 'azurerm_eventgrid_system_topic', from: 'source_resource_id', to: 'self', label: 'イベント発行' },
   { type: 'azurerm_traffic_manager_azure_endpoint', from: 'profile_id', to: 'target_resource_id', label: '振り分け' },
   { type: 'azurerm_cdn_endpoint', from: 'profile_name', to: 'origin.host_name', label: 'オリジン' },
+  { type: 'azurerm_site_recovery_replicated_vm', from: 'source_vm_id', to: 'recovery_vault_name', label: 'レプリケーション' },
 ]);

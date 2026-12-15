@@ -1,0 +1,12 @@
+name = "report-mailer"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+workers_dev = false
+
+[[queues.consumers]]
+queue = "report-jobs"
+max_batch_size = 10
+
+[[send_email]]
+name = "MAIL"
+destination_address = "reports@example.com"

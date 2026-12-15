@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { extractFacts } from '../../../model/extract/facts.mjs';
+import { reference, toPlan } from '../../../model/extract/iac/intermediate.mjs';
 import { buildModel } from '../../support/input.mjs';
 
 const plan = JSON.parse(readFileSync(fileURLToPath(new URL('../../fixtures/services/plan.json', import.meta.url)), 'utf8'));
@@ -130,4 +131,28 @@ test('区切りの多いリージョンの名前も読む', () => {
   const facts = extractFacts(planWithRegion);
   assert.equal(facts.resources[0].region, 'us-gov-west-1');
   assert.equal(facts.meta.region, 'us-gov-west-1');
+});
+
+test('属性の名前で、暗号化・ターゲット・監視などの線を引く', () => {
+  const node = (type, name, expressions = {}) => ({ type, name, values: {}, expressions });
+  const facts = extractFacts(toPlan({
+    generatedFrom: 'test',
+    resources: [
+      node('aws_kms_key', 'data'),
+      node('aws_sns_topic', 'alerts'),
+      node('aws_secretsmanager_secret', 'db'),
+      node('aws_elb', 'classic'),
+      node('aws_vpc_endpoint', 'api'),
+      node('aws_api_gateway_rest_api', 'private', { endpoint_configuration: [{ vpc_endpoint_ids: reference(['aws_vpc_endpoint.api.id', 'aws_vpc_endpoint.api']) }] }),
+      node('aws_glue_catalog_database', 'lake'),
+      node('aws_cloudwatch_metric_alarm', 'errors'),
+      node('aws_ecs_service', 'app', { load_balancer: [{ elb_name: reference(['aws_elb.classic.name', 'aws_elb.classic']) }], alarms: [{ alarm_names: reference(['aws_cloudwatch_metric_alarm.errors.alarm_name', 'aws_cloudwatch_metric_alarm.errors']) }] }),
+      node('aws_glue_crawler', 'lake', { catalog_target: [{ database_name: reference(['aws_glue_catalog_database.lake.name', 'aws_glue_catalog_database.lake']) }] }),
+      node('aws_db_instance', 'main', { kms_key_id: reference(['aws_kms_key.data.arn', 'aws_kms_key.data']), master_user_secret_kms_key_id: reference(['aws_kms_key.data.arn', 'aws_kms_key.data']) }),
+      node('aws_lambda_function', 'fn', { dead_letter_config: [{ target_arn: reference(['aws_sns_topic.alerts.arn', 'aws_sns_topic.alerts']) }], environment: [{ variables: { SECRET: reference(['aws_secretsmanager_secret.db.arn', 'aws_secretsmanager_secret.db']) } }] }),
+    ],
+  }));
+  const flows = facts.relations.filter((r) => r.type === 'flow').map((r) => `${r.from} -> ${r.to}: ${r.detail.label}`);
+  ['aws_db_instance.main -> aws_kms_key.data: 暗号化', 'aws_elb.classic -> aws_ecs_service.app: ターゲット', 'aws_cloudwatch_metric_alarm.errors -> aws_ecs_service.app: 監視', 'aws_vpc_endpoint.api -> aws_api_gateway_rest_api.private: プライベート接続', 'aws_glue_crawler.lake -> aws_glue_catalog_database.lake: カタログ'].forEach((line) => assert.ok(flows.includes(line), `${line}\n${flows.join('\n')}`));
+  assert.equal(flows.filter((line) => line.startsWith('aws_db_instance.main -> aws_kms_key.data')).length, 1);
 });

@@ -1,8 +1,9 @@
 # すべてのルールを出す見本の問題の一覧（設定: test/fixtures/catalog/rules.json）
 
-##### 問題（45 件）
+##### 問題（47 件）
 
 - ✕ app 入口の迂回（site）（entry-bypass）
+- ✕ intranet 入口の迂回（example.com, intranet）（entry-bypass）
 - ▲ fix5-cond インターネットから到達（公開ポリシー）（internet-reachable）
 - ▲ fix5-cond-pending インターネットから到達（公開ポリシー）（internet-reachable）
 - ▲ fix5-plain インターネットから到達（公開ポリシー）（internet-reachable）
@@ -24,6 +25,7 @@
 - ▲ deep-legacy インターネットから到達（公開 ACL）（internet-reachable）
 - ▲ deep-default-object-acl インターネットから到達（公開 ACL）（internet-reachable）
 - ▲ deep-object-acl インターネットから到達（公開 ACL）（internet-reachable）
+- ▲ admin-api 認証の抜け（api.example.com）（unguarded-entry）
 - ▲ web (egress) アウトバウンド未許可（api、tcp/443）（egress-blocked）
 - ▲ fix5-role-cond 無制限の権限（*:*）（broad-permission）
 - ▲ fix5-nested 無制限の権限（*:*）（broad-permission）

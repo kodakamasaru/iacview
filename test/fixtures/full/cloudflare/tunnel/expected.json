@@ -1,0 +1,29 @@
+{
+  "network": {
+    "edges": [
+      "internet -> cloudflare_zone.main",
+      "internet -> cloudflare_zero_trust_access_application.wiki"
+    ],
+    "absent": [
+      "internet -> cloudflare_zero_trust_tunnel_cloudflared.office"
+    ]
+  },
+  "data": {
+    "edges": [
+      "cloudflare_zone.main -> cloudflare_zero_trust_tunnel_cloudflared.office",
+      "cloudflare_zero_trust_access_application.wiki -> cloudflare_zero_trust_tunnel_cloudflared.office",
+      "cloudflare_zero_trust_access_application.gitlab -> cloudflare_zero_trust_tunnel_cloudflared.office",
+      "cloudflare_zero_trust_tunnel_cloudflared.office -> cloudflare_zero_trust_tunnel_cloudflared_virtual_network.office",
+      "cloudflare_zero_trust_tunnel_cloudflared_virtual_network.office -> cloudflare_zero_trust_access_infrastructure_target.bastion"
+    ]
+  },
+  "permission": {
+    "edges": [
+      "principal:email_domain:example.com -> cloudflare_zero_trust_access_application.wiki",
+      "principal:email_domain:example.com -> cloudflare_zero_trust_access_application.gitlab"
+    ]
+  },
+  "findings": [
+    "unguarded-entry cloudflare_zero_trust_tunnel_cloudflared.office 認証の抜け（status.example.com）"
+  ]
+}

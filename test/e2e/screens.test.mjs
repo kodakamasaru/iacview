@@ -12,7 +12,7 @@ import { clickNode, closeBrowser, hashOf, openFile, press, settled } from '../su
 after(closeBrowser);
 
 const { screens, record, unusedGoldens, missing } = goldens(import.meta.url);
-const CLOUDS = ['aws', 'gcp', 'azure'];
+const CLOUDS = ['aws', 'gcp', 'azure', 'cloudflare'];
 const ICONS = new URL('../../viewer/public/icons/', import.meta.url);
 const COVERAGE = new URL('../fixtures/coverage/', import.meta.url);
 
@@ -339,7 +339,8 @@ test('見本: 評価のすべてのルールと重大度（設定で有効にす
   const egress = egressPlan();
   const stack = (name, dir) => `${name}=${join(dir, 'plan.json')}:${dir}`;
   try {
-    const stacks = [stack('gcp', join(FIXTURES, 'gcp/deep')), stack('aws', join(FIXTURES, 'review/fix5-policy/tf')), stack('egress', egress.dir)];
+    const internal = join(FIXTURES, 'full/cloudflare/internal');
+    const stacks = [stack('gcp', join(FIXTURES, 'gcp/deep')), stack('aws', join(FIXTURES, 'review/fix5-policy/tf')), stack('egress', egress.dir), stack('cf', join(internal, 'terraform')), `cfworkers=${join(internal, 'workers')}`];
     await withPage(egress.dir, { stacks, config: join(FIXTURES, 'catalog/rules.json'), hash: 'view=unified' }, async (page) => {
       await page.locator('.finding-count').click();
       await settled(page);

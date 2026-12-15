@@ -177,3 +177,39 @@ test('lint が止める: 引数なしの検査でも、テストの補助が内�
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+const FLOW_ROWS = join(ROOT, 'scripts/lint/flow-rows.mjs');
+const FLOW_TYPES = ['x_kms_key', 'x_queue', 'x_backup_vault'];
+const FLOW_CANDIDATES = ['x_queue kms_key_id', 'x_queue destination_vault_arn', 'x_queue dead_letter_arn'];
+
+function lintFlowRows(rows) {
+  const dir = mkdtempSync(join(tmpdir(), 'infralens-lint-'));
+  try {
+    writeFileSync(join(dir, 'services.mjs'), `export const ATTRIBUTE_FLOWS = [${rows.join(', ')}];\n`);
+    writeFileSync(join(dir, 'candidates.txt'), `${FLOW_CANDIDATES.join('\n')}\n`);
+    writeFileSync(join(dir, 'types.txt'), `${FLOW_TYPES.join('\n')}\n`);
+    return spawnSync(process.execPath, [FLOW_ROWS, 'services.mjs', 'candidates.txt', 'types.txt'], { cwd: dir, encoding: 'utf8' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const FLOW_ROW_VIOLATIONS = [
+  ['名前の行がスキーマのどの属性にも当たらない', ["{ attribute: /^topic_arn$/, targets: /^x_queue$/, label: '通知' }"], /スキーマに無い/],
+  ['指す先の種類の行がスキーマのどの属性にも当たらない', ["{ targets: /^x_backup_vault$/, label: 'バックアップ' }"], /スキーマに無い/],
+  ['名前の行の線が、指す先の種類の行だけで引ける', ["{ attribute: /(?:^|_)kms_key_id$/, targets: /^x_kms_key$/, label: '暗号化' }", "{ targets: /^x_kms_key$/, label: '暗号化' }"], /指す先の種類の行だけで同じ線になる/],
+  ['指す先の種類が一覧に無い', ["{ attribute: /^dead_letter_arn$/, targets: /^x_topic$/, label: 'デッドレター' }"], /一覧に無い/],
+];
+
+for (const [name, rows, expected] of FLOW_ROW_VIOLATIONS) {
+  test(`lint が止める: ${name}`, () => {
+    const res = lintFlowRows(rows);
+    assert.notEqual(res.status, 0);
+    assert.match(res.stderr, expected);
+  });
+}
+
+test('lint が止めない: 名前でしか分からない行と、指す先の種類で決まる行', () => {
+  const res = lintFlowRows(["{ attribute: /(?:^|_)vault_arn$/, targets: /^x_backup_vault$/, label: 'バックアップ' }", "{ targets: /^x_kms_key$/, label: '暗号化' }"]);
+  assert.equal(res.status, 0, res.stderr);
+});

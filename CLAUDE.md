@@ -44,6 +44,8 @@ IaC とクラウドの固有の知識は、層の中で閉じ込める。層を�
 - コメントは書かない。外部の制約は出典の URL だけを書く。コメントが要ると感じたら、名前と構造を疑う（`scripts/lint/comments.mjs`）。コメントを消すだけの編集には Claude Code のフックが、コメントが要った理由を問い、実装を直すように返す（`scripts/hooks/comment-only-removal.mjs`）
 - テストは入口に入力を渡して出力を確かめる。実装の内部を import しない（`scripts/lint/test-entrances.mjs`）。ビューアは `test/viewer/` の E2E で、描画された座標で確かめる
 - 入口から届かないコードは残さない。どこからも読まれない export と変数は lint で落ちる（`scripts/lint/unused-exports.mjs`、biome の `noUnusedVariables`）。テストのためだけの表は本体に置かず、`test/fixtures/` に置く
+- プロバイダのスキーマでほかのリソースを指す属性は、線になるか、線にしない理由を `test/fixtures/coverage/<クラウド>-references.json` に書く（`test/extract/references/<クラウド>.test.mjs`）。`未対応` はまだ線にしていないものの一覧。理由はテストが中身を確かめ、線になる属性は `<クラウド>-reference-lines.txt` に指す先の種類まで記録する
+- 名前付きの線の表（`ATTRIBUTE_FLOWS`）は、スキーマのどの属性にも当たらない行と、指す先の種類の行だけで同じ線になる行を lint で落とす（`scripts/lint/flow-rows.mjs`）。誤った線は条件を足して直さず、行を消すか `CONNECTIONS` に明示する
 - 層の依存と判定の語彙は `biome.json` と `biome/*.grit`。落ちたらルールを緩めず、コードを正しい層に移す。ルールが効いていることは `scripts/lint-rules.test.mjs` が確かめる
 
 ## 確認の仕方
@@ -53,4 +55,5 @@ IaC とクラウドの固有の知識は、層の中で閉じ込める。層を�
 - 画面の見た目は golden で守る。`test/e2e/screens.test.mjs` は使い方に沿ったシナリオで操作して画面を撮り、`test/e2e/golden/` の画像と比べる。見た目を変えたら `pnpm run golden --update` で書き直してコミットする（Docker で CI と同じ Playwright のイメージの中で撮る。`pnpm run golden` は比べるだけ）。`INFRALENS_GOLDEN` を指定しない手元の `pnpm test` は、フォントなどが CI と違うので撮るだけで比べない
 - golden は画像と文字の記録の 2 つ。画像は見た目、記録（`test/e2e/golden/screens/records/`）は全実例の索引・権限の表・詳細の中身を、人が読める Markdown で持つ。記録した場所は、どれかの画像にも写す。画面の切り替え・アイコンのファイル・差分の印のどれかを、どの画像も写さないとテストが落ちる（`test/e2e/screens.test.mjs` の最後）。アイコンは読める大きさで写ったものだけを数える。評価のルール（`infralens rules`）はどれも文字の記録に、問題の重大度の印はどれも画像に出ないと落ちる（見本は `test/fixtures/catalog/rules.json` の設定で全ルールを有効にする）
 - CI は Playwright のイメージの中で動き、golden と違う画面があると落ちる。ジョブのサマリーと PR のコメントに結果を出し、成果物 `e2e-report` の `index.html` で golden と今回の画面を並べて差分を見られる。コメントは PR に 1 つで push のたびに書き換え、main の CI は開いている PR の無い古い `e2e-report` を消す（`scripts/ci-report.mjs`、`scripts/report.mjs`）。手元では `pnpm test --report <dir>`
+- 構成の見本（全部入り）は `test/fixtures/full/<クラウド>/<構成>/` に、ドキュメントの書き方で書いた IaC（`terraform/` と `workers/`）と、描くべき線・描かない線・評価の指摘の全部を `expected.json` に持つ。名前の無い線（`参照`）は `unnamed` に理由と書いたものだけを許し、実例（`test/fixtures/real/`）も同じに確かめる。`test/e2e/real-examples.test.mjs` が実例と同じに確かめ、指摘は過不足なく一致させる。名前やホスト名の文字列で結ぶ関係はここで守る。`plan.json` は `terraform plan -refresh=false` を偽のトークンで作り、`terraform show -json` で書く
 - 公開リポジトリの実例は `test/e2e/real-examples.test.mjs` が、`test/fixtures/real/` の plan とソースから CLI で図を作り、描かれた線と機密値を確かめる。正解は各 fixture の `expected.json`。作り直しは `pnpm run samples plan <id>` のあと `pnpm run samples freeze <id>`

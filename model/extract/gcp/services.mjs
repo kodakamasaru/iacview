@@ -295,6 +295,20 @@ export const PART_TYPES = Object.freeze(new Set([
   'google_monitoring_metric_descriptor',
 ]));
 
+export const ATTRIBUTE_FLOWS = Object.freeze([
+  { attribute: /(?:^|_)kms_key_name$|(?:^|_)encryption_key_name$|^cmek_key_name$|^crypto_key_name$|^key_name$|^key_id$/, targets: /^google_kms_crypto_key$/, label: '暗号化' },
+  { attribute: /^secret_id$/, targets: /^google_secret_manager_secret$/, label: 'シークレット' },
+  { attribute: /^bucket_name$/, targets: /^google_storage_bucket$/, label: 'Cloud Storage' },
+  { attribute: /^dataset_id$/, targets: /^google_bigquery_dataset$/, label: 'BigQuery' },
+  { attribute: /^function_name$/, targets: /^google_cloudfunctions2?_function$/, label: '呼び出し' },
+  { attribute: /^connector_id$/, targets: /^google_vpc_access_connector$/, label: 'サーバーレス VPC' },
+  { targets: /^google_kms_crypto_key$/, label: '暗号化' },
+  { targets: /^google_monitoring_notification_channel$/, label: '通知' },
+  { targets: /^google_discovery_engine_data_store$/, label: 'データストア' },
+  { targets: /^google_workstations_workstation_cluster$/, label: 'クラスター' },
+  { targets: /^google_backup_dr_backup_vault$/, label: 'バックアップ' },
+]);
+
 export const CONNECTIONS = Object.freeze([
   { type: 'google_pubsub_subscription', from: 'topic', to: 'self', label: '配信' },
   { type: 'google_pubsub_subscription', from: 'self', to: 'push_config.push_endpoint', label: 'push' },

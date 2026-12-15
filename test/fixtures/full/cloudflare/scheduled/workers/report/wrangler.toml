@@ -1,0 +1,16 @@
+name = "daily-report"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+workers_dev = false
+
+[triggers]
+crons = ["0 0 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "reports"
+database_id = "7a1c2b3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+
+[[queues.producers]]
+binding = "JOBS"
+queue = "report-jobs"

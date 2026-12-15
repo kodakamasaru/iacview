@@ -89,4 +89,16 @@ const egressBlocked = Object.freeze({
     })),
 });
 
-export const DEFAULT_RULES = Object.freeze([internetReachable, entryBypass, egressBlocked, broadPermission, patternPermission, unknownPermission]);
+const unguardedEntry = Object.freeze({
+  id: 'unguarded-entry',
+  severity: 'warning',
+  check: (f) =>
+    f.relations('unguarded-entry').map((r) => ({
+      target: r.to,
+      ...(r.detail.unread ? { severity: 'unevaluated' } : {}),
+      message: `${r.detail.unread ? '認証の抜け 未評価' : '認証の抜け'}（${r.detail.hosts.join(', ')}）`,
+      evidence: r.evidence,
+    })),
+});
+
+export const DEFAULT_RULES = Object.freeze([internetReachable, entryBypass, unguardedEntry, egressBlocked, broadPermission, patternPermission, unknownPermission]);

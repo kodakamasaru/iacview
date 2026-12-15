@@ -26,7 +26,7 @@
     "prepack": "pnpm run build",
     "preview": "vite preview",
     "prepare": "node scripts/setup-hooks.mjs",
-    "lint": "biome lint && node scripts/lint/comments.mjs && node scripts/lint/test-entrances.mjs && node scripts/lint/unused-exports.mjs",
+    "lint": "biome lint && node scripts/lint/comments.mjs && node scripts/lint/test-entrances.mjs && node scripts/lint/unused-exports.mjs && node scripts/lint/flow-rows.mjs",
     "check": "pnpm run lint && pnpm test && pnpm run build",
     "test": "node scripts/test.mjs",
     "golden": "node scripts/golden.mjs",
@@ -36,6 +36,7 @@
     "tables:aws": "node scripts/aws-provider-tables.mjs"
   },
   "dependencies": {
+    "smol-toml": "^1.9.1",
     "yaml": "^2.9.1"
   },
   "devDependencies": {

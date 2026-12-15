@@ -1,0 +1,9 @@
+{
+  "name": "shop",
+  "main": "src/index.ts",
+  "account_id": "acc1",
+  "routes": ["shop.example.net/*"],
+  "kv_namespaces": [{ "binding": "SESSIONS" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "users" }, { "binding": "LOG_DB" }],
+  "r2_buckets": [{ "binding": "ASSETS" }]
+}

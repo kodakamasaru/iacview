@@ -32,15 +32,12 @@ ECS タスク定義
 #### fargate-standalone
 
 ▲ 1
-ロール
-fargate (ecs_task_definition / task_exec)
-ポリシー
-ex-fargate
 
-| 操作対象 | 許可内容 |
-| --- | --- |
-| すべての ECR | 読み取り |
-| すべてのリソース | ログ出力 イメージ取得 |
+| 操作対象 | ロール | 許可内容 | ポリシー |
+| --- | --- | --- | --- |
+| すべての ECR | fargate (ecs_task_definition / task_exec) | 読み取り | ex-fargate |
+| すべてのリソース | fargate (ecs_task_definition / task_exec) | ログ出力 イメージ取得 | ex-fargate |
+| なし | fargate (ecs_task_definition / tasks) | なし |  |
 
 ## 操作対象で見る
 
@@ -123,3 +120,14 @@ ex-fargate
 | --- | --- |
 | すべての ECR | 読み取り |
 | すべてのリソース | ログ出力 イメージ取得 |
+
+IAM Role
+
+#### fargate (ecs_task_definition / tasks)
+
+操作者
+fargate-standalone ECS タスク定義
+
+| 操作対象 | 許可内容 |
+| --- | --- |
+| なし | なし |

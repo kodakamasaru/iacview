@@ -1,4 +1,4 @@
-import { allRefsOf, referencing, refsOf, resourcesOfType, sameStack, valueAt } from '../plan.mjs';
+import { allRefsOf, referencing, refsAtKeys, refsOf, resourcesOfType, sameStack, valueAt } from '../plan.mjs';
 import { writtenButUnknown } from '../terraform/unknown.mjs';
 import { withAzapiResources } from './azapi.mjs';
 import { displayName, isNodeResource, roleOf } from './catalog.mjs';
@@ -76,10 +76,12 @@ export function withAzureFacts(planned) {
   return new Map([...withIdentities, ...external]);
 }
 
+const IDENTITY_KEY = /(?:^|_)identity_id$/;
+
 export function identityBindings(nodes, index) {
   return nodes.flatMap((r) => {
     const system = index.has(systemIdentityAddress(r.address)) ? [systemIdentityAddress(r.address)] : [];
-    const assigned = [...allRefsOf(r.expressions.identity, index), ...allRefsOf(r.expressions.kubelet_identity, index)].filter((a) => index.get(a).type === 'azurerm_user_assigned_identity');
+    const assigned = [...allRefsOf(r.expressions.identity, index), ...allRefsOf(r.expressions.kubelet_identity, index), ...refsAtKeys(r.expressions, (key) => IDENTITY_KEY.test(key), index)].filter((a) => index.get(a).type === 'azurerm_user_assigned_identity');
     return [...new Set([...system, ...assigned])].map((identity) => ({ compute: r.address, identity, as: identity === system[0] ? 'システム割り当て ID' : 'マネージド ID' }));
   });
 }

@@ -1,0 +1,21 @@
+name = "app"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "app"
+database_id = "2b1c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"
+
+[[kv_namespaces]]
+binding = "SESSIONS"
+id = "5a2d3c1b0e9f8a7b6c5d4e3f2a1b0c9d"
+
+[[r2_buckets]]
+binding = "UPLOADS"
+bucket_name = "uploads"
+
+[[hyperdrive]]
+binding = "LEGACY"
+id = "8f7e6d5c4b3a29180f7e6d5c4b3a2918"

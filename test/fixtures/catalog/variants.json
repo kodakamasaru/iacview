@@ -16,5 +16,6 @@
     }
   ],
   "gcp": [],
-  "azure": []
+  "azure": [],
+  "cloudflare": []
 }

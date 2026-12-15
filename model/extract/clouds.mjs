@@ -1,5 +1,6 @@
 import { awsCloud } from './aws/cloud.mjs';
 import { azureCloud } from './azure/cloud.mjs';
+import { cloudflareCloud } from './cloudflare/cloud.mjs';
 import { datadogCloud } from './datadog/cloud.mjs';
 import { gcpCloud } from './gcp/cloud.mjs';
 import { isToolType } from './iac/tools.mjs';
@@ -42,7 +43,7 @@ function registered(cloud, n) {
   return cloud;
 }
 
-export const CLOUDS = Object.freeze([awsCloud, gcpCloud, azureCloud, datadogCloud].map(registered));
+export const CLOUDS = Object.freeze([awsCloud, gcpCloud, azureCloud, cloudflareCloud, datadogCloud].map(registered));
 
 export const NO_CLOUD = Object.freeze({
   reads: isToolType,

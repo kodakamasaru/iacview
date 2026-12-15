@@ -1,0 +1,1460 @@
+{
+ "format_version": "1.2",
+ "terraform_version": "1.17.3",
+ "variables": {
+  "account_id": {
+   "value": "0123456789abcdef0123456789abcdef"
+  },
+  "cloudflare_api_token": {
+   "value": "0000000000000000000000000000000000000000"
+  }
+ },
+ "planned_values": {
+  "root_module": {
+   "resources": [
+    {
+     "address": "cloudflare_dns_record.status",
+     "mode": "managed",
+     "type": "cloudflare_dns_record",
+     "name": "status",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "comment": null,
+      "comment_modified_on": null,
+      "data": null,
+      "include_shadow_metadata": false,
+      "name": "status.example.com",
+      "priority": null,
+      "private_routing": null,
+      "proxied": true,
+      "ttl": 1,
+      "type": "CNAME"
+     },
+     "sensitive_values": {
+      "settings": {},
+      "tags": []
+     }
+    },
+    {
+     "address": "cloudflare_dns_record.wiki",
+     "mode": "managed",
+     "type": "cloudflare_dns_record",
+     "name": "wiki",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "comment": null,
+      "comment_modified_on": null,
+      "data": null,
+      "include_shadow_metadata": false,
+      "name": "wiki.example.com",
+      "priority": null,
+      "private_routing": null,
+      "proxied": true,
+      "ttl": 1,
+      "type": "CNAME"
+     },
+     "sensitive_values": {
+      "settings": {},
+      "tags": []
+     }
+    },
+    {
+     "address": "cloudflare_zero_trust_access_application.gitlab",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_application",
+     "name": "gitlab",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "allow_authenticate_via_warp": null,
+      "allow_iframe": null,
+      "allowed_idps": null,
+      "app_launcher_logo_url": null,
+      "app_launcher_visible": true,
+      "auto_redirect_to_identity": null,
+      "bg_color": null,
+      "cors_headers": null,
+      "custom_deny_message": null,
+      "custom_deny_url": null,
+      "custom_non_identity_deny_url": null,
+      "custom_pages": null,
+      "destinations": [
+       {
+        "cidr": null,
+        "hostname": "gitlab.office.internal",
+        "l4_protocol": null,
+        "mcp_server_id": null,
+        "overrides": null,
+        "port_range": null,
+        "type": "private",
+        "uri": null,
+        "vnet_id": null,
+        "worker_id": null
+       }
+      ],
+      "enable_binding_cookie": null,
+      "footer_links": null,
+      "header_bg_color": null,
+      "http_only_cookie_attribute": true,
+      "landing_page_design": null,
+      "logo_url": null,
+      "mfa_config": null,
+      "name": "gitlab",
+      "oauth_configuration": null,
+      "options_preflight_bypass": null,
+      "path_cookie_attribute": null,
+      "policies": [
+       {
+        "connection_rules": null,
+        "decision": null,
+        "exclude": null,
+        "include": null,
+        "mfa_config": null,
+        "name": null,
+        "precedence": 1,
+        "require": null,
+        "session_duration": null
+       }
+      ],
+      "read_service_tokens_from_header": null,
+      "saas_app": null,
+      "same_site_cookie_attribute": null,
+      "scim_config": null,
+      "service_auth_401_redirect": null,
+      "session_duration": "24h",
+      "skip_app_launcher_login_page": null,
+      "skip_interstitial": null,
+      "tags": null,
+      "target_criteria": null,
+      "type": "self_hosted",
+      "zone_id": null
+     },
+     "sensitive_values": {
+      "destinations": [
+       {}
+      ],
+      "policies": [
+       {}
+      ],
+      "self_hosted_domains": []
+     }
+    },
+    {
+     "address": "cloudflare_zero_trust_access_application.wiki",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_application",
+     "name": "wiki",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "allow_authenticate_via_warp": null,
+      "allow_iframe": null,
+      "allowed_idps": null,
+      "app_launcher_logo_url": null,
+      "app_launcher_visible": true,
+      "auto_redirect_to_identity": null,
+      "bg_color": null,
+      "cors_headers": null,
+      "custom_deny_message": null,
+      "custom_deny_url": null,
+      "custom_non_identity_deny_url": null,
+      "custom_pages": null,
+      "domain": "wiki.example.com",
+      "enable_binding_cookie": null,
+      "footer_links": null,
+      "header_bg_color": null,
+      "http_only_cookie_attribute": true,
+      "landing_page_design": null,
+      "logo_url": null,
+      "mfa_config": null,
+      "name": "wiki",
+      "oauth_configuration": null,
+      "options_preflight_bypass": null,
+      "path_cookie_attribute": null,
+      "policies": [
+       {
+        "connection_rules": null,
+        "decision": null,
+        "exclude": null,
+        "include": null,
+        "mfa_config": null,
+        "name": null,
+        "precedence": 1,
+        "require": null,
+        "session_duration": null
+       }
+      ],
+      "read_service_tokens_from_header": null,
+      "saas_app": null,
+      "same_site_cookie_attribute": null,
+      "scim_config": null,
+      "service_auth_401_redirect": null,
+      "session_duration": "24h",
+      "skip_app_launcher_login_page": null,
+      "skip_interstitial": null,
+      "tags": null,
+      "target_criteria": null,
+      "type": "self_hosted",
+      "zone_id": null
+     },
+     "sensitive_values": {
+      "destinations": [],
+      "policies": [
+       {}
+      ],
+      "self_hosted_domains": []
+     }
+    },
+    {
+     "address": "cloudflare_zero_trust_access_infrastructure_target.bastion",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_infrastructure_target",
+     "name": "bastion",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "hostname": "bastion",
+      "ip": {
+       "ipv4": {
+        "ip_addr": "10.10.0.5"
+       },
+       "ipv6": null
+      }
+     },
+     "sensitive_values": {
+      "ip": {
+       "ipv4": {}
+      },
+      "tags": {}
+     }
+    },
+    {
+     "address": "cloudflare_zero_trust_access_policy.staff",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_policy",
+     "name": "staff",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "approval_groups": null,
+      "approval_required": null,
+      "connection_rules": null,
+      "decision": "allow",
+      "exclude": null,
+      "include": [
+       {
+        "any_valid_service_token": null,
+        "auth_context": null,
+        "auth_method": null,
+        "azure_ad": null,
+        "certificate": null,
+        "cloudflare_account_member": null,
+        "common_name": null,
+        "device_posture": null,
+        "email": null,
+        "email_domain": {
+         "domain": "example.com"
+        },
+        "email_list": null,
+        "everyone": null,
+        "external_evaluation": null,
+        "geo": null,
+        "github_organization": null,
+        "group": null,
+        "gsuite": null,
+        "ip": null,
+        "ip_list": null,
+        "linked_app_token": null,
+        "login_method": null,
+        "oidc": null,
+        "okta": null,
+        "saml": null,
+        "service_token": null,
+        "service_token_tag": null,
+        "user_risk_score": null
+       }
+      ],
+      "isolation_required": null,
+      "mfa_config": null,
+      "name": "staff",
+      "policy_resolution_account_id": null,
+      "purpose_justification_prompt": null,
+      "purpose_justification_required": null,
+      "require": null,
+      "session_duration": null
+     },
+     "sensitive_values": {
+      "include": [
+       {
+        "email_domain": {}
+       }
+      ]
+     }
+    },
+    {
+     "address": "cloudflare_zero_trust_network_hostname_route.gitlab",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_network_hostname_route",
+     "name": "gitlab",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "comment": "",
+      "hostname": "gitlab.office.internal"
+     },
+     "sensitive_values": {}
+    },
+    {
+     "address": "cloudflare_zero_trust_tunnel_cloudflared.office",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_tunnel_cloudflared",
+     "name": "office",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "config_src": "cloudflare",
+      "name": "office",
+      "tunnel_secret": null
+     },
+     "sensitive_values": {
+      "connections": [],
+      "tunnel_secret": true
+     }
+    },
+    {
+     "address": "cloudflare_zero_trust_tunnel_cloudflared_config.office",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_tunnel_cloudflared_config",
+     "name": "office",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "config": {
+       "ingress": [
+        {
+         "hostname": "wiki.example.com",
+         "origin_request": null,
+         "path": null,
+         "service": "http://localhost:8080"
+        },
+        {
+         "hostname": "status.example.com",
+         "origin_request": null,
+         "path": null,
+         "service": "http://localhost:3001"
+        },
+        {
+         "hostname": null,
+         "origin_request": null,
+         "path": null,
+         "service": "http_status:404"
+        }
+       ],
+       "origin_request": null
+      }
+     },
+     "sensitive_values": {
+      "config": {
+       "ingress": [
+        {},
+        {},
+        {}
+       ]
+      }
+     }
+    },
+    {
+     "address": "cloudflare_zero_trust_tunnel_cloudflared_route.office",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_tunnel_cloudflared_route",
+     "name": "office",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "comment": "",
+      "network": "10.10.0.0/16"
+     },
+     "sensitive_values": {}
+    },
+    {
+     "address": "cloudflare_zero_trust_tunnel_cloudflared_virtual_network.office",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_tunnel_cloudflared_virtual_network",
+     "name": "office",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account_id": "0123456789abcdef0123456789abcdef",
+      "comment": "",
+      "is_default": null,
+      "is_default_network": false,
+      "name": "office"
+     },
+     "sensitive_values": {}
+    },
+    {
+     "address": "cloudflare_zone.main",
+     "mode": "managed",
+     "type": "cloudflare_zone",
+     "name": "main",
+     "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+     "schema_version": 500,
+     "values": {
+      "account": {
+       "id": "0123456789abcdef0123456789abcdef"
+      },
+      "name": "example.com",
+      "paused": false,
+      "type": "full"
+     },
+     "sensitive_values": {
+      "account": {},
+      "meta": {},
+      "name_servers": [],
+      "original_name_servers": [],
+      "owner": {},
+      "permissions": [],
+      "plan": {},
+      "tenant": {},
+      "tenant_unit": {},
+      "vanity_name_servers": []
+     }
+    }
+   ]
+  }
+ },
+ "resource_changes": [
+  {
+   "address": "cloudflare_dns_record.status",
+   "mode": "managed",
+   "type": "cloudflare_dns_record",
+   "name": "status",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "comment": null,
+     "comment_modified_on": null,
+     "data": null,
+     "include_shadow_metadata": false,
+     "name": "status.example.com",
+     "priority": null,
+     "private_routing": null,
+     "proxied": true,
+     "ttl": 1,
+     "type": "CNAME"
+    },
+    "after_unknown": {
+     "content": true,
+     "created_on": true,
+     "id": true,
+     "meta": true,
+     "modified_on": true,
+     "proxiable": true,
+     "settings": true,
+     "tags": true,
+     "tags_modified_on": true,
+     "zone_id": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "settings": {},
+     "tags": []
+    }
+   }
+  },
+  {
+   "address": "cloudflare_dns_record.wiki",
+   "mode": "managed",
+   "type": "cloudflare_dns_record",
+   "name": "wiki",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "comment": null,
+     "comment_modified_on": null,
+     "data": null,
+     "include_shadow_metadata": false,
+     "name": "wiki.example.com",
+     "priority": null,
+     "private_routing": null,
+     "proxied": true,
+     "ttl": 1,
+     "type": "CNAME"
+    },
+    "after_unknown": {
+     "content": true,
+     "created_on": true,
+     "id": true,
+     "meta": true,
+     "modified_on": true,
+     "proxiable": true,
+     "settings": true,
+     "tags": true,
+     "tags_modified_on": true,
+     "zone_id": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "settings": {},
+     "tags": []
+    }
+   }
+  },
+  {
+   "address": "cloudflare_zero_trust_access_application.gitlab",
+   "mode": "managed",
+   "type": "cloudflare_zero_trust_access_application",
+   "name": "gitlab",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "allow_authenticate_via_warp": null,
+     "allow_iframe": null,
+     "allowed_idps": null,
+     "app_launcher_logo_url": null,
+     "app_launcher_visible": true,
+     "auto_redirect_to_identity": null,
+     "bg_color": null,
+     "cors_headers": null,
+     "custom_deny_message": null,
+     "custom_deny_url": null,
+     "custom_non_identity_deny_url": null,
+     "custom_pages": null,
+     "destinations": [
+      {
+       "cidr": null,
+       "hostname": "gitlab.office.internal",
+       "l4_protocol": null,
+       "mcp_server_id": null,
+       "overrides": null,
+       "port_range": null,
+       "type": "private",
+       "uri": null,
+       "vnet_id": null,
+       "worker_id": null
+      }
+     ],
+     "enable_binding_cookie": null,
+     "footer_links": null,
+     "header_bg_color": null,
+     "http_only_cookie_attribute": true,
+     "landing_page_design": null,
+     "logo_url": null,
+     "mfa_config": null,
+     "name": "gitlab",
+     "oauth_configuration": null,
+     "options_preflight_bypass": null,
+     "path_cookie_attribute": null,
+     "policies": [
+      {
+       "connection_rules": null,
+       "decision": null,
+       "exclude": null,
+       "include": null,
+       "mfa_config": null,
+       "name": null,
+       "precedence": 1,
+       "require": null,
+       "session_duration": null
+      }
+     ],
+     "read_service_tokens_from_header": null,
+     "saas_app": null,
+     "same_site_cookie_attribute": null,
+     "scim_config": null,
+     "service_auth_401_redirect": null,
+     "session_duration": "24h",
+     "skip_app_launcher_login_page": null,
+     "skip_interstitial": null,
+     "tags": null,
+     "target_criteria": null,
+     "type": "self_hosted",
+     "zone_id": null
+    },
+    "after_unknown": {
+     "aud": true,
+     "destinations": [
+      {}
+     ],
+     "domain": true,
+     "id": true,
+     "policies": [
+      {
+       "id": true
+      }
+     ],
+     "self_hosted_domains": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "destinations": [
+      {}
+     ],
+     "policies": [
+      {}
+     ],
+     "self_hosted_domains": []
+    }
+   }
+  },
+  {
+   "address": "cloudflare_zero_trust_access_application.wiki",
+   "mode": "managed",
+   "type": "cloudflare_zero_trust_access_application",
+   "name": "wiki",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "allow_authenticate_via_warp": null,
+     "allow_iframe": null,
+     "allowed_idps": null,
+     "app_launcher_logo_url": null,
+     "app_launcher_visible": true,
+     "auto_redirect_to_identity": null,
+     "bg_color": null,
+     "cors_headers": null,
+     "custom_deny_message": null,
+     "custom_deny_url": null,
+     "custom_non_identity_deny_url": null,
+     "custom_pages": null,
+     "domain": "wiki.example.com",
+     "enable_binding_cookie": null,
+     "footer_links": null,
+     "header_bg_color": null,
+     "http_only_cookie_attribute": true,
+     "landing_page_design": null,
+     "logo_url": null,
+     "mfa_config": null,
+     "name": "wiki",
+     "oauth_configuration": null,
+     "options_preflight_bypass": null,
+     "path_cookie_attribute": null,
+     "policies": [
+      {
+       "connection_rules": null,
+       "decision": null,
+       "exclude": null,
+       "include": null,
+       "mfa_config": null,
+       "name": null,
+       "precedence": 1,
+       "require": null,
+       "session_duration": null
+      }
+     ],
+     "read_service_tokens_from_header": null,
+     "saas_app": null,
+     "same_site_cookie_attribute": null,
+     "scim_config": null,
+     "service_auth_401_redirect": null,
+     "session_duration": "24h",
+     "skip_app_launcher_login_page": null,
+     "skip_interstitial": null,
+     "tags": null,
+     "target_criteria": null,
+     "type": "self_hosted",
+     "zone_id": null
+    },
+    "after_unknown": {
+     "aud": true,
+     "destinations": true,
+     "id": true,
+     "policies": [
+      {
+       "id": true
+      }
+     ],
+     "self_hosted_domains": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "destinations": [],
+     "policies": [
+      {}
+     ],
+     "self_hosted_domains": []
+    }
+   }
+  },
+  {
+   "address": "cloudflare_zero_trust_access_infrastructure_target.bastion",
+   "mode": "managed",
+   "type": "cloudflare_zero_trust_access_infrastructure_target",
+   "name": "bastion",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "hostname": "bastion",
+     "ip": {
+      "ipv4": {
+       "ip_addr": "10.10.0.5"
+      },
+      "ipv6": null
+     }
+    },
+    "after_unknown": {
+     "created_at": true,
+     "id": true,
+     "ip": {
+      "ipv4": {
+       "virtual_network_id": true
+      }
+     },
+     "modified_at": true,
+     "tags": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "ip": {
+      "ipv4": {}
+     },
+     "tags": {}
+    }
+   }
+  },
+  {
+   "address": "cloudflare_zero_trust_access_policy.staff",
+   "mode": "managed",
+   "type": "cloudflare_zero_trust_access_policy",
+   "name": "staff",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "approval_groups": null,
+     "approval_required": null,
+     "connection_rules": null,
+     "decision": "allow",
+     "exclude": null,
+     "include": [
+      {
+       "any_valid_service_token": null,
+       "auth_context": null,
+       "auth_method": null,
+       "azure_ad": null,
+       "certificate": null,
+       "cloudflare_account_member": null,
+       "common_name": null,
+       "device_posture": null,
+       "email": null,
+       "email_domain": {
+        "domain": "example.com"
+       },
+       "email_list": null,
+       "everyone": null,
+       "external_evaluation": null,
+       "geo": null,
+       "github_organization": null,
+       "group": null,
+       "gsuite": null,
+       "ip": null,
+       "ip_list": null,
+       "linked_app_token": null,
+       "login_method": null,
+       "oidc": null,
+       "okta": null,
+       "saml": null,
+       "service_token": null,
+       "service_token_tag": null,
+       "user_risk_score": null
+      }
+     ],
+     "isolation_required": null,
+     "mfa_config": null,
+     "name": "staff",
+     "policy_resolution_account_id": null,
+     "purpose_justification_prompt": null,
+     "purpose_justification_required": null,
+     "require": null,
+     "session_duration": null
+    },
+    "after_unknown": {
+     "created_at": true,
+     "id": true,
+     "include": [
+      {
+       "email_domain": {}
+      }
+     ],
+     "reusable": true,
+     "updated_at": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "include": [
+      {
+       "email_domain": {}
+      }
+     ]
+    }
+   }
+  },
+  {
+   "address": "cloudflare_zero_trust_network_hostname_route.gitlab",
+   "mode": "managed",
+   "type": "cloudflare_zero_trust_network_hostname_route",
+   "name": "gitlab",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "comment": "",
+     "hostname": "gitlab.office.internal"
+    },
+    "after_unknown": {
+     "created_at": true,
+     "deleted_at": true,
+     "id": true,
+     "tun_type": true,
+     "tunnel_id": true,
+     "tunnel_name": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "cloudflare_zero_trust_tunnel_cloudflared.office",
+   "mode": "managed",
+   "type": "cloudflare_zero_trust_tunnel_cloudflared",
+   "name": "office",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "config_src": "cloudflare",
+     "name": "office",
+     "tunnel_secret": null
+    },
+    "after_unknown": {
+     "account_tag": true,
+     "connections": true,
+     "conns_active_at": true,
+     "conns_inactive_at": true,
+     "created_at": true,
+     "deleted_at": true,
+     "id": true,
+     "metadata": true,
+     "remote_config": true,
+     "status": true,
+     "tun_type": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "connections": [],
+     "tunnel_secret": true
+    }
+   }
+  },
+  {
+   "address": "cloudflare_zero_trust_tunnel_cloudflared_config.office",
+   "mode": "managed",
+   "type": "cloudflare_zero_trust_tunnel_cloudflared_config",
+   "name": "office",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "config": {
+      "ingress": [
+       {
+        "hostname": "wiki.example.com",
+        "origin_request": null,
+        "path": null,
+        "service": "http://localhost:8080"
+       },
+       {
+        "hostname": "status.example.com",
+        "origin_request": null,
+        "path": null,
+        "service": "http://localhost:3001"
+       },
+       {
+        "hostname": null,
+        "origin_request": null,
+        "path": null,
+        "service": "http_status:404"
+       }
+      ],
+      "origin_request": null
+     }
+    },
+    "after_unknown": {
+     "config": {
+      "ingress": [
+       {},
+       {},
+       {}
+      ]
+     },
+     "created_at": true,
+     "id": true,
+     "source": true,
+     "tunnel_id": true,
+     "version": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "config": {
+      "ingress": [
+       {},
+       {},
+       {}
+      ]
+     }
+    }
+   }
+  },
+  {
+   "address": "cloudflare_zero_trust_tunnel_cloudflared_route.office",
+   "mode": "managed",
+   "type": "cloudflare_zero_trust_tunnel_cloudflared_route",
+   "name": "office",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "comment": "",
+     "network": "10.10.0.0/16"
+    },
+    "after_unknown": {
+     "created_at": true,
+     "deleted_at": true,
+     "id": true,
+     "tunnel_id": true,
+     "virtual_network_id": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "cloudflare_zero_trust_tunnel_cloudflared_virtual_network.office",
+   "mode": "managed",
+   "type": "cloudflare_zero_trust_tunnel_cloudflared_virtual_network",
+   "name": "office",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account_id": "0123456789abcdef0123456789abcdef",
+     "comment": "",
+     "is_default": null,
+     "is_default_network": false,
+     "name": "office"
+    },
+    "after_unknown": {
+     "created_at": true,
+     "deleted_at": true,
+     "id": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "cloudflare_zone.main",
+   "mode": "managed",
+   "type": "cloudflare_zone",
+   "name": "main",
+   "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "account": {
+      "id": "0123456789abcdef0123456789abcdef"
+     },
+     "name": "example.com",
+     "paused": false,
+     "type": "full"
+    },
+    "after_unknown": {
+     "account": {},
+     "activated_on": true,
+     "cname_suffix": true,
+     "created_on": true,
+     "development_mode": true,
+     "id": true,
+     "meta": true,
+     "modified_on": true,
+     "name_servers": true,
+     "original_dnshost": true,
+     "original_name_servers": true,
+     "original_registrar": true,
+     "owner": true,
+     "permissions": true,
+     "plan": true,
+     "status": true,
+     "tenant": true,
+     "tenant_unit": true,
+     "vanity_name_servers": true,
+     "verification_key": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "account": {},
+     "meta": {},
+     "name_servers": [],
+     "original_name_servers": [],
+     "owner": {},
+     "permissions": [],
+     "plan": {},
+     "tenant": {},
+     "tenant_unit": {},
+     "vanity_name_servers": []
+    }
+   }
+  }
+ ],
+ "configuration": {
+  "provider_config": {
+   "cloudflare": {
+    "name": "cloudflare",
+    "full_name": "registry.terraform.io/cloudflare/cloudflare",
+    "version_constraint": "~> 5.30",
+    "expressions": {
+     "api_token": {
+      "references": [
+       "var.cloudflare_api_token"
+      ]
+     }
+    }
+   }
+  },
+  "root_module": {
+   "resources": [
+    {
+     "address": "cloudflare_dns_record.status",
+     "mode": "managed",
+     "type": "cloudflare_dns_record",
+     "name": "status",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "content": {
+       "references": [
+        "cloudflare_zero_trust_tunnel_cloudflared.office.id",
+        "cloudflare_zero_trust_tunnel_cloudflared.office"
+       ]
+      },
+      "name": {
+       "constant_value": "status.example.com"
+      },
+      "proxied": {
+       "constant_value": true
+      },
+      "ttl": {
+       "constant_value": 1
+      },
+      "type": {
+       "constant_value": "CNAME"
+      },
+      "zone_id": {
+       "references": [
+        "cloudflare_zone.main.id",
+        "cloudflare_zone.main"
+       ]
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_dns_record.wiki",
+     "mode": "managed",
+     "type": "cloudflare_dns_record",
+     "name": "wiki",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "content": {
+       "references": [
+        "cloudflare_zero_trust_tunnel_cloudflared.office.id",
+        "cloudflare_zero_trust_tunnel_cloudflared.office"
+       ]
+      },
+      "name": {
+       "constant_value": "wiki.example.com"
+      },
+      "proxied": {
+       "constant_value": true
+      },
+      "ttl": {
+       "constant_value": 1
+      },
+      "type": {
+       "constant_value": "CNAME"
+      },
+      "zone_id": {
+       "references": [
+        "cloudflare_zone.main.id",
+        "cloudflare_zone.main"
+       ]
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zero_trust_access_application.gitlab",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_application",
+     "name": "gitlab",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "destinations": {
+       "constant_value": [
+        {
+         "hostname": "gitlab.office.internal",
+         "type": "private"
+        }
+       ]
+      },
+      "name": {
+       "constant_value": "gitlab"
+      },
+      "policies": {
+       "references": [
+        "cloudflare_zero_trust_access_policy.staff.id",
+        "cloudflare_zero_trust_access_policy.staff"
+       ]
+      },
+      "type": {
+       "constant_value": "self_hosted"
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zero_trust_access_application.wiki",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_application",
+     "name": "wiki",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "domain": {
+       "constant_value": "wiki.example.com"
+      },
+      "name": {
+       "constant_value": "wiki"
+      },
+      "policies": {
+       "references": [
+        "cloudflare_zero_trust_access_policy.staff.id",
+        "cloudflare_zero_trust_access_policy.staff"
+       ]
+      },
+      "type": {
+       "constant_value": "self_hosted"
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zero_trust_access_infrastructure_target.bastion",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_infrastructure_target",
+     "name": "bastion",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "hostname": {
+       "constant_value": "bastion"
+      },
+      "ip": {
+       "references": [
+        "cloudflare_zero_trust_tunnel_cloudflared_virtual_network.office.id",
+        "cloudflare_zero_trust_tunnel_cloudflared_virtual_network.office"
+       ]
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zero_trust_access_policy.staff",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_access_policy",
+     "name": "staff",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "decision": {
+       "constant_value": "allow"
+      },
+      "include": {
+       "constant_value": [
+        {
+         "email_domain": {
+          "domain": "example.com"
+         }
+        }
+       ]
+      },
+      "name": {
+       "constant_value": "staff"
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zero_trust_network_hostname_route.gitlab",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_network_hostname_route",
+     "name": "gitlab",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "hostname": {
+       "constant_value": "gitlab.office.internal"
+      },
+      "tunnel_id": {
+       "references": [
+        "cloudflare_zero_trust_tunnel_cloudflared.office.id",
+        "cloudflare_zero_trust_tunnel_cloudflared.office"
+       ]
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zero_trust_tunnel_cloudflared.office",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_tunnel_cloudflared",
+     "name": "office",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "config_src": {
+       "constant_value": "cloudflare"
+      },
+      "name": {
+       "constant_value": "office"
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zero_trust_tunnel_cloudflared_config.office",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_tunnel_cloudflared_config",
+     "name": "office",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "config": {
+       "constant_value": {
+        "ingress": [
+         {
+          "hostname": "wiki.example.com",
+          "service": "http://localhost:8080"
+         },
+         {
+          "hostname": "status.example.com",
+          "service": "http://localhost:3001"
+         },
+         {
+          "service": "http_status:404"
+         }
+        ]
+       }
+      },
+      "tunnel_id": {
+       "references": [
+        "cloudflare_zero_trust_tunnel_cloudflared.office.id",
+        "cloudflare_zero_trust_tunnel_cloudflared.office"
+       ]
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zero_trust_tunnel_cloudflared_route.office",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_tunnel_cloudflared_route",
+     "name": "office",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "network": {
+       "constant_value": "10.10.0.0/16"
+      },
+      "tunnel_id": {
+       "references": [
+        "cloudflare_zero_trust_tunnel_cloudflared.office.id",
+        "cloudflare_zero_trust_tunnel_cloudflared.office"
+       ]
+      },
+      "virtual_network_id": {
+       "references": [
+        "cloudflare_zero_trust_tunnel_cloudflared_virtual_network.office.id",
+        "cloudflare_zero_trust_tunnel_cloudflared_virtual_network.office"
+       ]
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zero_trust_tunnel_cloudflared_virtual_network.office",
+     "mode": "managed",
+     "type": "cloudflare_zero_trust_tunnel_cloudflared_virtual_network",
+     "name": "office",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account_id": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "name": {
+       "constant_value": "office"
+      }
+     },
+     "schema_version": 500
+    },
+    {
+     "address": "cloudflare_zone.main",
+     "mode": "managed",
+     "type": "cloudflare_zone",
+     "name": "main",
+     "provider_config_key": "cloudflare",
+     "expressions": {
+      "account": {
+       "references": [
+        "var.account_id"
+       ]
+      },
+      "name": {
+       "constant_value": "example.com"
+      }
+     },
+     "schema_version": 500
+    }
+   ],
+   "variables": {
+    "account_id": {},
+    "cloudflare_api_token": {
+     "sensitive": true
+    }
+   }
+  }
+ },
+ "relevant_attributes": [
+  {
+   "resource": "cloudflare_zero_trust_tunnel_cloudflared.office",
+   "attribute": [
+    "id"
+   ]
+  },
+  {
+   "resource": "cloudflare_zero_trust_tunnel_cloudflared_virtual_network.office",
+   "attribute": [
+    "id"
+   ]
+  },
+  {
+   "resource": "cloudflare_zero_trust_access_policy.staff",
+   "attribute": [
+    "id"
+   ]
+  },
+  {
+   "resource": "cloudflare_zone.main",
+   "attribute": [
+    "id"
+   ]
+  }
+ ],
+ "timestamp": "2026-12-14T03:59:06Z",
+ "applyable": true,
+ "complete": true,
+ "errored": false
+}
