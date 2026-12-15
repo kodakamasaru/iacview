@@ -35,10 +35,14 @@ function refsAlong(resource, path, index) {
   return hops.reduce((found, hop) => found.flatMap((a) => refsUnder(index.get(a), hop, index)), refsUnder(resource, first, index));
 }
 
+const namesType = (key, type) => type.endsWith(`_${key.replace(/_(?:ids?|arns?|names?)$/, '')}`);
+
+const withoutOwnName = (r) => Object.fromEntries(Object.entries(r.expressions ?? {}).filter(([key]) => !namesType(key, r.type)));
+
 function attributeFlows(rows, nodes, index, isTarget) {
   return nodes.flatMap((r) =>
     rows.flatMap(({ attribute, targets, label, inbound }) =>
-      [...new Set(refsAtKeys(r.expressions, (key) => attribute.test(key), index))]
+      [...new Set(refsAtKeys(withoutOwnName(r), (key) => attribute.test(key), index))]
         .filter((other) => other !== r.address && isTarget(other) && targets.test(index.get(other).type))
         .map((other) => {
           const [from, to] = inbound ? [other, r.address] : [r.address, other];

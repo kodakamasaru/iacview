@@ -45,6 +45,8 @@ function targetsFor(path, types) {
   return types;
 }
 
+const namesItself = (type, path) => !path.includes('.') && type.endsWith(`_${stemOf(path)}`);
+
 const typeOfAddress = (address) => address.split('.')[0];
 const relationName = (r) => `${r.type}:${r.detail?.label ?? ''}>${typeOfAddress(r.to)}`;
 
@@ -127,7 +129,7 @@ function reasonProblem(context, key, [reading, reason, pair]) {
   const needsTarget = ['ノードでない', '所属'].includes(reason) && context.isNode(type) && !declared && context.guessed(path);
   if (needsTarget) return `${key}: ${reason} だが、指す先を名前から推せない。表の 3 つめに 先 を書く`;
   const checks = {
-    参照の線: () => reading === 'generic' || '読み方が generic でない',
+    参照の線: () => (reading !== 'generic' ? '読み方が generic でない' : namesItself(type, path) ? '属性の名前が自分の種類を指す。自分の名前にする' : true),
     詳細: () => reading === 'attached' || '読み方が attached でない',
     ノードでない: () => !context.isNode(type) || targets.every((t) => !context.isNode(t)) || '自分も指す先の候補もノードになる',
     所属: () => !context.isNode(type) || targets.every((t) => !context.isNode(t) || PLACEMENT_ROLES.has(context.kinds.get(t)?.role)) || '指す先の候補に置き場所でないノードがある',

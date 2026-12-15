@@ -92,9 +92,20 @@ export const PART_TYPES = Object.freeze(new Set([
 ]));
 
 export const ATTRIBUTE_FLOWS = Object.freeze([
-  { attribute: /(?:^|_)key_vault_key_id$|(?:^|_)disk_encryption_set_id$|^key_id$|^managed_hsm_key_id$/, targets: /^azurerm_(?:key_vault_key|disk_encryption_set|key_vault_managed_hardware_security_module_key)$/, label: '暗号化' },
+  { attribute: /(?:^|_)key_vault_key_id$|(?:^|_)disk_encryption_set_id$|^key_id$|^key_name$|^managed_hsm_key_id$/, targets: /^azurerm_(?:key_vault_key|disk_encryption_set|key_vault_managed_hardware_security_module_key)$/, label: '暗号化' },
   { attribute: /(?:^|_)key_vault_secret_id$/, targets: /^azurerm_key_vault_secret$/, label: 'シークレット' },
-  { attribute: /^key_vault_id$/, targets: /^azurerm_key_vault$/, label: 'Key Vault' },
+  { attribute: /^key_vault_id$|^source_vault_id$/, targets: /^azurerm_key_vault$/, label: 'Key Vault' },
+  { attribute: /^(?:app_)?service_plan_id$/, targets: /^azurerm_(?:service_plan|app_service_plan)$/, label: 'App Service プラン' },
+  { attribute: /^container_app_environment_id$/, targets: /^azurerm_container_app_environment$/, label: '環境' },
+  { attribute: /^private_dns_zone_ids?$|^dns_zone_ids$/, targets: /^azurerm_(?:private_)?dns_zone$/, label: 'DNS' },
+  { attribute: /^machine_learning_workspace_id$|^synapse_workspace_id$/, targets: /^azurerm_(?:machine_learning|synapse)_workspace$/, label: 'ワークスペース' },
+  { attribute: /^managed_disk_id$/, targets: /^azurerm_managed_disk$/, label: 'ディスク' },
+  { attribute: /^(?:dedicated_)?host(?:_group)?_id$/, targets: /^azurerm_dedicated_host(?:_group)?$/, label: 'ホスト' },
+  { attribute: /^source_image_id$|^image_name$/, targets: /^azurerm_(?:image|shared_image)$/, label: 'イメージ' },
+  { attribute: /^firewall_policy_id$/, targets: /^azurerm_(?:firewall_policy|web_application_firewall_policy)$/, label: 'ポリシー' },
+  { attribute: /^database_name$/, targets: /^azurerm_mssql_database$/, label: 'メタストア' },
+  { attribute: /^virtual_hub_id$/, targets: /^azurerm_virtual_hub$/, label: '仮想ハブ' },
+  { attribute: /^kubernetes_cluster_id$/, targets: /^azurerm_kubernetes_cluster$/, label: 'クラスター' },
   { attribute: /(?:^|_)storage_account_(?:id|name)$/, targets: /^azurerm_storage_account$/, label: 'ストレージ' },
   { attribute: /(?:^|_)log_analytics_workspace_id$|^workspace_id$|^application_insights_id$/, targets: /^azurerm_(?:log_analytics_workspace|application_insights)$/, label: 'ログ出力' },
   { attribute: /^container_registry_id$/, targets: /^azurerm_container_registry$/, label: 'イメージ取得' },

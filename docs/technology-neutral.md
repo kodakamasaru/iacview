@@ -412,7 +412,7 @@ CloudFormation と Terraform の比較は `model/extract/iac/cloudformation/clou
 
 `CONNECTIONS` の `from` と `to` は `type` のリソースの属性。`a.b.c` は入れ子のブロックをたどり、その道筋の参照だけを読む（属性の値を丸ごと式で書いたところから先は、その式の参照のすべて）。`'self'` はそのリソース自身、`'a>b'` は `a` が指すリソースの `b` の属性、`'*'` はそのリソースの参照のすべて。部品の先の本体につなぐときに使う。表に書いた組には参照の線を引かない。
 
-`ATTRIBUTE_FLOWS`（AWS・Azure・GCP の `services.mjs`）は種類を問わず、属性の名前と指す先の種類（`targets`、必須）で決まる線（`kms_key_id` は暗号化、`secret_arn` はシークレット、`topic_arn` は通知、`elb_name` はターゲットなど）。入れ子のブロックの中も読み、`inbound` の行は向きを逆にする。`CONNECTIONS` に書いた組と同じ組には引かない。入れ子のブロックの `role` / `role_arn` の IAM ロールは runs-as になる。Azure も入れ子の `*identity_id` のユーザー割り当て ID を runs-as にする。
+`ATTRIBUTE_FLOWS`（AWS・Azure・GCP の `services.mjs`）は種類を問わず、属性の名前と指す先の種類（`targets`、必須）で決まる線（`kms_key_id` は暗号化、`secret_arn` はシークレット、`topic_arn` は通知、`elb_name` はターゲットなど）。入れ子のブロックの中も読み、`inbound` の行は向きを逆にする。`CONNECTIONS` に書いた組と同じ組には引かない。属性の名前が自分の種類を指すもの（`google_bigquery_dataset` の一番上の `dataset_id` など）は自分の名前なので、名前の規則では読まない。台帳でも、一番上の属性で名前が自分の種類を指すものは `参照の線` にできず、`自分の名前` にする（`test/support/references.mjs`）。入れ子のブロックの `role` / `role_arn` の IAM ロールは runs-as になる。Azure も入れ子の `*identity_id` のユーザー割り当て ID を runs-as にする。
 
 ほかを指す属性のうち線にしないものは、自分か指す先が図のノードでないもの（ロググループ、セキュリティグループのルール、API の部品、Front Door の部品など）で、`<クラウド>-references.json` に `ノードでない` と書く。
 
