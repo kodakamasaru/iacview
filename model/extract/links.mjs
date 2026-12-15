@@ -35,21 +35,32 @@ function refsAlong(resource, path, index) {
   return hops.reduce((found, hop) => found.flatMap((a) => refsUnder(index.get(a), hop, index)), refsUnder(resource, first, index));
 }
 
-const namesType = (key, type) => type.endsWith(`_${key.replace(/_(?:ids?|arns?|names?)$/, '')}`);
+const IDENTIFIER = /_(?:ids?|arns?|names?)$/;
+const stemWords = (key) => key.replace(IDENTIFIER, '').split('_');
+const namesType = (key, type) => type.endsWith(`_${stemWords(key).join('_')}`);
+const namesTypeByTail = (key, type) => IDENTIFIER.test(key) && stemWords(key).some((_, i, words) => words.length - i >= 2 && type.endsWith(`_${words.slice(i).join('_')}`));
 
 const withoutOwnName = (r) => Object.fromEntries(Object.entries(r.expressions ?? {}).filter(([key]) => !namesType(key, r.type)));
 
 function attributeFlows(rows, nodes, index, isTarget) {
-  return nodes.flatMap((r) =>
-    rows.flatMap(({ attribute, targets, label, inbound }) =>
-      [...new Set(refsAtKeys(withoutOwnName(r), (key) => attribute.test(key), index))]
-        .filter((other) => other !== r.address && isTarget(other) && targets.test(index.get(other).type))
+  const typesHere = [...new Set([...index.values()].map((r) => r.type))];
+  const keyMatcher = ({ attribute, targets }) => {
+    if (attribute) return (key) => attribute.test(key);
+    const named = typesHere.filter((type) => targets.test(type));
+    return (key) => named.some((type) => namesTypeByTail(key, type));
+  };
+  return rows.flatMap((row) => {
+    const { attribute, targets, label, inbound } = row;
+    const matches = keyMatcher(row);
+    return nodes.flatMap((r) =>
+      [...new Set(refsAtKeys(withoutOwnName(r), matches, index))]
+        .filter((other) => other !== r.address && isTarget(other) && targets.test(index.get(other).type) && (attribute || index.get(other).type !== r.type))
         .map((other) => {
           const [from, to] = inbound ? [other, r.address] : [r.address, other];
           return relation({ type: 'flow', from, to, detail: { label }, evidence: [{ text: label, address: r.address }], key: `${r.address}>${label}` });
         }),
-    ),
-  );
+    );
+  });
 }
 
 export function namedFlows(rows, nodes, index, isTarget, known) {

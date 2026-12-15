@@ -262,7 +262,6 @@
     "google_vmwareengine_private_cloud management_cluster.node_type_configs.node_type_id": ["attached", "設定"],
     "google_vpc_access_connector subnet.project_id": ["generic", "所属", {"先":"google_project"}],
     "google_workbench_instance instance_id": ["generic", "自分の名前"],
-    "google_workstations_workstation workstation_cluster_id": ["generic", "参照の線"],
     "google_workstations_workstation workstation_config_id": ["attached", "ノードでない"],
     "google_workstations_workstation workstation_id": ["generic", "自分の名前"],
     "google_workstations_workstation_cluster workstation_cluster_id": ["generic", "自分の名前"],

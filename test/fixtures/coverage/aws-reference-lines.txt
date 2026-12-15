@@ -1,3 +1,4 @@
+aws_acm_certificate certificate_authority_arn flow:証明書>aws_acmpca_certificate_authority
 aws_acm_certificate subject_alternative_names in-firewall:>aws_security_group in-subnet:>aws_subnet
 aws_acmpca_certificate_authority certificate_authority_configuration.subject.common_name in-firewall:>aws_security_group in-subnet:>aws_subnet
 aws_acmpca_certificate_authority certificate_authority_configuration.subject.given_name in-firewall:>aws_security_group in-subnet:>aws_subnet
@@ -44,6 +45,9 @@ aws_autoscaling_group capacity_reservation_specification.capacity_reservation_ta
 aws_autoscaling_group capacity_reservation_specification.capacity_reservation_target.capacity_reservation_resource_group_arns in-firewall:>aws_security_group
 aws_autoscaling_group initial_lifecycle_hook.role_arn runs-as:>aws_iam_role
 aws_autoscaling_group service_linked_role_arn runs-as:>aws_iam_role
+aws_backup_plan rule.copy_action.destination_vault_arn flow:バックアップ>aws_backup_vault
+aws_backup_plan rule.target_logically_air_gapped_backup_vault_arn flow:バックアップ>aws_backup_vault
+aws_backup_plan rule.target_vault_name flow:バックアップ>aws_backup_vault
 aws_backup_plan scan_setting.scanner_role_arn runs-as:>aws_iam_role
 aws_backup_vault kms_key_arn flow:暗号化>aws_kms_key
 aws_batch_compute_environment compute_resources.image_id in-firewall:>aws_security_group in-subnet:>aws_subnet
@@ -174,7 +178,7 @@ aws_ebs_volume kms_key_id flow:暗号化>aws_kms_key
 aws_ebs_volume outpost_arn in-firewall:>aws_security_group in-subnet:>aws_subnet
 aws_ec2_carrier_gateway vpc_id in-network:>aws_vpc
 aws_ec2_client_vpn_endpoint authentication_options.active_directory_id flow:認証>aws_directory_service_directory
-aws_ec2_client_vpn_endpoint authentication_options.root_certificate_chain_arn flow:証明書>aws_acm_certificate flow:証明書>aws_acmpca_certificate_authority
+aws_ec2_client_vpn_endpoint authentication_options.root_certificate_chain_arn flow:証明書>aws_acm_certificate
 aws_ec2_client_vpn_endpoint client_connect_options.lambda_function_arn flow:呼び出し>aws_lambda_function
 aws_ec2_client_vpn_endpoint server_certificate_arn flow:証明書>aws_acm_certificate
 aws_ec2_client_vpn_endpoint transit_gateway_configuration.transit_gateway_id flow:接続>aws_ec2_transit_gateway
@@ -215,6 +219,7 @@ aws_elasticache_serverless_cache kms_key_id flow:暗号化>aws_kms_key
 aws_elasticache_serverless_cache security_group_ids in-firewall:>aws_security_group
 aws_elasticache_serverless_cache subnet_ids in-subnet:>aws_subnet
 aws_elasticache_serverless_cache user_group_id in-firewall:>aws_security_group
+aws_elasticsearch_domain advanced_security_options.master_user_options.master_user_arn grant:>aws_elasticsearch_domain
 aws_elasticsearch_domain cognito_options.identity_pool_id flow:認証>aws_cognito_identity_pool
 aws_elasticsearch_domain cognito_options.role_arn runs-as:>aws_iam_role
 aws_elasticsearch_domain cognito_options.user_pool_id flow:認証>aws_cognito_user_pool
@@ -285,6 +290,7 @@ aws_grafana_workspace kms_key_id flow:暗号化>aws_kms_key
 aws_grafana_workspace network_access_control.prefix_list_ids in-firewall:>aws_security_group in-subnet:>aws_subnet
 aws_grafana_workspace network_access_control.vpce_ids in-firewall:>aws_security_group in-subnet:>aws_subnet
 aws_grafana_workspace role_arn runs-as:>aws_iam_role
+aws_grafana_workspace stack_set_name flow:スタック>aws_cloudformation_stack_set
 aws_grafana_workspace vpc_configuration.security_group_ids in-firewall:>aws_security_group
 aws_grafana_workspace vpc_configuration.subnet_ids in-subnet:>aws_subnet
 aws_imagebuilder_image_pipeline container_recipe_arn in-firewall:>aws_security_group in-subnet:>aws_subnet
@@ -463,6 +469,7 @@ aws_memorydb_cluster kms_key_arn flow:暗号化>aws_kms_key
 aws_memorydb_cluster security_group_ids in-firewall:>aws_security_group
 aws_memorydb_cluster sns_topic_arn flow:通知>aws_sns_topic
 aws_mq_broker encryption_options.kms_key_id flow:暗号化>aws_kms_key
+aws_mq_broker resource_share_arns flow:共有>aws_ram_resource_share
 aws_mq_broker subnet_ids in-subnet:>aws_subnet
 aws_msk_cluster client_authentication.tls.certificate_authority_arns flow:証明書>aws_acmpca_certificate_authority
 aws_msk_cluster encryption_info.encryption_at_rest_kms_key_arn flow:暗号化>aws_kms_key
@@ -483,6 +490,7 @@ aws_networkfirewall_firewall encryption_configuration.key_id flow:暗号化>aws_
 aws_networkfirewall_firewall subnet_mapping.subnet_id in-subnet:>aws_subnet
 aws_networkfirewall_firewall transit_gateway_id flow:接続>aws_ec2_transit_gateway
 aws_networkfirewall_firewall vpc_id in-network:>aws_vpc
+aws_opensearch_domain advanced_security_options.master_user_options.master_user_arn grant:>aws_opensearch_domain
 aws_opensearch_domain cognito_options.identity_pool_id flow:認証>aws_cognito_identity_pool
 aws_opensearch_domain cognito_options.role_arn runs-as:>aws_iam_role
 aws_opensearch_domain cognito_options.user_pool_id flow:認証>aws_cognito_user_pool
@@ -535,6 +543,7 @@ aws_redshift_cluster master_password_secret_kms_key_id flow:暗号化>aws_kms_ke
 aws_redshift_cluster vpc_security_group_ids in-firewall:>aws_security_group
 aws_redshiftserverless_workgroup security_group_ids in-firewall:>aws_security_group
 aws_redshiftserverless_workgroup subnet_ids in-subnet:>aws_subnet
+aws_route53_health_check cloudwatch_alarm_name flow:アラーム>aws_cloudwatch_composite_alarm flow:アラーム>aws_cloudwatch_metric_alarm
 aws_route53_health_check reference_name in-firewall:>aws_security_group in-subnet:>aws_subnet
 aws_route53_record alias.zone_id flow:DNS>aws_route53_zone
 aws_route53_record zone_id flow:DNS>aws_route53_zone
@@ -641,8 +650,11 @@ aws_transfer_server endpoint_details.security_group_ids in-firewall:>aws_securit
 aws_transfer_server endpoint_details.subnet_ids in-subnet:>aws_subnet
 aws_transfer_server endpoint_details.vpc_endpoint_id flow:プライベート接続>aws_transfer_server
 aws_verifiedaccess_endpoint cidr_options.subnet_ids in-subnet:>aws_subnet
+aws_verifiedaccess_endpoint domain_certificate_arn flow:証明書>aws_acm_certificate
 aws_verifiedaccess_endpoint load_balancer_options.load_balancer_arn in-firewall:>aws_security_group in-subnet:>aws_subnet
 aws_verifiedaccess_endpoint load_balancer_options.subnet_ids in-subnet:>aws_subnet
+aws_verifiedaccess_endpoint rds_options.rds_db_instance_arn flow:データベース>aws_db_instance
+aws_verifiedaccess_endpoint rds_options.rds_db_proxy_arn flow:データベース>aws_db_proxy
 aws_verifiedaccess_endpoint rds_options.subnet_ids in-subnet:>aws_subnet
 aws_verifiedaccess_endpoint security_group_ids in-firewall:>aws_security_group
 aws_verifiedaccess_endpoint sse_specification.kms_key_arn flow:暗号化>aws_kms_key

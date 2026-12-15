@@ -1,7 +1,7 @@
 import { cidrRelation } from '../../cidr.mjs';
 import { subnetRanges } from '../subnet-ranges.mjs';
 import { samePorts } from '../egress.mjs';
-import { requiredRefOfType, resourcesOfType } from '../plan.mjs';
+import { refsAtPath, requiredRefOfType, resourcesOfType } from '../plan.mjs';
 import { publicVariable } from '../sensitive.mjs';
 import { EXTRACT_RULES, relation } from '../relation.mjs';
 import { namedFlows, referenceFlows, tableFlows } from '../links.mjs';
@@ -133,6 +133,27 @@ function firewallRelations(index, nodes) {
   return [...placed, ...egressRelations(egress), ...blockedPaths(index, egress, placed, nodes)];
 }
 
+const MASTER_USER_DOMAINS = ['aws_opensearch_domain', 'aws_elasticsearch_domain'];
+const MASTER_USER_PATH = ['master_user_options', 'master_user_arn'];
+const isIdentity = (address, index) => ['aws_iam_role', 'aws_iam_user'].includes(index.get(address)?.type);
+
+function masterUserGrants(index) {
+  return MASTER_USER_DOMAINS.flatMap((type) => resourcesOfType(index, type)).flatMap((domain) =>
+    [...new Set(refsAtPath(domain.expressions?.advanced_security_options, MASTER_USER_PATH, index))]
+      .filter((address) => isIdentity(address, index))
+      .map((from) =>
+        relation({
+          type: 'grant',
+          from,
+          to: domain.address,
+          detail: { scope: { targets: 'listed', actions: 'listed' }, actions: ['master_user'], services: [] },
+          evidence: [{ text: 'マスターユーザー', address: domain.address }],
+          key: `${domain.address}>${from}`,
+        }),
+      ),
+  );
+}
+
 function permissionRelations(index, ctx) {
   const assume = roleBindings(index).map((b) =>
     relation({ type: 'runs-as', from: b.compute, to: b.role, detail: { as: b.as }, evidence: [{ text: b.as, address: b.evidence }] }),
@@ -166,7 +187,7 @@ function permissionRelations(index, ctx) {
   });
   const ownDenies = roleDenies(index, ctx).map((d) => relation({ type: 'deny', from: d.role, to: d.target, detail: d.detail, evidence: d.evidence, key: d.evidence[0]?.address }));
   const onResources = resourceDenies(index, ctx).map((d) => relation({ type: 'deny', from: PRINCIPAL.of('*'), to: d.owner, detail: d.detail, evidence: d.evidence, key: d.evidence[0]?.address }));
-  return [...assume, ...withDenies(permissions, ownDenies, onResources, groupsOfIdentity(index)), ...resourcePolicyRelations, ...ownDenies, ...onResources];
+  return [...assume, ...withDenies([...permissions, ...masterUserGrants(index)], ownDenies, onResources, groupsOfIdentity(index)), ...resourcePolicyRelations, ...ownDenies, ...onResources];
 }
 
 function artifactRelations(index) {
