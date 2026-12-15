@@ -32,6 +32,14 @@ IaC が機密と示した値（Terraform の sensitive、CloudFormation の NoEc
 - CloudFormation の直書き。NoEcho か、AWS プロバイダのスキーマで機密の属性だけを伏せます
 - ARN、アカウント ID、ホスト名、環境変数の値。`tf-dir` を渡したときのコード片
 
+## 判定について
+
+図の上の「問題」の印は、IaC から読める事実をもとにした目安です。読めない値は「未評価」として分けて示しますが、問題が無いことを保証するものではありません。
+
+## ライセンス
+
+本体のコードは MIT License（`LICENSE`）です。同梱するアイコン・データファイル・ライブラリは、それぞれの条件に従います（`THIRD_PARTY_NOTICES.md`、`dist/THIRD_PARTY_NOTICES.txt`）。
+
 ## 開発
 
 ```sh

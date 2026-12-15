@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { closeBrowser, openFile, press, settled } from '../support/viewer.mjs';
 import { secretsOf } from '../support/plan-secrets.mjs';
-import { FULL, REAL, drawHtml } from '../support/cli.mjs';
+import { FULL, REAL, drawHtml, inputsOf } from '../support/cli.mjs';
 
 after(closeBrowser);
 
@@ -15,18 +15,13 @@ const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const GENERIC_LABEL = '参照';
 
 const realStacks = readdirSync(REAL).flatMap((id) =>
-  Object.entries(readJson(join(REAL, id, 'expected.json'))).map(([dir, { unnamed, ...expected }]) => ({ name: `${id}/${dir}`, dir: join(REAL, id, dir), plans: [join(REAL, id, dir, 'plan.json')], expected, unnamed })),
+  Object.entries(readJson(join(REAL, id, 'expected.json'))).map(([dir, { unnamed, ...expected }]) => ({ name: `${id}/${dir}`, dir: join(REAL, id, dir), expected, unnamed })),
 );
-
-const STACK_DIRS = Object.freeze({ tf: 'terraform', workers: 'workers' });
 
 function fullStack(cloud, id) {
   const dir = join(FULL, cloud, id);
   const { findings, unnamed, ...expected } = readJson(join(dir, 'expected.json'));
-  const present = Object.entries(STACK_DIRS).filter(([, sub]) => existsSync(join(dir, sub)));
-  const planOf = (sub) => join(dir, sub, 'plan.json');
-  const stacks = present.map(([name, sub]) => (existsSync(planOf(sub)) ? `${name}=${planOf(sub)}:${join(dir, sub)}` : `${name}=${join(dir, sub)}`));
-  return { name: `全部入り ${cloud}/${id}`, dir, stacks, plans: present.map(([, sub]) => planOf(sub)), expected, findings, unnamed };
+  return { name: `全部入り ${cloud}/${id}`, dir, expected, findings, unnamed };
 }
 
 const fullStacks = readdirSync(FULL).flatMap((cloud) => readdirSync(join(FULL, cloud)).map((id) => fullStack(cloud, id)));
@@ -87,9 +82,10 @@ const unnamedOf = (model) => [...new Set(Object.values(JSON.parse(model).views).
 
 const findingsOf = (model) => JSON.parse(model).findings.map((f) => `${f.rule} ${f.target} ${f.message}`).toSorted();
 
-for (const { name, dir, stacks: specs, plans, expected, findings, unnamed = {} } of stacks) {
+for (const { name, dir, expected, findings, unnamed = {} } of stacks) {
   test(`実例 ${name}: CLI が書いた図に、正解の線とノードを描き、機密値を出さない`, async () => {
-    const { file, cleanup } = drawHtml(dir, { stacks: specs });
+    const { plans } = inputsOf(dir);
+    const { file, cleanup } = drawHtml(dir);
     const model = embeddedModel(readFileSync(file, 'utf8'));
     if (findings) assert.deepEqual(findingsOf(model), findings.toSorted());
     assert.deepEqual(unnamedOf(model), Object.keys(unnamed).toSorted(), '名前の無い線は、expected.json の unnamed に理由と書いたものだけ');

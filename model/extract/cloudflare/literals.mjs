@@ -76,7 +76,21 @@ const withResolved = (expr, found) => (found.length ? { ...(expr ?? {}), resolve
 
 const HOSTS_OF_ZONE = Object.freeze({ cloudflare_workers_route: 'pattern', cloudflare_workers_custom_domain: 'hostname', cloudflare_pages_domain: 'name', cloudflare_r2_custom_domain: 'domain' });
 
-const hostOf = (value) => (usable(value) ? value.replace(/^\*?\.?/, '').split('/')[0].toLowerCase() : null);
+const hostOf = (value) => (usable(value) ? value.replace(/^[a-z]+:\/\//, '').replace(/^\*?\.?/, '').split('/')[0].toLowerCase() : null);
+
+function sharedSuffix(hosts) {
+  const [first, ...rest] = hosts.map((h) => h.split('.').reverse());
+  const differs = first.findIndex((label, i) => rest.some((labels) => labels[i] !== label));
+  return first.slice(0, differs === -1 ? first.length : differs).reverse().join('.');
+}
+
+function zoneNamesById(index) {
+  const hosts = Map.groupBy(
+    [...index.values()].filter((r) => r.mode === 'managed' && r.type in HOSTS_OF_ZONE && usable(r.values?.zone_id) && hostOf(r.values?.[HOSTS_OF_ZONE[r.type]])),
+    (r) => r.values.zone_id,
+  );
+  return new Map([...hosts].map(([id, list]) => [id, sharedSuffix(list.map((r) => hostOf(r.values[HOSTS_OF_ZONE[r.type]])))]).filter(([, name]) => name.includes('.')));
+}
 
 function zonesByHost(r, zones) {
   const host = hostOf(r.values?.[HOSTS_OF_ZONE[r.type]]);
@@ -189,6 +203,7 @@ function withLookups(index) {
   const zones = [...index.values()].filter((z) => z.type === 'cloudflare_zone' && !z.sameAs);
   const twins = new Set([...index.values()].filter((r) => r.sameAs).map((r) => r.address));
   const synthetic = new Map();
+  const zoneNames = zoneNamesById(index);
   const synthesize = (r, type, key, label, values) => {
     if (!synthetic.has(key)) {
       const prefix = r.modulePath ? `${r.modulePath}.` : '';
@@ -207,7 +222,7 @@ function withLookups(index) {
   const hostZone = (r) => {
     const host = hostOf(r.values?.[HOSTS_OF_ZONE[r.type]]);
     const id = r.values?.zone_id;
-    if (usable(id)) return synthesize(r, 'cloudflare_zone', `${r.cloudflareAccount ?? ''}|cloudflare_zone|${id}`, host ?? id, { id });
+    if (usable(id)) return synthesize(r, 'cloudflare_zone', `${r.cloudflareAccount ?? ''}|cloudflare_zone|${id}`, zoneNames.get(id) ?? host ?? id, { id });
     return host ? synthesize(r, 'cloudflare_zone', `${r.cloudflareAccount ?? ''}|cloudflare_zone|host:${host}`, host, {}) : [];
   };
   const updated = new Map(
