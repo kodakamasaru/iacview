@@ -29,3 +29,15 @@ test('同梱するデータファイルは、どれも THIRD_PARTY_NOTICES.md �
   assert.deepEqual(named.filter((f) => !files.includes(f)), []);
   assert.ok(files.includes('THIRD_PARTY_NOTICES.md'));
 });
+
+test('MIT で公開し、MIT が本体のコードだけに及び、同梱するアイコンやデータはそれぞれの条件に従うと LICENSE に書く', () => {
+  assert.equal(pkg.license, 'MIT');
+  assert.equal(pkg.private, undefined);
+  assert.ok(files.includes('LICENSE'));
+  const license = readFileSync(new URL('LICENSE', ROOT), 'utf8');
+  assert.match(license, /^MIT License/);
+  ['THIRD_PARTY_NOTICES.md', 'dist/THIRD_PARTY_NOTICES.txt'].forEach((notice) => {
+    assert.ok(license.includes(notice), notice);
+    assert.ok(files.includes(notice), notice);
+  });
+});
