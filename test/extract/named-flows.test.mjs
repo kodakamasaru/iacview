@@ -124,3 +124,8 @@ test('識別子でない属性（Lambda のコードを置く s3_bucket）は、
   const flows = flowsOf([node('aws_s3_bucket', 'code'), node('aws_lambda_function', 'fn', { s3_bucket: to('aws_s3_bucket.code') })]);
   assert.ok(!flows.some((f) => f.startsWith('aws_lambda_function.fn') && !f.endsWith(': 参照')), flows.join('\n'));
 });
+
+test('SSM パラメータの値に書いたリソースは、パラメータの値の線になる', () => {
+  const flows = flowsOf([node('aws_sqs_queue', 'jobs'), node('aws_ssm_parameter', 'queue', { value: reference(['aws_sqs_queue.jobs.url', 'aws_sqs_queue.jobs']) })]);
+  assert.deepEqual(flows, ['aws_ssm_parameter.queue -> aws_sqs_queue.jobs: パラメータの値']);
+});

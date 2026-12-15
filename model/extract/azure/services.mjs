@@ -93,9 +93,6 @@ export const PART_TYPES = Object.freeze(new Set([
 
 export const ATTRIBUTE_FLOWS = Object.freeze([
   { attribute: /(?:^|_)key_vault_key_id$|(?:^|_)disk_encryption_set_id$|^key_id$|^key_name$|^managed_hsm_key_id$/, targets: /^azurerm_(?:key_vault_key|disk_encryption_set|key_vault_managed_hardware_security_module_key)$/, label: '暗号化' },
-  { attribute: /(?:^|_)key_vault_secret_id$/, targets: /^azurerm_key_vault_secret$/, label: 'シークレット' },
-  { attribute: /(?:^|_)storage_account_(?:id|name)$/, targets: /^azurerm_storage_account$/, label: 'ストレージ' },
-  { attribute: /(?:^|_)log_analytics_workspace_id$/, targets: /^azurerm_log_analytics_workspace$/, label: 'ログ出力' },
   { attribute: /^source_vault_id$/, targets: /^azurerm_key_vault$/, label: 'Key Vault' },
   { attribute: /^database_name$/, targets: /^azurerm_mssql_database$/, label: 'メタストア' },
   { attribute: /^workspace_id$|^application_insights_id$/, targets: /^azurerm_(?:log_analytics_workspace|application_insights)$/, label: 'ログ出力' },
@@ -110,7 +107,6 @@ export const ATTRIBUTE_FLOWS = Object.freeze([
   { targets: /^azurerm_(?:machine_learning|synapse)_workspace$/, label: 'ワークスペース' },
   { targets: /^azurerm_managed_disk$/, label: 'ディスク' },
   { targets: /^azurerm_dedicated_host(?:_group)?$/, label: 'ホスト' },
-  { targets: /^azurerm_(?:image|shared_image)$/, label: 'イメージ' },
   { targets: /^azurerm_(?:firewall_policy|web_application_firewall_policy)$/, label: 'ポリシー' },
   { targets: /^azurerm_(?:virtual_hub|virtual_wan)$/, label: '仮想ハブ' },
   { targets: /^azurerm_kubernetes_cluster$/, label: 'クラスター' },
@@ -119,9 +115,7 @@ export const ATTRIBUTE_FLOWS = Object.freeze([
   { targets: /^azurerm_container_registry$/, label: 'イメージ取得' },
   { targets: /^azurerm_search_service$/, label: '検索' },
   { targets: /^azurerm_(?:backup_vault|data_protection_backup_vault|recovery_services_vault)$/, label: 'バックアップ' },
-  { targets: /^azurerm_(?:mssql_server|mssql_elasticpool|mssql_database|postgresql_flexible_server|mysql_flexible_server)$/, label: 'データベース' },
   { targets: /^azurerm_logic_app_integration_account$/, label: '統合アカウント' },
-  { targets: /^azurerm_(?:eventhub|servicebus)_namespace$/, label: '名前空間' },
 ]);
 
 export const CONNECTIONS = Object.freeze([

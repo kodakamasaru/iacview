@@ -45,6 +45,7 @@ IaC とクラウドの固有の知識は、層の中で閉じ込める。層を�
 - テストは入口に入力を渡して出力を確かめる。実装の内部を import しない（`scripts/lint/test-entrances.mjs`）。ビューアは `test/viewer/` の E2E で、描画された座標で確かめる
 - 入口から届かないコードは残さない。どこからも読まれない export と変数は lint で落ちる（`scripts/lint/unused-exports.mjs`、biome の `noUnusedVariables`）。テストのためだけの表は本体に置かず、`test/fixtures/` に置く
 - プロバイダのスキーマでほかのリソースを指す属性は、線になるか、線にしない理由を `test/fixtures/coverage/<クラウド>-references.json` に書く（`test/extract/references/<クラウド>.test.mjs`）。`未対応` はまだ線にしていないものの一覧。理由はテストが中身を確かめ、線になる属性は `<クラウド>-reference-lines.txt` に指す先の種類まで記録する
+- 名前付きの線の表（`ATTRIBUTE_FLOWS`）は、スキーマのどの属性にも当たらない行と、指す先の種類の行だけで同じ線になる行を lint で落とす（`scripts/lint/flow-rows.mjs`）。誤った線は条件を足して直さず、行を消すか `CONNECTIONS` に明示する
 - 層の依存と判定の語彙は `biome.json` と `biome/*.grit`。落ちたらルールを緩めず、コードを正しい層に移す。ルールが効いていることは `scripts/lint-rules.test.mjs` が確かめる
 
 ## 確認の仕方

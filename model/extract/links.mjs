@@ -38,7 +38,7 @@ function refsAlong(resource, path, index) {
 const IDENTIFIER = /_(?:ids?|arns?|names?)$/;
 const stemWords = (key) => key.replace(IDENTIFIER, '').split('_');
 const namesType = (key, type) => type.endsWith(`_${stemWords(key).join('_')}`);
-const namesTypeByTail = (key, type) => IDENTIFIER.test(key) && stemWords(key).some((_, i, words) => words.length - i >= 2 && type.endsWith(`_${words.slice(i).join('_')}`));
+export const namesTypeByTail = (key, type) => IDENTIFIER.test(key) && stemWords(key).some((_, i, words) => words.length - i >= 2 && type.endsWith(`_${words.slice(i).join('_')}`));
 
 const withoutOwnName = (r) => Object.fromEntries(Object.entries(r.expressions ?? {}).filter(([key]) => !namesType(key, r.type)));
 
