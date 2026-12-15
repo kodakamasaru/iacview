@@ -1,0 +1,30 @@
+{
+  "cloudflare": {
+    "network": {
+      "edges": [
+        "internet -> module.tf.cloudflare_zone.habitat_network",
+        "internet -> module.workers.cloudflare_workers_script.app",
+        "internet -> module.workers.cloudflare_workers_script.app-demo",
+        "internet -> module.workers.cloudflare_workers_script.brain",
+        "internet -> module.workers.cloudflare_workers_script.api-docs"
+      ]
+    },
+    "data": {
+      "edges": [
+        "module.tf.cloudflare_zone.habitat_network -> module.workers.cloudflare_workers_script.app",
+        "module.tf.cloudflare_zone.habitat_network -> module.workers.cloudflare_workers_script.brain",
+        "module.tf.cloudflare_zone.habitat_network -> module.workers.cloudflare_workers_script.api-docs",
+        "module.tf.cloudflare_zone.habitat_network -> module.tf.cloudflare_workers_script.frontend",
+        "module.tf.cloudflare_zone.habitat_network -> module.tf.cloudflare_workers_script.polished-salad-1db9",
+        "module.workers.cloudflare_workers_script.app -> module.tf.cloudflare_d1_database.this[\"app\"]",
+        "module.workers.cloudflare_workers_script.brain -> module.tf.cloudflare_d1_database.this[\"brain\"]",
+        "module.workers.cloudflare_workers_script.app-demo -> module.workers.data.cloudflare_d1_database.app-demo"
+      ],
+      "absent": [
+        "module.tf.cloudflare_zone.habitat_network -> module.workers.cloudflare_workers_script.app-demo",
+        "module.workers.cloudflare_workers_script.app-demo -> module.tf.cloudflare_d1_database.this[\"app\"]",
+        "module.workers.cloudflare_workers_script.app -> module.tf.cloudflare_d1_database.this[\"brain\"]"
+      ]
+    }
+  }
+}

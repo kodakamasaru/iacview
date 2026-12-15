@@ -12,7 +12,19 @@ export const FULL = join(ROOT, 'test/fixtures/full');
 
 const inputOf = (dir) => (existsSync(join(dir, 'plan.json')) ? [join(dir, 'plan.json'), dir] : [dir]);
 
-export function drawHtml(dir, { before, stacks = [], config } = {}) {
+const STACK_DIRS = Object.freeze({ tf: 'terraform', workers: 'workers' });
+
+export function inputsOf(dir) {
+  const present = Object.entries(STACK_DIRS).filter(([, sub]) => existsSync(join(dir, sub)));
+  if (!present.length) return { stacks: [], plans: [join(dir, 'plan.json')] };
+  const planOf = (sub) => join(dir, sub, 'plan.json');
+  return {
+    stacks: present.map(([name, sub]) => (existsSync(planOf(sub)) ? `${name}=${planOf(sub)}:${join(dir, sub)}` : `${name}=${join(dir, sub)}`)),
+    plans: present.map(([, sub]) => planOf(sub)),
+  };
+}
+
+export function drawHtml(dir, { before, stacks = inputsOf(dir).stacks, config } = {}) {
   ensureViewerBuilt();
   const out = mkdtempSync(join(tmpdir(), 'infralens-cli-'));
   const file = join(out, 'index.html');

@@ -184,3 +184,15 @@ test('DNS レコードの内容が pages.dev・workers.dev・cfargotunnel.com �
     'cloudflare_zone.z cloudflare_zero_trust_tunnel_cloudflared.t DNS inferred',
   ]);
 });
+
+test('plan に無いゾーンは、同じゾーン ID を持つホスト名に共通する末尾で名付け、URL の形のルートもホスト名で数える', () => {
+  const domain = (name, hostname, zone_id) => ({ type: 'cloudflare_workers_custom_domain', name, values: { hostname, service: 'api', zone_id } });
+  const route = { type: 'cloudflare_workers_route', name: 'r', values: { pattern: 'https://*.id.example.com/.well-known/*', script: 'api', zone_id: 'z-1' } };
+  const flows = flowsOf([worker, domain('a', 'app.example.com', 'z-1'), domain('b', 'api.example.com', 'z-1'), route, domain('c', 'solo.example.org', 'z-2')]);
+  assert.deepEqual(flows, [
+    'cloudflare_zone.example_com cloudflare_workers_script.w カスタムドメイン inferred',
+    'cloudflare_zone.example_com cloudflare_workers_script.w カスタムドメイン inferred',
+    'cloudflare_zone.example_com cloudflare_workers_script.w ルート inferred',
+    'cloudflare_zone.solo_example_org cloudflare_workers_script.w カスタムドメイン inferred',
+  ]);
+});

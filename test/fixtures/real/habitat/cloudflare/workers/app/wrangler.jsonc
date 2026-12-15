@@ -1,0 +1,133 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "app",
+  "main": "src/server/entry.ts",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // One DocRoom per document: it owns the doc's Yjs state and its editors'
+  // WebSockets (see src/server/docs/rooms/docRoom.ts). One UserHost per
+  // member and one GroupHost per group, each named by the DID: it holds that
+  // DID's OAuth session, and every call the app makes as the DID goes
+  // through it, so refresh tokens (which rotate) are only ever used from one
+  // place (src/server/hosts/). A GroupHost also follows its group's spaces
+  // over pear's subscribe stream and indexes them into D1
+  // (src/server/hosts/groupStream.ts).
+  "durable_objects": {
+    "bindings": [
+      { "name": "DOC", "class_name": "DocRoom" },
+      { "name": "USER_HOST", "class_name": "UserHost" },
+      { "name": "GROUP_HOST", "class_name": "GroupHost" },
+    ],
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["DocRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["OrgStream"] },
+    { "tag": "v3", "new_sqlite_classes": ["SessionHost"] },
+    // GroupHost takes over OrgStream's objects (same names: the group's
+    // DID), so saved stream cursors survive. Sessions live in D1, so
+    // SessionHost has no state to move.
+    {
+      "tag": "v4",
+      "new_sqlite_classes": ["UserHost"],
+      "renamed_classes": [{ "from": "OrgStream", "to": "GroupHost" }],
+      "deleted_classes": ["SessionHost"],
+    },
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "app",
+      "database_id": "4e6dd98d-9e14-48f6-b92a-4f4f97022deb",
+      "migrations_dir": "drizzle",
+    },
+  ],
+  // Runs the code members deploy as Apps, each in its own sandboxed
+  // isolate (Dynamic Workers; see src/server/apps/runner.ts).
+  "worker_loaders": [{ "binding": "LOADER" }],
+  // Deployment values, not local dev's: override locally via `.dev.vars`.
+  // APP_SESSION_SECRET and APP_CREDENTIALS_KEY are wrangler secrets (see
+  // README.md).
+  "vars": {
+    "APP_BASE_URL": "https://app.habitat.network",
+    "APP_HABITAT_URL": "https://pear.habitat.network",
+    // Apps run at https://<app>.<APP_RUN_DOMAIN>/. Needs a wildcard DNS
+    // record and Workers route for *.APP_RUN_DOMAIN pointing at this
+    // Worker. Best on its own registrable domain, so apps aren't same-site
+    // with the Habitat app (see src/server/apps/runner.ts).
+    "APP_RUN_DOMAIN": "apps.habitat.network",
+    // Set both to resolve identities like a plain atproto client does
+    // (handles over this XRPC service, did:plc from this directory) instead
+    // of through APP_HABITAT_URL's identity resolver. Only the e2e test bed
+    // does (e2e/compose.yaml), so that sign-in goes straight to the members'
+    // PDS. Empty means the Habitat resolver.
+    "APP_HANDLE_RESOLVER": "",
+    "APP_PLC_URL": "",
+  },
+  // Preview builds (Workers Builds on non-production branches) reuse the
+  // production values. That includes the production D1 database, so
+  // previews read and write production data.
+  "previews": {
+    "vars": {
+      "APP_BASE_URL": "https://app.habitat.network",
+      "APP_HABITAT_URL": "https://pear.habitat.network",
+      "APP_RUN_DOMAIN": "apps.habitat.network",
+      "APP_HANDLE_RESOLVER": "",
+      "APP_PLC_URL": "",
+    },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_id": "4e6dd98d-9e14-48f6-b92a-4f4f97022deb",
+      },
+    ],
+    "worker_loaders": [{ "binding": "LOADER" }],
+  },
+  // The demo instance (terraform/demo): Worker app-demo, deployed from the
+  // `demo` branch by .github/workflows/deploy-demo-app.yml. Build it with
+  // CLOUDFLARE_ENV=demo (the Vite plugin picks the environment at build
+  // time). Bindings and vars aren't inherited, so they're all repeated here.
+  // D1 is bound by name: wrangler finds the app-demo database Terraform made.
+  "env": {
+    "demo": {
+      "vars": {
+        "APP_BASE_URL": "https://app-demo.habitat.network",
+        "APP_HABITAT_URL": "https://pear-demo.habitat.network",
+        // No wildcard route for it yet, as in production.
+        "APP_RUN_DOMAIN": "apps-demo.habitat.network",
+        "APP_HANDLE_RESOLVER": "",
+        "APP_PLC_URL": "",
+      },
+      "durable_objects": {
+        "bindings": [
+          { "name": "DOC", "class_name": "DocRoom" },
+          { "name": "USER_HOST", "class_name": "UserHost" },
+          { "name": "GROUP_HOST", "class_name": "GroupHost" },
+        ],
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "app-demo",
+          "migrations_dir": "drizzle",
+        },
+      ],
+      "worker_loaders": [{ "binding": "LOADER" }],
+    },
+  },
+  "dev": { "port": 5181 },
+  "observability": {
+    // Traces cover the invocation, fetches, D1 and Durable Object calls
+    // automatically; Effect spans join them (see
+    // `@effect/platform-cloudflare` CloudflareTracer in
+    // src/server/effect/run.ts). Stored traces are billed
+    // from 2026-12-01; lower head_sampling_rate if that adds up.
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+    },
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+    },
+  },
+}
