@@ -8,7 +8,7 @@ IaC から、視点を切り替えられる構成図を 1 つの HTML にしま�
 
 ```sh
 terraform show -json plan.out > plan.json
-npx iacview plan.json        # iacview.html を出す
+npx @kodakamasaru/iacview plan.json   # iacview.html を出す
 ```
 
 出した HTML はサーバーなしで、ダブルクリックで開けます。実行時も表示時もネットワークには出ません。

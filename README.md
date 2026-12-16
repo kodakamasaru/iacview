@@ -4,7 +4,7 @@ _See your infrastructure as design._
 
 **Turn your Terraform plan into an interactive architecture diagram, in one HTML file.**
 
-![Network view generated from a Terraform plan](https://cdn.jsdelivr.net/npm/iacview/docs/images/network.png)
+![Network view generated from a Terraform plan](https://cdn.jsdelivr.net/npm/@kodakamasaru/iacview/docs/images/network.png)
 
 iacview reads what your infrastructure-as-code will actually create and draws it: which resources sit in which VPC and subnet, what can reach what from the internet, how requests and events flow, and who has permission to do what. Risky spots (for example, a resource reachable from the internet that should sit behind a load balancer) are marked on the diagram.
 
@@ -23,26 +23,28 @@ You need Node.js 22 or later.
 terraform plan -out=plan.out
 terraform show -json plan.out > plan.json
 
-npx iacview plan.json .
+npx @kodakamasaru/iacview plan.json .
 ```
 
 This writes `iacview.html`. Open it in your browser.
 
 The second argument (`.`) is the Terraform directory. It is optional, but pass it when you can: values that are not in the plan (such as `locals` and `dynamic` blocks) are read from the source, so more connections are drawn exactly. Snippets of your source code are then included in the HTML.
 
-![Index view with resource list and findings](https://cdn.jsdelivr.net/npm/iacview/docs/images/index.png)
+![Index view with resource list and findings](https://cdn.jsdelivr.net/npm/@kodakamasaru/iacview/docs/images/index.png)
 
 ## Common tasks
 
+To run `iacview` directly, install it once with `npm install -g @kodakamasaru/iacview`. Otherwise, write `npx @kodakamasaru/iacview` in place of `iacview`.
+
 | I want to… | Run |
 |---|---|
-| Draw a diagram from a plan | `npx iacview plan.json` |
-| Also read the Terraform source | `npx iacview plan.json ./terraform` |
-| Choose the output file | `npx iacview plan.json -o diagram.html` (add `--force` to overwrite) |
-| See what my branch changes | `npx iacview plan.json --before main-plan.json` |
-| Draw several stacks together | `npx iacview --stack api=api.json:./api --stack web=web.json:./web` |
-| Read from stdin | `terraform show -json plan.out \| npx iacview -` |
-| List the checks that are run | `npx iacview rules` |
+| Draw a diagram from a plan | `iacview plan.json` |
+| Also read the Terraform source | `iacview plan.json ./terraform` |
+| Choose the output file | `iacview plan.json -o diagram.html` (add `--force` to overwrite) |
+| See what my branch changes | `iacview plan.json --before main-plan.json` |
+| Draw several stacks together | `iacview --stack api=api.json:./api --stack web=web.json:./web` |
+| Read from stdin | `terraform show -json plan.out \| iacview -` |
+| List the checks that are run | `iacview rules` |
 
 ## Supported input
 
@@ -58,7 +60,7 @@ Diagrams cover AWS, Azure, Google Cloud and Cloudflare resources.
 
 ## Checks
 
-The marks on the diagram come from a small set of rules about how resources connect: internet exposure, entry points that can be bypassed, traffic that is allowed in but blocked on the way out, and overly broad permissions. `npx iacview rules` lists them.
+The marks on the diagram come from a small set of rules about how resources connect: internet exposure, entry points that can be bypassed, traffic that is allowed in but blocked on the way out, and overly broad permissions. `iacview rules` lists them.
 
 To change severities or ignore a finding, put an `iacview.json` next to where you run the command (or pass `--config path`):
 
@@ -85,10 +87,10 @@ These are **not** masked, so check before you share the file:
 
 ## Other commands
 
-`iacview model`, `extract`, `evaluate`, `derive` and `diff` print the intermediate JSON for scripting. Run `npx iacview` with no arguments to see their usage.
+`iacview model`, `extract`, `evaluate`, `derive` and `diff` print the intermediate JSON for scripting. Run `iacview` with no arguments to see their usage.
 
 ## License
 
 The iacview code is MIT licensed (`LICENSE`). Bundled icons, data files and libraries are under their own terms (`THIRD_PARTY_NOTICES.md`, `dist/THIRD_PARTY_NOTICES.txt`).
 
-日本語: [README.ja.md](https://cdn.jsdelivr.net/npm/iacview/README.ja.md)
+日本語: [README.ja.md](https://cdn.jsdelivr.net/npm/@kodakamasaru/iacview/README.ja.md)

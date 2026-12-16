@@ -1,5 +1,5 @@
 {
-  "name": "iacview",
+  "name": "@kodakamasaru/iacview",
   "version": "0.1.0",
   "type": "module",
   "description": "See your infrastructure as design. Turn a Terraform plan (or CloudFormation, ARM, Pulumi) into an interactive architecture diagram in a single HTML file",
@@ -18,6 +18,9 @@
     "security"
   ],
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "iacview": "model/cli.mjs"
   },
