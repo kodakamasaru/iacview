@@ -14,10 +14,10 @@ const setup = (cwd) => spawnSync(process.execPath, [SCRIPT], { cwd, env: ENV_OUT
 const hooksPath = (cwd) => git(cwd, 'config', '--local', 'core.hooksPath').stdout.trim();
 
 test('親のリポジトリの設定を変えず、.git が無くても失敗しない', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-hooks-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-hooks-'));
   try {
     git(dir, 'init', '-q');
-    const vendored = join(dir, 'vendor/infralens');
+    const vendored = join(dir, 'vendor/iacview');
     mkdirSync(vendored, { recursive: true });
     writeFileSync(join(vendored, 'package.json'), '{}');
     assert.equal(setup(vendored).status, 0);

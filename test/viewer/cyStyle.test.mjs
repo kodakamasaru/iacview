@@ -65,7 +65,7 @@ const CYTOSCAPE_SVG_DATA_URI = 'data:image/svg+xml;utf8,%3C%3Fxml%20version%3D%2
 test('アイコンは Cytoscape の勧める形の SVG の data URI で埋め込まれ、画像として読める', async () => {
   const { page, close } = await openViewer(modelOf(factsOf(workerPlan())), { hash: 'view=unified' });
   const icons = await page.evaluate(async () => {
-    const uris = [...new Set(window.__infralens.cy.nodes('[icon]').map((n) => n.data('icon')))];
+    const uris = [...new Set(window.__iacview.cy.nodes('[icon]').map((n) => n.data('icon')))];
     const readable = async (uri) => {
       const image = new Image();
       image.src = uri;

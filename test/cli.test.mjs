@@ -22,7 +22,7 @@ let root;
 let cwd;
 
 before(() => {
-  root = join(realpathSync(mkdtempSync(join(tmpdir(), 'infralens-cli-'))), 'パス に 空白');
+  root = join(realpathSync(mkdtempSync(join(tmpdir(), 'iacview-cli-'))), 'パス に 空白');
   cwd = join(root, 'work');
   mkdirSync(join(root, 'dist'), { recursive: true });
   mkdirSync(cwd);
@@ -39,18 +39,18 @@ after(() => rmSync(root, { recursive: true, force: true }));
 const run = (args, input) => spawnSync(process.execPath, [join(root, 'model/cli.mjs'), ...args], { cwd, input, encoding: 'utf8' });
 const clean = (name) => rmSync(join(cwd, name), { force: true });
 
-test('plan だけで infralens.html を出し、出力先の絶対パスを表示する', () => {
-  clean('infralens.html');
+test('plan だけで iacview.html を出し、出力先の絶対パスを表示する', () => {
+  clean('iacview.html');
   const res = run(['plan.json']);
   assert.equal(res.status, 0, res.stderr);
-  assert.equal(res.stdout.trim(), resolve(cwd, 'infralens.html'));
-  const html = readFileSync(join(cwd, 'infralens.html'), 'utf8');
+  assert.equal(res.stdout.trim(), resolve(cwd, 'iacview.html'));
+  const html = readFileSync(join(cwd, 'iacview.html'), 'utf8');
   assert.ok(html.includes('aws_s3_bucket.b'));
   assert.ok(html.includes('Content-Security-Policy'));
 });
 
 test('読めない参照があるときだけ、件数を標準エラーに出す', () => {
-  clean('infralens.html');
+  clean('iacview.html');
   assert.ok(!run(['plan.json']).stderr.includes('読めない参照'));
   const unread = structuredClone(PLAN);
   unread.configuration.root_module.resources[0].expressions.policy = { references: ['local.policy'] };
@@ -85,11 +85,11 @@ test('- で標準入力から読む', () => {
 });
 
 test('model はこれまでどおり JSON を標準出力に出し、HTML を作らない', () => {
-  clean('infralens.html');
+  clean('iacview.html');
   const res = run(['model', 'plan.json']);
   assert.equal(res.status, 0, res.stderr);
   assert.ok(JSON.parse(res.stdout).views);
-  assert.ok(!existsSync(join(cwd, 'infralens.html')));
+  assert.ok(!existsSync(join(cwd, 'iacview.html')));
 });
 
 function writePlan(name, { old = false, admin = false } = {}) {
@@ -182,14 +182,14 @@ const WRONG_INPUTS = [
 
 for (const [name, content, message] of WRONG_INPUTS) {
   test(`${name} を渡すと、次のコマンドが分かるエラーにする`, () => {
-    clean('infralens.html');
+    clean('iacview.html');
     writeFileSync(join(cwd, 'wrong'), content);
     const res = run(['wrong']);
     assert.equal(res.status, 1);
     assert.match(res.stderr, message);
     assert.ok(res.stderr.includes(NEXT));
     assert.ok(!res.stderr.includes('    at '), res.stderr);
-    assert.ok(!existsSync(join(cwd, 'infralens.html')));
+    assert.ok(!existsSync(join(cwd, 'iacview.html')));
   });
 }
 
@@ -231,7 +231,7 @@ test('出力先がディレクトリなら、そう伝える', () => {
 
 test('constructor のような名前のファイルをコマンドと取り違えない', () => {
   writeFileSync(join(cwd, 'constructor'), PLAN_TEXT);
-  clean('infralens.html');
+  clean('iacview.html');
   assert.equal(run(['constructor']).status, 0);
 });
 

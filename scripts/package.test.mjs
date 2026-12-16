@@ -10,7 +10,7 @@ const files = JSON.parse(pack.stdout).files.map((f) => f.path);
 
 test('実行に必要なものが入っている', () => {
   ['model/cli.mjs', 'model/extract/facts.mjs', 'model/derive/html.mjs', 'model/evaluate/evaluate.mjs', 'model/extract/aws/sensitive-attributes.json', 'model/extract/iac/pulumi/tables/aws.json', 'package.json'].forEach((f) => assert.ok(files.includes(f), f));
-  assert.equal(pkg.bin.infralens, 'model/cli.mjs');
+  assert.equal(pkg.bin.iacview, 'model/cli.mjs');
 });
 
 test('テスト、fixture、モデル、サンプルが入っていない', () => {

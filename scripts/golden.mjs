@@ -16,7 +16,7 @@ const playwright = lockedPackages.find((key) => key.startsWith('playwright@'))?.
 if (!playwright) throw new Error('pnpm-lock.yaml に playwright が無い');
 const IMAGE = `mcr.microsoft.com/playwright:v${playwright}-noble`;
 const PNPM = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).devEngines.packageManager.version;
-const RUN_IMAGE = `infralens-golden:${playwright}-pnpm-${PNPM}`;
+const RUN_IMAGE = `iacview-golden:${playwright}-pnpm-${PNPM}`;
 const DOCKERFILE = [
   `FROM ${IMAGE}`,
   '# https://pnpm.io/docker#adding-pnpm-to-your-own-image',
@@ -44,7 +44,7 @@ const docker = [
   ...PASSED_ENV.filter((name) => process.env[name]).flatMap((name) => ['--env', name]),
   ...(process.env.NODE_EXTRA_CA_CERTS ? ['--volume', `${process.env.NODE_EXTRA_CA_CERTS}:${process.env.NODE_EXTRA_CA_CERTS}:ro`] : []),
   '--env',
-  `INFRALENS_GOLDEN=${values.update ? 'update' : 'compare'}`,
+  `IACVIEW_GOLDEN=${values.update ? 'update' : 'compare'}`,
   '--volume',
   `${ROOT}:${WORKDIR}`,
   '--volume',

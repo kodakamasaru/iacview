@@ -1,5 +1,5 @@
-export const MODEL_SLOT = '<script type="application/json" id="infralens-model"></script>';
-export const ICONS_SLOT = '<script type="application/json" id="infralens-icons"></script>';
+export const MODEL_SLOT = '<script type="application/json" id="iacview-model"></script>';
+export const ICONS_SLOT = '<script type="application/json" id="iacview-icons"></script>';
 
 const NO_NETWORK = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
 

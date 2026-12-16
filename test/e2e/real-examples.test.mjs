@@ -28,7 +28,7 @@ const fullStacks = readdirSync(FULL).flatMap((cloud) => readdirSync(join(FULL, c
 
 const stacks = [...realStacks, ...fullStacks];
 
-const embeddedModel = (html) => html.match(/<script type="application\/json" id="infralens-model">([\s\S]*?)<\/script>/)[1];
+const embeddedModel = (html) => html.match(/<script type="application\/json" id="iacview-model">([\s\S]*?)<\/script>/)[1];
 
 async function show(page, hash, { expand = false } = {}) {
   await page.evaluate((h) => {
@@ -38,7 +38,7 @@ async function show(page, hash, { expand = false } = {}) {
   if (expand) await press(page, ']');
   return page.evaluate((copy) => {
     const real = (id) => id.split(copy)[0];
-    const { cy } = window.__infralens;
+    const { cy } = window.__iacview;
     return {
       edges: cy.edges(':visible').map((e) => [real(e.source().id()), real(e.target().id())]),
       nodes: cy.nodes(':visible').map((n) => real(n.id())),

@@ -1,17 +1,19 @@
-# infralens
+# iacview
+
+_See your infrastructure as design._
 
 IaC から、視点を切り替えられる構成図を 1 つの HTML にします。必要なのは Node.js 22 以降だけです。
 
 ```sh
 terraform show -json plan.out > plan.json
-npx infralens plan.json        # infralens.html を出す
+npx iacview plan.json        # iacview.html を出す
 ```
 
 出した HTML はサーバーなしで、ダブルクリックで開けます。実行時も表示時もネットワークには出ません。
 
 ```
-infralens <input|-> [dir] [-o path] [--force] [--before <input>[:<dir>]] [--config path]
-infralens --stack <name>=<file>[:<dir>]... [-o path] [--force] [--config path]
+iacview <input|-> [dir] [-o path] [--force] [--before <input>[:<dir>]] [--config path]
+iacview --stack <name>=<file>[:<dir>]... [-o path] [--force] [--config path]
 ```
 
 - 入力は plan の JSON のほか、CloudFormation、ARM、Pulumi、Terragrunt、Wrangler を中身から判別する
@@ -47,4 +49,4 @@ pnpm install
 pnpm run check   # lint、テスト、ビルド
 ```
 
-`infralens model <plan.json>` はモデルの JSON を標準出力に出します。ほかに `extract`、`evaluate`、`derive`、`diff` があります。
+`iacview model <plan.json>` はモデルの JSON を標準出力に出します。ほかに `extract`、`evaluate`、`derive`、`diff` があります。

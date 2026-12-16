@@ -4,7 +4,7 @@ import { renderHtml, ICONS_SLOT, MODEL_SLOT } from '../../model/derive/html.mjs'
 
 const TEMPLATE = `<!doctype html><head><title>t</title></head><body>${MODEL_SLOT}${ICONS_SLOT}<script>const $x = "$&";</script></body>`;
 
-const embeddedText = (html) => html.match(/id="infralens-model">([\s\S]*?)<\/script>/)[1];
+const embeddedText = (html) => html.match(/id="iacview-model">([\s\S]*?)<\/script>/)[1];
 
 test('モデルを埋め込み、読み出すと同じ値に戻る', () => {
   const model = { nodes: [{ id: 'a', name: "$& $' 日本語" }] };
@@ -29,7 +29,7 @@ test('ブラウザの側でも外への通信を止める', () => {
 test('アイコンは、モデルが使うものだけを入れる', () => {
   const model = { nodes: [{ icon: 'a' }], views: { x: { groups: [{ icon: 'b' }] } }, other: { icon: 'missing' } };
   const html = renderHtml(TEMPLATE, model, { a: 'data:a', b: 'data:b', unused: 'data:unused' });
-  assert.deepEqual(JSON.parse(html.match(/id="infralens-icons">([\s\S]*?)<\/script>/)[1]), { a: 'data:a', b: 'data:b' });
+  assert.deepEqual(JSON.parse(html.match(/id="iacview-icons">([\s\S]*?)<\/script>/)[1]), { a: 'data:a', b: 'data:b' });
 });
 
 test('埋め込み先の無いビューアはエラーにする', () => {

@@ -24,7 +24,7 @@ const cfnNetwork = ({ gateway = { GatewayId: Ref('Igw') }, ingress = [OPEN_RULE]
 const EC2 = { I: { Type: 'AWS::EC2::Instance', Properties: { ImageId: 'ami-1', SubnetId: Ref('Sn'), SecurityGroupIds: [Ref('Sg')] } } };
 
 function cfnFacts(Resources, Parameters = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-exposure-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-exposure-'));
   try {
     const path = join(dir, 'template.json');
     const Conditions = { Open: { 'Fn::Equals': [Ref('Flag'), '1'] } };
@@ -331,7 +331,7 @@ const pulumiFixture = fileURLToPath(new URL('../../fixtures/review/fix-aws/pulum
 function pulumiExposure(change) {
   const stack = JSON.parse(readFileSync(pulumiFixture, 'utf8'));
   change(stack.deployment.resources);
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-exposure-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-exposure-'));
   try {
     const path = join(dir, 'stack.json');
     writeFileSync(path, JSON.stringify(stack));

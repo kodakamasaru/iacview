@@ -54,7 +54,7 @@ test('手書き plan（値が未確定の JSON をソースから読む）: Not 
 });
 
 test('手書きの Pulumi の状態: 同じ読み方になる', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-policy-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-policy-'));
   try {
     const path = join(dir, 'state.json');
     const resource = (type, name, inputs, id = name) => ({ urn: `urn:pulumi:d::p::${type}::${name}`, type, custom: true, id, inputs, outputs: inputs });

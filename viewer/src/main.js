@@ -692,7 +692,7 @@ async function fetchModel() {
 
 async function main() {
   try {
-    loadedModel = embedded('infralens-model') ?? (await fetchModel());
+    loadedModel = embedded('iacview-model') ?? (await fetchModel());
     model = loadedModel;
   } catch (err) {
     els.panel.replaceChildren(h('div', { class: 'panel-empty' }, [h('h2', {}, '読み込み失敗'), h('p', {}, err.message), h('p', {}, [h('code', {}, 'pnpm run model'), ' で生成'])]));
@@ -704,7 +704,7 @@ async function main() {
   tokens = readTokens();
   panelWidth = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--panel-width')) || 0;
   initCy();
-  if (new URLSearchParams(location.search).has('e2e')) window.__infralens = { cy };
+  if (new URLSearchParams(location.search).has('e2e')) window.__iacview = { cy };
   document.addEventListener('keydown', onKey);
   els.zoomIn.addEventListener('click', () => zoomBy(ZOOM_STEP));
   els.zoomOut.addEventListener('click', () => zoomBy(1 / ZOOM_STEP));

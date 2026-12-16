@@ -26,7 +26,7 @@ export function inputsOf(dir) {
 
 export function drawHtml(dir, { before, stacks = inputsOf(dir).stacks, config } = {}) {
   ensureViewerBuilt();
-  const out = mkdtempSync(join(tmpdir(), 'infralens-cli-'));
+  const out = mkdtempSync(join(tmpdir(), 'iacview-cli-'));
   const file = join(out, 'index.html');
   const res = spawnSync(process.execPath, [CLI, ...(stacks.length ? [] : inputOf(dir)), '-o', file, ...(before ? ['--before', before] : []), ...(config ? ['--config', config] : []), ...stacks.flatMap((stack) => ['--stack', stack])], { encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);

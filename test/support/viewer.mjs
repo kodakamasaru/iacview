@@ -15,7 +15,7 @@ let browser;
 
 export async function openViewer(model, options = {}) {
   ensureViewerBuilt();
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-e2e-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-e2e-'));
   const file = join(dir, 'index.html');
   writeFileSync(file, renderHtml(readFileSync(VIEWER, 'utf8'), model, JSON.parse(readFileSync(ICONS, 'utf8'))));
   return openFile(file, { ...options, cleanup: () => rmSync(dir, { recursive: true, force: true }) });
@@ -38,10 +38,10 @@ export async function openFile(file, { hash = '', width = 1400, height = 900, sc
   page.on('pageerror', (err) => errors.push(err.message));
   await page.route(/^https?:/, (route) => route.abort());
   await page.goto(`${pathToFileURL(file).href}?e2e${hash ? `#${hash}` : ''}`);
-  await page.waitForFunction(() => window.__infralens?.cy);
+  await page.waitForFunction(() => window.__iacview?.cy);
   await page.waitForFunction(() => {
     const { view, perm } = document.body.dataset;
-    return view === 'index' || perm === 'table' || !document.getElementById('empty-note').hidden || window.__infralens.cy.nodes().length > 0;
+    return view === 'index' || perm === 'table' || !document.getElementById('empty-note').hidden || window.__iacview.cy.nodes().length > 0;
   });
   await settled(page);
   return {
@@ -59,7 +59,7 @@ const nextFrames = (page) => page.evaluate(() => new Promise((done) => requestAn
 export async function settled(page) {
   for (let round = 0; round < 2; round += 1) {
     await page.waitForFunction(() => {
-      const { cy } = window.__infralens;
+      const { cy } = window.__iacview;
       const placed = cy.nodes().length === 0 || cy.nodes().every((n) => Number.isFinite(n.position('x')));
       return placed && !cy.animated() && !document.getElementById('cy').classList.contains('is-switching');
     });
@@ -81,14 +81,14 @@ export const hashOf = (page) => page.evaluate(() => Object.fromEntries(new URLSe
 
 export async function canvasPoint(page, x, y) {
   const origin = await page.evaluate(() => {
-    const r = window.__infralens.cy.container().getBoundingClientRect();
+    const r = window.__iacview.cy.container().getBoundingClientRect();
     return { x: r.left, y: r.top };
   });
   return { x: origin.x + x, y: origin.y + y };
 }
 
 export async function clickNode(page, id, { double = false } = {}) {
-  const box = await page.evaluate((nodeId) => window.__infralens.cy.getElementById(nodeId).renderedBoundingBox({ includeLabels: false }), id);
+  const box = await page.evaluate((nodeId) => window.__iacview.cy.getElementById(nodeId).renderedBoundingBox({ includeLabels: false }), id);
   const point = await canvasPoint(page, (box.x1 + box.x2) / 2, (box.y1 + box.y2) / 2);
   if (double) await page.mouse.dblclick(point.x, point.y);
   else await page.mouse.click(point.x, point.y);
@@ -97,26 +97,26 @@ export async function clickNode(page, id, { double = false } = {}) {
 
 export async function tapNode(page, id) {
   await page.evaluate((nodeId) => {
-    window.__infralens.cy.getElementById(nodeId).emit('tap');
+    window.__iacview.cy.getElementById(nodeId).emit('tap');
   }, id);
   await settled(page);
 }
 
 export async function clickEdge(page, id) {
-  const mid = await page.evaluate((edgeId) => window.__infralens.cy.getElementById(edgeId).renderedMidpoint(), id);
+  const mid = await page.evaluate((edgeId) => window.__iacview.cy.getElementById(edgeId).renderedMidpoint(), id);
   const point = await canvasPoint(page, mid.x, mid.y);
   await page.mouse.click(point.x, point.y);
   await settled(page);
 }
 
-export const nodeIds = (page) => page.evaluate(() => window.__infralens.cy.nodes().map((n) => n.id()).sort());
+export const nodeIds = (page) => page.evaluate(() => window.__iacview.cy.nodes().map((n) => n.id()).sort());
 
 export const classesOf = (page, selector = '*') =>
-  page.evaluate((sel) => Object.fromEntries(window.__infralens.cy.$(sel).map((e) => [e.id(), e.classes()])), selector);
+  page.evaluate((sel) => Object.fromEntries(window.__iacview.cy.$(sel).map((e) => [e.id(), e.classes()])), selector);
 
 export const edgesOf = (page) =>
   page.evaluate(() =>
-    window.__infralens.cy.edges().map((e) => ({
+    window.__iacview.cy.edges().map((e) => ({
       id: e.id(),
       source: e.source().id(),
       target: e.target().id(),
@@ -145,7 +145,7 @@ export async function closeBrowser() {
 }
 
 export const renderedBoxes = (page, selector = 'node') =>
-  page.evaluate((sel) => Object.fromEntries(window.__infralens.cy.$(sel).filter((n) => n.visible()).map((n) => [n.id(), n.renderedBoundingBox({ includeLabels: false })])), selector);
+  page.evaluate((sel) => Object.fromEntries(window.__iacview.cy.$(sel).filter((n) => n.visible()).map((n) => [n.id(), n.renderedBoundingBox({ includeLabels: false })])), selector);
 
 const ASSUME = JSON.stringify({ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Principal: { Service: 'lambda.amazonaws.com' }, Action: 'sts:AssumeRole' }] });
 const QUEUE_ARN = 'arn:aws:sqs:ap-northeast-1:111122223333:jobs';
@@ -186,7 +186,7 @@ export const JOBS = 'aws_sqs_queue.jobs';
 
 export const leafBoxes = (page) =>
   page.evaluate(() => {
-    const { cy } = window.__infralens;
+    const { cy } = window.__iacview;
     const origin = cy.container().getBoundingClientRect();
     const overlay = cy.container().querySelector('.overlay').children;
     return Object.fromEntries(

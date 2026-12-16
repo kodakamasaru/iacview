@@ -33,7 +33,7 @@ test('一覧の全種類と一覧の外の部品が、実在しない種類を�
   assert.deepEqual(Object.keys(facts.meta.unsupported).toSorted(), Object.keys(notInProvider).toSorted());
 });
 
-test('infralens が作る主体も、ノードになる', () => {
+test('iacview が作る主体も、ノードになる', () => {
   const types = new Set(nodes.map((n) => n.type));
   assert.ok(types.has('azurerm_system_assigned_identity'));
   assert.ok(types.has('azurerm_external_principal'));

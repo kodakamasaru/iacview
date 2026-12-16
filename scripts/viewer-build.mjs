@@ -31,7 +31,7 @@ function publish(staged) {
 export function ensureViewerBuilt() {
   if (isFresh()) return;
   mkdirSync(STAGING, { recursive: true });
-  const staged = mkdtempSync(join(STAGING, 'infralens-viewer-'));
+  const staged = mkdtempSync(join(STAGING, 'iacview-viewer-'));
   try {
     const result = spawnSync(join(ROOT, 'node_modules/.bin/vite'), ['build', '--logLevel', 'error', '--outDir', staged, '--emptyOutDir'], { cwd: ROOT, encoding: 'utf8' });
     if (result.status !== 0) throw new Error(`vite build: ${result.stderr}`);

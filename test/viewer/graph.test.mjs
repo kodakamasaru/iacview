@@ -46,10 +46,10 @@ test('NW の図: 縮めた画面でも、畳んだ枠には開くボタンを、
   assert.ok(await toggle.isVisible());
   const button = await toggle.boundingBox();
   const { icon, caption } = await page.evaluate((id) => {
-    const node = window.__infralens.cy.getElementById(id);
+    const node = window.__iacview.cy.getElementById(id);
     const bb = node.renderedBoundingBox({ includeLabels: false });
     const caption = document.querySelector('.ov-caption').getBoundingClientRect().width;
-    const container = window.__infralens.cy.container().getBoundingClientRect();
+    const container = window.__iacview.cy.container().getBoundingClientRect();
     return { icon: { x1: bb.x1 + container.left, x2: bb.x2 + container.left, y1: bb.y1 + container.top, cx: (bb.x1 + bb.x2) / 2 + container.left }, caption };
   }, S3_FRAME);
   assert.ok(button.x >= icon.x2);
@@ -63,7 +63,7 @@ test('NW の図: 縮めた画面でも、畳んだ枠には開くボタンを、
 test('NW の図: VPC をダブルクリックで畳むと、中どうしの線は消え、外との線は VPC に付く', async () => {
   const { page, close } = await openViewer(infra, { hash: 'view=unified' });
   const vpc = (await renderedBoxes(page))['aws_vpc.main'];
-  const { x, y } = await page.evaluate(() => window.__infralens.cy.container().getBoundingClientRect().toJSON());
+  const { x, y } = await page.evaluate(() => window.__iacview.cy.container().getBoundingClientRect().toJSON());
   await page.mouse.dblclick(x + vpc.x1 + 4, y + vpc.y2 - 4);
   await settled(page);
   const shown = await nodeIds(page);
@@ -81,7 +81,7 @@ test('葉のノードには要約を出さず、開いた枠の見出しには�
   assert.equal(await vpcHead.count(), 1);
   const head = await vpcHead.boundingBox();
   const vpc = (await renderedBoxes(page))['aws_vpc.main'];
-  const origin = await page.evaluate(() => window.__infralens.cy.container().getBoundingClientRect().toJSON());
+  const origin = await page.evaluate(() => window.__iacview.cy.container().getBoundingClientRect().toJSON());
   assert.ok(Math.abs(head.x - (origin.x + vpc.x1)) < 2 && Math.abs(head.y - (origin.y + vpc.y1)) < 2, '見出しは VPC の枠の左上');
   await close();
 });
@@ -115,7 +115,7 @@ test('ノードを選ぶと、つながる線だけを残してほかを薄く�
 
 test('図に無いロールを選ぶと、それを使うサービスを選び、つながりは権限の視点から出す', async () => {
   const { page, close } = await openViewer(infra, { hash: 'view=unified&node=aws_iam_role.api_task' });
-  const selected = await page.evaluate(() => window.__infralens.cy.$('.selected').map((n) => n.id()));
+  const selected = await page.evaluate(() => window.__iacview.cy.$('.selected').map((n) => n.id()));
   assert.deepEqual(selected, [API]);
   assert.deepEqual(await texts(page, '#panel .back-link'), ['← ECS Service api']);
   const views = await page.locator('#panel .view-jump button').evaluateAll((bs) => bs.map((b) => [b.textContent, !b.disabled]));
@@ -185,7 +185,7 @@ test('ノードの左上に、自分への指摘を error と warning に分け�
   const inside = model.findings.filter((x) => parents[x.target] === frame && x.severity === 'warning').length;
   const { page, close } = await openViewer(model, { hash: 'view=unified' });
   const marks = await page.locator('.ov-marks').evaluateAll((els) => els.map((e) => ({ text: e.textContent, box: e.getBoundingClientRect().toJSON() })));
-  const origin = await page.evaluate(() => window.__infralens.cy.container().getBoundingClientRect().toJSON());
+  const origin = await page.evaluate(() => window.__iacview.cy.container().getBoundingClientRect().toJSON());
   const box = (await renderedBoxes(page))[frame];
   const mark = marks.find((m) => Math.abs(m.box.right - (origin.x + box.x1)) < 4 && Math.abs(m.box.top + m.box.height / 2 - (origin.y + box.y1)) < 2);
   assert.equal(mark?.text, `▲ ${inside}`);
@@ -206,17 +206,17 @@ test('処理フロー: 選んだノードの上流と下流だけを濃く出し
   assert.equal(await page.locator('.view-tab[aria-selected="true"] .ja').innerText(), '処理フロー');
   const all = await nodeIds(page);
   await clickNode(page, 'aws_sqs_queue.uploaded');
-  const faded = await page.evaluate(() => window.__infralens.cy.nodes('.faded').map((n) => n.id()).sort());
+  const faded = await page.evaluate(() => window.__iacview.cy.nodes('.faded').map((n) => n.id()).sort());
   assert.ok(faded.includes('aws_secretsmanager_secret.db') && faded.includes('aws_db_instance.main'));
   assert.ok(!faded.includes('aws_s3_bucket.uploads') && !faded.includes('aws_sqs_queue.uploaded_dlq'));
 
-  const before = await page.evaluate(() => ({ zoom: window.__infralens.cy.zoom(), pan: window.__infralens.cy.pan() }));
+  const before = await page.evaluate(() => ({ zoom: window.__iacview.cy.zoom(), pan: window.__iacview.cy.pan() }));
   await click(page, '#panel .range-toggle');
   assert.deepEqual(await nodeIds(page), all.filter((id) => !faded.includes(id)));
   assert.equal(await page.locator('#panel .range-toggle').innerText(), '全体を表示');
   await click(page, '#panel .range-toggle');
   assert.deepEqual(await nodeIds(page), all);
-  const restored = await page.evaluate(() => ({ zoom: window.__infralens.cy.zoom(), pan: window.__infralens.cy.pan() }));
+  const restored = await page.evaluate(() => ({ zoom: window.__iacview.cy.zoom(), pan: window.__iacview.cy.pan() }));
   assert.deepEqual(restored, before);
   await close();
 });
@@ -225,7 +225,7 @@ test('処理フローは、起点の種類が同じ塊を続けて並べる', as
   const model = modelOf(factsOfPath(new URL('../fixtures/services/plan.json', import.meta.url).pathname));
   const { page, close } = await openViewer(model, { hash: 'view=flow' });
   const order = await page.evaluate(() => {
-    const { cy } = window.__infralens;
+    const { cy } = window.__iacview;
     const origins = (component) => component.nodes().filter((n) => n.indegree(false) === 0).map((n) => n.data('kind')).sort()[0];
     return cy.elements().components().map((c) => ({ first: cy.nodes().indexOf(c.nodes()[0]), kind: origins(c) ?? c.nodes()[0].data('kind') })).sort((a, b) => a.first - b.first).map((c) => c.kind);
   });
@@ -242,7 +242,7 @@ test('検索で名前を選ぶと、そのノードを選んで画面の中に�
   await press(page, 'Enter');
   assert.equal((await hashOf(page)).node, 'aws_lambda_function.thumbnail');
   const box = (await renderedBoxes(page))['aws_lambda_function.thumbnail'];
-  const canvas = await page.evaluate(() => ({ w: window.__infralens.cy.width(), h: window.__infralens.cy.height() }));
+  const canvas = await page.evaluate(() => ({ w: window.__iacview.cy.width(), h: window.__iacview.cy.height() }));
   assert.ok(box.x1 >= 0 && box.y1 >= 0 && box.x2 <= canvas.w && box.y2 <= canvas.h);
   await press(page, 'Escape');
   assert.equal(await page.evaluate(() => document.activeElement.id), '');
@@ -273,7 +273,7 @@ test('どの視点の線の種類も、画面の呼び方で出す', async () =>
 test('処理フローの図: 配置は HTML で重ねる名前の分も場所を空けるので、名前はほかの名前にもアイコンにも重ならない', async () => {
   const { page, close } = await openViewer(infra, { hash: 'view=flow', width: 2400, height: 1400 });
   const { icons, captions } = await page.evaluate(() => {
-    const { cy } = window.__infralens;
+    const { cy } = window.__iacview;
     const origin = cy.container().getBoundingClientRect();
     const icons = cy.nodes(':childless').filter((n) => n.visible()).map((n) => {
       const bb = n.renderedBoundingBox({ includeLabels: false });

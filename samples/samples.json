@@ -19,7 +19,7 @@
       "stacks": [
         {
           "dir": "examples/fargate",
-          "override": "data \"aws_ssm_parameter\" \"fluentbit\" {\n  name = \"/infralens/aws-for-fluent-bit/stable\"\n}\n"
+          "override": "data \"aws_ssm_parameter\" \"fluentbit\" {\n  name = \"/iacview/aws-for-fluent-bit/stable\"\n}\n"
         }
       ],
       "include": [
@@ -30,7 +30,7 @@
           "service": "ssm",
           "method": "put_parameter",
           "params": {
-            "Name": "/infralens/aws-for-fluent-bit/stable",
+            "Name": "/iacview/aws-for-fluent-bit/stable",
             "Value": "public.ecr.aws/aws-observability/aws-for-fluent-bit:stable",
             "Type": "String"
           },

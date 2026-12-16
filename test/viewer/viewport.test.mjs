@@ -13,7 +13,7 @@ const fixture = (path) => {
 
 const viewportOf = (page) =>
   page.evaluate(() => {
-    const { cy } = window.__infralens;
+    const { cy } = window.__iacview;
     const panel = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--panel-width'));
     return { zoom: cy.zoom(), width: cy.width(), height: cy.height(), panel, all: cy.elements().renderedBoundingBox({ includeOverlays: false, includeUnderlays: false }) };
   });
@@ -38,7 +38,7 @@ test('大きい図は、余白を除いた見える範囲に縦横の厳しい�
   assert.ok(whole.all.x1 >= PADDING - 1 && whole.all.x2 <= whole.width - PADDING + 1 && whole.all.y1 >= PADDING - 1 && whole.all.y2 <= whole.height - PADDING + 1);
   assert.ok(near(whole.all.w, whole.width - PADDING * 2) || near(whole.all.h, whole.height - PADDING * 2));
 
-  const id = (await page.evaluate(() => window.__infralens.cy.nodes().filter((n) => !n.isParent()).map((n) => n.id())))[0];
+  const id = (await page.evaluate(() => window.__iacview.cy.nodes().filter((n) => !n.isParent()).map((n) => n.id())))[0];
   await clickNode(page, id);
   await press(page, '0');
   const withPanel = await viewportOf(page);

@@ -10,17 +10,17 @@ after(closeBrowser);
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const FIXTURE = 'test/fixtures/report/screens.mjs';
-const work = mkdtempSync(join(tmpdir(), 'infralens-report-test-'));
+const work = mkdtempSync(join(tmpdir(), 'iacview-report-test-'));
 after(() => rmSync(work, { recursive: true, force: true }));
 
 function run(name, { golden, variant, mode, report = true }) {
   const out = join(work, name);
   const args = report ? ['scripts/test.mjs', '--report', out, '--sha', 'abcdef0123456', FIXTURE] : ['--test', FIXTURE];
-  const env = { ...process.env, INFRALENS_GOLDEN_DIR: golden, REPORT_FIXTURE_VARIANT: variant };
-  delete env.INFRALENS_GOLDEN;
-  delete env.INFRALENS_E2E_REPORT;
+  const env = { ...process.env, IACVIEW_GOLDEN_DIR: golden, REPORT_FIXTURE_VARIANT: variant };
+  delete env.IACVIEW_GOLDEN;
+  delete env.IACVIEW_E2E_REPORT;
   delete env.NODE_TEST_CONTEXT;
-  if (mode) env.INFRALENS_GOLDEN = mode;
+  if (mode) env.IACVIEW_GOLDEN = mode;
   const res = spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8', env });
   const output = res.stdout + res.stderr;
   const markdown = join(out, 'test-report.md');
@@ -143,7 +143,7 @@ test('HTML: 「この画面を開く」は、その画面の model と表示の�
   const [popup] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: /この画面を開く/ }).click()]);
   await popup.locator('#cy canvas').first().waitFor();
   assert.equal(await popup.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('view')), 'flow');
-  assert.ok(!(await popup.locator('#infralens-model').textContent()).includes('aws_dynamodb_table.events'));
+  assert.ok(!(await popup.locator('#iacview-model').textContent()).includes('aws_dynamodb_table.events'));
   assert.deepEqual(errors, []);
   await close();
 });

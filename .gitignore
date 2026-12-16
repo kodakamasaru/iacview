@@ -4,14 +4,14 @@ node_modules
 dist/
 test-results/
 samples/.work/
-infralens.plan
-infralens_override.tf
+iacview.plan
+iacview_override.tf
 terraform.tfstate
 terraform.tfstate.backup
 .terraform.tfstate.lock.info
 viewer/public/samples/
 samples/*.local.json
-infralens.html
+iacview.html
 *.tgz
 !test/fixtures/real/**/.terraform/
 e2e-report/

@@ -202,7 +202,7 @@ test('手書き: policy_arn が読めなくても、付いていることは残�
 });
 
 test('手書きの CloudFormation: plan の外の管理ポリシーとユーザーの権限', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-review-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-review-'));
   try {
     const path = join(dir, 't.yaml');
     writeFileSync(path, `Resources:
@@ -292,7 +292,7 @@ test('手書き: ヒアドキュメントの中の # で始まる行は、コメ
 });
 
 function withUnits(edit) {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-review-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-review-'));
   try {
     cpSync(`${FIXTURES}terragrunt/mock`, dir, { recursive: true });
     return edit(dir);

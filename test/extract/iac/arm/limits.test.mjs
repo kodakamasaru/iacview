@@ -13,7 +13,7 @@ const account = (fields = {}) => ({ type: 'Microsoft.Storage/storageAccounts', a
 const factsOf = (doc) => factsOfInput(doc, { name: 't.json' });
 
 function extractIsolated(doc) {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-arm-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-arm-'));
   try {
     const path = join(dir, 't.json');
     writeFileSync(path, JSON.stringify(doc));

@@ -12,7 +12,7 @@ const DIR = fileURLToPath(new URL('./fixtures/style/', import.meta.url));
 function factsOf(variant) {
   const stack = `${DIR}${variant}`;
   if (!existsSync(`${stack}/modules.json`)) return factsOfPath(`${stack}/plan.json`, stack);
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-style-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-style-'));
   try {
     cpSync(stack, dir, { recursive: true });
     mkdirSync(`${dir}/.terraform/modules`, { recursive: true });

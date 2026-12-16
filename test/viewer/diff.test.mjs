@@ -52,12 +52,12 @@ test('差分モード: 線とノードを状態の色で描き、ラベルに + 
   assert.deepEqual(await texts(page, '#diff-bar .diff-counts'), ['リソース\n+1\n−2\n~1', '線\n+1\n−3\n~3']);
   assert.ok((await texts(page, '#legend li')).includes('変更（前 → 後）'));
 
-  const collapsed = (await page.evaluate((id) => window.__infralens.cy.getElementById(id).classes(), FRAME));
+  const collapsed = (await page.evaluate((id) => window.__iacview.cy.getElementById(id).classes(), FRAME));
   assert.ok(collapsed.includes('diff-changed'), '追加と削除が混ざる枠は変更');
   await press(page, ']');
-  const opened = await page.evaluate((id) => window.__infralens.cy.getElementById(id).classes(), FRAME);
+  const opened = await page.evaluate((id) => window.__iacview.cy.getElementById(id).classes(), FRAME);
   assert.ok(!opened.some((c) => c.startsWith('diff-')), '開いた枠には印を付けない');
-  const nodeClass = await page.evaluate(() => Object.fromEntries(window.__infralens.cy.nodes().map((n) => [n.id(), n.classes().find((c) => c.startsWith('diff-'))])));
+  const nodeClass = await page.evaluate(() => Object.fromEntries(window.__iacview.cy.nodes().map((n) => [n.id(), n.classes().find((c) => c.startsWith('diff-'))])));
   assert.deepEqual([nodeClass[RIGHT], nodeClass[TABLE], nodeClass[EXTRA], nodeClass[JOBS]], ['diff-removed', 'diff-removed', 'diff-added', 'diff-unchanged']);
 
   const [added, removed, changed, unchanged] = await Promise.all(['--diff-added', '--diff-removed', '--diff-changed', '--diff-unchanged'].map((v) => colorOf(page, v)));

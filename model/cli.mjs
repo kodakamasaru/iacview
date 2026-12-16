@@ -11,19 +11,19 @@ import { renderHtml } from './derive/html.mjs';
 import { inputError, mergeStacks, readStack } from './extract/iac/load.mjs';
 
 const USAGE = `usage:
-  infralens <input|-> [dir] [-o path] [--force] [--before <input>[:<dir>]] [--config path]
-  infralens --stack <name>=<file>[:<dir>]... [-o path] [--force] [--config path]
-  infralens model <input|-> [dir] [--before <input>[:<dir>]] [--config path]
-  infralens model --stack <name>=<file>[:<dir>]... [--config path]
-  infralens extract <input|-> [dir]
-  infralens extract --stack <name>=<file>[:<dir>]...
-  infralens evaluate <facts.json> [--config path]
-  infralens rules
-  infralens derive <facts.json> [--config path]
-  infralens diff <before.facts.json> <after.facts.json>`;
+  iacview <input|-> [dir] [-o path] [--force] [--before <input>[:<dir>]] [--config path]
+  iacview --stack <name>=<file>[:<dir>]... [-o path] [--force] [--config path]
+  iacview model <input|-> [dir] [--before <input>[:<dir>]] [--config path]
+  iacview model --stack <name>=<file>[:<dir>]... [--config path]
+  iacview extract <input|-> [dir]
+  iacview extract --stack <name>=<file>[:<dir>]...
+  iacview evaluate <facts.json> [--config path]
+  iacview rules
+  iacview derive <facts.json> [--config path]
+  iacview diff <before.facts.json> <after.facts.json>`;
 const MIN_NODE = 22;
-const DEFAULT_CONFIG = 'infralens.json';
-const DEFAULT_OUTPUT = 'infralens.html';
+const DEFAULT_CONFIG = 'iacview.json';
+const DEFAULT_OUTPUT = 'iacview.html';
 const VIEWER = new URL('../dist/index.html', import.meta.url);
 const ICONS = new URL('../dist/icons.json', import.meta.url);
 const PACKAGE = new URL('../package.json', import.meta.url);
@@ -62,9 +62,9 @@ async function extract(input, dir, stacks, label = '') {
   const { plan, sources, ...scanned } = stacks.length ? mergeStacks(readStacks(stacks)) : await readInput(input, dir);
   const facts = extractFacts(plan, sources, scanned);
   const unsupported = Object.entries(facts.meta.unsupported).map(([type, count]) => `${type} ${count} 件`);
-  if (unsupported.length) console.error(`infralens: ${label}未対応のリソース（${unsupported.join('、')}）`);
-  if (facts.meta.unreadReferences) console.error(`infralens: ${label}読めない参照 ${facts.meta.unreadReferences} 件（要ソースのディレクトリ）`);
-  if (facts.meta.unreadModules.length) console.error(`infralens: ${label}未読のモジュール（${facts.meta.unreadModules.join('、')}）`);
+  if (unsupported.length) console.error(`iacview: ${label}未対応のリソース（${unsupported.join('、')}）`);
+  if (facts.meta.unreadReferences) console.error(`iacview: ${label}読めない参照 ${facts.meta.unreadReferences} 件（要ソースのディレクトリ）`);
+  if (facts.meta.unreadModules.length) console.error(`iacview: ${label}未読のモジュール（${facts.meta.unreadModules.join('、')}）`);
   return facts;
 }
 
@@ -155,6 +155,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`infralens: ${err.message}`);
+  console.error(`iacview: ${err.message}`);
   process.exit(1);
 });

@@ -13,7 +13,7 @@ const MARKS = '.ov-mark, .finding-error, .finding-warning, .finding-unevaluated'
 
 const markedOnPage = (page) =>
   page.evaluate((selector) => {
-    const { cy } = window.__infralens;
+    const { cy } = window.__iacview;
     return { dom: document.querySelectorAll(selector).length, nodes: cy.nodes().filter((n) => n.data('errors') || n.data('warnings')).map((n) => n.id()) };
   }, MARKS);
 

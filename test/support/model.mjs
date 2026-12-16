@@ -23,7 +23,7 @@ export const relationsOf = (facts, type) => facts.relations.filter((r) => r.type
 export const pairsOf = (facts, type) => relationsOf(facts, type).map((r) => `${r.from} -> ${r.to}`);
 
 export function withSourceDir(files, read) {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-model-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-model-'));
   try {
     for (const [name, text] of Object.entries(files)) {
       mkdirSync(dirname(join(dir, name)), { recursive: true });

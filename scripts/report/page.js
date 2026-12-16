@@ -75,7 +75,7 @@ function topBar(data, state, update) {
   return h(
     'div',
     { class: 'top' },
-    h('h1', {}, 'infralens レポート'),
+    h('h1', {}, 'iacview レポート'),
     h('span', { class: 'meta' }, 'コミット ', h('span', { class: 'mono' }, meta.sha ? meta.sha.slice(0, 7) : '手元'), ` ・ ${meta.createdAt}`),
     h(
       'div',

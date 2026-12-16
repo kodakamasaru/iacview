@@ -181,7 +181,7 @@ test('手書き（適用済み）: 書かなかった policy の値は読まず�
 });
 
 test('手書きの Pulumi の状態: 入力に無い policy の出力は読まず、入力の policy は読む', () => {
-  const work = mkdtempSync(join(tmpdir(), 'infralens-policy-'));
+  const work = mkdtempSync(join(tmpdir(), 'iacview-policy-'));
   try {
     const path = join(work, 'state.json');
     const provider = { urn: 'urn:pulumi:d::p::pulumi:providers:aws::default', type: 'pulumi:providers:aws', custom: true, id: 'x', inputs: { region: 'us-east-1' }, outputs: {} };

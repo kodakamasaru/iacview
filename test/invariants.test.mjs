@@ -10,7 +10,7 @@ import { factsOf, factsOfPath, modelOf } from './support/input.mjs';
 
 const FIXTURES = new URL('./fixtures/', import.meta.url).pathname;
 const BASES = new Set(['declared', 'resolved', 'inferred']);
-const EMPTY = mkdtempSync(join(tmpdir(), 'infralens-no-source-'));
+const EMPTY = mkdtempSync(join(tmpdir(), 'iacview-no-source-'));
 const NO_CHANGE = { added: 0, removed: 0, changed: 0 };
 
 function* plans(dir) {
