@@ -19,9 +19,9 @@ if (!values.report) {
   process.exit(res.status ?? 1);
 }
 
-const data = mkdtempSync(join(tmpdir(), 'infralens-report-data-'));
+const data = mkdtempSync(join(tmpdir(), 'iacview-report-data-'));
 const reporters = ['--test-reporter=spec', '--test-reporter-destination=stdout', `--test-reporter=${REPORTER}`, `--test-reporter-destination=${join(data, 'results.json')}`];
-const tests = spawnSync(process.execPath, ['--test', ...reporters, ...patterns], { stdio: 'inherit', env: { ...process.env, INFRALENS_E2E_REPORT: data } });
+const tests = spawnSync(process.execPath, ['--test', ...reporters, ...patterns], { stdio: 'inherit', env: { ...process.env, IACVIEW_E2E_REPORT: data } });
 const built = spawnSync(process.execPath, [BUILDER, '--data', data, '--out', values.report, ...(values.sha ? ['--sha', values.sha] : [])], { stdio: 'inherit' });
 rmSync(data, { recursive: true, force: true });
 process.exit(tests.status || built.status || 0);

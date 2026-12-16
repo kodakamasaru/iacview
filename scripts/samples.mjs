@@ -50,7 +50,7 @@ const AWS_ENV = Object.freeze({
 function run(cmd, args, opts = {}) {
   const res = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, ...opts, env: { ...process.env, ...opts.env } });
   const timedOut = res.error?.code === 'ETIMEDOUT';
-  const note = timedOut ? `\n[infralens] ${opts.timeout / 1000}秒で打ち切りました（moto が未対応の API で再試行が続いている可能性）` : '';
+  const note = timedOut ? `\n[iacview] ${opts.timeout / 1000}秒で打ち切りました（moto が未対応の API で再試行が続いている可能性）` : '';
   return { ok: res.status === 0, out: `${res.stdout ?? ''}${res.stderr ?? ''}${note}` };
 }
 
@@ -185,23 +185,23 @@ function planStack(sample, stack, terraform) {
   forgetStateBecauseMotoResetEmptiesIt(dir);
   const init = step(['init', '-input=false', '-no-color', '-upgrade'], initDownloadsProvidersAndModules);
   if (!init.ok) return finish(false, 'init');
-  const plan = step(['plan', '-input=false', '-no-color', '-out', 'infralens.plan', ...varArgs]);
+  const plan = step(['plan', '-input=false', '-no-color', '-out', 'iacview.plan', ...varArgs]);
   if (!plan.ok) return finish(false, 'plan');
-  const show = run(terraform, ['show', '-json', 'infralens.plan'], { cwd: dir, env: isolated });
+  const show = run(terraform, ['show', '-json', 'iacview.plan'], { cwd: dir, env: isolated });
   if (!show.ok) return finish(false, 'show');
   writeFileSync(join(out, `${slug}.plan.json`), show.out);
   if (stack.apply) {
-    const apply = step(['apply', '-input=false', '-no-color', '-auto-approve', 'infralens.plan']);
+    const apply = step(['apply', '-input=false', '-no-color', '-auto-approve', 'iacview.plan']);
     if (!apply.ok) return finish(false, 'apply');
   }
   if (stack.settle) return settle();
   return finish(true, stack.apply ? 'planned+applied' : 'planned');
 
   function settle() {
-    const apply = step(['apply', '-input=false', '-no-color', '-auto-approve', 'infralens.plan']);
-    const replan = step(['plan', '-input=false', '-no-color', '-refresh=false', '-out', 'infralens.plan', ...varArgs]);
+    const apply = step(['apply', '-input=false', '-no-color', '-auto-approve', 'iacview.plan']);
+    const replan = step(['plan', '-input=false', '-no-color', '-refresh=false', '-out', 'iacview.plan', ...varArgs]);
     if (!replan.ok) return finish(true, 'settle失敗（未適用の plan のまま）');
-    const reshow = run(terraform, ['show', '-json', 'infralens.plan'], { cwd: dir, env: isolated });
+    const reshow = run(terraform, ['show', '-json', 'iacview.plan'], { cwd: dir, env: isolated });
     if (!reshow.ok) return finish(false, 'show');
     writeFileSync(join(out, `${slug}.plan.json`), reshow.out);
     return finish(true, apply.ok ? 'settled' : 'settled（apply は途中まで）');
@@ -213,7 +213,7 @@ function planStack(sample, stack, terraform) {
   }
 }
 
-const OVERRIDE_FILE = 'infralens_override.tf';
+const OVERRIDE_FILE = 'iacview_override.tf';
 
 function writeOverride(dir, version, extra) {
   const path = join(dir, OVERRIDE_FILE);
@@ -225,7 +225,7 @@ function writeOverride(dir, version, extra) {
     if (existsSync(path)) rmSync(path);
     return;
   }
-  writeFileSync(path, `# infralens が網羅率の測定用に生成（samples.json の providerVersion / override）\n${parts.join('\n')}`);
+  writeFileSync(path, `# iacview が網羅率の測定用に生成（samples.json の providerVersion / override）\n${parts.join('\n')}`);
 }
 
 function planPaths(sample) {

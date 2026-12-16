@@ -119,17 +119,17 @@ test('図: ロールで選ぶとロールの枠の中にリソースを置き、
   const byRole = await openViewer(model, { hash: 'view=permission&mode=graph&axis=role&item=aws_iam_role.web' });
   const boxes = await renderedBoxes(byRole.page);
   assert.ok(contains(boxes['aws_iam_role.web'], boxes['aws_instance.web']));
-  const edges = await byRole.page.evaluate(() => window.__infralens.cy.edges().map((e) => [e.source().id(), e.target().id(), e.data('label')]));
+  const edges = await byRole.page.evaluate(() => window.__iacview.cy.edges().map((e) => [e.source().id(), e.target().id(), e.data('label')]));
   assert.deepEqual(edges, [['aws_iam_role.web', 'aws_s3_bucket.b', 'すべて']]);
-  const named = await byRole.page.evaluate(() => window.__infralens.cy.nodes().map((n) => n.data('name')));
+  const named = await byRole.page.evaluate(() => window.__iacview.cy.nodes().map((n) => n.data('name')));
   assert.ok(named.includes('すべての EC2'), 'リソース名だけの相手もノードにする');
   assert.equal(await byRole.page.locator('#perm-head .detail-step[aria-pressed="true"]').innerText(), '図');
   await byRole.close();
 
   const bySource = await openViewer(model, { hash: 'view=permission&mode=graph&axis=source&item=aws_lambda_function.fn' });
-  const sourceIds = await bySource.page.evaluate(() => window.__infralens.cy.nodes().map((n) => n.id()));
+  const sourceIds = await bySource.page.evaluate(() => window.__iacview.cy.nodes().map((n) => n.id()));
   assert.ok(!sourceIds.includes('aws_iam_role.fn'));
-  assert.ok((await bySource.page.evaluate(() => window.__infralens.cy.edges().map((e) => e.source().id()))).every((id) => id === 'aws_lambda_function.fn'));
+  assert.ok((await bySource.page.evaluate(() => window.__iacview.cy.edges().map((e) => e.source().id()))).every((id) => id === 'aws_lambda_function.fn'));
   await click(bySource.page, '#perm-head .detail-step:has-text("表")');
   assert.equal((await hashOf(bySource.page)).mode, 'table');
   assert.equal(await bySource.page.locator('#perm-body .perm-table').count(), 1);
@@ -141,9 +141,9 @@ test('許可先で選ぶと、そのリソースを含む全リソース許可�
   const { page, close } = await openViewer(model, { hash: 'view=permission&axis=target&item=aws_s3_bucket.b' });
   assert.deepEqual((await tableRows(page)).map((row) => row[0]), [['web', 'すべての EC2'], ['worker'], ['すべての相手']]);
   await click(page, '#perm-head .detail-step:has-text("図")');
-  const edges = await page.evaluate(() => window.__infralens.cy.edges().map((e) => [e.source().id(), e.target().id()]));
+  const edges = await page.evaluate(() => window.__iacview.cy.edges().map((e) => [e.source().id(), e.target().id()]));
   assert.ok(edges.some(([source, target]) => source === 'aws_iam_role.fn' && target === 'aws_s3_bucket.b'));
-  assert.ok(!(await page.evaluate(() => window.__infralens.cy.nodes().map((n) => n.id()))).some((id) => id.startsWith('all:')));
+  assert.ok(!(await page.evaluate(() => window.__iacview.cy.nodes().map((n) => n.id()))).some((id) => id.startsWith('all:')));
   await close();
 });
 
@@ -160,11 +160,11 @@ test('操作対象をリソースで言えない許可は、操作対象の一�
 
 test('同じリソースが複数のロールを使うときは、それぞれのロールの枠に写しを置く', async () => {
   const { page, close } = await openViewer(grants(), { hash: 'view=permission&mode=graph&axis=target&item=aws_s3_bucket.photos' });
-  const placed = await page.evaluate(() => window.__infralens.cy.nodes().filter((n) => n.data('name') === 'app').map((n) => n.parent().id()));
+  const placed = await page.evaluate(() => window.__iacview.cy.nodes().filter((n) => n.data('name') === 'app').map((n) => n.parent().id()));
   assert.deepEqual(placed.toSorted(), ['aws_iam_role.exec', 'aws_iam_role.task']);
   const boxes = await renderedBoxes(page, 'node:parent');
   assert.ok(!Object.values(boxes).some((a, i, all) => all.slice(i + 1).some((b) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2)), 'ロールの枠どうしは重ならない');
-  const copies = await page.evaluate(() => window.__infralens.cy.nodes().filter((n) => n.data('name') === 'app').map((n) => n.id()));
+  const copies = await page.evaluate(() => window.__iacview.cy.nodes().filter((n) => n.data('name') === 'app').map((n) => n.id()));
   assert.ok(copies.some((id) => id !== 'aws_ecs_service.app'));
   await clickNode(page, copies.find((id) => id !== 'aws_ecs_service.app'));
   assert.equal((await hashOf(page)).node, 'aws_ecs_service.app', '写しを選ぶと元のリソースを選ぶ');
@@ -210,7 +210,7 @@ test('権限の持ち主が操作者のときは、自分を自分の枠に入�
   const row = model.views.permission.table.rows.find((x) => x.role && x.sources.some((s) => s.id === x.role));
   const { page, close } = await openViewer(model, { hash: `view=permission&mode=graph&axis=role&item=${encodeURIComponent(row.role)}` });
   const node = await page.evaluate((id) => {
-    const found = window.__infralens.cy.getElementById(id);
+    const found = window.__iacview.cy.getElementById(id);
     return { exists: found.nonempty(), parent: found.parent().id() ?? null, isParent: found.isParent() };
   }, row.role);
   assert.deepEqual(node, { exists: true, parent: null, isParent: false });
@@ -220,7 +220,7 @@ test('権限の持ち主が操作者のときは、自分を自分の枠に入�
 test('範囲の読めない許可は、権限の図で「範囲不明」のノードへの線になる', async () => {
   const unclear = fixture('../fixtures/review/fix4-policy/tf2/');
   const { page, errors, close } = await openViewer(unclear, { hash: `view=permission&mode=graph&axis=role&item=${encodeURIComponent('aws_iam_role.r2')}` });
-  const lines = await page.evaluate(() => window.__infralens.cy.edges().map((e) => [e.source().data('name'), e.target().data('name')]));
+  const lines = await page.evaluate(() => window.__iacview.cy.edges().map((e) => [e.source().data('name'), e.target().data('name')]));
   assert.deepEqual(lines, [['r2', 'DynamoDB（範囲不明）']]);
   assert.deepEqual(errors, []);
   await close();

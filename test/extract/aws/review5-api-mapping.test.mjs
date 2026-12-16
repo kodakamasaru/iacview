@@ -35,7 +35,7 @@ test('手書き: API を指す対応づけだけなら、ほかの API は priva
 });
 
 test('手書きの CloudFormation: ステージの属性を経由した対応づけも、private と決めない', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-map-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-map-'));
   try {
     const path = join(dir, 'template.json');
     writeFileSync(path, JSON.stringify({

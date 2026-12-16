@@ -7,17 +7,17 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const COMPARE_JS = new URL('../../scripts/report/compare.js', import.meta.url);
 const MODES = ['compare', 'update'];
-const MODE = MODES.includes(process.env.INFRALENS_GOLDEN) ? process.env.INFRALENS_GOLDEN : 'unchecked';
-const REPORT_DIR = process.env.INFRALENS_E2E_REPORT;
+const MODE = MODES.includes(process.env.IACVIEW_GOLDEN) ? process.env.IACVIEW_GOLDEN : 'unchecked';
+const REPORT_DIR = process.env.IACVIEW_E2E_REPORT;
 const STYLE_TRANSITIONS_DONE_WITHIN = 2000;
 const STABLE_SHOT_TRIES = 20;
 const STABLE_SHOT_INTERVAL = 150;
 
-const styleTransitionsDone = (page) => page.waitForFunction(() => !window.__infralens.cy.elements().some((e) => e.animated()), null, { timeout: STYLE_TRANSITIONS_DONE_WITHIN });
+const styleTransitionsDone = (page) => page.waitForFunction(() => !window.__iacview.cy.elements().some((e) => e.animated()), null, { timeout: STYLE_TRANSITIONS_DONE_WITHIN });
 
 const drawWithoutTextureCaches = (page) =>
   page.evaluate(() => {
-    const renderer = window.__infralens.cy.renderer();
+    const renderer = window.__iacview.cy.renderer();
     const cached = ['drawLayeredElements', 'drawCachedElements', 'drawCachedNodes'];
     const missing = [...cached, 'drawElements'].filter((name) => typeof renderer[name] !== 'function');
     if (missing.length) throw new Error(`Cytoscape の描画の関数が無い: ${missing.join(', ')}`);
@@ -50,7 +50,7 @@ async function changedPixels(page, golden, png) {
   }
 }
 
-const embeddedModel = (page) => page.evaluate(() => JSON.parse(document.getElementById('infralens-model').textContent));
+const embeddedModel = (page) => page.evaluate(() => JSON.parse(document.getElementById('iacview-model').textContent));
 
 export const READABLE_ZOOM = 0.75;
 
@@ -58,7 +58,7 @@ export const RECORD_AREAS = Object.freeze({ 索引: '#index-table', 権限の表
 
 const seenOn = (page) =>
   page.evaluate(([areas, readable]) => {
-    const model = JSON.parse(document.getElementById('infralens-model').textContent);
+    const model = JSON.parse(document.getElementById('iacview-model').textContent);
     const nodeById = new Map(model.nodes.map((n) => [n.id, n]));
     const nodeByLabel = new Map(model.nodes.map((n) => [`${n.kind}\u0000${n.name}`, n]));
     const shown = (el) => {
@@ -67,7 +67,7 @@ const seenOn = (page) =>
       return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
     };
     const textOf = (el) => el.innerText.replace(/\s+/g, ' ').trim();
-    const { cy } = window.__infralens;
+    const { cy } = window.__iacview;
     const canvas = document.getElementById('cy');
     const box = canvas.getBoundingClientRect();
     const onCanvas = (e) => {
@@ -105,7 +105,7 @@ const missingFrom = (seen, required) => [...new Set(required)].filter((x) => !se
 
 export function goldens(testFileUrl) {
   const testFile = fileURLToPath(testFileUrl);
-  const dir = process.env.INFRALENS_GOLDEN_DIR ?? join(dirname(testFile), 'golden', basename(testFile).replace(/\.(test\.)?mjs$/, ''));
+  const dir = process.env.IACVIEW_GOLDEN_DIR ?? join(dirname(testFile), 'golden', basename(testFile).replace(/\.(test\.)?mjs$/, ''));
   const file = relative(ROOT, testFile);
   const shots = [];
   const records = [];

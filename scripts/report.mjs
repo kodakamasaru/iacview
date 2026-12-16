@@ -130,7 +130,7 @@ function buildReport({ results, mode, shots, records = [], sha, createdAt = new 
 <html lang="ja">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>infralens テストレポート</title>
+<title>iacview テストレポート</title>
 <style>${readFileSync(PAGE_CSS, 'utf8')}</style>
 <main><p>読み込み中…</p></main>
 <script type="application/gzip+base64" id="report-data">${packed(forPage)}</script>

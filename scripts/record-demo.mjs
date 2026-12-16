@@ -28,13 +28,13 @@ const CURSOR_VISIBLE_IN_HEADLESS_VIDEO = () => {
 };
 
 async function waitIdle(page, ms = 400) {
-  await page.waitForFunction(() => window.__infralens && !document.getElementById('cy').classList.contains('is-switching'));
+  await page.waitForFunction(() => window.__iacview && !document.getElementById('cy').classList.contains('is-switching'));
   await page.waitForTimeout(ms);
 }
 
 async function nodeBox(page, id) {
   return page.evaluate((nodeId) => {
-    const node = window.__infralens.cy.getElementById(nodeId);
+    const node = window.__iacview.cy.getElementById(nodeId);
     if (node.empty()) throw new Error(`node not found: ${nodeId}`);
     const bb = node.renderedBoundingBox({ includeLabels: false, includeOverlays: false });
     const rect = document.getElementById('cy').getBoundingClientRect();

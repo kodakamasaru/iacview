@@ -71,7 +71,7 @@ test('ランダムな操作のあとでも、URL を開き直すと同じ状態�
   const next = random(2000);
   for (let round = 0; round < 6; round += 1) {
     for (let i = 0; i < 5; i += 1) await press(viewer.page, OPERATIONS[Math.floor(next() * OPERATIONS.length)]);
-    const nodes = await viewer.page.evaluate(() => window.__infralens.cy.nodes().map((n) => n.id()));
+    const nodes = await viewer.page.evaluate(() => window.__iacview.cy.nodes().map((n) => n.id()));
     if (nodes.length) await tapNode(viewer.page, nodes[Math.floor(next() * nodes.length)]);
     await settled(viewer.page);
     const written = await currentHash(viewer.page);
@@ -134,9 +134,9 @@ test('Ctrl・⌘・Alt を押しながらのキーは、ブラウザの操作に
     await press(viewer.page, key);
     assert.equal((await hashOf(viewer.page)).view, 'unified', key);
   }
-  const zoom = await viewer.page.evaluate(() => window.__infralens.cy.zoom());
+  const zoom = await viewer.page.evaluate(() => window.__iacview.cy.zoom());
   await press(viewer.page, 'Control+Equal');
-  assert.equal(await viewer.page.evaluate(() => window.__infralens.cy.zoom()), zoom);
+  assert.equal(await viewer.page.evaluate(() => window.__iacview.cy.zoom()), zoom);
   assert.deepEqual(viewer.errors, []);
   await viewer.close();
 });

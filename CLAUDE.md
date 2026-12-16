@@ -1,4 +1,4 @@
-# infralens
+# iacview
 
 Terraform の plan から、視点を切り替えられる AWS 構成図を作るツール。返答は日本語で書く。
 
@@ -52,8 +52,8 @@ IaC とクラウドの固有の知識は、層の中で閉じ込める。層を�
 
 - `pnpm run check`（lint、テスト、ビルド）。コミット時にも pre-commit が lint とテストを実行する
 - 依存は pnpm で入れる（npm は `devEngines` で止まる）。公開から 2 日たたない版・信頼の格下げ・許していないビルドスクリプトは `pnpm-workspace.yaml` で拒み、緩めると `scripts/supply-chain.test.mjs` が落ちる
-- 画面の見た目は golden で守る。`test/e2e/screens.test.mjs` は使い方に沿ったシナリオで操作して画面を撮り、`test/e2e/golden/` の画像と比べる。見た目を変えたら `pnpm run golden --update` で書き直してコミットする（Docker で CI と同じ Playwright のイメージの中で撮る。`pnpm run golden` は比べるだけ）。`INFRALENS_GOLDEN` を指定しない手元の `pnpm test` は、フォントなどが CI と違うので撮るだけで比べない
-- golden は画像と文字の記録の 2 つ。画像は見た目、記録（`test/e2e/golden/screens/records/`）は全実例の索引・権限の表・詳細の中身を、人が読める Markdown で持つ。記録した場所は、どれかの画像にも写す。画面の切り替え・アイコンのファイル・差分の印のどれかを、どの画像も写さないとテストが落ちる（`test/e2e/screens.test.mjs` の最後）。アイコンは読める大きさで写ったものだけを数える。評価のルール（`infralens rules`）はどれも文字の記録に、問題の重大度の印はどれも画像に出ないと落ちる（見本は `test/fixtures/catalog/rules.json` の設定で全ルールを有効にする）
+- 画面の見た目は golden で守る。`test/e2e/screens.test.mjs` は使い方に沿ったシナリオで操作して画面を撮り、`test/e2e/golden/` の画像と比べる。見た目を変えたら `pnpm run golden --update` で書き直してコミットする（Docker で CI と同じ Playwright のイメージの中で撮る。`pnpm run golden` は比べるだけ）。`IACVIEW_GOLDEN` を指定しない手元の `pnpm test` は、フォントなどが CI と違うので撮るだけで比べない
+- golden は画像と文字の記録の 2 つ。画像は見た目、記録（`test/e2e/golden/screens/records/`）は全実例の索引・権限の表・詳細の中身を、人が読める Markdown で持つ。記録した場所は、どれかの画像にも写す。画面の切り替え・アイコンのファイル・差分の印のどれかを、どの画像も写さないとテストが落ちる（`test/e2e/screens.test.mjs` の最後）。アイコンは読める大きさで写ったものだけを数える。評価のルール（`iacview rules`）はどれも文字の記録に、問題の重大度の印はどれも画像に出ないと落ちる（見本は `test/fixtures/catalog/rules.json` の設定で全ルールを有効にする）
 - CI は Playwright のイメージの中で動き、golden と違う画面があると落ちる。ジョブのサマリーと PR のコメントに結果を出し、成果物 `e2e-report` の `index.html` で golden と今回の画面を並べて差分を見られる。コメントは PR に 1 つで push のたびに書き換え、main の CI は開いている PR の無い古い `e2e-report` を消す（`scripts/ci-report.mjs`、`scripts/report.mjs`）。手元では `pnpm test --report <dir>`
 - 構成の見本（全部入り）は `test/fixtures/full/<クラウド>/<構成>/` に、ドキュメントの書き方で書いた IaC（`terraform/` と `workers/`）と、描くべき線・描かない線・評価の指摘の全部を `expected.json` に持つ。名前の無い線（`参照`）は `unnamed` に理由と書いたものだけを許し、実例（`test/fixtures/real/`）も同じに確かめる。`test/e2e/real-examples.test.mjs` が実例と同じに確かめ、指摘は過不足なく一致させる。名前やホスト名の文字列で結ぶ関係はここで守る。`plan.json` は `terraform plan -refresh=false` を偽のトークンで作り、`terraform show -json` で書く
 - 公開リポジトリの実例は `test/e2e/real-examples.test.mjs` が、`test/fixtures/real/` の plan とソースから CLI で図を作り、描かれた線と機密値を確かめる。正解は各 fixture の `expected.json`。作り直しは `pnpm run samples plan <id>` のあと `pnpm run samples freeze <id>`

@@ -22,7 +22,7 @@ SOFTWARE.
 
 ---
 
-This license covers the infralens source code only. The icons, the data files
+This license covers the iacview source code only. The icons, the data files
 and the bundled libraries listed in THIRD_PARTY_NOTICES.md and
 dist/THIRD_PARTY_NOTICES.txt are not covered by it: each stays under its own
 license or terms of use, as given there.

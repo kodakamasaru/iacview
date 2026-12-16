@@ -45,7 +45,7 @@ test('コメントに触れない編集、文字列の中の // 、スクリプ�
 });
 
 test('ファイルを書き直すときも、前の中身からコメントを消すだけなら返す', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-hook-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-hook-'));
   const file = join(dir, 'x.mjs');
   try {
     writeFileSync(file, COMMENTED);

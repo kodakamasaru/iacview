@@ -67,7 +67,7 @@ test('まとめた plan の入口と版を残す', () => {
 });
 
 test('plan の無いユニットは読めなかったものとして残し、親の設定だけの terragrunt.hcl は数えない', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-terragrunt-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-terragrunt-'));
   try {
     cpSync(`${DIR}mock`, dir, { recursive: true });
     cpSync(`${DIR}mock/root.hcl`, `${dir}/terragrunt.hcl`);
@@ -81,7 +81,7 @@ test('plan の無いユニットは読めなかったものとして残し、親
 });
 
 test('名前の順で先のユニットに plan が無くても、まとめた plan の版と主リージョンは plan のあるユニットのもの', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-terragrunt-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-terragrunt-'));
   try {
     cpSync(`${DIR}mock`, dir, { recursive: true });
     rmSync(`${dir}/app/tfplan.json`);
@@ -95,7 +95,7 @@ test('名前の順で先のユニットに plan が無くても、まとめた p
 });
 
 test('plan が 1 つも無ければ、取り方を示して止める', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-terragrunt-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-terragrunt-'));
   try {
     cpSync(`${DIR}mock/vpc/terragrunt.hcl`, `${dir}/terragrunt.hcl`);
     assert.throws(() => readStack(dir), /plan なし/);

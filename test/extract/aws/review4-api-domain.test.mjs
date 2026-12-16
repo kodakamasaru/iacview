@@ -18,7 +18,7 @@ const inbound = (result) => result.relations.filter((r) => r.type === 'flow' && 
 const publicApis = (result) => result.resources.filter((r) => /api_gateway_rest_api|apigatewayv2_api$/.test(r.type) && r.exposure === 'public').map((r) => r.id).sort();
 
 function fromFile(name, text) {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-api-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-api-'));
   try {
     const path = join(dir, name);
     writeFileSync(path, text);

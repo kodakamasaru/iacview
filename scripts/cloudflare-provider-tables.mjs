@@ -16,7 +16,7 @@ function run(args, cwd) {
 }
 
 function providerSchema() {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-schema-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-schema-'));
   try {
     writeFileSync(join(dir, 'main.tf'), `terraform {\n  required_providers {\n    cloudflare = {\n      source  = "cloudflare/cloudflare"\n      version = "${PROVIDER_VERSION}"\n    }\n  }\n}\n`);
     run(['init', '-input=false', '-no-color'], dir);

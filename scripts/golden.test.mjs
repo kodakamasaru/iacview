@@ -11,5 +11,5 @@ test('CI は、pnpm run golden が golden を撮るのと同じ Playwright の�
   assert.equal(res.status, 0, res.stderr);
   const workflow = parse(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
   assert.equal(workflow.jobs.check.container.image, res.stdout.trim());
-  assert.equal(workflow.jobs.check.env.INFRALENS_GOLDEN, 'compare');
+  assert.equal(workflow.jobs.check.env.IACVIEW_GOLDEN, 'compare');
 });

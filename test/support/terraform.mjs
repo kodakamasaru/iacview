@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { factsOf, planDocument } from './input.mjs';
 
 function withFiles(files, fn) {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-tf-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-tf-'));
   try {
     Object.entries(files).forEach(([path, text]) => {
       mkdirSync(dirname(join(dir, path)), { recursive: true });

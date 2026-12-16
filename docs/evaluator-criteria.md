@@ -40,7 +40,7 @@
 
 - 読むのは中立な事実だけ（`docs/technology-neutral.md`）。種類名は読まない
 - 到達性が決まらないものは、問題とせず未評価として返す。`entry-bypass` の到達性も `internet-reachable` と同じ事実を読み、リスナーの有無だけでは判定しない。`basis: 'inferred'` の事実も指摘にする（推定の印は根拠に残る）。中身の分からない管理ポリシーは既定では指摘にしない。広いことと読めないことは別
-- 例外は `infralens.json` の `ignore` で扱う。受け口でないものの一覧は持たない
+- 例外は `iacview.json` の `ignore` で扱う。受け口でないものの一覧は持たない
 - 基準を厳しくしたいときは、既定 `off` のルールを `rules` で有効にする。ルールごとのオプションは持たない
 - `*` の読み方は抽出器（AWS）の変換で、評価器の基準ではない
 
@@ -125,7 +125,7 @@
 - 判定は `model/evaluate/` に置く（`CLAUDE.md` の5層を守る）
 - 評価器は IaC もクラウドも知らない。ルールは種類名で分岐しない（`docs/technology-neutral.md`）
 - 語彙は IAM ではなく権限に統一する
-- 設定は `infralens.json`（`rules`、`ignore`）。独自ルールの読み込み、`extends`、ルールごとのオプションは入れない。書けるルールと既定の重大度は `infralens rules` で一覧する
+- 設定は `iacview.json`（`rules`、`ignore`）。独自ルールの読み込み、`extends`、ルールごとのオプションは入れない。書けるルールと既定の重大度は `iacview rules` で一覧する
 - Terraform 以外にも対応する。設定と評価器は IaC を知らず、`ignore` の `target` は正本のリソース ID として完全一致で比べる
 - 既存のスキャンツール（Checkov など）の結果は取り込まない。考え方を一般化し、この文書の「守る条件」を満たすものだけをルールにする。満たせないものはスキャナの領分として残す
 
@@ -161,8 +161,8 @@
 
 **環境の注意**
 
-- `infralens.plan` と `.terraform` は git の管理外で、このワークツリーには無い
-- 生成済みのサンプルのモデルは `/Users/mac/orca/infralens/viewer/public/samples/` にある。計測ではそこを読む
+- `iacview.plan` と `.terraform` は git の管理外で、このワークツリーには無い
+- 生成済みのサンプルのモデルは `/Users/mac/orca/iacview/viewer/public/samples/` にある。計測ではそこを読む
 - 本物の AWS には apply しない。moto を使う
 
 ### 判断が必要なこと

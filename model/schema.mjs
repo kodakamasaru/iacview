@@ -1,4 +1,4 @@
-export const FACTS_SCHEMA = 'infralens.facts/3';
+export const FACTS_SCHEMA = 'iacview.facts/3';
 
 export const INTERNET_ID = 'internet';
 export const ANY_TARGET = 'any:*';

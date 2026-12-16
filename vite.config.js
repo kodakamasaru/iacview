@@ -24,7 +24,7 @@ const escapeForScriptElement = (js) => js.replaceAll('</script', '<\\/script').r
 
 function singleFile() {
   return {
-    name: 'infralens-single-file',
+    name: 'iacview-single-file',
     apply: 'build',
     enforce: 'post',
     generateBundle(_, bundle) {

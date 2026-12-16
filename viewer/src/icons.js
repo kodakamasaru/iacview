@@ -1,7 +1,7 @@
 import { embedded } from './embedded.js';
 
 const BASE = import.meta.env?.BASE_URL ?? './';
-const EMBEDDED = embedded('infralens-icons') ?? {};
+const EMBEDDED = embedded('iacview-icons') ?? {};
 
 export function iconOf(node) {
   if (!node.icon) return null;

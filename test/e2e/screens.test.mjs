@@ -42,7 +42,7 @@ function planWithout(dir, addresses) {
   plan.planned_values.root_module.resources = plan.planned_values.root_module.resources.filter(kept);
   plan.resource_changes = plan.resource_changes.filter(kept);
   plan.configuration.root_module.resources = plan.configuration.root_module.resources.filter(kept);
-  const out = mkdtempSync(join(tmpdir(), 'infralens-before-'));
+  const out = mkdtempSync(join(tmpdir(), 'iacview-before-'));
   writeFileSync(join(out, 'plan.json'), JSON.stringify(plan));
   return { before: `${join(out, 'plan.json')}:${dir}`, cleanup: () => rmSync(out, { recursive: true, force: true }) };
 }
@@ -69,7 +69,7 @@ function scenario(goal, { example, hash = '', removedBefore = null }, body) {
   }));
 }
 
-const visibleNodes = (page) => page.evaluate(() => window.__infralens.cy.nodes(':visible').length);
+const visibleNodes = (page) => page.evaluate(() => window.__iacview.cy.nodes(':visible').length);
 
 scenario('ECS の構成を初めて開き、一覧で探してから NW で中を見る', { example: ECS_FULLSTACK }, async ({ page, show, shoot }) => {
   assert.equal(await page.evaluate(() => document.body.dataset.view), 'index');
@@ -168,7 +168,7 @@ const go = async (page, hash) => {
 
 function allTypesPlan(cloud) {
   const types = readFileSync(new URL(`${cloud}.txt`, COVERAGE), 'utf8').trim().split('\n');
-  const out = mkdtempSync(join(tmpdir(), `infralens-catalog-${cloud}-`));
+  const out = mkdtempSync(join(tmpdir(), `iacview-catalog-${cloud}-`));
   const variants = JSON.parse(readFileSync(new URL('../fixtures/catalog/variants.json', import.meta.url), 'utf8'))[cloud];
   const resources = [...types.map((type) => ({ type, name: type.slice(type.indexOf('_') + 1), values: {} })), ...variants];
   writeFileSync(join(out, 'plan.json'), JSON.stringify(planDocument(toPlan({ resources, generatedFrom: `${cloud} の全種類` }))));
@@ -211,7 +211,7 @@ const READABLE_TRIES = 6;
 
 async function fitReadable(page) {
   for (let tries = 0; tries < READABLE_TRIES; tries += 1) {
-    const zoom = await page.evaluate(() => window.__infralens.cy.zoom());
+    const zoom = await page.evaluate(() => window.__iacview.cy.zoom());
     if (zoom >= READABLE_ZOOM) return;
     const { width, height } = page.viewportSize();
     const scale = Math.min(2, (READABLE_ZOOM / zoom) * 1.05);
@@ -226,7 +226,7 @@ function twoAccountsPlan() {
   const account = (alias, id) => ({ name: 'aws', alias, expressions: { ...region, assume_role: [{ role_arn: { constant_value: `arn:aws:iam::${id}:role/terraform` } }] } });
   const providers = { aws: { name: 'aws', expressions: region }, 'aws.network': account('network', '111111111111'), 'aws.workload': account('workload', '222222222222') };
   const bucket = (name, providerKey) => ({ type: 'aws_s3_bucket', name, providerKey, values: { bucket: name } });
-  const out = mkdtempSync(join(tmpdir(), 'infralens-accounts-'));
+  const out = mkdtempSync(join(tmpdir(), 'iacview-accounts-'));
   writeFileSync(join(out, 'plan.json'), JSON.stringify(planDocument(toPlan({ resources: [bucket('logs', 'aws.network'), bucket('app', 'aws.workload')], providers, generatedFrom: '2 つのアカウント' }))));
   return { dir: out, cleanup: () => rmSync(out, { recursive: true, force: true }) };
 }
@@ -302,7 +302,7 @@ function edited(plan, { without = [], values = {} }) {
 }
 
 function variantOf(example, edits) {
-  const out = mkdtempSync(join(tmpdir(), 'infralens-variant-'));
+  const out = mkdtempSync(join(tmpdir(), 'iacview-variant-'));
   const dir = join(out, 'after');
   cpSync(realExample(example), dir, { recursive: true });
   const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
@@ -330,7 +330,7 @@ test('見本: 変更の前後で、追加・削除・変更をノードと線と
 
 function egressPlan() {
   const { resources } = JSON.parse(readFileSync(join(FIXTURES, 'catalog/egress.json'), 'utf8'));
-  const out = mkdtempSync(join(tmpdir(), 'infralens-egress-'));
+  const out = mkdtempSync(join(tmpdir(), 'iacview-egress-'));
   writeFileSync(join(out, 'plan.json'), JSON.stringify(planDocument(toPlan({ resources, generatedFrom: '送信の拒否' }))));
   return { dir: out, cleanup: () => rmSync(out, { recursive: true, force: true }) };
 }

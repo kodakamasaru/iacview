@@ -91,7 +91,7 @@ const runAsync = (api, args) =>
 test('CLI: 1 回目は PR にコメントを足し、push しなおしたら同じコメントを書き換える。人のコメントには触らない', async () => {
   const state = { comments: [...Array.from({ length: 120 }, (_, i) => ({ id: i + 1, body: `人のコメント ${i}` }))] };
   const api = await fakeGithub(state);
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-ci-report-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-ci-report-'));
   const report = join(dir, 'report.md');
   try {
     writeFileSync(report, REPORT);

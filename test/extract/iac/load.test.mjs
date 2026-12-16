@@ -96,7 +96,7 @@ test('OpenTofu の plan は、プロバイダの取得元で分かる', () => {
 });
 
 test('手書き: BOM 付きの入力も、同じ入口で読む', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-bom-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-bom-'));
   try {
     const path = join(dir, 'template.json');
     writeFileSync(path, `﻿${readFileSync(fileURLToPath(new URL('../../fixtures/arm/paas.json', import.meta.url)), 'utf8')}`);

@@ -12,7 +12,7 @@ const TEST_ENTRANCES = join(ROOT, 'scripts/lint/test-entrances.mjs');
 const UNUSED_EXPORTS = join(ROOT, 'scripts/lint/unused-exports.mjs');
 
 function lint(path, code) {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-lint-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-lint-'));
   try {
     cpSync(join(ROOT, 'biome.json'), join(dir, 'biome.json'));
     cpSync(join(ROOT, 'biome'), join(dir, 'biome'), { recursive: true });
@@ -126,7 +126,7 @@ test('lint のプラグインがエラーを出していない（壊れても li
 });
 
 function lintExports(files) {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-lint-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-lint-'));
   try {
     for (const [path, code] of Object.entries(files)) {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -166,7 +166,7 @@ test('lint が止めない: 本体、ビューア、名前空間の import で�
 });
 
 test('lint が止める: 引数なしの検査でも、テストの補助が内部を読むこと', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-lint-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-lint-'));
   try {
     mkdirSync(join(dir, 'test/support'), { recursive: true });
     writeFileSync(join(dir, 'test/support/x.mjs'), "export { indexPlan } from '../../model/extract/plan.mjs';\n");
@@ -183,7 +183,7 @@ const FLOW_TYPES = ['x_kms_key', 'x_queue', 'x_backup_vault'];
 const FLOW_CANDIDATES = ['x_queue kms_key_id', 'x_queue destination_vault_arn', 'x_queue dead_letter_arn'];
 
 function lintFlowRows(rows) {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-lint-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-lint-'));
   try {
     writeFileSync(join(dir, 'services.mjs'), `export const ATTRIBUTE_FLOWS = [${rows.join(', ')}];\n`);
     writeFileSync(join(dir, 'candidates.txt'), `${FLOW_CANDIDATES.join('\n')}\n`);

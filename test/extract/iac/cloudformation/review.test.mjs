@@ -92,7 +92,7 @@ test('手書き imp: 全部が未確定の Export 名は、どの ImportValue �
 });
 
 function importFacts(name) {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-import-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-import-'));
   try {
     writeFileSync(join(dir, 'a.yml'), `
 Parameters: {Env: {Type: String}}

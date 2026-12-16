@@ -9,7 +9,7 @@ const SCRIPT = new URL('./aws-provider-tables.mjs', import.meta.url).pathname;
 const OUTPUTS = ['../model/extract/aws/sensitive-attributes.json', '../test/fixtures/coverage/aws-exclusions.json'].map((path) => new URL(path, import.meta.url));
 
 function runWith(resources) {
-  const dir = mkdtempSync(join(tmpdir(), 'infralens-schema-'));
+  const dir = mkdtempSync(join(tmpdir(), 'iacview-schema-'));
   const schema = join(dir, 'schema.json');
   writeFileSync(schema, JSON.stringify({ provider_schemas: { 'registry.terraform.io/hashicorp/aws': { resource_schemas: resources } } }));
   const before = OUTPUTS.map((url) => readFileSync(url, 'utf8'));

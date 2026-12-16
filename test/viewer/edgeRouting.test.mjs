@@ -18,7 +18,7 @@ after(() => viewer.close());
 
 const routes = (page) =>
   page.evaluate(() => {
-    const { cy } = window.__infralens;
+    const { cy } = window.__iacview;
     const leaves = cy.nodes().filter((n) => !n.isParent() && n.visible());
     const icons = Object.fromEntries(leaves.map((n) => [n.id(), n.renderedBoundingBox({ includeLabels: false })]));
     const along = (a, c, b) =>

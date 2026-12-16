@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { PER_FILE_HEADING } from './report.mjs';
 
-export const MARKER = '<!-- infralens-test-report -->';
+export const MARKER = '<!-- iacview-test-report -->';
 const COMMENT_LIMIT = 65536;
 const ROOM_FOR_LINKS = 2000;
 const ARTIFACT_NAME = 'e2e-report';
