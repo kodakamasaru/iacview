@@ -2,7 +2,21 @@
   "name": "iacview",
   "version": "0.1.0",
   "type": "module",
-  "description": "See your infrastructure as design. IaC（terraform plan の JSON など）から、視点を切り替えられる構成図の HTML を作る CLI",
+  "description": "See your infrastructure as design. Turn a Terraform plan (or CloudFormation, ARM, Pulumi) into an interactive architecture diagram in a single HTML file",
+  "keywords": [
+    "terraform",
+    "architecture-diagram",
+    "diagram",
+    "aws",
+    "azure",
+    "gcp",
+    "cloudflare",
+    "cloudformation",
+    "pulumi",
+    "infrastructure-as-code",
+    "visualization",
+    "security"
+  ],
   "license": "MIT",
   "bin": {
     "iacview": "model/cli.mjs"
@@ -13,7 +27,9 @@
     "dist/index.html",
     "dist/icons.json",
     "dist/THIRD_PARTY_NOTICES.txt",
-    "THIRD_PARTY_NOTICES.md"
+    "THIRD_PARTY_NOTICES.md",
+    "docs/images/*.png",
+    "README.ja.md"
   ],
   "engines": {
     "node": ">=22"

@@ -2,51 +2,93 @@
 
 _See your infrastructure as design._
 
-IaC から、視点を切り替えられる構成図を 1 つの HTML にします。必要なのは Node.js 22 以降だけです。
+**Turn your Terraform plan into an interactive architecture diagram, in one HTML file.**
+
+![Network view generated from a Terraform plan](https://cdn.jsdelivr.net/npm/iacview/docs/images/network.png)
+
+iacview reads what your infrastructure-as-code will actually create and draws it: which resources sit in which VPC and subnet, what can reach what from the internet, how requests and events flow, and who has permission to do what. Risky spots (for example, a resource reachable from the internet that should sit behind a load balancer) are marked on the diagram.
+
+- **One self-contained HTML file.** Open it by double-clicking. No server, no account, nothing is sent over the network.
+- **Five views of the same infrastructure:** Index, Network, Flow, Deploy, Permissions. Switch with the tabs or keys `1`–`5`.
+- **Diff mode.** Compare two plans (e.g. `main` vs. your branch) and see added, removed and changed connections in color.
+- **Secrets are masked.** Values marked sensitive in your IaC are hidden in the output.
+
+> The viewer's labels are currently in Japanese. Resource names, types and icons are shown as-is.
+
+## Quick start
+
+You need Node.js 22 or later.
 
 ```sh
+terraform plan -out=plan.out
 terraform show -json plan.out > plan.json
-npx iacview plan.json        # iacview.html を出す
+
+npx iacview plan.json .
 ```
 
-出した HTML はサーバーなしで、ダブルクリックで開けます。実行時も表示時もネットワークには出ません。
+This writes `iacview.html`. Open it in your browser.
 
+The second argument (`.`) is the Terraform directory. It is optional, but pass it when you can: values that are not in the plan (such as `locals` and `dynamic` blocks) are read from the source, so more connections are drawn exactly. Snippets of your source code are then included in the HTML.
+
+![Index view with resource list and findings](https://cdn.jsdelivr.net/npm/iacview/docs/images/index.png)
+
+## Common tasks
+
+| I want to… | Run |
+|---|---|
+| Draw a diagram from a plan | `npx iacview plan.json` |
+| Also read the Terraform source | `npx iacview plan.json ./terraform` |
+| Choose the output file | `npx iacview plan.json -o diagram.html` (add `--force` to overwrite) |
+| See what my branch changes | `npx iacview plan.json --before main-plan.json` |
+| Draw several stacks together | `npx iacview --stack api=api.json:./api --stack web=web.json:./web` |
+| Read from stdin | `terraform show -json plan.out \| npx iacview -` |
+| List the checks that are run | `npx iacview rules` |
+
+## Supported input
+
+The input format is detected from the file content.
+
+- Terraform plan JSON (`terraform show -json`), including Terragrunt
+- AWS CloudFormation and SAM templates
+- Azure ARM templates
+- Pulumi stacks
+- Cloudflare Wrangler config
+
+Diagrams cover AWS, Azure, Google Cloud and Cloudflare resources.
+
+## Checks
+
+The marks on the diagram come from a small set of rules about how resources connect: internet exposure, entry points that can be bypassed, traffic that is allowed in but blocked on the way out, and overly broad permissions. `npx iacview rules` lists them.
+
+To change severities or ignore a finding, put an `iacview.json` next to where you run the command (or pass `--config path`):
+
+```json
+{
+  "rules": { "pattern-permission": "warning", "entry-bypass": "error" },
+  "ignore": [{ "rule": "internet-reachable", "target": "aws_s3_bucket.public_assets" }]
+}
 ```
-iacview <input|-> [dir] [-o path] [--force] [--before <input>[:<dir>]] [--config path]
-iacview --stack <name>=<file>[:<dir>]... [-o path] [--force] [--config path]
-```
 
-- 入力は plan の JSON のほか、CloudFormation、ARM、Pulumi、Terragrunt、Wrangler を中身から判別する
-- `-` で標準入力から読む
-- `tf-dir` は任意。`locals` や `dynamic` の式は plan に入らないので、渡さないときは plan の値に書かれた ID や ARN から線を引く。値が未確定で決められない線は破線の推定にするか、読めなかった件数を標準エラーに出す。正確な図には plan を取ったディレクトリを渡す。渡すとコード片が HTML に入る
-- 既存のファイルは上書きしない。上書きは `--force`
-- `--before` に前の時点の入力（main の plan など）を渡すと、追加・削除・変更を色分けした差分の図になる。問題の指摘は後の時点のもの
+The checks are hints based on what can be read from your IaC. Values that cannot be read are shown as "not evaluated"; no mark does not mean there is no problem.
 
-## 渡す前に
+## What ends up in the HTML
 
-IaC が機密と示した値（Terraform の sensitive、CloudFormation の NoEcho、ARM の secureString、Pulumi の secret）を伏せます。同じ文字列が 1 語として別の場所に現れたら、そこも伏せます。
+Values your IaC marks as secret are masked: Terraform `sensitive`, CloudFormation `NoEcho`, ARM `secureString` and Pulumi secrets. The same string appearing elsewhere as a whole word is masked too.
 
-次のものは HTML に残ります。
+These are **not** masked, so check before you share the file:
 
-- 印の無い値。環境変数に直書きしたパスワードも含みます。機密は sensitive などの印を付けてください
-- 機密の値と同じ文字列が、名前の一部として現れるとき（`shop-prod-db` の `prod`）と、アドレスの中にあるとき
-- 3 文字未満の値、sensitive な map のキー、数値の値が別の場所に現れたとき。その属性の場所では伏せます
-- CloudFormation の直書き。NoEcho か、AWS プロバイダのスキーマで機密の属性だけを伏せます
-- ARN、アカウント ID、ホスト名、環境変数の値。`tf-dir` を渡したときのコード片
+- Values without a secret marker, including passwords written directly into environment variables
+- A secret that appears as part of a name (the `prod` in `shop-prod-db`) or inside an address
+- Values shorter than 3 characters, keys of a sensitive map, and numeric values that appear elsewhere
+- Hard-coded values in CloudFormation, except `NoEcho` and attributes the AWS provider schema marks sensitive
+- ARNs, account IDs, host names, environment variable values, and source snippets (when a directory is passed)
 
-## 判定について
+## Other commands
 
-図の上の「問題」の印は、IaC から読める事実をもとにした目安です。読めない値は「未評価」として分けて示しますが、問題が無いことを保証するものではありません。
+`iacview model`, `extract`, `evaluate`, `derive` and `diff` print the intermediate JSON for scripting. Run `npx iacview` with no arguments to see their usage.
 
-## ライセンス
+## License
 
-本体のコードは MIT License（`LICENSE`）です。同梱するアイコン・データファイル・ライブラリは、それぞれの条件に従います（`THIRD_PARTY_NOTICES.md`、`dist/THIRD_PARTY_NOTICES.txt`）。
+The iacview code is MIT licensed (`LICENSE`). Bundled icons, data files and libraries are under their own terms (`THIRD_PARTY_NOTICES.md`, `dist/THIRD_PARTY_NOTICES.txt`).
 
-## 開発
-
-```sh
-pnpm install
-pnpm run check   # lint、テスト、ビルド
-```
-
-`iacview model <plan.json>` はモデルの JSON を標準出力に出します。ほかに `extract`、`evaluate`、`derive`、`diff` があります。
+日本語: [README.ja.md](https://cdn.jsdelivr.net/npm/iacview/README.ja.md)

@@ -30,6 +30,17 @@ test('同梱するデータファイルは、どれも THIRD_PARTY_NOTICES.md �
   assert.ok(files.includes('THIRD_PARTY_NOTICES.md'));
 });
 
+test('npm のページの README が読む画像と文書は、どれも同梱され、版を付けない CDN の URL で読む', () => {
+  const readme = readFileSync(new URL('README.md', ROOT), 'utf8');
+  const cdn = `https://cdn.jsdelivr.net/npm/${pkg.name}/`;
+  const linked = [...readme.matchAll(/\]\((https?:[^)]+)\)/g)].map(([, url]) => url);
+  assert.ok(linked.length > 0);
+  linked.forEach((url) => {
+    assert.ok(url.startsWith(cdn), url);
+    assert.ok(files.includes(url.slice(cdn.length)), url);
+  });
+});
+
 test('MIT で公開し、MIT が本体のコードだけに及び、同梱するアイコンやデータはそれぞれの条件に従うと LICENSE に書く', () => {
   assert.equal(pkg.license, 'MIT');
   assert.equal(pkg.private, undefined);
