@@ -33,3 +33,14 @@ test('npm では入れられず、pnpm の版は package.json の 1 か所だけ
     assert.equal(step.with?.version, undefined);
   }
 });
+
+test('npm への公開は、鍵を使わず、部品を入れて動かす job と分けて行う', () => {
+  const { jobs, permissions } = parse(read('.github/workflows/publish.yml'));
+  assert.deepEqual(permissions, {});
+  assert.deepEqual(jobs.publish.permissions, { 'id-token': 'write' });
+  assert.equal(jobs.pack.permissions['id-token'], undefined);
+  const steps = Object.values(jobs).flatMap((job) => job.steps);
+  for (const { uses } of steps.filter((step) => step.uses)) assert.match(uses, /@[0-9a-f]{40}$/);
+  assert.doesNotMatch(read('.github/workflows/publish.yml'), /secrets\.|NODE_AUTH_TOKEN|_authToken/);
+  assert.ok(jobs.publish.steps.every((step) => !/pnpm|npm (ci|install)|git /.test(step.run ?? '')));
+});

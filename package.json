@@ -18,6 +18,12 @@
     "security"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kodakamasaru/iacview.git"
+  },
+  "homepage": "https://github.com/kodakamasaru/iacview#readme",
+  "bugs": "https://github.com/kodakamasaru/iacview/issues",
   "publishConfig": {
     "access": "public"
   },
