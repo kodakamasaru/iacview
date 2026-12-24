@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
 const BIOME = join(ROOT, 'node_modules/.bin/biome');
-const COMMENTS = join(ROOT, 'scripts/lint/comments.mjs');
+const NO_COMMENTS = join(ROOT, 'node_modules/.bin/no-comments');
 const TEST_ENTRANCES = join(ROOT, 'scripts/lint/test-entrances.mjs');
 const UNUSED_EXPORTS = join(ROOT, 'scripts/lint/unused-exports.mjs');
 
@@ -18,7 +18,7 @@ function lint(path, code) {
     cpSync(join(ROOT, 'biome'), join(dir, 'biome'), { recursive: true });
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), code);
-    const results = [...(/\.m?js$/.test(path) ? [spawnSync(BIOME, ['lint', path], { cwd: dir, encoding: 'utf8' })] : []), spawnSync(process.execPath, [COMMENTS, path], { cwd: dir, encoding: 'utf8' }), ...(path.startsWith('test/') ? [spawnSync(process.execPath, [TEST_ENTRANCES, path], { cwd: dir, encoding: 'utf8' })] : [])];
+    const results = [...(/\.m?js$/.test(path) ? [spawnSync(BIOME, ['lint', path], { cwd: dir, encoding: 'utf8' })] : []), spawnSync(NO_COMMENTS, [path], { cwd: dir, encoding: 'utf8' }), ...(path.startsWith('test/') ? [spawnSync(process.execPath, [TEST_ENTRANCES, path], { cwd: dir, encoding: 'utf8' })] : [])];
     return { failed: results.some((res) => res.status !== 0), output: results.map((res) => `${res.stdout}${res.stderr}`).join('') };
   } finally {
     rmSync(dir, { recursive: true, force: true });
