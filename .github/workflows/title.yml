@@ -1,0 +1,28 @@
+name: title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: pnpm を入れる（版は package.json の devEngines）
+        uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e
+        with:
+          node-version-file: false
+          install: false
+      - name: 依存パッケージを入れる（検査の版は pnpm-lock.yaml のもの）
+        run: pnpm install --frozen-lockfile
+      - name: PR の題名が「種類: 中身」になっている
+        run: pnpm exec check-title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
