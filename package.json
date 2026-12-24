@@ -68,7 +68,7 @@
     "@biomejs/biome": "2.6.4",
     "@playwright/test": "^1.64.1",
     "acorn": "^8.15.0",
-    "ai-code-rules": "github:kodakamasaru/ai-code-rules#f0ad17d43df228295b773c20ac6a15eea34dfe4b",
+    "ai-code-rules": "github:kodakamasaru/ai-code-rules#b3b1b40c693d8e8ddb065bad3e5a7e7c01f49621",
     "aws-icons": "^3.3.0",
     "cytoscape": "^3.34.4",
     "cytoscape-elk": "^2.3.0",
