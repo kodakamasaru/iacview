@@ -73,7 +73,7 @@
     "cytoscape": "^3.34.4",
     "cytoscape-elk": "^2.3.0",
     "elkjs": "^0.12.0",
-    "vite": "^6.4.4"
+    "vite": "^6.4.6"
   },
   "devEngines": {
     "packageManager": {
