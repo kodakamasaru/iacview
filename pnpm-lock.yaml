@@ -202,8 +202,8 @@ importers:
         specifier: ^8.15.0
         version: 8.15.0
       ai-code-rules:
-        specifier: github:kodakamasaru/ai-code-rules#b3b1b40c693d8e8ddb065bad3e5a7e7c01f49621
-        version: https://codeload.github.com/kodakamasaru/ai-code-rules/tar.gz/b3b1b40c693d8e8ddb065bad3e5a7e7c01f49621
+        specifier: github:kodakamasaru/ai-code-rules#63ab50c771f054947fab2ef6dd1f8223fdc484b0
+        version: https://codeload.github.com/kodakamasaru/ai-code-rules/tar.gz/63ab50c771f054947fab2ef6dd1f8223fdc484b0
       aws-icons:
         specifier: ^3.3.0
         version: 3.3.0
@@ -730,8 +730,8 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
-  ai-code-rules@https://codeload.github.com/kodakamasaru/ai-code-rules/tar.gz/b3b1b40c693d8e8ddb065bad3e5a7e7c01f49621:
-    resolution: {gitHosted: true, integrity: sha512-eNXVrJf9QGMI4NnQK1gJZzlrn0IhVJeKsYjnF3YlQLCnaupXz6Vg4VVrGutaJiafadqiLsgq7jQr6HsNPN9axw==, tarball: https://codeload.github.com/kodakamasaru/ai-code-rules/tar.gz/b3b1b40c693d8e8ddb065bad3e5a7e7c01f49621}
+  ai-code-rules@https://codeload.github.com/kodakamasaru/ai-code-rules/tar.gz/63ab50c771f054947fab2ef6dd1f8223fdc484b0:
+    resolution: {gitHosted: true, integrity: sha512-Sbaom5H8M2CPn+gnOpjoLFtQQtenjEoXZV4bnuqMJkNBd1ykkwRc954UtGPxJ3Sjw6nt1ffaAUE4+CBuEkL2wg==, tarball: https://codeload.github.com/kodakamasaru/ai-code-rules/tar.gz/63ab50c771f054947fab2ef6dd1f8223fdc484b0}
     version: 0.1.0
     engines: {node: '>=22'}
     hasBin: true
@@ -1133,7 +1133,7 @@ snapshots:
 
   acorn@8.15.0: {}
 
-  ai-code-rules@https://codeload.github.com/kodakamasaru/ai-code-rules/tar.gz/b3b1b40c693d8e8ddb065bad3e5a7e7c01f49621:
+  ai-code-rules@https://codeload.github.com/kodakamasaru/ai-code-rules/tar.gz/63ab50c771f054947fab2ef6dd1f8223fdc484b0:
     dependencies:
       oxc-parser: 0.163.0
 
