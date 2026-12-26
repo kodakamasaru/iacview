@@ -5,8 +5,8 @@ import { factsOfPath, modelOf } from '../../test/support/inputs/input.mjs';
 
 after(closeBrowser);
 
-const fixture = (path) => new URL(`../../test/fixtures/${path}`, import.meta.url).pathname;
-const model = modelOf(factsOfPath(fixture('azure/plan.json')));
+const fixture = (path) => new URL(`../../${path}`, import.meta.url).pathname;
+const model = modelOf(factsOfPath(fixture('clouds/azure/test/fixtures/plan.json')));
 
 function random(seed) {
   let state = seed;
@@ -105,7 +105,7 @@ async function searched(page, value) {
 }
 
 test('検索の候補は、同じ名前でもそれぞれ別のノードに飛ぶ', async () => {
-  const services = modelOf(factsOfPath(fixture('services/plan.json')));
+  const services = modelOf(factsOfPath(fixture('clouds/aws/test/fixtures/services/plan.json')));
   const viewer = await openViewer(services, { hash: 'view=flow' });
   const options = await searchOptions(viewer.page);
   const reached = [];
@@ -116,7 +116,7 @@ test('検索の候補は、同じ名前でもそれぞれ別のノードに飛�
 });
 
 test('処理フローの範囲表示の間は、範囲の中のノードだけを検索の候補にする', async () => {
-  const services = modelOf(factsOfPath(fixture('services/plan.json')));
+  const services = modelOf(factsOfPath(fixture('clouds/aws/test/fixtures/services/plan.json')));
   const viewer = await openViewer(services, { hash: 'view=flow' });
   const all = await searchOptions(viewer.page);
   await searched(viewer.page, all[0]);

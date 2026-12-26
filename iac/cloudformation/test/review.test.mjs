@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { factsOfPath } from '../../../test/support/inputs/input.mjs';
 import { templateFacts } from '../../../test/support/inputs/cfn-pulumi.mjs';
 
-const fixture = (name) => fileURLToPath(new URL(`../../../test/fixtures/review/fix-cfn/${name}`, import.meta.url));
+const fixture = (name) => fileURLToPath(new URL(`./fixtures/fix-cfn/${name}`, import.meta.url));
 const factsOf = (path) => factsOfPath(path);
 const factsOfText = (text) => templateFacts(text);
 

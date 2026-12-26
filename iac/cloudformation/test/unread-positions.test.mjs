@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { checkAll, positions, setAt, valueOf } from '../../../test/support/unread/unread-invariant.mjs';
 import { templateFacts, templateObject } from '../../../test/support/inputs/cfn-pulumi.mjs';
 
-const fixture = (name) => fileURLToPath(new URL(`../../../test/fixtures/cloudformation/${name}`, import.meta.url));
+const fixture = (name) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 
 function prepared(name) {
   const template = templateObject(fixture(name));
@@ -53,7 +53,7 @@ function* everyResource(name, parsed) {
   }
 }
 
-for (const [name, minimum] of [['base.yaml', 100], ['services/template.yaml', 100], ['../review/fix5-rest/sam-domain.yaml', 40]]) {
+for (const [name, minimum] of [['base.yaml', 100], ['services/template.yaml', 100], ['fix5-rest/sam-domain.yaml', 40]]) {
   const parsed = prepared(name);
   const base = factsOf(name, parsed);
   for (const kind of Object.keys(REPLACEMENTS)) {

@@ -10,9 +10,9 @@ import { readStack } from '../../load.mjs';
 import { factsOfPath, readInput } from '../../../test/support/inputs/input.mjs';
 import { ARM_SCHEMA, armFacts as template, armRead } from '../../../test/support/inputs/azure.mjs';
 
-const FIXTURES = fileURLToPath(new URL('../../../test/fixtures/', import.meta.url));
+const FIXTURES = fileURLToPath(new URL('./fixtures/', import.meta.url));
 
-const fixture = (name) => factsOfPath(`${FIXTURES}arm/${name}`);
+const fixture = (name) => factsOfPath(`${FIXTURES}${name}`);
 
 function resultOf(facts) {
   const nameOf = (id) => facts.resources.find((r) => r.id === id).displayName;
@@ -22,7 +22,7 @@ function resultOf(facts) {
   };
 }
 
-const terraformFacts = extractFacts(JSON.parse(readFileSync(`${FIXTURES}azure/plan.json`, 'utf8')));
+const terraformFacts = extractFacts(JSON.parse(readFileSync(new URL('../../../clouds/azure/test/fixtures/plan.json', import.meta.url), 'utf8')));
 const terraformResult = resultOf(terraformFacts);
 
 function structureOf(facts) {
@@ -120,7 +120,7 @@ test('式の名前を、同じ式の ID で指せる。値は未確定のまま'
 });
 
 test('テンプレートの外の実体は、データソースと同じ形で残す', () => {
-  const { plan } = readStack(`${FIXTURES}arm/paas.json`);
+  const { plan } = readStack(`${FIXTURES}paas.json`);
   assert.ok(plan.configuration.root_module.resources.some((r) => r.address === 'data.azurerm_subnet.shared-vnet_shared'));
 });
 
@@ -450,12 +450,12 @@ test('判別: ほかの入口と取り違えない', () => {
 });
 
 test('.bicep は build の手順を示す', () => {
-  assert.throws(() => readStack(`${FIXTURES}arm/main.bicep`), /bicep build/);
+  assert.throws(() => readStack(`${FIXTURES}main.bicep`), /bicep build/);
 });
 
 test('CLI で model.json が出て、図が描ける', () => {
   const cli = fileURLToPath(new URL('../../../model/cli.mjs', import.meta.url));
-  const model = JSON.parse(execFileSync(process.execPath, [cli, 'model', `${FIXTURES}arm/main.json`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+  const model = JSON.parse(execFileSync(process.execPath, [cli, 'model', `${FIXTURES}main.json`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
   assert.ok(model.nodes.some((n) => n.type === 'azurerm_linux_virtual_machine'));
   assert.ok(model.views.network.edges.some((e) => e.source === 'internet' && e.label === 'tcp/22'));
 });

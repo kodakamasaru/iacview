@@ -5,7 +5,7 @@ import { extractFacts } from '../../../model/extract/facts.mjs';
 import { checkAll } from '../../../test/support/unread/unread-invariant.mjs';
 import { planPositions } from '../../../test/support/unread/plan-positions.mjs';
 
-const plan = JSON.parse(readFileSync(new URL('../../../test/fixtures/azure/plan.json', import.meta.url), 'utf8'));
+const plan = JSON.parse(readFileSync(new URL('./fixtures/plan.json', import.meta.url), 'utf8'));
 
 test('azure/plan.json の全位置を after_unknown に変えても、落ちず、弱まらない', () => {
   const { count, problems } = checkAll(extractFacts(plan), planPositions(plan, 'after_unknown', extractFacts));

@@ -8,7 +8,7 @@ import { summaryOf, weakened } from '../../../test/support/unread/unread-invaria
 import { planPositions } from '../../../test/support/unread/plan-positions.mjs';
 
 const configValue = (facts, address, key) => facts.configs[address].config.find((entry) => entry.key === key)?.value;
-const plan = JSON.parse(readFileSync(new URL('../../../test/fixtures/review/fix6-azure/azapi/plan.json', import.meta.url), 'utf8'));
+const plan = JSON.parse(readFileSync(new URL('./fixtures/fix6-azure/azapi/plan.json', import.meta.url), 'utf8'));
 const facts = extractFacts(plan);
 const resource = (f, id) => f.resources.find((r) => r.id === id);
 const relations = (f, type, to) => f.relations.filter((r) => r.type === type && r.to === to);

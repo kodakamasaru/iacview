@@ -6,8 +6,9 @@ import { evaluate } from '../../../model/evaluate/evaluate.mjs';
 import { factsOfPath } from '../../../test/support/inputs/input.mjs';
 import { templateFacts, templateRead } from '../../../test/support/inputs/cfn-pulumi.mjs';
 
-const FIXTURES = fileURLToPath(new URL('../../../test/fixtures/', import.meta.url));
-const fixture = (name) => `${FIXTURES}cloudformation/${name}`;
+const FIXTURES = fileURLToPath(new URL('./fixtures/', import.meta.url));
+const STYLE_BASE = fileURLToPath(new URL('../../../test/fixtures/style/base', import.meta.url));
+const fixture = (name) => `${FIXTURES}${name}`;
 
 const factsOf = (path) => factsOfPath(path);
 const terraformFacts = (dir) => factsOfPath(`${dir}/plan.json`, dir);
@@ -30,7 +31,7 @@ function relationsOf(facts) {
 
 const RESOURCE_HEADER = "AWSTemplateFormatVersion: '2010-09-09'\n";
 
-const styleBase = resultOf(terraformFacts(`${FIXTURES}style/base`));
+const styleBase = resultOf(terraformFacts(STYLE_BASE));
 
 for (const name of ['base.yaml', 'sam.yaml', 'sam.expanded.json', 'cdk.out']) {
   test(`${name}: Terraform と同じ指摘と公開の状態になる`, () => {
@@ -42,7 +43,7 @@ const UNWRITTEN_EGRESS_CLOSED_IN_TERRAFORM_OPEN_IN_CLOUDFORMATION = /^firewall-e
 
 test('基準の構成: 事実は Terraform と同じ。公開ポリシーは文書の参照で読めるので resolved になる', () => {
   const norm = (facts) => relationsOf(facts).filter((r) => !/^route|^in-network aws_internet_gateway/.test(r) && !UNWRITTEN_EGRESS_CLOSED_IN_TERRAFORM_OPEN_IN_CLOUDFORMATION.test(r));
-  assert.deepEqual(norm(factsOf(fixture('base.yaml'))), norm(terraformFacts(`${FIXTURES}style/base`)));
+  assert.deepEqual(norm(factsOf(fixture('base.yaml'))), norm(terraformFacts(STYLE_BASE)));
   const access = factsOf(fixture('base.yaml')).relations.find((r) => r.type === 'internet-access' && r.detail?.via === 'policy');
   assert.equal(access.basis, 'resolved');
 });
@@ -151,7 +152,7 @@ Resources:
 
 test('ファイルの判別: テンプレートと plan を取り違えない', () => {
   const generatedFrom = (path) => factsOfPath(path).meta.generatedFrom;
-  assert.equal(generatedFrom(`${FIXTURES}style/base/plan.json`), 'terraform show -json');
+  assert.equal(generatedFrom(`${STYLE_BASE}/plan.json`), 'terraform show -json');
   for (const name of ['base.yaml', 'sam.yaml', 'sam.expanded.json', 'cdk.out/manifest.json']) assert.equal(generatedFrom(fixture(name)), 'cloudformation', name);
   assert.throws(() => templateRead('apiVersion: v1\nkind: Pod\nmetadata:\n  name: x\n'), /対応していない入力/);
   assert.throws(() => templateRead('service: api\nprovider:\n  name: aws\nresources:\n  Resources: {}\n'), /対応していない入力/);

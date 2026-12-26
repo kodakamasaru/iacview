@@ -195,14 +195,14 @@ test('API は既定のエンドポイントを切るか PRIVATE にしない限�
 });
 
 test('公開エンドポイントの CIDR が空のリストなら、指定が無いのと同じで全開放', () => {
-  const plan = JSON.parse(readFileSync(new URL('../../../../test/fixtures/endpoints/plan.json', import.meta.url), 'utf8'));
+  const plan = JSON.parse(readFileSync(new URL('../fixtures/endpoints/plan.json', import.meta.url), 'utf8'));
   const cluster = plan.planned_values.root_module.resources.find((r) => r.address === 'aws_eks_cluster.limited');
   cluster.values.vpc_config[0].public_access_cidrs = [];
   assert.equal(extractFacts(plan).resources.find((r) => r.id === 'aws_eks_cluster.limited').exposure, 'public');
 });
 
 test('設定で公開エンドポイントを持つ種類を読む（実際の plan）', () => {
-  const facts = extractFacts(JSON.parse(readFileSync(new URL('../../../../test/fixtures/endpoints/plan.json', import.meta.url), 'utf8')));
+  const facts = extractFacts(JSON.parse(readFileSync(new URL('../fixtures/endpoints/plan.json', import.meta.url), 'utf8')));
   const states = Object.fromEntries(facts.resources.filter((r) => r.exposure).map((r) => [r.id, r.exposure]));
   assert.deepEqual(states, {
     'aws_eks_cluster.default': 'public',

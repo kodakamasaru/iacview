@@ -5,7 +5,7 @@ import { extractFacts } from '../../extract/facts.mjs';
 import { evaluate } from '../evaluate.mjs';
 import { deriveModel } from '../../derive/model.mjs';
 
-const plan = JSON.parse(readFileSync(new URL('../../../test/fixtures/gcp/plan.json', import.meta.url), 'utf8'));
+const plan = JSON.parse(readFileSync(new URL('../../../clouds/gcp/test/fixtures/plan.json', import.meta.url), 'utf8'));
 const facts = extractFacts(plan);
 
 test('GCP の正本でも、同じ考え方の問題を指摘する', () => {

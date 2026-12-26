@@ -33,8 +33,12 @@ export function drawHtml(dir, { before, stacks = inputsOf(dir).stacks, config } 
   return { file, cleanup: () => rmSync(out, { recursive: true, force: true }) };
 }
 
-export function ruleIds() {
+function rules() {
   const res = spawnSync(process.execPath, [CLI, 'rules'], { encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
-  return JSON.parse(res.stdout).map(({ id }) => id);
+  return JSON.parse(res.stdout);
 }
+
+export const ruleIds = () => rules().map(({ id }) => id);
+
+export const rulesOffByDefault = () => rules().filter(({ severity }) => severity === 'off').map(({ id }) => id);

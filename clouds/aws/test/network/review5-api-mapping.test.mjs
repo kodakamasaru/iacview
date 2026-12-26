@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { extractFacts } from '../../../../model/extract/facts.mjs';
 import { readStack } from '../../../../iac/load.mjs';
 
-const plan = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../test/fixtures/review/fix4-secret/api/plan.json', import.meta.url)), 'utf8'));
+const plan = JSON.parse(readFileSync(fileURLToPath(new URL('../fixtures/fix4-api/plan.json', import.meta.url)), 'utf8'));
 const exposureOf = (facts, id) => facts.resources.find((r) => r.id === id)?.exposure;
 
 function withApiId(address, references) {

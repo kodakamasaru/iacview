@@ -65,7 +65,7 @@ test('優先する許可は、ポートとプロトコルが重なるときだ�
   assert.deepEqual(pairs(denyAll(), allowPorts('udp', ['443'])), AB);
 });
 
-const fixture = () => JSON.parse(readFileSync(new URL('../../../../test/fixtures/azure/plan.json', import.meta.url), 'utf8'));
+const fixture = () => JSON.parse(readFileSync(new URL('../../../../clouds/azure/test/fixtures/plan.json', import.meta.url), 'utf8'));
 const refs = (...r) => ({ references: r });
 const ASG = 'azurerm_application_security_group';
 const RULE = 'azurerm_network_security_rule';

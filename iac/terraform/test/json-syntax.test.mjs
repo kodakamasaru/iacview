@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { factsOfPath } from '../../../test/support/inputs/input.mjs';
 import { factsWithSource } from '../../../test/support/inputs/terraform.mjs';
 
-const DIR = fileURLToPath(new URL('../../../test/fixtures/tf-json/', import.meta.url));
+const DIR = fileURLToPath(new URL('./fixtures/tf-json/', import.meta.url));
 
 const factsOf = (variant) => factsOfPath(`${DIR}${variant}/plan.json`, `${DIR}${variant}`);
 

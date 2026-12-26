@@ -5,7 +5,7 @@ import { readStack } from '../../load.mjs';
 import { factsOfPath } from '../../../test/support/inputs/input.mjs';
 import { ARM_SCHEMA as SCHEMA, armFacts } from '../../../test/support/inputs/azure.mjs';
 
-const fixture = (name) => fileURLToPath(new URL(`../../../test/fixtures/review/fix3-arm/${name}.json`, import.meta.url));
+const fixture = (name) => fileURLToPath(new URL(`./fixtures/fix3-arm/${name}.json`, import.meta.url));
 const factsOf = (name) => factsOfPath(fixture(name));
 const template = (resources) => armFacts({ resources });
 const exposures = (facts) => facts.resources.filter((r) => r.exposure).map((r) => r.exposure);

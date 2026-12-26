@@ -5,7 +5,7 @@ import { extractFacts } from '../../facts.mjs';
 import { deriveModel } from '../../../derive/model.mjs';
 import { reference, toPlan } from '../../../../iac/intermediate.mjs';
 
-const fixture = (cloud) => JSON.parse(readFileSync(new URL(`../../../../test/fixtures/${cloud}/plan.json`, import.meta.url), 'utf8'));
+const fixture = (cloud) => JSON.parse(readFileSync(new URL(`../../../../clouds/${cloud}/test/fixtures/plan.json`, import.meta.url), 'utf8'));
 
 function withResource(plan, resource, expressions) {
   plan.planned_values.root_module.resources.push({ mode: 'managed', provider_name: resource.provider, name: resource.address.split('.').at(-1), ...resource });

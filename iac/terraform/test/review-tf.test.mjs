@@ -9,9 +9,9 @@ import { readStack } from '../../load.mjs';
 import { factsOf, factsOfPath } from '../../../test/support/inputs/input.mjs';
 import { factsWithSource } from '../../../test/support/inputs/terraform.mjs';
 
-const FIXTURES = fileURLToPath(new URL('../../../test/fixtures/', import.meta.url));
+const FIXTURES = fileURLToPath(new URL('./fixtures/', import.meta.url));
 const stackFacts = factsOfPath;
-const tf2 = stackFacts(`${FIXTURES}review/fix2-tf/tf2/plan.json`, `${FIXTURES}review/fix2-tf/tf2`);
+const tf2 = stackFacts(`${FIXTURES}fix2-tf/tf2/plan.json`, `${FIXTURES}fix2-tf/tf2`);
 const grants = (facts) => facts.relations.filter((r) => r.type === 'grant').map((r) => `${r.from} ${r.to} ${r.detail.scope.targets}/${r.detail.scope.actions}`).sort();
 const exposureOf = (facts, id) => facts.resources.find((r) => r.id === id).exposure;
 
@@ -38,7 +38,7 @@ test('terraform の plan: 未確定の JSON の Action = "*" と Action = var.x 
 });
 
 test('terraform の plan（JSON 構文）: Action = "*" を読む', () => {
-  const facts = stackFacts(`${FIXTURES}review/fix2-tf/tfj/plan.json`, `${FIXTURES}review/fix2-tf/tfj`);
+  const facts = stackFacts(`${FIXTURES}fix2-tf/tfj/plan.json`, `${FIXTURES}fix2-tf/tfj`);
   assert.ok(grants(facts).includes('aws_iam_role.r any:* all/all'));
 });
 
@@ -294,7 +294,7 @@ test('手書き: ヒアドキュメントの中の # で始まる行は、コメ
 function withUnits(edit) {
   const dir = mkdtempSync(join(tmpdir(), 'iacview-review-'));
   try {
-    cpSync(`${FIXTURES}terragrunt/mock`, dir, { recursive: true });
+    cpSync(new URL('../../terragrunt/test/fixtures/mock', import.meta.url), dir, { recursive: true });
     return edit(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -377,6 +377,6 @@ test('JSON 構文の dynamic は、オブジェクトでも配列でも同じブ
 });
 
 test('terraform の plan（JSON 構文）: 配列の dynamic の firewall-allow を読む', () => {
-  const facts = stackFacts(`${FIXTURES}review/fix2-tf/tfj/plan.json`, `${FIXTURES}review/fix2-tf/tfj`);
+  const facts = stackFacts(`${FIXTURES}fix2-tf/tfj/plan.json`, `${FIXTURES}fix2-tf/tfj`);
   assert.ok(facts.relations.some((r) => r.type === 'firewall-allow' && r.from === 'aws_security_group.a' && r.to === 'aws_security_group.dyn'));
 });

@@ -4,14 +4,14 @@ import { extractFacts } from '../../extract/facts.mjs';
 import { mergeStacks, readStack } from '../../../iac/load.mjs';
 import { deriveModel } from '../model.mjs';
 
-const fixture = (path) => new URL(`../../../test/fixtures/${path}`, import.meta.url).pathname;
+const fixture = (path) => new URL(`../../../${path}`, import.meta.url).pathname;
 
 function modelOf(stacks) {
   const { plan, sources, ...scanned } = mergeStacks(stacks.map(([name, path]) => ({ name, ...readStack(fixture(path)) })));
   return deriveModel(extractFacts(plan, sources, scanned));
 }
 
-const mixed = modelOf([['a', 'services/plan.json'], ['b', 'gcp/deep/plan.json'], ['c', 'azure/plan.json']]);
+const mixed = modelOf([['a', 'clouds/aws/test/fixtures/services/plan.json'], ['b', 'clouds/gcp/test/fixtures/deep/plan.json'], ['c', 'clouds/azure/test/fixtures/plan.json']]);
 const nodeOf = (model, pick) => model.nodes.filter((n) => n.type !== undefined && pick(n));
 const frames = (type) => nodeOf(mixed, (n) => n.type === type);
 
@@ -50,7 +50,7 @@ test('実 plan の混在: 定義済みの権限のアイコンは、付け元の
 });
 
 test('実 plan: 単独のクラウドの枠は、混ぜたときと同じ呼び方とアイコン', () => {
-  const gcp = modelOf([['b', 'gcp/deep/plan.json']]);
+  const gcp = modelOf([['b', 'clouds/gcp/test/fixtures/deep/plan.json']]);
   const pairs = (model, id) => model.nodes.filter((n) => n.id.startsWith('tier:') && n.id.includes(id)).map((n) => [n.name, n.kind, n.icon]).sort();
   assert.deepEqual(pairs(gcp, 'google_compute_network'), pairs(mixed, 'google_compute_network'));
 });
@@ -132,7 +132,7 @@ test('手書きの正本: 経路の線も、推定の関係を通れば推定に
 });
 
 test('実 plan の混在: リージョンの読めないリソースは、自分のクラウドの主リージョンの枠に入る', () => {
-  const model = modelOf([['cfn', 'cloudformation/base.yaml'], ['az', 'azure/plan.json']]);
+  const model = modelOf([['cfn', 'iac/cloudformation/test/fixtures/base.yaml'], ['az', 'clouds/azure/test/fixtures/plan.json']]);
   const regions = new Set(nodeOf(model, (n) => n.id.startsWith('region:')).map((n) => n.name));
   assert.deepEqual([...regions].sort(), ['japaneast', 'リージョン不明']);
   assert.equal(model.meta.region, 'japaneast');
@@ -140,12 +140,12 @@ test('実 plan の混在: リージョンの読めないリソースは、自分
 
 test('実 plan: 単独のクラウドの枠は、主リージョンの 1 つのまま', () => {
   const regions = (path) => nodeOf(modelOf([['a', path]]), (n) => n.id.startsWith('region:')).map((n) => n.name);
-  assert.deepEqual(regions('azure/plan.json'), ['japaneast']);
-  assert.deepEqual(regions('cloudformation/base.yaml'), ['リージョン不明']);
+  assert.deepEqual(regions('clouds/azure/test/fixtures/plan.json'), ['japaneast']);
+  assert.deepEqual(regions('iac/cloudformation/test/fixtures/base.yaml'), ['リージョン不明']);
 });
 
 test('実 plan: ネットワークの外で自分のポートをインターネットに開くものは、リージョンの枠に置いてインターネットから線を引く', () => {
-  const gcp = modelOf([['b', 'gcp/deep/plan.json']]);
+  const gcp = modelOf([['b', 'clouds/gcp/test/fixtures/deep/plan.json']]);
   const entrance = 'google_compute_global_forwarding_rule.site';
   assert.match(gcp.views.network.parents[entrance], /^region:/);
   assert.ok(gcp.views.network.edges.some((e) => e.source === 'internet' && e.target === entrance));

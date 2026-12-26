@@ -99,7 +99,7 @@ test('手書き: BOM 付きの入力も、同じ入口で読む', () => {
   const dir = mkdtempSync(join(tmpdir(), 'iacview-bom-'));
   try {
     const path = join(dir, 'template.json');
-    writeFileSync(path, `﻿${readFileSync(fileURLToPath(new URL('../../test/fixtures/arm/paas.json', import.meta.url)), 'utf8')}`);
+    writeFileSync(path, `﻿${readFileSync(fileURLToPath(new URL('../arm/test/fixtures/paas.json', import.meta.url)), 'utf8')}`);
     assert.ok(Object.keys(readStack(path).plan.configuration.root_module.resources).length > 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });

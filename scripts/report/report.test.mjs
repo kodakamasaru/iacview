@@ -9,7 +9,7 @@ import { closeBrowser, openPage } from '../../test/support/screens/viewer.mjs';
 after(closeBrowser);
 
 const ROOT = new URL('../..', import.meta.url).pathname;
-const FIXTURE = 'test/fixtures/report/screens.mjs';
+const FIXTURE = 'scripts/report/fixtures/screens.mjs';
 const work = mkdtempSync(join(tmpdir(), 'iacview-report-test-'));
 after(() => rmSync(work, { recursive: true, force: true }));
 

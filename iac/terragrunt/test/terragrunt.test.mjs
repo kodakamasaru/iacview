@@ -8,7 +8,7 @@ import { extractFacts } from '../../../model/extract/facts.mjs';
 import { evaluate } from '../../../model/evaluate/evaluate.mjs';
 import { mergeStacks, readStack } from '../../load.mjs';
 
-const DIR = fileURLToPath(new URL('../../../test/fixtures/terragrunt/', import.meta.url));
+const DIR = fileURLToPath(new URL('./fixtures/', import.meta.url));
 const factsOf = ({ plan, sources, ...rest }) => extractFacts(plan, sources, rest);
 
 function resultOf(facts) {

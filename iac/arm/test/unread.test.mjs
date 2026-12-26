@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { factsOf as factsOfInput } from '../../../test/support/inputs/input.mjs';
 import { summaryOf, weakened } from '../../../test/support/unread/unread-invariant.mjs';
 
-const fixture = (name) => fileURLToPath(new URL(`../../../test/fixtures/arm/${name}`, import.meta.url));
+const fixture = (name) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 const UNREAD = "[parameters('unread')]";
 
 const EXCLUDED = [
@@ -40,7 +40,7 @@ function replaced(tree, path, value) {
 
 const factsOf = (doc) => sameEntity(factsOfInput(doc, { name: 'main.json' }));
 
-for (const [name, atLeast] of [['main.json', 200], ['paas.json', 200], ['modular/main.json', 200], ['../review/fix6-azure/1vm-2nics.json', 100]]) {
+for (const [name, atLeast] of [['main.json', 200], ['paas.json', 200], ['modular/main.json', 200], ['1vm-2nics.json', 100]]) {
   test(`実 Bicep の build ${name}: どの位置を読めなくしても落ちず、結果が弱まらない`, () => {
     const doc = JSON.parse(readFileSync(fixture(name), 'utf8'));
     const baseFacts = factsOf(doc);

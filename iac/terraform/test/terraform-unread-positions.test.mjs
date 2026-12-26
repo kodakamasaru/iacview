@@ -7,20 +7,20 @@ import { PLAN_MUTATIONS_AS_TERRAFORM_SHOW_JSON, planPositions } from '../../../t
 import { checkAll } from '../../../test/support/unread/unread-invariant.mjs';
 import { factsOf, planDocument } from '../../../test/support/inputs/input.mjs';
 
-const fixture = (name) => fileURLToPath(new URL(`../../../test/fixtures/${name}`, import.meta.url));
+const fixture = (name) => fileURLToPath(new URL(`../../../${name}`, import.meta.url));
 
 const readerOf = (dir) => (doc) => factsOf(planDocument(doc), { dir });
 
 const CASES = [
-  ['style/base/plan.json', false],
-  ['style/base/plan.json', true],
-  ['style/module-split/plan.json', true],
-  ['style/module-wrap/plan.json', true],
-  ['cloudformation/services/plan.json', false],
-  ['review/fix4-policy/tf1/plan.json', false],
-  ['review/fix4-policy/tf1/plan.json', true],
-  ['review/fix4-policy/tf2/plan.json', false],
-  ['review/fix4-policy/tf2/plan.json', true],
+  ['test/fixtures/style/base/plan.json', false],
+  ['test/fixtures/style/base/plan.json', true],
+  ['test/fixtures/style/module-split/plan.json', true],
+  ['test/fixtures/style/module-wrap/plan.json', true],
+  ['iac/cloudformation/test/fixtures/services/plan.json', false],
+  ['clouds/aws/test/fixtures/fix4-policy/tf1/plan.json', false],
+  ['clouds/aws/test/fixtures/fix4-policy/tf1/plan.json', true],
+  ['clouds/aws/test/fixtures/fix4-policy/tf2/plan.json', false],
+  ['clouds/aws/test/fixtures/fix4-policy/tf2/plan.json', true],
 ];
 
 for (const [name, withSource] of CASES) {
@@ -38,7 +38,7 @@ for (const [name, withSource] of CASES) {
 }
 
 test('モジュールの中のリソースは、モジュールの設定の定数も読めない値にする', () => {
-  const doc = JSON.parse(readFileSync(fixture('style/module-wrap/plan.json'), 'utf8'));
+  const doc = JSON.parse(readFileSync(fixture('test/fixtures/style/module-wrap/plan.json'), 'utf8'));
   const constants = (node) => (node == null || typeof node !== 'object' ? 0 : ('constant_value' in node ? 1 : 0) + Object.values(node).reduce((sum, value) => sum + constants(value), 0));
   const before = constants(doc.configuration.root_module.module_calls);
   const changed = [];

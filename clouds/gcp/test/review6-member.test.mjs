@@ -6,7 +6,7 @@ import { reference, toPlan } from '../../../iac/intermediate.mjs';
 import { principalIdChangedByUnreadName, summaryOf, weakened } from '../../../test/support/unread/unread-invariant.mjs';
 import { planPositions } from '../../../test/support/unread/plan-positions.mjs';
 
-const plan = JSON.parse(readFileSync(new URL('../../../test/fixtures/review/fix6-azure/gcp-member/plan.json', import.meta.url), 'utf8'));
+const plan = JSON.parse(readFileSync(new URL('./fixtures/fix6-member/plan.json', import.meta.url), 'utf8'));
 const facts = extractFacts(plan);
 const grantsTo = (f, target) => f.relations.filter((r) => r.type === 'grant' && r.to === target).map((r) => [r.from, r.detail.actions[0]]);
 const IDENTITY = 'principal:google_project_service_identity.run';

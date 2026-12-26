@@ -7,7 +7,7 @@ import { constant } from '../../../test/support/inputs/input.mjs';
 import { evaluate } from '../../../model/evaluate/evaluate.mjs';
 import { deriveModel } from '../../../model/derive/model.mjs';
 
-const plan = JSON.parse(readFileSync(new URL('../../../test/fixtures/azure/plan.json', import.meta.url), 'utf8'));
+const plan = JSON.parse(readFileSync(new URL('./fixtures/plan.json', import.meta.url), 'utf8'));
 const facts = extractFacts(plan);
 const findings = evaluate(facts);
 const model = deriveModel(facts, findings);

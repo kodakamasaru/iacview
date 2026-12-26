@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { checkAll, positions, setAt, valueOf } from '../../../test/support/unread/unread-invariant.mjs';
 import { pulumiFacts } from '../../../test/support/inputs/cfn-pulumi.mjs';
 
-const fixture = fileURLToPath(new URL('../../../test/fixtures/pulumi/base/export.json', import.meta.url));
+const fixture = fileURLToPath(new URL('./fixtures/base/export.json', import.meta.url));
 const SIGNATURE = '4dabf18193072939515e22adb298388d';
 const REPLACEMENTS = Object.freeze({
   未確定: '04da6b54-80e4-46f7-96ec-b56ff0331ba9',

@@ -5,7 +5,7 @@ import { extractFacts } from '../../../model/extract/facts.mjs';
 import { principalIdChangedByUnreadName, summaryOf, weakened } from '../../../test/support/unread/unread-invariant.mjs';
 import { planPositions } from '../../../test/support/unread/plan-positions.mjs';
 
-const plan = JSON.parse(readFileSync(new URL('../../../test/fixtures/gcp/deep/plan.json', import.meta.url), 'utf8'));
+const plan = JSON.parse(readFileSync(new URL('./fixtures/deep/plan.json', import.meta.url), 'utf8'));
 
 const isEmpty = (value) => value == null || value === false || value === '' || (Array.isArray(value) && value.length === 0);
 

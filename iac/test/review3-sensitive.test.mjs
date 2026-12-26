@@ -6,9 +6,9 @@ import { factsOf, factsOfPath, planDocument } from '../../test/support/inputs/in
 import { PULUMI_SECRET, PULUMI_UNKNOWN, pulumiExport, pulumiFacts, pulumiRead } from '../../test/support/inputs/cfn-pulumi.mjs';
 import { positions, setAt, valueOf } from '../../test/support/unread/unread-invariant.mjs';
 
-const fixture = (name) => fileURLToPath(new URL(`../../test/fixtures/${name}`, import.meta.url));
+const fixture = (name) => fileURLToPath(new URL(`../../${name}`, import.meta.url));
 const json = (name) => JSON.parse(readFileSync(fixture(name), 'utf8'));
-const review = (name) => fixture(`review/fix3-sensitive/${name}`);
+const review = (name) => fixture(`iac/test/fixtures/fix3-sensitive/${name}`);
 const factsOfFile = (path) => factsOfPath(path);
 const factsOfPlan = (doc) => factsOf(doc);
 const exposure = (facts, id) => facts.resources.find((r) => r.id === id)?.exposure;
@@ -31,7 +31,7 @@ function makeUnknown(doc, address, attr) {
 const secret = PULUMI_SECRET;
 
 function pulumiWith(change) {
-  const doc = json('pulumi/base/export.json');
+  const doc = json('iac/pulumi/test/fixtures/base/export.json');
   change(doc.deployment.resources);
   return pulumiFacts(doc);
 }
@@ -57,18 +57,18 @@ test('伏せた値は判定では未確定と同じで、表示だけ (sensitive
 });
 
 test('設定の一覧の伏せた値は (sensitive) のまま出る', () => {
-  const facts = factsOfFile(fixture('review/fix-cfn/paths.yml'));
+  const facts = factsOfFile(fixture('iac/cloudformation/test/fixtures/fix-cfn/paths.yml'));
   const environment = facts.resources.find((r) => r.id === 'aws_lambda_function.Fn2').settings.find((s) => s.label === '環境変数');
   assert.equal(environment.value, 'A = (sensitive)');
 });
 
 test('Terraform の sensitive の SG と公開の設定は unknown になる。詳細は (sensitive) のまま', () => {
-  const doc = json('style/base/plan.json');
+  const doc = json('test/fixtures/style/base/plan.json');
   hide(doc, 'aws_db_instance.d', { publicly_accessible: true });
   const open = factsOfPlan(doc);
   assert.equal(exposure(open, 'aws_db_instance.d'), 'unknown');
   assert.ok(open.configs['aws_db_instance.d'].config.some((entry) => entry.key === 'publicly_accessible' && entry.value === '(sensitive)'));
-  const ingress = factsOfPlan(hide(json('style/base/plan.json'), 'aws_security_group.web', { ingress: true }));
+  const ingress = factsOfPlan(hide(json('test/fixtures/style/base/plan.json'), 'aws_security_group.web', { ingress: true }));
   assert.equal(exposure(ingress, 'aws_instance.web'), 'unknown');
 });
 
@@ -95,9 +95,9 @@ test('Pulumi の秘密は式の定数にも入らない', () => {
 });
 
 test('GCP と Azure の sensitive の規則も unknown になる', () => {
-  const gcp = hide(json('gcp/plan.json'), 'google_compute_firewall.ssh', { source_ranges: [true] });
+  const gcp = hide(json('clouds/gcp/test/fixtures/plan.json'), 'google_compute_firewall.ssh', { source_ranges: [true] });
   assert.equal(exposure(factsOfPlan(gcp), 'google_compute_instance.public'), 'unknown');
-  const azure = hide(json('azure/plan.json'), 'azurerm_mssql_firewall_rule.open', { end_ip_address: true });
+  const azure = hide(json('clouds/azure/test/fixtures/plan.json'), 'azurerm_mssql_firewall_rule.open', { end_ip_address: true });
   assert.equal(exposure(factsOfPlan(azure), 'azurerm_mssql_server.open'), 'unknown');
 });
 
@@ -122,7 +122,7 @@ test('Pulumi の秘密の routes で落ちず、結果が読める', () => {
 });
 
 test('GCP の firewall の protocol が未確定でも落ちず、unknown になる', () => {
-  const doc = json('gcp/plan.json');
+  const doc = json('clouds/gcp/test/fixtures/plan.json');
   const address = 'google_compute_firewall.ssh';
   const resource = doc.planned_values.root_module.resources.find((r) => r.address === address);
   const change = doc.resource_changes.find((c) => c.address === address).change;
@@ -141,9 +141,9 @@ test('読めない条件のリソースに由来する関係は inferred で、�
 });
 
 test('書かれた未確定の associate_public_ip_address は unknown。書かれていなければサブネットの既定を読む', () => {
-  const written = makeUnknown(json('style/base/plan.json'), 'aws_instance.web', 'associate_public_ip_address');
+  const written = makeUnknown(json('test/fixtures/style/base/plan.json'), 'aws_instance.web', 'associate_public_ip_address');
   assert.equal(exposure(factsOfPlan(written), 'aws_instance.web'), 'unknown');
-  const unwritten = json('style/base/plan.json');
+  const unwritten = json('test/fixtures/style/base/plan.json');
   makeUnknown(unwritten, 'aws_instance.web', 'associate_public_ip_address');
   delete unwritten.configuration.root_module.resources.find((r) => r.address === 'aws_instance.web').expressions.associate_public_ip_address;
   assert.notEqual(exposure(factsOfPlan(unwritten), 'aws_instance.web'), 'unknown');
@@ -172,7 +172,7 @@ test('付け先の読めないポリシーは、どの主体にも付いてい�
 });
 
 test('GCP の ACL の値が未確定なら、バケットは unknown になる', () => {
-  const doc = json('gcp/deep/plan.json');
+  const doc = json('clouds/gcp/test/fixtures/deep/plan.json');
   const address = 'google_storage_bucket_acl.legacy';
   makeUnknown(doc, address, 'predefined_acl');
   assert.equal(exposure(factsOfPlan(doc), 'google_storage_bucket.legacy'), 'unknown');

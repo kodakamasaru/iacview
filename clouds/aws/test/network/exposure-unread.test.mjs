@@ -326,7 +326,7 @@ test('Terraform（手書き）: ネットワークで届くものは、読めな
   assert.equal(exposureIn(tfFacts([...NETWORK, ROUTE_TABLE, lbOpen, fn, open, unread]), 'aws_lambda_function.f'), 'public');
 });
 
-const pulumiFixture = fileURLToPath(new URL('../../../../test/fixtures/review/fix-aws/pulumi-unknown-cidr.json', import.meta.url));
+const pulumiFixture = fileURLToPath(new URL('../fixtures/fix-aws/pulumi-unknown-cidr.json', import.meta.url));
 
 function pulumiExposure(change) {
   const stack = JSON.parse(readFileSync(pulumiFixture, 'utf8'));

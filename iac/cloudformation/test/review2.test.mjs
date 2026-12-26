@@ -5,7 +5,7 @@ import { readStack } from '../../load.mjs';
 import { factsOfPath, readInput } from '../../../test/support/inputs/input.mjs';
 import { templateFacts, templateObject, templateRead } from '../../../test/support/inputs/cfn-pulumi.mjs';
 
-const fixture = (name) => fileURLToPath(new URL(`../../../test/fixtures/review/fix2-cfn/${name}`, import.meta.url));
+const fixture = (name) => fileURLToPath(new URL(`./fixtures/fix2-cfn/${name}`, import.meta.url));
 const factsOf = (path) => factsOfPath(path);
 const factsOfText = (text, name) => templateFacts(text, name);
 
@@ -102,7 +102,7 @@ const leakedKeys = (node, path = []) => {
   return Object.entries(node).flatMap(([key, value]) => [...(INTERNAL_KEYS.has(key) && !Array.isArray(node) ? [[...path, key].join('.')] : []), ...leakedKeys(value, [...path, key])]);
 };
 
-for (const name of ['../../cloudformation/base.yaml', '../fix5-rest/sam-domain.yaml']) {
+for (const name of ['../base.yaml', '../fix5-rest/sam-domain.yaml']) {
   test(`${name}: どの属性を未確定の式にしても、式の中身を値として読まない`, () => {
     const original = templateObject(fixture(name));
     const template = { ...original, Parameters: { ...original.Parameters, Unread: { Type: 'String' } } };
@@ -364,7 +364,7 @@ Outputs:
 });
 
 test('手書き secret-expr: 機密の属性は組み立てた式ごと伏せ、Secret と ECR のポリシーの公開を読む', () => {
-  const facts = factsOf(fileURLToPath(new URL('../../../test/fixtures/review/fix4-final/secret-expr.yaml', import.meta.url)));
+  const facts = factsOf(fileURLToPath(new URL('./fixtures/fix4-final/secret-expr.yaml', import.meta.url)));
   assert.equal(JSON.stringify(facts).includes('SENTINELSUB'), false);
   assert.equal(JSON.stringify(facts).includes("'JOIN'"), false);
   assert.equal(exposure(facts, 'aws_secretsmanager_secret.S'), 'public');

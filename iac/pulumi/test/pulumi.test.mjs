@@ -8,7 +8,7 @@ import { readStack } from '../../load.mjs';
 import { factsOfPath } from '../../../test/support/inputs/input.mjs';
 import { pulumiExport, pulumiFacts, pulumiRead } from '../../../test/support/inputs/cfn-pulumi.mjs';
 
-const path = (relative) => fileURLToPath(new URL(`../../../test/fixtures/${relative}`, import.meta.url));
+const path = (relative) => fileURLToPath(new URL(`../../../${relative}`, import.meta.url));
 const readJson = (relative) => JSON.parse(readFileSync(path(relative), 'utf8'));
 
 function resultOf(facts) {
@@ -29,20 +29,20 @@ const config = (plan, address) => plan.configuration.root_module.resources.find(
 const planOf = (records) => pulumiRead(pulumiExport(records)).plan;
 const typesOf = (tokens) => planOf(tokens.map((type, i) => ({ urn: `urn:pulumi:d::p::${type}::r${i}`, type, custom: true, inputs: {} }))).planned_values.root_module.resources.map((r) => r.type);
 
-const terraformWithSource = resultOf(factsOfPath(path('style/base/plan.json'), path('style/base')));
-const terraformPlanOnly = resultOf(factsOfPath(path('style/base/plan.json')));
+const terraformWithSource = resultOf(factsOfPath(path('test/fixtures/style/base/plan.json'), path('test/fixtures/style/base')));
+const terraformPlanOnly = resultOf(factsOfPath(path('test/fixtures/style/base/plan.json')));
 
 test('stack export: Terraform と同じ指摘と公開の状態になる', () => {
-  assert.deepEqual(compared(resultOfFile('pulumi/base/export.json')), compared(terraformWithSource));
+  assert.deepEqual(compared(resultOfFile('iac/pulumi/test/fixtures/base/export.json')), compared(terraformWithSource));
   assert.equal(terraformWithSource.findings.length, 5);
 });
 
 test('preview --show-sames: 適用済みのスタックなら、stack export と同じ', () => {
-  assert.deepEqual(compared(resultOfFile('pulumi/base/preview-sames.json')), compared(terraformWithSource));
+  assert.deepEqual(compared(resultOfFile('iac/pulumi/test/fixtures/base/preview-sames.json')), compared(terraformWithSource));
 });
 
 test('preview: 適用前は値が未確定で、ソースを読まない Terraform の plan と同じ指摘と関係になる', () => {
-  const result = resultOfFile('pulumi/base/preview.json');
+  const result = resultOfFile('iac/pulumi/test/fixtures/base/preview.json');
   assert.deepEqual(compared(result), compared(terraformPlanOnly));
   assert.deepEqual(result.relations, terraformPlanOnly.relations);
   assert.ok(result.exposure.includes('style-data unknown'));
@@ -51,13 +51,13 @@ test('preview: 適用前は値が未確定で、ソースを読まない Terrafo
 test('ファイルの中身で入口を判別する', () => {
   assert.throws(() => pulumiRead(null), /対応していない入力/);
   assert.throws(() => pulumiRead({ steps: [] }), /対応していない入力/);
-  assert.equal(read('pulumi/base/export.json').plan.generated_from, 'pulumi stack export');
-  assert.equal(read('pulumi/base/preview.json').plan.generated_from, 'pulumi preview --json');
-  assert.equal(read('style/base/plan.json').plan.format_version, '1.2');
+  assert.equal(read('iac/pulumi/test/fixtures/base/export.json').plan.generated_from, 'pulumi stack export');
+  assert.equal(read('iac/pulumi/test/fixtures/base/preview.json').plan.generated_from, 'pulumi preview --json');
+  assert.equal(read('test/fixtures/style/base/plan.json').plan.format_version, '1.2');
 });
 
 test('バックエンドのチェックポイントの形も読む（手書き）', () => {
-  const { resources, manifest } = readJson('pulumi/base/export.json').deployment;
+  const { resources, manifest } = readJson('iac/pulumi/test/fixtures/base/export.json').deployment;
   const { plan } = pulumiRead({ version: 3, checkpoint: { stack: 'dev', latest: { manifest, resources } } });
   assert.equal(plan.generated_from, 'pulumi stack export');
   assert.ok(resource(plan, 'aws_vpc.v'));
@@ -65,13 +65,13 @@ test('バックエンドのチェックポイントの形も読む（手書き�
 
 test('CLI: stack export から model.json ができる', () => {
   const cli = fileURLToPath(new URL('../../../model/cli.mjs', import.meta.url));
-  const model = JSON.parse(execFileSync('node', [cli, 'model', path('pulumi/base/export.json')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+  const model = JSON.parse(execFileSync('node', [cli, 'model', path('iac/pulumi/test/fixtures/base/export.json')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
   assert.ok(model.nodes.some((n) => n.id === 'aws_instance.web'));
   assert.ok(model.findings.some((f) => f.rule === 'internet-reachable'));
 });
 
 test('propertyDependencies は属性ごとの参照になり、ネストしたブロックは値で位置を決める', () => {
-  const { plan } = read('pulumi/base/export.json');
+  const { plan } = read('iac/pulumi/test/fixtures/base/export.json');
   assert.deepEqual(config(plan, 'aws_route_table.pub').expressions.vpc_id.references, ['aws_vpc.v']);
   assert.deepEqual(config(plan, 'aws_route_table.pub').expressions.route[0].gateway_id.references, ['aws_internet_gateway.i']);
   assert.equal(config(plan, 'aws_route_table.pub').expressions.route[0].cidr_block.constant_value, '0.0.0.0/0');
@@ -80,7 +80,7 @@ test('propertyDependencies は属性ごとの参照になり、ネストした�
 });
 
 test('値が未確定のときは、未確定の葉に参照を付ける', () => {
-  const { plan } = read('pulumi/base/preview.json');
+  const { plan } = read('iac/pulumi/test/fixtures/base/preview.json');
   assert.deepEqual(config(plan, 'aws_route_table.pub').expressions.route[0].gateway_id.references, ['aws_internet_gateway.i']);
   const change = plan.resource_changes.find((c) => c.address === 'aws_route_table.pub');
   assert.deepEqual(change.change.after_unknown, { route: [{ gateway_id: true }], vpc_id: true });
@@ -103,11 +103,11 @@ test('dependencies は配線の根拠にしない（手書き）', () => {
 });
 
 test('秘密の値は伏せ、平文を中間形に入れない', () => {
-  const { plan } = read('pulumi/base/export.json');
+  const { plan } = read('iac/pulumi/test/fixtures/base/export.json');
   assert.equal(resource(plan, 'aws_db_instance.d').values.password, '(sensitive)');
   assert.equal('constant_value' in config(plan, 'aws_db_instance.d').expressions.password, false);
-  assert.equal(resource(read('pulumi/base/preview.json').plan, 'aws_db_instance.d').values.password, '(sensitive)');
-  assert.equal(resource(read('pulumi/mixed/export.json').plan, 'aws_ssm_parameter.p').values.value, '(sensitive)');
+  assert.equal(resource(read('iac/pulumi/test/fixtures/base/preview.json').plan, 'aws_db_instance.d').values.password, '(sensitive)');
+  assert.equal(resource(read('iac/pulumi/test/fixtures/mixed/export.json').plan, 'aws_ssm_parameter.p').values.value, '(sensitive)');
   const secret = { '4dabf18193072939515e22adb298388d': '1b47061264138c4ac30d75fd1eb44270', plaintext: '"hunter2-secret"' };
   const shown = pulumiFacts(pulumiExport([{ urn: 'urn:pulumi:d::p::aws:rds/instance:Instance::d', type: 'aws:rds/instance:Instance', custom: true, inputs: { password: secret }, outputs: { password: secret } }]));
   assert.equal(JSON.stringify(shown).includes('hunter2'), false);
@@ -123,7 +123,7 @@ test('--show-secrets の平文が秘密でない属性にも書かれていた�
 });
 
 test('プロバイダの認証情報は、preview の config からも入れない', () => {
-  const { plan } = read('pulumi/mixed/preview.json');
+  const { plan } = read('iac/pulumi/test/fixtures/mixed/preview.json');
   assert.equal('constant_value' in plan.configuration.provider_config.aws.expressions.access_key, false);
   assert.equal('constant_value' in plan.configuration.provider_config.aws.expressions.secret_key, false);
   assert.equal(plan.configuration.provider_config.aws.expressions.region.constant_value, 'ap-northeast-1');
@@ -131,7 +131,7 @@ test('プロバイダの認証情報は、preview の config からも入れな�
 
 test('プロバイダからリージョンとアカウントを読む。コンポーネントはノードにしない', () => {
   for (const file of ['export', 'preview']) {
-    const facts = factsOfPath(path(`pulumi/mixed/${file}.json`));
+    const facts = factsOfPath(path(`iac/pulumi/test/fixtures/mixed/${file}.json`));
     assert.equal(facts.meta.region, 'ap-northeast-1');
     assert.deepEqual(facts.meta.accounts, { 111122223333: 'virginia' });
     const east = facts.resources.find((r) => r.id === 'aws_s3_bucket.east');
@@ -143,7 +143,7 @@ test('プロバイダからリージョンとアカウントを読む。コン�
 });
 
 test('論理名に使えない文字は置き換え、表示は元の名前のまま（手書き）', () => {
-  const { plan } = read('pulumi/mixed/export.json');
+  const { plan } = read('iac/pulumi/test/fixtures/mixed/export.json');
   assert.equal(resource(plan, 'aws_iam_role.fn_role_1').name, 'fn.role/1');
   const facts = pulumiFacts(pulumiExport([{ urn: 'urn:pulumi:d::p::aws:ecs/service:Service::a.b/c', type: 'aws:ecs/service:Service', custom: true, inputs: {} }]));
   assert.equal(facts.resources[0].id, 'aws_ecs_service.a_b_c');
@@ -152,7 +152,7 @@ test('論理名に使えない文字は置き換え、表示は元の名前の�
 
 test('種類の違う親の下で同じ論理名でも、別のアドレスになり、順番に依存しない', () => {
   for (const file of ['export', 'preview']) {
-    const { plan } = read(`pulumi/mixed/${file}.json`);
+    const { plan } = read(`iac/pulumi/test/fixtures/mixed/${file}.json`);
     assert.equal(resource(plan, 'aws_vpc.a-vpc').values.tags.Name, 'a-vpc');
     assert.equal(resource(plan, 'aws_vpc.b-vpc').values.tags.Name, 'b-vpc');
     assert.deepEqual(config(plan, 'aws_subnet.a-subnet').expressions.vpc_id.references, ['aws_vpc.a-vpc']);
@@ -161,7 +161,7 @@ test('種類の違う親の下で同じ論理名でも、別のアドレスに�
 });
 
 test('MaxItems 1 のブロックは配列にし、map のキーは変えない', () => {
-  const { plan } = read('pulumi/mixed/export.json');
+  const { plan } = read('iac/pulumi/test/fixtures/mixed/export.json');
   const fn = resource(plan, 'aws_lambda_function.fn').values;
   assert.equal(fn.vpc_config.length, 1);
   assert.equal(fn.vpc_config[0].subnet_ids.length, 1);
@@ -172,7 +172,7 @@ test('MaxItems 1 のブロックは配列にし、map のキーは変えない',
 });
 
 test('SG からの許可は、未確定でも確定でも同じ関係になる', () => {
-  const allow = (file) => factsOfPath(path(`pulumi/mixed/${file}.json`)).relations.filter((r) => r.type === 'firewall-allow').map((r) => `${r.from} ${r.to}`);
+  const allow = (file) => factsOfPath(path(`iac/pulumi/test/fixtures/mixed/${file}.json`)).relations.filter((r) => r.type === 'firewall-allow').map((r) => `${r.from} ${r.to}`);
   assert.deepEqual(allow('export'), ['aws_security_group.lb aws_security_group.app']);
   assert.deepEqual(allow('preview'), allow('export'));
 });
@@ -210,7 +210,7 @@ test('AWS の属性: 複数形と改名', () => {
 });
 
 test('GCP: 実際の preview の種類と属性', () => {
-  const { plan } = read('pulumi/gcp/preview.json');
+  const { plan } = read('iac/pulumi/test/fixtures/gcp/preview.json');
   assert.deepEqual(plan.planned_values.root_module.resources.map((r) => r.type).sort(), [
     'google_compute_firewall',
     'google_compute_instance',
@@ -282,7 +282,7 @@ test('get で読んだものはデータソース、削除待ちは読まない�
 });
 
 test('--show-sames なしの preview は、読めなかった件数を残す', () => {
-  const doc = readJson('pulumi/base/preview-sames.json');
+  const doc = readJson('iac/pulumi/test/fixtures/base/preview-sames.json');
   const steps = doc.steps.filter((s) => s.op !== 'same');
   const { unreadModules } = pulumiRead({ ...doc, steps });
   assert.equal(unreadModules.length, 1);

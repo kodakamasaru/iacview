@@ -83,7 +83,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 ## GCP
 
-`clouds/gcp/extract/` と `clouds/gcp/display/` にある。`test/fixtures/gcp/` に実際の terraform plan（`plan.json`、`deep/plan.json`。google プロバイダ 6 系、ダミーのトークンで取得）を置いた。実際の GCP には接続していない。
+`clouds/gcp/extract/` と `clouds/gcp/display/` にある。`clouds/gcp/test/fixtures/` に実際の terraform plan（`plan.json`、`deep/plan.json`。google プロバイダ 6 系、ダミーのトークンで取得）を置いた。実際の GCP には接続していない。
 
 評価器を変えずに、AWS と同じ考え方の 6 件を指摘する（`model/evaluate/test/neutrality.test.mjs`）。読み解きの確認は `clouds/gcp/test/deep.test.mjs`。
 
@@ -191,7 +191,7 @@ Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=w
 
 ## Azure での確認
 
-`clouds/azure/extract/` と `clouds/azure/display/` を製品に入れた。`test/fixtures/azure/` に実際の terraform plan（`main.tf`、azurerm 5.12）を置き、評価器と表示器の共通部分を変えずに 7 件を正しく指摘し、図が描けた（`clouds/azure/test/azure.test.mjs`）。実際の Azure には接続していない。トークンは `fake-msi.mjs` が返し、外への HTTPS を塞いで plan を取る（`HTTPS_PROXY=http://127.0.0.1:9 terraform plan -refresh=false`）。
+`clouds/azure/extract/` と `clouds/azure/display/` を製品に入れた。`clouds/azure/test/fixtures/` に実際の terraform plan（`main.tf`、azurerm 5.12）を置き、評価器と表示器の共通部分を変えずに 7 件を正しく指摘し、図が描けた（`clouds/azure/test/azure.test.mjs`）。実際の Azure には接続していない。トークンは `fake-msi.mjs` が返し、外への HTTPS を塞いで plan を取る（`HTTPS_PROXY=http://127.0.0.1:9 terraform plan -refresh=false`）。
 
 | 正本 | AWS | Azure（plan で確認） | 結果 |
 |---|---|---|---|
@@ -206,7 +206,7 @@ Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=w
 
 **種類の扱い:** `clouds/azure/test/coverage/azure.txt` の 263 種類は、ノード・部品に加えて、どの版のプロバイダにも無い 12 種類を `EXCLUDED` に理由付きで置く（確かめた版は azurerm 2.99 / 3.117 / 4.70 / 5.12）。リソースグループは部品で、枠にしない。権限の範囲を解決するときだけ読む。
 
-**azapi:** `azapi_resource`（Azure の検証済みモジュールの書き方）は、`clouds/azure/extract/arm/azapi.mjs` が同じ実体の azurerm の種類に読み替える。`type` の ARM の種類は `arm-types.mjs` の表、`body` は ARM の入口と同じ `attributesOf`、`parent_id` は親か `scope` の属性になる。式は `body` の全体で 1 つなので、読めない値はどれも `body` の全体の参照を持つ。確認は `test/fixtures/review/fix6-azure/azapi/` の実 plan（azapi 2.13）。表に無い種類（テレメトリの `Microsoft.Resources/deployments` など）は未対応の件数に残る。
+**azapi:** `azapi_resource`（Azure の検証済みモジュールの書き方）は、`clouds/azure/extract/arm/azapi.mjs` が同じ実体の azurerm の種類に読み替える。`type` の ARM の種類は `arm-types.mjs` の表、`body` は ARM の入口と同じ `attributesOf`、`parent_id` は親か `scope` の属性になる。式は `body` の全体で 1 つなので、読めない値はどれも `body` の全体の参照を持つ。確認は `clouds/azure/test/fixtures/fix6-azure/azapi/` の実 plan（azapi 2.13）。表に無い種類（テレメトリの `Microsoft.Resources/deployments` など）は未対応の件数に残る。
 
 **未対応:**
 
@@ -281,7 +281,7 @@ Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=w
 - 表に無い種類: `arm_` を付けて残し、`meta.unsupported` の `arm` の件数に出す
 - `dependsOn`: 順番の指定なので配線にしない
 
-**確認:** `test/fixtures/arm/` の `.bicep` を CLI 0.48.1 で build した実出力を置いた。`main.json` と `modular/main.json` は `test/fixtures/azure/main.tf` と同じ構成で、Terraform の plan と指摘・公開の状態・実体が一致する（`iac/arm/test/arm.test.mjs`）。`paas.json` は既定値と PaaS の読み方を確かめる。実際の Azure にはデプロイしていない。
+**確認:** `iac/arm/test/fixtures/` の `.bicep` を CLI 0.48.1 で build した実出力を置いた。`main.json` と `modular/main.json` は `clouds/azure/test/fixtures/main.tf` と同じ構成で、Terraform の plan と指摘・公開の状態・実体が一致する（`iac/arm/test/arm.test.mjs`）。`paas.json` は既定値と PaaS の読み方を確かめる。実際の Azure にはデプロイしていない。
 
 **Terraform との差:** Bicep の `storage.name` は build で文字列になり、ARM に参照が残らない。`dependsOn` は読まないので、`app_settings` に名前で書いた線 1 本が出ない。
 
@@ -350,7 +350,7 @@ OpenTofu、Terragrunt、CDK for Terraform の出力は、どれも `terraform sh
 
 表（`iac/pulumi/tables/`）は `iac/pulumi/scripts/tables.mjs` が、プロバイダの `get-mapping`、`get-schema`、`bridge-metadata.json` から生成する（いずれも Apache-2.0）。pulumi-aws 7.52.1、pulumi-gcp 10.2.0、pulumi-azure 6.40.2。
 
-`test/fixtures/pulumi/` は実際の出力。`base` は `style/base` と同じ構成で、Terraform と同じ指摘と公開の状態になることをテストで固定している。適用前の preview は、ポリシーの値が未確定で読めるソースも無いので、ソースを読まない Terraform の plan と同じ結果になる。
+`iac/pulumi/test/fixtures/` は実際の出力。`base` は `style/base` と同じ構成で、Terraform と同じ指摘と公開の状態になることをテストで固定している。適用前の preview は、ポリシーの値が未確定で読めるソースも無いので、ソースを読まない Terraform の plan と同じ結果になる。
 
 Pulumi が古い名前を残すために作った `<種類>_legacy`（`BucketAclV2` など）は Terraform に無いので、生成のときに本来の種類にそろえる。
 
@@ -392,7 +392,7 @@ Pulumi が古い名前を残すために作った `<種類>_legacy`（`BucketAcl
 
 `--stack` で別々に読んだスタックの間では `Fn::ImportValue` が解決しない。ディレクトリか `cdk.out` を渡す。
 
-CloudFormation と Terraform の比較は `iac/cloudformation/test/cloudformation.test.mjs` で固定している。`test/fixtures/cloudformation/` のうち、`services/plan.json` は実際の terraform plan、`*.expanded.json` は aws-sam-translator の出力、`cdk*.out/` は実際の `cdk synth` の出力、`serverless/` は実際の `serverless package` の出力。ほかの YAML は手書き。
+CloudFormation と Terraform の比較は `iac/cloudformation/test/cloudformation.test.mjs` で固定している。`iac/cloudformation/test/fixtures/` のうち、`services/plan.json` は実際の terraform plan、`*.expanded.json` は aws-sam-translator の出力、`cdk*.out/` は実際の `cdk synth` の出力、`serverless/` は実際の `serverless package` の出力。ほかの YAML は手書き。
 
 ## 種類の扱い
 

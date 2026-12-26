@@ -11,7 +11,7 @@ import { planPositions } from '../../../../test/support/unread/plan-positions.mj
 import { checkAll, summaryOf, weakened } from '../../../../test/support/unread/unread-invariant.mjs';
 import { constant, factsOf as factsOfInput, planDocument } from '../../../../test/support/inputs/input.mjs';
 
-const dir = fileURLToPath(new URL('../../../../test/fixtures/review/fix5-policy/tf/', import.meta.url));
+const dir = fileURLToPath(new URL('../fixtures/fix5-policy/tf/', import.meta.url));
 const doc = () => JSON.parse(readFileSync(`${dir}/plan.json`, 'utf8'));
 
 const factsOf = (plan, source) => factsOfInput(planDocument(plan), { dir: source });

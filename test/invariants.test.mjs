@@ -1,28 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { globSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { evaluate } from '../model/evaluate/evaluate.mjs';
+import { evaluate, ruleList } from '../model/evaluate/evaluate.mjs';
 import { deriveDiffModel } from '../model/derive/diff.mjs';
 import { ANY_TARGET, INTERNET_ID, VALUE_ENDPOINTS } from '../model/schema.mjs';
 import { factsOf, factsOfPath, modelOf } from './support/inputs/input.mjs';
 
-const FIXTURES = new URL('./fixtures/', import.meta.url).pathname;
+const ROOT = new URL('../', import.meta.url).pathname;
 const BASES = new Set(['declared', 'resolved', 'inferred']);
 const EMPTY = mkdtempSync(join(tmpdir(), 'iacview-no-source-'));
 const NO_CHANGE = { added: 0, removed: 0, changed: 0 };
 
-function* plans(dir) {
-  for (const entry of readdirSync(dir)) {
-    const path = join(dir, entry);
-    if (statSync(path).isDirectory()) yield* plans(path);
-    else if (entry === 'plan.json') yield path;
-  }
-}
+const PLANS = globSync(['test', 'iac/test', 'iac/*/test', 'clouds/*/test'].map((box) => `${ROOT}${box}/fixtures/**/plan.json`)).toSorted();
 
-for (const path of plans(FIXTURES)) {
-  const name = path.slice(FIXTURES.length);
+for (const path of PLANS) {
+  const name = path.slice(ROOT.length);
   test(`正本の確度: ${name}`, () => {
     const facts = factsOfPath(path, dirname(path));
     const unknownBasis = facts.relations.filter((r) => !BASES.has(r.basis)).map((r) => `${r.id}: ${r.basis}`);
@@ -82,12 +76,12 @@ function brokenTexts(facts) {
   return facts.resources.flatMap((r) => [r.summary, ...texts(r.settings)].filter((text) => typeof text === 'string' && BROKEN_TEXT.test(text)).map((text) => `${r.id}: ${text}`));
 }
 
-const terraformPlans = [...plans(FIXTURES)].filter((path) => JSON.parse(readFileSync(path, 'utf8')).planned_values);
+const terraformPlans = PLANS.filter((path) => JSON.parse(readFileSync(path, 'utf8')).planned_values);
 const keyOf = (x) => JSON.stringify([x.rule, x.target]);
 const isProblem = (x) => x.severity !== 'unevaluated';
 
 for (const path of terraformPlans) {
-  const name = path.slice(FIXTURES.length);
+  const name = path.slice(ROOT.length);
   const dir = dirname(path);
   const facts = factsOfPath(path, dir);
 
@@ -124,8 +118,8 @@ for (const path of terraformPlans) {
   });
 }
 
-for (const path of plans(FIXTURES)) {
-  test(`関係の端は、正本のリソースかスキーマの決めた端点: ${path.slice(FIXTURES.length)}`, () => {
+for (const path of PLANS) {
+  test(`関係の端は、正本のリソースかスキーマの決めた端点: ${path.slice(ROOT.length)}`, () => {
     const facts = factsOfPath(path, dirname(path));
     const known = new Set([...facts.resources.map((r) => r.id), ...Object.keys(facts.configs), INTERNET_ID, ANY_TARGET]);
     const isEndpoint = (id) => known.has(id) || VALUE_ENDPOINTS.some((kind) => kind.matches(id));
@@ -133,10 +127,10 @@ for (const path of plans(FIXTURES)) {
   });
 }
 
-const ALL_RULES = { rules: { 'pattern-permission': 'warning', 'unknown-permission': 'warning' } };
+const ALL_RULES = { rules: Object.fromEntries(ruleList().filter(({ severity }) => severity === 'off').map(({ id }) => [id, 'warning'])) };
 
-for (const path of plans(FIXTURES)) {
-  const name = path.slice(FIXTURES.length);
+for (const path of PLANS) {
+  const name = path.slice(ROOT.length);
   const facts = factsOfPath(path, dirname(path));
   const model = modelOf(facts, ALL_RULES);
 
@@ -152,16 +146,16 @@ for (const path of plans(FIXTURES)) {
   });
 }
 
-for (const path of plans(FIXTURES)) {
-  test(`権限の表は、正本の権限をどれも行に載せる: ${path.slice(FIXTURES.length)}`, () => {
+for (const path of PLANS) {
+  test(`権限の表は、正本の権限をどれも行に載せる: ${path.slice(ROOT.length)}`, () => {
     const facts = factsOfPath(path, dirname(path));
     const listed = new Set(modelOf(facts).views.permission.table.rows.flatMap((row) => row.via));
     assert.deepEqual(facts.relations.filter((r) => r.type === 'grant' && !listed.has(r.id)).map((r) => r.id), []);
   });
 }
 
-for (const path of plans(FIXTURES)) {
-  test(`権限の表で対象が空の行は、外部の対象か、役割の基本の権限だけ（ほかは図の線になる）: ${path.slice(FIXTURES.length)}`, () => {
+for (const path of PLANS) {
+  test(`権限の表で対象が空の行は、外部の対象か、役割の基本の権限だけ（ほかは図の線になる）: ${path.slice(ROOT.length)}`, () => {
     const rows = modelOf(factsOfPath(path, dirname(path))).views.permission.table.rows;
     assert.deepEqual(rows.filter((row) => !row.target && !row.outside && !row.serviceOperation).map((row) => row.id), []);
   });

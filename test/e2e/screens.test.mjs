@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { REAL, drawHtml, ruleIds } from '../support/screens/cli.mjs';
+import { REAL, drawHtml, ruleIds, rulesOffByDefault } from '../support/screens/cli.mjs';
 import { toPlan } from '../../iac/intermediate.mjs';
 import { READABLE_ZOOM, RECORD_AREAS, goldens } from '../support/screens/golden.mjs';
 import { planDocument } from '../support/inputs/input.mjs';
@@ -204,7 +204,10 @@ for (const cloud of CLOUDS) {
   }));
 }
 
-const FIXTURES = new URL('../fixtures/', import.meta.url).pathname;
+const ROOT = new URL('../../', import.meta.url).pathname;
+const CATALOG = join(ROOT, 'test/fixtures/catalog');
+const CONFIG = JSON.parse(readFileSync(join(CATALOG, 'rules.json'), 'utf8'));
+const AZURE = join(ROOT, 'clouds/azure/test/fixtures');
 
 const READABLE_TRIES = 6;
 
@@ -233,7 +236,7 @@ function twoAccountsPlan() {
 test('見本: アカウントとクラウドをまたぐときの枠（アカウント・サブスクリプション・リージョン・ネットワーク・サブネット）', screens(async (shoot) => {
   const aws = twoAccountsPlan();
   try {
-    const stacks = [`aws=${join(aws.dir, 'plan.json')}:${aws.dir}`, `azure=${join(FIXTURES, 'azure/plan.json')}:${join(FIXTURES, 'azure')}`];
+    const stacks = [`aws=${join(aws.dir, 'plan.json')}:${aws.dir}`, `azure=${join(AZURE, 'plan.json')}:${AZURE}`];
     await withPage(aws.dir, { stacks, hash: 'view=unified' }, async (page) => {
       await press(page, ']');
       await fitReadable(page);
@@ -328,7 +331,7 @@ test('見本: 変更の前後で、追加・削除・変更をノードと線と
 }));
 
 function egressPlan() {
-  const { resources } = JSON.parse(readFileSync(join(FIXTURES, 'catalog/egress.json'), 'utf8'));
+  const { resources } = JSON.parse(readFileSync(join(CATALOG, 'egress.json'), 'utf8'));
   const out = mkdtempSync(join(tmpdir(), 'iacview-egress-'));
   writeFileSync(join(out, 'plan.json'), JSON.stringify(planDocument(toPlan({ resources, generatedFrom: '送信の拒否' }))));
   return { dir: out, cleanup: () => rmSync(out, { recursive: true, force: true }) };
@@ -336,11 +339,13 @@ function egressPlan() {
 
 test('見本: 評価のすべてのルールと重大度（設定で有効にする・重くする・無視する）', screens(async (shoot) => {
   const egress = egressPlan();
+  const config = join(egress.dir, 'rules.json');
+  writeFileSync(config, JSON.stringify({ ...CONFIG, rules: { ...Object.fromEntries(rulesOffByDefault().map((id) => [id, 'warning'])), ...CONFIG.rules } }));
   const stack = (name, dir) => `${name}=${join(dir, 'plan.json')}:${dir}`;
   try {
-    const internal = join(FIXTURES, 'full/cloudflare/internal');
-    const stacks = [stack('gcp', join(FIXTURES, 'gcp/deep')), stack('aws', join(FIXTURES, 'review/fix5-policy/tf')), stack('egress', egress.dir), stack('cf', join(internal, 'terraform')), `cfworkers=${join(internal, 'workers')}`];
-    await withPage(egress.dir, { stacks, config: join(FIXTURES, 'catalog/rules.json'), hash: 'view=unified' }, async (page) => {
+    const internal = join(ROOT, 'test/fixtures/full/cloudflare/internal');
+    const stacks = [stack('gcp', join(ROOT, 'clouds/gcp/test/fixtures/deep')), stack('aws', join(ROOT, 'clouds/aws/test/fixtures/fix5-policy/tf')), stack('egress', egress.dir), stack('cf', join(internal, 'terraform')), `cfworkers=${join(internal, 'workers')}`];
+    await withPage(egress.dir, { stacks, config: config, hash: 'view=unified' }, async (page) => {
       await page.locator('.finding-count').click();
       await settled(page);
       record('findings/問題の一覧', '詳細', 'すべてのルールを出す見本の問題の一覧（設定: test/fixtures/catalog/rules.json）', await markdownOf(page, [RECORD_AREAS.詳細]));

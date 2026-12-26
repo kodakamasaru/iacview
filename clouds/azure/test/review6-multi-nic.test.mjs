@@ -7,7 +7,7 @@ import { reference, toPlan } from '../../../iac/intermediate.mjs';
 import { checkAll } from '../../../test/support/unread/unread-invariant.mjs';
 import { planPositions } from '../../../test/support/unread/plan-positions.mjs';
 
-const fixture = (path) => new URL(`../../../test/fixtures/review/fix6-azure/${path}`, import.meta.url);
+const fixture = (path) => new URL(`./fixtures/fix6-azure/${path}`, import.meta.url);
 const plan = JSON.parse(readFileSync(fixture('multi-nic/plan.json'), 'utf8'));
 const facts = extractFacts(plan);
 
@@ -16,7 +16,7 @@ const access = (f, id) => f.relations.filter((r) => r.type === 'internet-access'
 const RDP = [{ protocol: 'tcp', from: 3389, to: 3389 }];
 
 test('ARM の 1vm-2nics: 公開 IP の NIC の NSG が開き、もう 1 つの NIC のサブネットの NSG が閉じていても公開', () => {
-  const f = factsOf(readFileSync(fixture('1vm-2nics.json'), 'utf8'), { name: 'main.json' });
+  const f = factsOf(readFileSync(new URL('../../../iac/arm/test/fixtures/1vm-2nics.json', import.meta.url), 'utf8'), { name: 'main.json' });
   const vm = 'azurerm_windows_virtual_machine.VM-MultiNic';
   assert.equal(exposure(f, vm), 'public');
   assert.deepEqual(access(f, vm).map((r) => r.detail.ports), [RDP]);

@@ -5,7 +5,7 @@ import { mergeStacks, readStack } from '../../load.mjs';
 import { toPlan } from '../../intermediate.mjs';
 import { evaluate } from '../../../model/evaluate/evaluate.mjs';
 
-const MONOREPO = new URL('../../../test/fixtures/wrangler/monorepo/', import.meta.url).pathname;
+const MONOREPO = new URL('./fixtures/monorepo/', import.meta.url).pathname;
 
 const factsOfStack = ({ plan, sources, ...scanned }) => extractFacts(plan, sources, scanned);
 const flowsOf = (facts) =>
@@ -112,7 +112,7 @@ test('Access で守ったホスト名の Worker を staging の workers.dev で�
   ]);
 });
 
-const PROVISIONED = new URL('../../../test/fixtures/wrangler/provisioned/', import.meta.url).pathname;
+const PROVISIONED = new URL('./fixtures/provisioned/', import.meta.url).pathname;
 
 test('ID の無いバインディングは、デプロイで作られる名前（<Worker>-<バインディング>）か database_name で読み、ノードにする', () => {
   const facts = factsOfStack(readStack(`${PROVISIONED}shop/wrangler.jsonc`));

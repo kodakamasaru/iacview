@@ -179,7 +179,7 @@ test('依存に含まれる権限の線は、依存を出している間は隠�
 });
 
 test('ノードの左上に、自分への指摘を error と warning に分けた件数を出し、畳んだ枠には中の件数をまとめて出す', async () => {
-  const model = modelOf(factsOfPath(new URL('../../../test/fixtures/gcp/deep/plan.json', import.meta.url).pathname));
+  const model = modelOf(factsOfPath(new URL('../../../clouds/gcp/test/fixtures/deep/plan.json', import.meta.url).pathname));
   const { parents, serviceFrames } = model.views.unified;
   const frame = serviceFrames.find((f) => model.findings.some((x) => parents[x.target] === f && x.severity === 'warning'));
   const inside = model.findings.filter((x) => parents[x.target] === frame && x.severity === 'warning').length;
@@ -222,7 +222,7 @@ test('処理フロー: 選んだノードの上流と下流だけを濃く出し
 });
 
 test('処理フローは、起点の種類が同じ塊を続けて並べる', async () => {
-  const model = modelOf(factsOfPath(new URL('../../../test/fixtures/services/plan.json', import.meta.url).pathname));
+  const model = modelOf(factsOfPath(new URL('../../../clouds/aws/test/fixtures/services/plan.json', import.meta.url).pathname));
   const { page, close } = await openViewer(model, { hash: 'view=flow' });
   const order = await page.evaluate(() => {
     const { cy } = window.__iacview;
@@ -251,7 +251,7 @@ test('検索で名前を選ぶと、そのノードを選んで画面の中に�
 });
 
 test('どの視点の線の種類も、画面の呼び方で出す', async () => {
-  const model = modelOf(factsOfPath(new URL('../../../test/fixtures/gcp/deep/plan.json', import.meta.url).pathname));
+  const model = modelOf(factsOfPath(new URL('../../../clouds/gcp/test/fixtures/deep/plan.json', import.meta.url).pathname));
   const edges = ['unified', 'flow', 'deploy', 'permission'].flatMap((v) => model.views[v].edges);
   const raw = new Set(edges.map((e) => e.kind));
   assert.ok(raw.has('preset'));

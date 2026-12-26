@@ -10,7 +10,7 @@ import { PLAN_MUTATIONS_AS_TERRAFORM_SHOW_JSON, planPositions } from '../../../.
 import { checkAll } from '../../../../test/support/unread/unread-invariant.mjs';
 import { INTERNET_ID } from '../../../../model/schema.mjs';
 
-const plan = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../test/fixtures/review/fix4-secret/api/plan.json', import.meta.url)), 'utf8'));
+const plan = JSON.parse(readFileSync(fileURLToPath(new URL('../fixtures/fix4-api/plan.json', import.meta.url)), 'utf8'));
 const facts = extractFacts(plan);
 
 const exposureOf = (result, id) => result.resources.find((r) => r.id === id)?.exposure;

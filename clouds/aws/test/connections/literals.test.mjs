@@ -65,7 +65,7 @@ test('ネストしたブロックの中の文字列も解決する', () => {
 
 test('同じ接続を参照で書いても文字列で書いても、同じ関係になる（実際の plan）', () => {
   const relationsOf = (name) => {
-    const dir = fileURLToPath(new URL(`../../../../test/fixtures/wiring/${name}`, import.meta.url));
+    const dir = fileURLToPath(new URL(`../fixtures/wiring/${name}`, import.meta.url));
     const facts = factsOfPath(`${dir}/plan.json`, dir);
     return facts.relations.filter((r) => ['flow', 'references', 'resource-policy', 'grant', 'runs-as'].includes(r.type)).map((r) => `${r.type} ${r.from} -> ${r.to}`).sort();
   };

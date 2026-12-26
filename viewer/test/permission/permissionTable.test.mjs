@@ -148,7 +148,7 @@ test('許可先で選ぶと、そのリソースを含む全リソース許可�
 });
 
 test('操作対象をリソースで言えない許可は、操作対象の一覧に出さず、行では呼び方で出す', async () => {
-  const { page, close } = await openViewer(fixture('../../../test/fixtures/terragrunt/whole/'), { hash: 'view=permission&axis=target' });
+  const { page, close } = await openViewer(fixture('../../../iac/terragrunt/test/fixtures/whole/'), { hash: 'view=permission&axis=target' });
   assert.equal(await page.locator('#perm-list > *').count(), 0);
   await click(page, '#perm-axes .perm-axis:has-text("操作者")');
   await click(page, '#perm-list .perm-group-head');
@@ -172,7 +172,7 @@ test('同じリソースが複数のロールを使うときは、それぞれ�
 });
 
 test('範囲の読めない許可はどのリソースの行にも出し、図の外の相手は操作対象の項目になる', async () => {
-  const opaque = fixture('../../../test/fixtures/review/fix2-tf/tf2/');
+  const opaque = fixture('../../../iac/terraform/test/fixtures/fix2-tf/tf2/');
   const row = opaque.views.permission.table.rows.find((x) => x.opaque);
   const resource = opaque.views.permission.table.resources.find((id) => id !== row.target);
   const first = await openViewer(opaque, { hash: `view=permission&axis=target&item=${encodeURIComponent(resource)}` });
@@ -180,7 +180,7 @@ test('範囲の読めない許可はどのリソースの行にも出し、図�
   assert.ok((await tableRows(first.page)).length > 0);
   await first.close();
 
-  const outside = fixture('../../../test/fixtures/review/fix6-aws/tf/');
+  const outside = fixture('../../../clouds/aws/test/fixtures/fix6-aws/tf/');
   const label = outside.views.permission.table.rows.find((x) => x.outside).targetLabel;
   const second = await openViewer(outside, { hash: 'view=permission&axis=target' });
   await click(second.page, '#perm-list .perm-group-head:has-text("図の外")');
@@ -206,7 +206,7 @@ test('検索は一覧を、関係する行の文字で絞る。/ で検索欄に
 });
 
 test('権限の持ち主が操作者のときは、自分を自分の枠に入れない', async () => {
-  const model = fixture('../../../test/fixtures/azure/');
+  const model = fixture('../../../clouds/azure/test/fixtures/');
   const row = model.views.permission.table.rows.find((x) => x.role && x.sources.some((s) => s.id === x.role));
   const { page, close } = await openViewer(model, { hash: `view=permission&mode=graph&axis=role&item=${encodeURIComponent(row.role)}` });
   const node = await page.evaluate((id) => {
@@ -218,7 +218,7 @@ test('権限の持ち主が操作者のときは、自分を自分の枠に入�
 });
 
 test('範囲の読めない許可は、権限の図で「範囲不明」のノードへの線になる', async () => {
-  const unclear = fixture('../../../test/fixtures/review/fix4-policy/tf2/');
+  const unclear = fixture('../../../clouds/aws/test/fixtures/fix4-policy/tf2/');
   const { page, errors, close } = await openViewer(unclear, { hash: `view=permission&mode=graph&axis=role&item=${encodeURIComponent('aws_iam_role.r2')}` });
   const lines = await page.evaluate(() => window.__iacview.cy.edges().map((e) => [e.source().data('name'), e.target().data('name')]));
   assert.deepEqual(lines, [['r2', 'DynamoDB（範囲不明）']]);

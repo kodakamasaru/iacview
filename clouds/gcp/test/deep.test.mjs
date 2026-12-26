@@ -6,7 +6,7 @@ import { evaluate } from '../../../model/evaluate/evaluate.mjs';
 import { deriveModel } from '../../../model/derive/model.mjs';
 import { toPlan } from '../../../iac/intermediate.mjs';
 
-const plan = JSON.parse(readFileSync(new URL('../../../test/fixtures/gcp/deep/plan.json', import.meta.url), 'utf8'));
+const plan = JSON.parse(readFileSync(new URL('./fixtures/deep/plan.json', import.meta.url), 'utf8'));
 const facts = extractFacts(plan);
 const resource = (id) => facts.resources.find((r) => r.id === id);
 const exposure = (id) => resource(id).exposure;

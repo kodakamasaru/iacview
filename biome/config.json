@@ -10,7 +10,7 @@
       "viewer/vite.config.js",
       "test/**/*.mjs",
       "scripts/**/*.mjs",
-      "!test/fixtures/**",
+      "!**/fixtures/**",
       "!!.claude"
     ]
   },

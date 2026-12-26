@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { factsOfPath } from '../../../test/support/inputs/input.mjs';
 import { templateFacts, templateRead } from '../../../test/support/inputs/cfn-pulumi.mjs';
 
-const fixture = (name) => fileURLToPath(new URL(`../../../test/fixtures/review/fix5-rest/${name}`, import.meta.url));
+const fixture = (name) => fileURLToPath(new URL(`./fixtures/fix5-rest/${name}`, import.meta.url));
 const SAM = 'Transform: AWS::Serverless-2016-10-31\n';
 const factsOf = (body) => templateFacts(`${SAM}${body}`);
 

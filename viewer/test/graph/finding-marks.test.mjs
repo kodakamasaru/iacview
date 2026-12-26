@@ -6,8 +6,8 @@ import { factsOfPath, modelOf } from '../../../test/support/inputs/input.mjs';
 
 after(closeBrowser);
 
-const fixture = (path) => new URL(`../../../test/fixtures/${path}`, import.meta.url).pathname;
-const FIXTURES = ['review/fix4-policy/tf2/plan.json', 'azure/plan.json', 'services/plan.json'];
+const fixture = (path) => new URL(`../../../${path}`, import.meta.url).pathname;
+const FIXTURES = ['clouds/aws/test/fixtures/fix4-policy/tf2/plan.json', 'clouds/azure/test/fixtures/plan.json', 'clouds/aws/test/fixtures/services/plan.json'];
 const HASHES = ['view=index', 'view=unified', 'view=flow', 'view=deploy', 'view=permission&mode=table', 'view=permission&mode=graph'];
 const MARKS = '.ov-mark, .finding-error, .finding-warning, .finding-unevaluated';
 

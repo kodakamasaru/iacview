@@ -10,7 +10,7 @@ import { PLAN_MUTATIONS_AS_TERRAFORM_SHOW_JSON, planPositions } from '../../../.
 import { checkAll } from '../../../../test/support/unread/unread-invariant.mjs';
 import { factsOf as factsOfInput, planDocument } from '../../../../test/support/inputs/input.mjs';
 
-const dir = fileURLToPath(new URL('../../../../test/fixtures/review/fix6-aws/tf/', import.meta.url));
+const dir = fileURLToPath(new URL('../fixtures/fix6-aws/tf/', import.meta.url));
 const doc = () => JSON.parse(readFileSync(`${dir}/plan.json`, 'utf8'));
 const read = (source) => (input) => factsOfInput(planDocument(input), { dir: source });
 const exposure = (facts, id) => facts.resources.find((r) => r.id === id)?.exposure;

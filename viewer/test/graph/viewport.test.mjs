@@ -7,7 +7,7 @@ after(closeBrowser);
 
 const PADDING = 84;
 const fixture = (path) => {
-  const url = new URL(`../../../test/fixtures/${path}`, import.meta.url).pathname;
+  const url = new URL(`../../../${path}`, import.meta.url).pathname;
   return modelOf(factsOfPath(`${url}plan.json`, url));
 };
 
@@ -21,7 +21,7 @@ const viewportOf = (page) =>
 const near = (a, b, tolerance = 2) => Math.abs(a - b) <= tolerance;
 
 test('小さい図は、読める大きさ（等倍）より大きくしない', async () => {
-  const { page, close } = await openViewer(fixture('tf-json/json/'), { hash: 'view=unified' });
+  const { page, close } = await openViewer(fixture('iac/terraform/test/fixtures/tf-json/json/'), { hash: 'view=unified' });
   const { zoom, all, width, height } = await viewportOf(page);
   assert.equal(zoom, 1);
   assert.ok(all.w < width - PADDING * 2 && all.h < height - PADDING * 2);
@@ -30,7 +30,7 @@ test('小さい図は、読める大きさ（等倍）より大きくしない',
 });
 
 test('大きい図は、余白を除いた見える範囲に縦横の厳しいほうでちょうど収め、詳細パネルが開いているときはパネルの左に収める', async () => {
-  const { page, close } = await openViewer(fixture('gcp/deep/'), { hash: 'view=unified' });
+  const { page, close } = await openViewer(fixture('clouds/gcp/test/fixtures/deep/'), { hash: 'view=unified' });
   await press(page, ']');
   await press(page, '0');
   const whole = await viewportOf(page);
@@ -53,7 +53,7 @@ test('大きい図は、余白を除いた見える範囲に縦横の厳しい�
 });
 
 test('拡大・縮小はキーとボタンで段階的に変え、決まった倍率の範囲で止める', async () => {
-  const { page, close } = await openViewer(fixture('tf-json/json/'), { hash: 'view=unified' });
+  const { page, close } = await openViewer(fixture('iac/terraform/test/fixtures/tf-json/json/'), { hash: 'view=unified' });
   await press(page, '+');
   assert.ok(near((await viewportOf(page)).zoom, 1.4, 0.001));
   await click(page, '#zoom-out');

@@ -1,7 +1,7 @@
 import { after, test } from 'node:test';
-import { factsOf, modelOf } from '../../support/inputs/input.mjs';
-import { goldens } from '../../support/screens/golden.mjs';
-import { closeBrowser, openViewer, workerPlan } from '../../support/screens/viewer.mjs';
+import { factsOf, modelOf } from '../../../test/support/inputs/input.mjs';
+import { goldens } from '../../../test/support/screens/golden.mjs';
+import { closeBrowser, openViewer, workerPlan } from '../../../test/support/screens/viewer.mjs';
 
 after(closeBrowser);
 

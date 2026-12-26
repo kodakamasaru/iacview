@@ -5,7 +5,8 @@ import { toPlan } from '../../intermediate.mjs';
 import { factsOfPath } from '../../../test/support/inputs/input.mjs';
 import { factsWithSource } from '../../../test/support/inputs/terraform.mjs';
 
-const fixture = (name) => fileURLToPath(new URL(`../../../test/fixtures/review/fix5-rest/${name}`, import.meta.url));
+const fixture = (name) => fileURLToPath(new URL(`../../cloudformation/test/fixtures/fix5-rest/${name}`, import.meta.url));
+const tfe = (name) => fileURLToPath(new URL(`./fixtures/fix5-tfe/${name}`, import.meta.url));
 
 const EMPTY_PLAN = { configuration: { root_module: {} }, planned_values: { root_module: {} } };
 
@@ -19,7 +20,7 @@ test('手書き: sensitive の属性のあるコード片は、そばのコメ�
 });
 
 for (const [name, plan, dir] of [
-  ['実 plan の tfe', fixture('tfe/plan.json'), fixture('tfe')],
+  ['実 plan の tfe', tfe('plan.json'), tfe('')],
   ['手書きの CloudFormation の NoEcho と環境変数', fixture('noecho.yaml')],
 ]) {
   test(`${name}: 正本のどこにも値が残らない`, () => {

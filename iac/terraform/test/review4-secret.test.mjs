@@ -6,10 +6,10 @@ import { factsOf as factsOfInput } from '../../../test/support/inputs/input.mjs'
 import { positions, valueOf } from '../../../test/support/unread/unread-invariant.mjs';
 import { factsWithSource } from '../../../test/support/inputs/terraform.mjs';
 
-const fixture = (name) => fileURLToPath(new URL(`../../../test/fixtures/${name}`, import.meta.url));
+const fixture = (name) => fileURLToPath(new URL(`../../../${name}`, import.meta.url));
 const planOf = (dir) => JSON.parse(readFileSync(fixture(`${dir}/plan.json`), 'utf8'));
 const factsOf = (dir, plan = planOf(dir)) => factsOfInput(plan, { dir: fixture(dir) });
-const CODE = 'review/fix4-secret/code';
+const CODE = 'iac/terraform/test/fixtures/fix4-secret';
 const facts = factsOf(CODE);
 const codeOf = (address) => facts.sources[address].code;
 
@@ -206,7 +206,7 @@ function leftInCode(dir) {
   return { count, left };
 }
 
-for (const dir of ['style/base', 'style/cdktf']) {
+for (const dir of ['test/fixtures/style/base', 'test/fixtures/style/cdktf']) {
   test(`${dir}: どの属性を sensitive にしても、その式と値の文字列はコード片に残らない`, () => {
     const { count, left } = leftInCode(dir);
     assert.ok(count > 20);

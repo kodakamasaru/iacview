@@ -8,7 +8,7 @@ import { planPositions } from '../../../../test/support/unread/plan-positions.mj
 import { checkAll } from '../../../../test/support/unread/unread-invariant.mjs';
 import { factsOf as factsOfInput, planDocument } from '../../../../test/support/inputs/input.mjs';
 
-const dirOf = (name) => fileURLToPath(new URL(`../../../../test/fixtures/review/fix4-policy/${name}`, import.meta.url));
+const dirOf = (name) => fileURLToPath(new URL(`../fixtures/fix4-policy/${name}`, import.meta.url));
 const docOf = (name) => JSON.parse(readFileSync(`${dirOf(name)}/plan.json`, 'utf8'));
 
 const factsOf = (doc, dir) => factsOfInput(planDocument(doc), { dir });

@@ -64,7 +64,7 @@ test('枠はブロック: 兄弟どうし（枠もノードもキャプション
 });
 
 test('処理と保存が同居するサブネットは 2 行にまたがり、ほかの枠と重ならない', async () => {
-  const layout = await layoutOf(fixture('../../../test/fixtures/services/'));
+  const layout = await layoutOf(fixture('../../../clouds/aws/test/fixtures/services/'));
   const { y, parents } = layout;
   assert.equal(parents['aws_instance.app'], parents['aws_docdb_cluster.main']);
   assert.ok(y('aws_instance.app') < y('aws_docdb_cluster.main'));
