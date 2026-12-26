@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // https://cloud.google.com/icons
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 
 const ROOT = resolve(new URL('../../..', import.meta.url).pathname);
-const DEST = join(ROOT, 'viewer/public/icons');
+const iconFile = (name) => join(ROOT, 'clouds/gcp/icons', name, `gcp-${name}.svg`);
 
 const core = (folder, file) => `core-products-icons/Unique Icons/${folder}/SVG/${file}-512-color.svg`;
 const coreRgb = (folder, file) => `core-products-icons/Unique Icons/${folder}/SVG/${file}-512-color-rgb.svg`;
@@ -122,6 +122,7 @@ if (!dir) {
   process.exit(1);
 }
 for (const [name, file] of Object.entries(GCP_ICON_FILES)) {
-  writeFileSync(join(DEST, `gcp-${name}.svg`), withIntrinsicSizeOfViewBox(readFileSync(join(dir, file), 'utf8')));
+  mkdirSync(dirname(iconFile(name)), { recursive: true });
+  writeFileSync(iconFile(name), withIntrinsicSizeOfViewBox(readFileSync(join(dir, file), 'utf8')));
 }
 process.stdout.write(`${Object.keys(GCP_ICON_FILES).length} 個のアイコンをコピーしました\n`);

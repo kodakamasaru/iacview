@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // https://learn.microsoft.com/azure/architecture/icons/
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 
 const ROOT = resolve(new URL('../../..', import.meta.url).pathname);
-const DEST = join(ROOT, 'viewer/public/icons');
+const iconFile = (slug) => join(ROOT, 'clouds/azure/icons', slug, `azure-${slug}.svg`);
 const SOURCES = process.argv.slice(2, 4);
 if (SOURCES.length !== 2) {
   console.error('usage: node clouds/azure/scripts/icons.mjs <最新の版の Icons> <Purview の残る V22 の Icons>');
@@ -80,7 +80,8 @@ const files = new Map(SOURCES.toReversed().flatMap((dir) => [...iconFiles(dir)])
 const missing = [...wanted, ...FRAME_ICONS].filter((slug) => {
   const path = files.get(SPECIAL[slug] ?? titled(slug));
   if (!path) return true;
-  writeFileSync(join(DEST, `azure-${slug}.svg`), withIntrinsicSizeOfViewBox(readFileSync(path, 'utf8')));
+  mkdirSync(dirname(iconFile(slug)), { recursive: true });
+  writeFileSync(iconFile(slug), withIntrinsicSizeOfViewBox(readFileSync(path, 'utf8')));
   return false;
 });
 if (missing.length) {

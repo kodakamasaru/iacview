@@ -6,7 +6,7 @@ import { toPlan } from '../../../iac/intermediate.mjs';
 import { deriveModel } from '../../../model/derive/model.mjs';
 
 const listed = readFileSync(new URL('./coverage/azure.txt', import.meta.url), 'utf8').trim().split('\n');
-const iconFile = (icon) => new URL(`../../../viewer/public/icons/${icon}.svg`, import.meta.url);
+const iconFile = (icon) => new URL(`../icons/${icon.slice('azure-'.length)}/${icon}.svg`, import.meta.url);
 
 const { notInProvider } = JSON.parse(readFileSync(new URL('./coverage/azure-exclusions.json', import.meta.url), 'utf8'));
 

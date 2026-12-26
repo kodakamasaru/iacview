@@ -112,7 +112,7 @@ test('図: 枠の入れ子、アイコン、Azure の呼び方', () => {
   assert.equal(model.nodes.find((n) => n.id === parents[parents[vm]]).id, 'azurerm_virtual_network.main');
   assert.equal(parents['azurerm_virtual_network.main'], 'region:japaneast');
   const shown = model.nodes.filter((n) => n.address);
-  assert.deepEqual(shown.filter((n) => !n.icon || !existsSync(new URL(`../../../viewer/public/icons/${n.icon}.svg`, import.meta.url))).map((n) => n.id), []);
+  assert.deepEqual(shown.filter((n) => !n.icon || !existsSync(new URL(`../icons/${n.icon.slice('azure-'.length)}/${n.icon}.svg`, import.meta.url))).map((n) => n.id), []);
   assert.deepEqual(model.views.index.facets.map((x) => x.label).slice(2, 7), ['VNet・サブネット', 'リージョン', 'サブスクリプション', 'NSG', 'マネージド ID']);
   assert.ok(model.views.permission.edges.some((e) => e.source === 'azurerm_linux_virtual_machine.public.identity' && e.target === 'all:*' && e.kind === 'allow-broad'));
   assert.ok(model.views.network.edges.some((e) => e.source === 'internet' && e.target === vm && e.label === 'tcp/22'));

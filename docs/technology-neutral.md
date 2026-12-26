@@ -130,7 +130,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 **種類:** `clouds/gcp/test/coverage/gcp.txt` の 267 種類は、`clouds/gcp/extract/types/services.mjs` でノード 168、部品、除外 9 のどれかに入る（`coverage.test.mjs`）。実在は `terraform providers schema -json`（google / google-beta の 6.50 と 8.9）で確かめた。除外は、どちらの版にもリソースとして無い種類で、データソースだけのものと種類の呼び名だけのもの。
 
-**アイコン:** `viewer/public/icons/gcp-*.svg` は Google Cloud 公式の配布物（`clouds/gcp/scripts/icons.mjs`、`viewer/icons/NOTICE.md`）。
+**アイコン:** `clouds/gcp/icons/<名前>/gcp-<名前>.svg` は Google Cloud 公式の配布物（`clouds/gcp/scripts/icons.mjs`、`viewer/icons/NOTICE.md`）。
 
 ## Cloudflare
 

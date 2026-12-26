@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 const ROOT = resolve(new URL('../../..', import.meta.url).pathname);
 const SRC = join(ROOT, 'node_modules/aws-icons/icons');
-const DEST = join(ROOT, 'viewer/public/icons');
+const iconFile = (name) => join(ROOT, name === 'internet' ? 'viewer/icons/internet.svg' : `clouds/aws/icons/${name}/aws-${name}.svg`);
 
 export const ICON_FILES = Object.freeze({
   account: 'architecture-group/AWSAccount.svg',
@@ -213,10 +213,11 @@ function withIntrinsicSizeOfViewBox(svg) {
   return w ? svg.replace('<svg ', `<svg width="${w}" height="${h}" `) : svg;
 }
 
-mkdirSync(DEST, { recursive: true });
 const missing = Object.entries(ICON_FILES).filter(([name, file]) => {
   try {
-    writeFileSync(join(DEST, name === 'internet' ? 'internet.svg' : `aws-${name}.svg`), withIntrinsicSizeOfViewBox(readFileSync(join(SRC, file), 'utf8')));
+    const svg = withIntrinsicSizeOfViewBox(readFileSync(join(SRC, file), 'utf8'));
+    mkdirSync(dirname(iconFile(name)), { recursive: true });
+    writeFileSync(iconFile(name), svg);
     return false;
   } catch {
     return true;

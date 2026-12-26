@@ -6,7 +6,7 @@ import { reference, toPlan } from '../../../iac/intermediate.mjs';
 import { modelOf } from '../../../test/support/inputs/input.mjs';
 
 const listed = readFileSync(new URL('./coverage/cloudflare.txt', import.meta.url), 'utf8').trim().split('\n');
-const iconFile = (icon) => new URL(`../../../viewer/public/icons/${icon}.svg`, import.meta.url);
+const iconFile = (icon) => new URL(`../icons/${icon.slice('cloudflare-'.length)}/${icon}.svg`, import.meta.url);
 const factsOfResources = (resources) => extractFacts(toPlan({ resources, generatedFrom: 'test' }), {});
 const facts = factsOfResources(listed.map((type) => ({ type, name: 'x', values: {} })));
 const model = modelOf(facts);

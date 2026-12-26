@@ -1,12 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const ROOT = new URL('../', import.meta.url).pathname;
 const DIST = join(ROOT, 'dist');
 const BUILT = join(DIST, 'index.html');
 const CONFIG = 'viewer/vite.config.js';
-const SOURCES = ['viewer/index.html', 'viewer/public', 'viewer/src', CONFIG];
+const cloudIcons = readdirSync(join(ROOT, 'clouds')).map((cloud) => `clouds/${cloud}/icons`).filter((path) => existsSync(join(ROOT, path)));
+const SOURCES = ['viewer/icons', 'viewer/index.html', 'viewer/public', 'viewer/src', CONFIG, ...cloudIcons];
 const STAGING = join(ROOT, 'node_modules/.cache');
 
 function* files(path) {

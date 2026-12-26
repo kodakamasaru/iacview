@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // https://github.com/cloudflare/cloudflare-docs/tree/fdfea8bce2d2279c4429b97e8927fe03c7201000/src/icons
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { CLOUDFLARE_ICONS } from '../display/services.mjs';
 
 const ROOT = resolve(new URL('../../..', import.meta.url).pathname);
-const DEST = join(ROOT, 'viewer/public/icons');
+const iconFile = (name) => join(ROOT, 'clouds/cloudflare/icons', name, `cloudflare-${name}.svg`);
 const ORANGE = '#F38020';
 
 // https://github.com/cytoscape/cytoscape.js/blob/master/src/extensions/renderer/canvas/drawing-images.mjs
@@ -26,6 +26,7 @@ if (!dir) {
   process.exit(1);
 }
 for (const name of CLOUDFLARE_ICONS) {
-  writeFileSync(join(DEST, `cloudflare-${name}.svg`), inBrandColorAtSizeOfViewBox(readFileSync(join(dir, `${name}.svg`), 'utf8')));
+  mkdirSync(dirname(iconFile(name)), { recursive: true });
+  writeFileSync(iconFile(name), inBrandColorAtSizeOfViewBox(readFileSync(join(dir, `${name}.svg`), 'utf8')));
 }
 process.stdout.write(`${CLOUDFLARE_ICONS.length} 個のアイコンをコピーしました\n`);

@@ -110,7 +110,6 @@ export function goldens(testFileUrl) {
   const shots = [];
   const records = [];
   const taken = new Set();
-  const recordDir = join(dir, 'records');
 
   after(() => {
     if (!REPORT_DIR || !shots.length) return;
@@ -132,7 +131,7 @@ export function goldens(testFileUrl) {
         let status = 'unchecked';
         let changed = null;
         if (MODE === 'update') {
-          mkdirSync(dir, { recursive: true });
+          mkdirSync(dirname(path), { recursive: true });
           writeFileSync(path, Buffer.from(png, 'base64'));
           status = 'updated';
         } else if (MODE === 'compare') {
@@ -151,11 +150,11 @@ export function goldens(testFileUrl) {
     assert.ok(Object.hasOwn(RECORD_AREAS, area), `記録の場所は ${Object.keys(RECORD_AREAS).join('、')} のどれか: ${area}`);
     if (taken.has(`records/${name}`)) throw new Error(`同じ名前の記録を 2 度作った: ${name}`);
     taken.add(`records/${name}`);
-    const path = join(recordDir, `${name}.md`);
+    const path = join(dir, 'records', `${name}.md`);
     const golden = existsSync(path) ? readFileSync(path, 'utf8') : null;
     const markdown = `# ${title}\n\n${text.trimEnd()}\n`;
     if (MODE === 'update') {
-      mkdirSync(recordDir, { recursive: true });
+      mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, markdown);
     }
     const compared = golden === null ? 'new' : golden === markdown ? 'same' : 'changed';
@@ -165,10 +164,10 @@ export function goldens(testFileUrl) {
   };
 
   const unusedGoldens = () => {
-    const unusedIn = (folder, ext, prefix) => (existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith(ext) && !taken.has(`${prefix}${f.slice(0, -ext.length)}`)).map((f) => join(folder, f)) : []);
-    const unused = [...unusedIn(dir, '.png', ''), ...unusedIn(recordDir, '.md', 'records/')];
-    if (MODE === 'update') for (const f of unused) rmSync(f);
-    else assert.deepEqual(unused.map((f) => relative(dir, f)), []);
+    const kept = existsSync(dir) ? readdirSync(dir, { recursive: true }) : [];
+    const unused = kept.filter((f) => /\.(?:png|md)$/.test(f) && !taken.has(f.replace(/\.(?:png|md)$/, '')));
+    if (MODE === 'update') for (const f of unused) rmSync(join(dir, f));
+    else assert.deepEqual(unused, []);
   };
 
   const seenAll = (key) => new Set(shots.flatMap((s) => s.seen[key]));

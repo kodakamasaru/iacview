@@ -1,26 +1,45 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { globSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { defineConfig } from 'vite';
 
-const ICONS = 'viewer/public/icons';
+const ICONS = ['clouds/*/icons/*/*.svg', 'viewer/icons/*.svg'];
+const ICON_NOTICE = 'viewer/icons/NOTICE.md';
 const LICENSED = ['cytoscape/LICENSE', 'cytoscape-elk/LICENSE', 'elkjs/LICENSE.md'];
 
 // https://github.com/cytoscape/cytoscape.js/blob/master/documentation/md/style.md
 const CYTOSCAPE_SVG_HEADER = '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE svg>';
 const svgDataUriForCytoscape = (svg) => `data:image/svg+xml;utf8,${encodeURIComponent(CYTOSCAPE_SVG_HEADER + svg.replace(/^<\?xml[^>]*\?>\s*/, ''))}`;
 
+const iconFiles = () => new Map(globSync(ICONS).map((path) => [basename(path), path]).toSorted(([a], [b]) => (a < b ? -1 : 1)));
+
 function iconsJson() {
-  const svgs = readdirSync(ICONS).filter((f) => f.endsWith('.svg'));
-  return JSON.stringify(Object.fromEntries(svgs.map((f) => [f.slice(0, -4), svgDataUriForCytoscape(readFileSync(join(ICONS, f), 'utf8'))])));
+  return JSON.stringify(Object.fromEntries([...iconFiles()].map(([name, path]) => [name.slice(0, -'.svg'.length), svgDataUriForCytoscape(readFileSync(path, 'utf8'))])));
 }
 
 function notices() {
   const licenses = LICENSED.map((f) => `---- ${f.split('/')[0]} ----\n${readFileSync(join('node_modules', f), 'utf8')}`);
-  return [`---- Icons ----\n${readFileSync(join(ICONS, 'NOTICE.md'), 'utf8')}`, ...licenses].join('\n');
+  return [`---- Icons ----\n${readFileSync(ICON_NOTICE, 'utf8')}`, ...licenses].join('\n');
 }
 
 // https://html.spec.whatwg.org/multipage/scripting.html#restrictions-for-contents-of-script-elements
 const escapeForScriptElement = (js) => js.replaceAll('</script', '<\\/script').replaceAll('<!--', '<\\!--');
+
+function iconsBesidePage() {
+  return {
+    name: 'iacview-icons',
+    configureServer(server) {
+      server.middlewares.use('/icons', (request, response, next) => {
+        const path = iconFiles().get(basename(request.url.split('?')[0]));
+        if (!path) return next();
+        response.setHeader('Content-Type', 'image/svg+xml');
+        return response.end(readFileSync(path));
+      });
+    },
+    generateBundle() {
+      for (const [name, path] of [...iconFiles(), [basename(ICON_NOTICE), ICON_NOTICE]]) this.emitFile({ type: 'asset', fileName: `icons/${name}`, source: readFileSync(path) });
+    },
+  };
+}
 
 function singleFile() {
   return {
@@ -52,5 +71,5 @@ export default defineConfig({
   build: { outDir: '../dist', emptyOutDir: true, modulePreload: { polyfill: false } },
   server: { port: 5178, strictPort: true },
   preview: { port: 5178, strictPort: true },
-  plugins: [singleFile()],
+  plugins: [iconsBesidePage(), singleFile()],
 });

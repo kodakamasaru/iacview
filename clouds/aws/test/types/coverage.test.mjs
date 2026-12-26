@@ -13,7 +13,7 @@ const factsOfTypes = (types) => extractFacts(toPlan({ resources: types.map((type
 const facts = factsOfTypes(LISTED);
 const model = modelOf(facts);
 const unsupported = new Set(Object.keys(facts.meta.unsupported));
-const iconExists = (icon) => existsSync(path(`../../../../viewer/public/icons/${icon}.svg`));
+const iconExists = (icon) => existsSync(path(`../../icons/${icon.slice('aws-'.length)}/${icon}.svg`));
 
 test('一覧の種類は、別名と除外を除いて、すべてノードか部品として読む', () => {
   assert.deepEqual(LISTED.filter((t) => unsupported.has(t) && !(t in aliases) && !(t in excluded)), []);
