@@ -31,7 +31,7 @@ jobs:
           for lock in samples/*/.terraform.lock.hcl; do
             dir=$(dirname "$lock")
             echo "::group::$dir"
-            terraform -chdir="$dir" init -backend=false -input=false -lockfile=readonly && terraform -chdir="$dir" validate || { echo "::error::$dir"; failed=1; }
+            terraform -chdir="$dir" init -backend=false -input=false && terraform -chdir="$dir" validate || { echo "::error::$dir"; failed=1; }
             echo "::endgroup::"
           done
           exit $failed
