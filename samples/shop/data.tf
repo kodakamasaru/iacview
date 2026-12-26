@@ -202,3 +202,14 @@ resource "aws_s3_bucket_public_access_block" "this" {
   ignore_public_acls      = true
   restrict_public_buckets = true
 }
+
+# ---------- 分析基盤（BI） ----------
+
+module "analytics" {
+  source      = "./modules/analytics"
+  name        = local.name
+  buckets     = aws_s3_bucket.this
+  kms_key_arn = aws_kms_key.data.arn
+  vpc_id      = aws_vpc.main.id
+  subnet_ids  = aws_subnet.data[*].id
+}

@@ -3,18 +3,17 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { REAL, drawHtml, ruleIds } from '../support/cli.mjs';
-import { toPlan } from '../../model/extract/iac/intermediate.mjs';
-import { READABLE_ZOOM, RECORD_AREAS, goldens } from '../support/golden.mjs';
-import { planDocument } from '../support/input.mjs';
-import { clickNode, closeBrowser, hashOf, openFile, press, settled } from '../support/viewer.mjs';
+import { REAL, drawHtml, ruleIds, rulesOffByDefault } from '../support/screens/cli.mjs';
+import { toPlan } from '../../iac/intermediate.mjs';
+import { READABLE_ZOOM, RECORD_AREAS, goldens } from '../support/screens/golden.mjs';
+import { planDocument } from '../support/inputs/input.mjs';
+import { clickNode, closeBrowser, hashOf, openFile, press, settled } from '../support/screens/viewer.mjs';
 
 after(closeBrowser);
 
 const { screens, record, unusedGoldens, missing } = goldens(import.meta.url);
 const CLOUDS = ['aws', 'gcp', 'azure', 'cloudflare'];
-const ICONS = new URL('../../viewer/public/icons/', import.meta.url);
-const COVERAGE = new URL('../fixtures/coverage/', import.meta.url);
+const ICONS = new URL('../../dist/icons.json', import.meta.url);
 
 const ECS_FULLSTACK = 'ecs-fullstack/Infrastructure';
 const PUBLIC_LB = 'svc:tier:module.networking.aws_vpc.aws_vpc:internet-gateway:aws_lb.application';
@@ -81,21 +80,21 @@ scenario('ECS の構成を初めて開き、一覧で探してから NW で中�
   await shoot('index-search', '一覧を「codebuild」で絞り込んだところ');
   await show('view=unified');
   const collapsed = await visibleNodes(page);
-  await shoot('nw', 'NW。枠は畳んだまま全体が収まる');
+  await shoot('nw/nw', 'NW。枠は畳んだまま全体が収まる');
   await clickNode(page, PUBLIC_LB, { double: true });
-  await shoot('nw-public', 'パブリックサブネットの ALB を開いて寄せたところ');
+  await shoot('nw/nw-public', 'パブリックサブネットの ALB を開いて寄せたところ');
   await show('view=unified');
   await clickNode(page, PRIVATE_SERVICES, { double: true });
-  await shoot('nw-private', 'プライベートサブネットの ECS のサービスを開いて寄せたところ');
+  await shoot('nw/nw-private', 'プライベートサブネットの ECS のサービスを開いて寄せたところ');
   await show('view=unified');
   await press(page, ']');
   assert.ok((await visibleNodes(page)) > collapsed, '枠を開くと中のノードが見える');
-  await shoot('nw-expanded', '枠をすべて開いた NW');
+  await shoot('nw/nw-expanded', '枠をすべて開いた NW');
 });
 
 scenario('Lambda を選んで、詳細と指摘を見る', { example: API_DDB, hash: 'view=unified' }, async ({ page, shoot }) => {
   await press(page, ']');
-  await shoot('finding-marks', '指摘のある Lambda に印が付いた NW');
+  await shoot('findings/finding-marks', '指摘のある Lambda に印が付いた NW');
   await clickNode(page, LAMBDA);
   assert.equal((await hashOf(page)).node, LAMBDA);
   await shoot('detail', 'Lambda を選んで詳細パネルを開いたところ');
@@ -104,15 +103,15 @@ scenario('Lambda を選んで、詳細と指摘を見る', { example: API_DDB, h
 scenario('権限を表と図で確かめる', { example: API_DDB, hash: `view=permission&axis=source&item=${encodeURIComponent(LAMBDA)}` }, async ({ page, show, shoot }) => {
   assert.equal(await page.evaluate(() => document.body.dataset.perm), 'table');
   assert.ok((await page.locator('#perm-body tr').count()) > 0, 'Lambda の許可を行に出す');
-  await shoot('permission-table', 'Lambda が操作者の権限の表');
+  await shoot('permission/permission-table', 'Lambda が操作者の権限の表');
   await show(`view=permission&mode=graph&axis=role&item=${encodeURIComponent(ROLE)}`);
-  await shoot('permission-graph', 'ロールで選んだ権限の図');
+  await shoot('permission/permission-graph', 'ロールで選んだ権限の図');
   await show(`view=permission&axis=target&item=${encodeURIComponent(TABLE)}`);
   assert.ok((await page.locator('#perm-body tr').count()) > 0, 'DynamoDB を操作できる者を行に出す');
-  await shoot('permission-target', 'DynamoDB を操作対象にして、誰が何をできるかを見る表');
+  await shoot('permission/permission-target', 'DynamoDB を操作対象にして、誰が何をできるかを見る表');
   await show('view=unified&layers=network,data,permission');
   await press(page, ']');
-  await shoot('permission-layer', 'NW に権限の線も重ねたところ');
+  await shoot('permission/permission-layer', 'NW に権限の線も重ねたところ');
 });
 
 scenario('データの置き場と、処理の流れを追う', { example: API_DDB, hash: 'view=unified&layers=data' }, async ({ page, show, shoot }) => {
@@ -129,23 +128,23 @@ scenario('デプロイの順を見る', { example: ECS_FARGATE, hash: 'view=depl
 scenario('ECS のタスクのロールが、それぞれ何をできるかを確かめる', { example: ECS_FARGATE, hash: 'view=permission&axis=role' }, async ({ page, show, shoot }) => {
   const roles = await page.locator('#perm-list .perm-item .perm-item-name').allTextContents();
   assert.equal(new Set(roles).size, roles.length, '同じ名前のロールが並ばない');
-  await shoot('task-roles', 'ロールの一覧。同じ名前のロールをモジュールと名前で見分ける');
+  await shoot('permission/task-roles', 'ロールの一覧。同じ名前のロールをモジュールと名前で見分ける');
   await show(`view=permission&axis=role&item=${encodeURIComponent(TASK_ROLE)}`);
   assert.ok((await page.locator('#perm-body tr').count()) > 0, 'タスクのロールの許可を行に出す');
-  await shoot('task-role-table', 'タスクのロールの権限の表');
+  await shoot('permission/task-role-table', 'タスクのロールの権限の表');
   await show(`view=permission&mode=graph&axis=role&item=${encodeURIComponent(TASK_ROLE)}`);
-  await shoot('task-role-graph', 'タスクのロールの権限の図');
+  await shoot('permission/task-role-graph', 'タスクのロールの権限の図');
 });
 
 scenario('PR で SNS から Lambda を呼ぶ変更を見る', { example: EVENTS, hash: 'view=unified', removedBefore: SUBSCRIBED }, async ({ page, show, shoot }) => {
   await press(page, ']');
   assert.ok(await page.locator('#diff-bar').isVisible(), '前後の差分を出す');
-  await shoot('diff-nw', '変更の前後を色で出した NW');
+  await shoot('diff/diff-nw', '変更の前後を色で出した NW');
   await show('view=flow');
-  await shoot('diff-flow', '変更の前後を色で出した処理フロー');
+  await shoot('diff/diff-flow', '変更の前後を色で出した処理フロー');
   await show(`view=permission&axis=source&item=${encodeURIComponent(TOPIC)}`);
   assert.ok((await page.locator('#perm-body tr').count()) > 0, 'SNS の許可を行に出す');
-  await shoot('diff-permission', '変更で増えた SNS の権限の表');
+  await shoot('diff/diff-permission', '変更で増えた SNS の権限の表');
 });
 
 async function withPage(dir, { before, stacks, config, hash = '' }, body) {
@@ -167,7 +166,7 @@ const go = async (page, hash) => {
 };
 
 function allTypesPlan(cloud) {
-  const types = readFileSync(new URL(`${cloud}.txt`, COVERAGE), 'utf8').trim().split('\n');
+  const types = readFileSync(new URL(`../../clouds/${cloud}/test/coverage/${cloud}.txt`, import.meta.url), 'utf8').trim().split('\n');
   const out = mkdtempSync(join(tmpdir(), `iacview-catalog-${cloud}-`));
   const variants = JSON.parse(readFileSync(new URL('../fixtures/catalog/variants.json', import.meta.url), 'utf8'))[cloud];
   const resources = [...types.map((type) => ({ type, name: type.slice(type.indexOf('_') + 1), values: {} })), ...variants];
@@ -196,7 +195,7 @@ for (const cloud of CLOUDS) {
           await page.setViewportSize({ width: 1400, height: 900 });
           await go(page, `view=index&filter=${encodeURIComponent(JSON.stringify({ section: [section] }))}`);
           await fitScrolled(page, RECORD_AREAS.索引);
-          await shoot(page, `catalog-${cloud}-${section}`, `${cloud} の「${section}」の種類。アイコンと種類の名前`);
+          await shoot(page, `catalog/${cloud}/${section}`, `${cloud} の「${section}」の種類。アイコンと種類の名前`);
         }
       });
     } finally {
@@ -205,7 +204,10 @@ for (const cloud of CLOUDS) {
   }));
 }
 
-const FIXTURES = new URL('../fixtures/', import.meta.url).pathname;
+const ROOT = new URL('../../', import.meta.url).pathname;
+const CATALOG = join(ROOT, 'test/fixtures/catalog');
+const CONFIG = JSON.parse(readFileSync(join(CATALOG, 'rules.json'), 'utf8'));
+const AZURE = join(ROOT, 'clouds/azure/test/fixtures');
 
 const READABLE_TRIES = 6;
 
@@ -234,7 +236,7 @@ function twoAccountsPlan() {
 test('見本: アカウントとクラウドをまたぐときの枠（アカウント・サブスクリプション・リージョン・ネットワーク・サブネット）', screens(async (shoot) => {
   const aws = twoAccountsPlan();
   try {
-    const stacks = [`aws=${join(aws.dir, 'plan.json')}:${aws.dir}`, `azure=${join(FIXTURES, 'azure/plan.json')}:${join(FIXTURES, 'azure')}`];
+    const stacks = [`aws=${join(aws.dir, 'plan.json')}:${aws.dir}`, `azure=${join(AZURE, 'plan.json')}:${AZURE}`];
     await withPage(aws.dir, { stacks, hash: 'view=unified' }, async (page) => {
       await press(page, ']');
       await fitReadable(page);
@@ -318,10 +320,10 @@ test('見本: 変更の前後で、追加・削除・変更をノードと線と
   });
   try {
     await withPage(variant.dir, { before: variant.before, hash: 'view=index' }, async (page) => {
-      await shoot(page, 'diff-catalog-index', '索引。追加・削除・変更の行に印が付く');
+      await shoot(page, 'diff/diff-catalog-index', '索引。追加・削除・変更の行に印が付く');
       await go(page, 'view=unified');
       await press(page, ']');
-      await shoot(page, 'diff-catalog-nw', 'NW。DynamoDB の削除、Lambda の変更、経路の名前の変更');
+      await shoot(page, 'diff/diff-catalog-nw', 'NW。DynamoDB の削除、Lambda の変更、経路の名前の変更');
     });
   } finally {
     variant.cleanup();
@@ -329,7 +331,7 @@ test('見本: 変更の前後で、追加・削除・変更をノードと線と
 }));
 
 function egressPlan() {
-  const { resources } = JSON.parse(readFileSync(join(FIXTURES, 'catalog/egress.json'), 'utf8'));
+  const { resources } = JSON.parse(readFileSync(join(CATALOG, 'egress.json'), 'utf8'));
   const out = mkdtempSync(join(tmpdir(), 'iacview-egress-'));
   writeFileSync(join(out, 'plan.json'), JSON.stringify(planDocument(toPlan({ resources, generatedFrom: '送信の拒否' }))));
   return { dir: out, cleanup: () => rmSync(out, { recursive: true, force: true }) };
@@ -337,20 +339,22 @@ function egressPlan() {
 
 test('見本: 評価のすべてのルールと重大度（設定で有効にする・重くする・無視する）', screens(async (shoot) => {
   const egress = egressPlan();
+  const config = join(egress.dir, 'rules.json');
+  writeFileSync(config, JSON.stringify({ ...CONFIG, rules: { ...Object.fromEntries(rulesOffByDefault().map((id) => [id, 'warning'])), ...CONFIG.rules } }));
   const stack = (name, dir) => `${name}=${join(dir, 'plan.json')}:${dir}`;
   try {
-    const internal = join(FIXTURES, 'full/cloudflare/internal');
-    const stacks = [stack('gcp', join(FIXTURES, 'gcp/deep')), stack('aws', join(FIXTURES, 'review/fix5-policy/tf')), stack('egress', egress.dir), stack('cf', join(internal, 'terraform')), `cfworkers=${join(internal, 'workers')}`];
-    await withPage(egress.dir, { stacks, config: join(FIXTURES, 'catalog/rules.json'), hash: 'view=unified' }, async (page) => {
+    const internal = join(ROOT, 'test/fixtures/full/cloudflare/internal');
+    const stacks = [stack('gcp', join(ROOT, 'clouds/gcp/test/fixtures/deep')), stack('aws', join(ROOT, 'clouds/aws/test/fixtures/fix5-policy/tf')), stack('egress', egress.dir), stack('cf', join(internal, 'terraform')), `cfworkers=${join(internal, 'workers')}`];
+    await withPage(egress.dir, { stacks, config: config, hash: 'view=unified' }, async (page) => {
       await page.locator('.finding-count').click();
       await settled(page);
-      record('findings--問題の一覧', '詳細', 'すべてのルールを出す見本の問題の一覧（設定: test/fixtures/catalog/rules.json）', await markdownOf(page, [RECORD_AREAS.詳細]));
+      record('findings/問題の一覧', '詳細', 'すべてのルールを出す見本の問題の一覧（設定: test/fixtures/catalog/rules.json）', await markdownOf(page, [RECORD_AREAS.詳細]));
       await fitScrolled(page, RECORD_AREAS.詳細);
-      await shoot(page, 'findings-list', '問題の一覧。重大度（✕ 重大・▲ 注意・？ 未評価）の順に、ルールの名前と対象');
+      await shoot(page, 'findings/findings-list', '問題の一覧。重大度（✕ 重大・▲ 注意・？ 未評価）の順に、ルールの名前と対象');
       await page.setViewportSize({ width: 1400, height: 900 });
       await go(page, 'view=index');
       await fitScrolled(page, RECORD_AREAS.索引);
-      await shoot(page, 'findings-index', '索引の問題の列。重大と注意の件数');
+      await shoot(page, 'findings/findings-index', '索引の問題の列。重大と注意の件数');
     });
   } finally {
     egress.cleanup();
@@ -360,7 +364,7 @@ test('見本: 評価のすべてのルールと重大度（設定で有効にす
 const STACKS = readdirSync(REAL)
   .filter((id) => existsSync(join(REAL, id, 'expected.json')))
   .flatMap((id) => Object.keys(JSON.parse(readFileSync(join(REAL, id, 'expected.json'), 'utf8'))).map((dir) => `${id}/${dir}`));
-const recordName = (stack, area) => `${stack.replaceAll('/', '--')}--${area}`;
+const recordName = (stack, area) => `${stack.replaceAll('/', '--')}/${area}`;
 
 for (const stack of STACKS) {
   test(`記録: ${stack} の索引・権限の表・詳細`, async () => {
@@ -406,8 +410,7 @@ test('画面の切り替え（視点・見せ方・軸・層）は、どれも�
 });
 
 test('アイコンのファイルは、どれもどれかの golden に写る', () => {
-  const files = readdirSync(ICONS).filter((f) => f.endsWith('.svg')).map((f) => f.slice(0, -'.svg'.length));
-  assert.deepEqual(missing.icons(files), []);
+  assert.deepEqual(missing.icons(Object.keys(JSON.parse(readFileSync(ICONS, 'utf8')))), []);
 });
 
 test('差分の印（凡例のどの状態も）は、ノード・線・索引のどれでもどれかの golden に写る', () => {

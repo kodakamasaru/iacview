@@ -1,14 +1,14 @@
-import { inAddressOrder } from './plan-order.mjs';
-import { instanceKey, moduleKeys, stripIndex } from './address.mjs';
-import { preparedBy } from './synthesized.mjs';
-import { indexPlan, allRefsOf, shownOf } from './plan.mjs';
-import { sensitiveExpressions, sensitiveStrings } from './sensitive.mjs';
+import { inAddressOrder } from './plan/plan-order.mjs';
+import { instanceKey, moduleKeys, stripIndex } from './plan/address.mjs';
+import { preparedBy } from './plan/synthesized.mjs';
+import { indexPlan, allRefsOf, shownOf } from './plan/plan.mjs';
+import { sensitiveExpressions, sensitiveStrings } from './secrets/sensitive.mjs';
 import { CLOUDS, NO_CLOUD, cloudOf, displayNameOf, isNodeResource } from './clouds.mjs';
 import { FACTS_SCHEMA, INTERNET_ID } from '../schema.mjs';
 import { configOf } from './config.mjs';
-import { maskFacts } from './mask.mjs';
-import { EXTRACT_RULES, internetRelations } from './relation.mjs';
-import { maskExpressions } from './terraform/source.mjs';
+import { maskFacts } from './secrets/mask.mjs';
+import { EXTRACT_RULES, internetRelations } from './relations/relation.mjs';
+import { maskExpressions } from '../../iac/terraform/source.mjs';
 
 
 function uniqueIds(relations) {

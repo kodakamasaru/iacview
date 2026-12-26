@@ -8,16 +8,17 @@ const ENTRANCES = new Set([
   'model/cli.mjs',
   'model/schema.mjs',
   'model/extract/facts.mjs',
-  'model/extract/iac/load.mjs',
-  'model/extract/iac/intermediate.mjs',
+  'iac/load.mjs',
+  'iac/intermediate.mjs',
   'model/evaluate/evaluate.mjs',
   'model/derive/model.mjs',
   'model/derive/diff.mjs',
   'model/derive/html.mjs',
 ]);
 const TEST_FILE = /\.test\.m?js$/;
-const isChecked = (path) => TEST_FILE.test(path) || (path.startsWith('test/') && /\.m?js$/.test(path));
-const TEST_HOMES = ['test/', 'scripts/'];
+const isInTestFolder = (path) => /(?:^|\/)test\//.test(path);
+const isTooling = (path) => /^(?:(?:clouds|iac)\/[^/]+\/)?scripts\//.test(path);
+const isChecked = (path) => TEST_FILE.test(path) || (isInTestFolder(path) && /\.m?js$/.test(path));
 const SKIPPED = new Set(['node_modules', 'dist', '.git', '.claude', 'fixtures', 'samples', 'infra']);
 
 function* walk(dir) {
@@ -45,11 +46,11 @@ function importedPaths(text) {
   return found;
 }
 
-const usesTooling = (path) => path.startsWith('scripts/') || !TEST_FILE.test(path);
-const allowedFor = (path) => (target) => ENTRANCES.has(target) || target.startsWith('test/') || (usesTooling(path) && target.startsWith('scripts/'));
+const usesTooling = (path) => isTooling(path) || !TEST_FILE.test(path);
+const allowedFor = (path) => (target) => ENTRANCES.has(target) || isInTestFolder(target) || (usesTooling(path) && isTooling(target));
 
 function violations(path, text) {
-  if (!TEST_HOMES.some((home) => path.startsWith(home))) return [`${path}: テストは test/ に置く。実装の隣に置かない`];
+  if (!isInTestFolder(path) && !isTooling(path)) return [`${path}: テストは、確かめる物のフォルダの test/ に置く。実装の隣に置かない`];
   const allowed = allowedFor(path);
   return importedPaths(text).flatMap((spec) => {
     if (spec === null) return [`${path}: import の先は文字列で書く`];

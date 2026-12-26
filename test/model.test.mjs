@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { extractFacts } from '../model/extract/facts.mjs';
-import { buildModel, factsOf, factsOfPath, modelOf } from './support/input.mjs';
-import { cfg, factsWithSource, makePlan, pairsOf, refs, val } from './support/model.mjs';
+import { buildModel, factsOf, factsOfPath, modelOf } from './support/inputs/input.mjs';
+import { cfg, factsWithSource, makePlan, pairsOf, refs, val } from './support/inputs/model.mjs';
 
 const INFRA = new URL('../infra/', import.meta.url).pathname;
 const plan = JSON.parse(readFileSync(new URL('../infra/plan.json', import.meta.url), 'utf8'));

@@ -1,18 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { extractFacts } from '../../model/extract/facts.mjs';
-import { reference, toPlan } from '../../model/extract/iac/intermediate.mjs';
+import { reference, toPlan } from '../../iac/intermediate.mjs';
 
-const COVERAGE = new URL('../fixtures/coverage/', import.meta.url);
+const coverageFile = (cloud, name) => new URL(`../../clouds/${cloud}/test/coverage/${cloud}${name}`, import.meta.url);
 const GENERIC_LABEL = '参照';
 const NAME_SUFFIX = /_(?:ids?|arns?|names?)$/;
 const PLACEMENT_ROLES = new Set(['network', 'subnet']);
 const SELF = 'self';
 
-const linesOf = (file) => readFileSync(new URL(file, COVERAGE), 'utf8').trim().split('\n');
+const linesOf = (cloud, name) => readFileSync(coverageFile(cloud, name), 'utf8').trim().split('\n');
 
-export const candidatesOf = (cloud) => linesOf(`${cloud}-references.txt`).map((line) => line.split(' '));
+export const candidatesOf = (cloud) => linesOf(cloud, '-references.txt').map((line) => line.split(' '));
 
-const linesFile = (cloud) => new URL(`${cloud}-reference-lines.txt`, COVERAGE);
+const linesFile = (cloud) => coverageFile(cloud, '-reference-lines.txt');
 
 const nested = (path, leaf) => {
   const segments = path.split('.');
@@ -51,7 +51,7 @@ const typeOfAddress = (address) => address.split('.')[0];
 const relationName = (r) => `${r.type}:${r.detail?.label ?? ''}>${typeOfAddress(r.to)}`;
 
 function cloudOf(cloud) {
-  const listed = linesOf(`${cloud}.txt`);
+  const listed = linesOf(cloud, '.txt');
   const factsOf = (resources) => extractFacts(toPlan({ resources, generatedFrom: 'references' }), {});
   const kinds = new Map(factsOf(listed.map((type) => ({ type, name: 'x', values: {} }))).resources.map((r) => [r.type, { node: r.node, role: r.role, offPath: Boolean(r.offPath) }]));
   const isNode = (type) => Boolean(kinds.get(type)?.node);
@@ -141,7 +141,7 @@ function reasonProblem(context, key, [reading, reason, pair]) {
   return result === true ? null : `${key}: ${reason} だが${result}`;
 }
 
-const ledgerFile = (cloud) => new URL(`${cloud}-references.json`, COVERAGE);
+const ledgerFile = (cloud) => coverageFile(cloud, '-references.json');
 
 export function ledgerProblems(cloud) {
   const { 理由: reasons, 属性: ledger } = JSON.parse(readFileSync(ledgerFile(cloud), 'utf8'));
@@ -165,7 +165,7 @@ export function ledgerProblems(cloud) {
     ...Object.entries(ledger)
       .map(([key, entry]) => reasonProblem(context, key, entry))
       .filter(Boolean),
-    ...lines.filter((line) => !recorded.includes(line)).map((line) => `線の記録に無い: ${line}（node scripts/reference-lines.mjs ${cloud} で書き直す）`),
+    ...lines.filter((line) => !recorded.includes(line)).map((line) => `線の記録に無い: ${line}（node scripts/references/reference-lines.mjs ${cloud} で書き直す）`),
     ...recorded.filter((line) => !lines.includes(line)).map((line) => `線の記録にあるが、もう引かれない: ${line}`),
   ];
 }

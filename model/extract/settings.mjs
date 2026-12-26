@@ -1,4 +1,4 @@
-import { UNKNOWN } from './plan.mjs';
+import { UNKNOWN } from './plan/plan.mjs';
 
 export const PENDING = '未確定';
 

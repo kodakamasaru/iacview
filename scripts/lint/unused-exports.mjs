@@ -4,8 +4,8 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { parse } from 'acorn';
 
 const ROOT = process.cwd();
-const EXPORTERS = ['model', 'viewer/src'];
-const IMPORTERS = ['model', 'viewer/src', 'scripts', 'test', 'vite.config.js'];
+const EXPORTERS = ['model', 'clouds', 'iac', 'viewer/src'];
+const IMPORTERS = [...EXPORTERS, 'scripts', 'test', 'viewer/vite.config.js'];
 const SKIPPED = new Set(['node_modules', 'fixtures']);
 const SOURCE = /\.m?js$/;
 
@@ -41,9 +41,10 @@ function importsOf(path, program) {
   });
 }
 
-const isTest = (path) => /\.test\./.test(path) || path.startsWith('test/');
+const isTest = (path) => /\.test\.|(?:^|\/)test\//.test(path);
+const isTooling = (path) => /^(?:clouds|iac)\/[^/]+\/scripts\//.test(path);
 const used = new Set(IMPORTERS.flatMap((dir) => [...walk(dir)]).filter((path) => !isTest(path)).flatMap((path) => importsOf(path, programOf(path))).map(([target, name]) => `${target}#${name}`));
-const exporters = EXPORTERS.flatMap((dir) => [...walk(dir)]).filter((path) => !isTest(path));
+const exporters = EXPORTERS.flatMap((dir) => [...walk(dir)]).filter((path) => !isTest(path) && !isTooling(path));
 const unused = [
   ...exporters.flatMap((path) => wildcardExports(path, programOf(path))),
   ...exporters.filter((path) => !used.has(`${path}#*`)).flatMap((path) => exportedNames(programOf(path)).filter((name) => !used.has(`${path}#${name}`)).map((name) => `${path}: ${name} を本体で読むファイルがない。テストだけが読むなら test/ に移し、使わないなら消す`)),

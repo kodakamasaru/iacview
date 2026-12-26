@@ -1,11 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const ROOT = new URL('../', import.meta.url).pathname;
 const DIST = join(ROOT, 'dist');
 const BUILT = join(DIST, 'index.html');
-const SOURCES = ['viewer', 'vite.config.js'];
+const CONFIG = 'viewer/vite.config.js';
+const cloudIcons = readdirSync(join(ROOT, 'clouds')).map((cloud) => `clouds/${cloud}/icons`).filter((path) => existsSync(join(ROOT, path)));
+const SOURCES = ['viewer/icons', 'viewer/index.html', 'viewer/public', 'viewer/src', CONFIG, ...cloudIcons];
 const STAGING = join(ROOT, 'node_modules/.cache');
 
 function* files(path) {
@@ -33,7 +35,7 @@ export function ensureViewerBuilt() {
   mkdirSync(STAGING, { recursive: true });
   const staged = mkdtempSync(join(STAGING, 'iacview-viewer-'));
   try {
-    const result = spawnSync(join(ROOT, 'node_modules/.bin/vite'), ['build', '--logLevel', 'error', '--outDir', staged, '--emptyOutDir'], { cwd: ROOT, encoding: 'utf8' });
+    const result = spawnSync(join(ROOT, 'node_modules/.bin/vite'), ['build', '--config', CONFIG, '--logLevel', 'error', '--outDir', staged, '--emptyOutDir'], { cwd: ROOT, encoding: 'utf8' });
     if (result.status !== 0) throw new Error(`vite build: ${result.stderr}`);
     publish(staged);
   } finally {

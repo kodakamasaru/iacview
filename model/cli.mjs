@@ -8,7 +8,7 @@ import { evaluate, ruleList } from './evaluate/evaluate.mjs';
 import { deriveModel } from './derive/model.mjs';
 import { deriveDiffModel } from './derive/diff.mjs';
 import { renderHtml } from './derive/html.mjs';
-import { inputError, mergeStacks, readStack } from './extract/iac/load.mjs';
+import { inputError, mergeStacks, readStack } from '../iac/load.mjs';
 
 const USAGE = `usage:
   iacview <input|-> [dir] [-o path] [--force] [--before <input>[:<dir>]] [--config path]

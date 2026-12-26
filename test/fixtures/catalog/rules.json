@@ -1,4 +1,4 @@
 {
-  "rules": { "pattern-permission": "warning", "unknown-permission": "warning", "entry-bypass": "error" },
+  "rules": { "entry-bypass": "error" },
   "ignore": [{ "rule": "internet-reachable", "target": "module.aws.aws_s3_bucket.coalesce" }]
 }

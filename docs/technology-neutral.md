@@ -4,7 +4,7 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 ## 考え方
 
-- **固有の知識は層の中で分ける:** 層をまたぐ置き場所は作らない。判定は評価器、表示は表示器のまま
+- **固有の知識は 1 つのフォルダに集める:** クラウド 1 つは `clouds/<クラウド名>/`、IaC 1 つは `iac/<IaC 名>/`。中の `extract/` は抽出器、`display/` は表示器の層で、互いに読めない（`biome/config.json`）。判定は評価器だけに置く
 - **事実に解決してから渡す:** 抽出器が固有の概念を読み解き、評価器は結果だけを読む
 - **同じ実体は同じ事実:** IaC が違っても同じ実体なら、同じ `type` と同じ事実にする
 - **読めないことを隠さない:** 分からなければ `unknown`。「問題なし」と区別する
@@ -13,21 +13,21 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 | 層 | 固有の知識 | 中立な部分 |
 |---|---|---|
-| 抽出器 | 属性の読み方、種類の定義、権限とネットワークの解決、文字列の解釈（`extract/aws/`、`extract/gcp/`） | 式をたどる仕組み（`extract/literals.mjs`） |
+| 抽出器 | 属性の読み方、種類の定義、権限とネットワークの解決、文字列の解釈（`clouds/<クラウド名>/extract/`） | 式をたどる仕組み（`model/extract/relations/literals.mjs`） |
 | 正本 | `type`、`id`（中身を解釈しない識別子） | `role`、`variant`、`exposure`、`values`、関係。形と語彙は `model/schema.mjs` |
 | 評価器 | 持たない | ルールのすべて |
-| 表示器 | 種類 → 表示名・アイコン・段の表（`derive/aws/display.mjs`、`derive/gcp/display.mjs`） | 視点、枠、線 |
+| 表示器 | 種類 → 表示名・アイコン・段の表（`clouds/aws/display/display.mjs`、`clouds/gcp/display/display.mjs`） | 視点、枠、線 |
 | viewer | 持たない | `model.json` の `stage`、`icon`、`plumbing`、`role` を描く |
 
-層の共通部分に固有の語を残さない。`scripts/neutral-vocabulary.test.mjs` が、コード・コメント・画面の文言を検査する。例外は `<層>/<クラウド名>/`、`extract/iac/`、`extract/terraform/` と、クラウドを登録する import だけ。`biome/no-cloud-vocabulary.grit` は、種類名と固有の語を文字列で書くと落とす。
+層の共通部分に固有の語を残さない。`scripts/lint/neutral-vocabulary.test.mjs` が、コード・コメント・画面の文言を検査する。固有の語を書けるのは `clouds/`、`iac/` と、それを読む import だけ。`biome/no-cloud-vocabulary.grit` は、種類名と固有の語を文字列で書くと落とす。
 
-アイコンのファイルは `<クラウド名>-<名前>.svg`。枠などリソースではないノードのアイコンは、`derive/<クラウド名>/display.mjs` の `frameIcons` が、ノードの持ち主のクラウドの分を決める。
+アイコンのファイルは `<クラウド名>-<名前>.svg`。枠などリソースではないノードのアイコンは、`clouds/<クラウド名>/display/display.mjs` の `frameIcons` が、ノードの持ち主のクラウドの分を決める。
 
 **どのクラウドの表で読むか:** 名前の形ではなく、持ち主のリソースの種類で決める。権限の操作の読み方（読み取り、書き込み、基本の実行権限）は権限の持ち主（ロールなど）、主体の呼び方とアイコンはその関係を書いたリソース（ポリシーや IAM の割り当て）のクラウドの表を使う。表が無いクラウドの操作は線にせず、どのクラウドでもない種類は中立の呼び方にする（アイコンなし）。AWS を既定にしない。
 
-**設定の一覧:** 詳細パネルの「運用で見たい設定値」は、何を読むかと呼び方を `extract/<クラウド名>/settings.mjs` が持つ。関連リソースやソースまで読んで値を組み立てるので、抽出器に置く。値を文字にする規則（未確定、有効・無効、配列）はどのクラウドでも同じで、`extract/settings.mjs` に置く。
+**設定の一覧:** 詳細パネルの「運用で見たい設定値」は、何を読むかと呼び方を `clouds/<クラウド名>/extract/types/settings.mjs` が持つ。関連リソースやソースまで読んで値を組み立てるので、抽出器に置く。値を文字にする規則（未確定、有効・無効、配列）はどのクラウドでも同じで、`model/extract/settings.mjs` に置く。
 
-固有のルールが必要になったら `model/evaluate/<クラウド名>/` に置く。今は無い。
+固有のルールは無い。
 
 ## 評価器が読む事実
 
@@ -73,19 +73,19 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `exposure`、`internet-access` | どこからでもの通信許可を、NW 視点でインターネットからの線にするか。ファイアウォールを通って届く（`internet-access` の `via` が `network` か `endpoint`）か、届くか決まらない（`unknown`、決めていない種類）なら線、それ以外はネットワークの中からの注記 |
 | `flow` | IaC に書かれた配線。向きはリクエストかメッセージの進む向き。キューを取りに行く（poll、イベントソース）はキュー → 取りに行く側、認証情報の取得は使う側 → シークレット |
 | `flow` の `detail.ports` | 転送に使うポート（通信許可と同じ形）。同じ向きで許可とちょうど同じなら、許可の線を流れの線にまとめる |
-| `firewall-egress` | 送信のルール。`from` はルールを 1 組として評価する単位（NSG、インスタンスなど）で、組ごとに独立に効き、どれか 1 組の拒否で止まる。`to` が CIDR なら宛先の範囲、ファイアウォールならそのメンバーへの宛先。`detail` は `access`（`allow` / `deny`）、`priority`（小さいほど優先）、`ports`、`wide`（宛先がすべて）、`cidr`、`sources`（当たる実体をファイアウォールで絞ったもの）、`sourceCidrs`（CIDR で絞ったもの）、`outside`（宛先がネットワークの外だけ）、`unread`（読めないルール）。既定で送信が通るクラウドは `extract/egress.mjs` の `egressRule` で作り、同じファイルが `egress-blocked` に解決する。AWS は許可だけで、`access` と `priority` を持たない |
+| `firewall-egress` | 送信のルール。`from` はルールを 1 組として評価する単位（NSG、インスタンスなど）で、組ごとに独立に効き、どれか 1 組の拒否で止まる。`to` が CIDR なら宛先の範囲、ファイアウォールならそのメンバーへの宛先。`detail` は `access`（`allow` / `deny`）、`priority`（小さいほど優先）、`ports`、`wide`（宛先がすべて）、`cidr`、`sources`（当たる実体をファイアウォールで絞ったもの）、`sourceCidrs`（CIDR で絞ったもの）、`outside`（宛先がネットワークの外だけ）、`unread`（読めないルール）。既定で送信が通るクラウドは `model/extract/network/egress.mjs` の `egressRule` で作り、同じファイルが `egress-blocked` に解決する。AWS は許可だけで、`access` と `priority` を持たない |
 
 **サブネットの枠:** 経路の事実があるネットワークでは、経路の行き先の役割（インターネットの出入口、NAT、どちらも無い）が同じサブネットを 1 つの枠にまとめ、枠の名前もそこから決める。タグと名前は使わない。経路の事実が無いネットワークは、サブネットごとの枠で、名前を表示に使う。
 
-`id` は文字列を分解しない。分けて使う情報は抽出器が別の項目で渡す。リソースではない端点（`any:*`、`cidr:`、`principal:`、`preset:`、`external:`）の形は `model/schema.mjs` だけが解釈する。図にだけあるノードの ID は `derive/ids.mjs`。
+`id` は文字列を分解しない。分けて使う情報は抽出器が別の項目で渡す。リソースではない端点（`any:*`、`cidr:`、`principal:`、`preset:`、`external:`）の形は `model/schema.mjs` だけが解釈する。図にだけあるノードの ID は `model/derive/nodes/ids.mjs`。
 
 プロトコルは `all` にそろえる（AWS の `-1`、Azure の `*`）。抽出器が読み替え、後段はクラウドの書き方を知らない。
 
 ## GCP
 
-`extract/gcp/` と `derive/gcp/` にある。`test/fixtures/gcp/` に実際の terraform plan（`plan.json`、`deep/plan.json`。google プロバイダ 6 系、ダミーのトークンで取得）を置いた。実際の GCP には接続していない。
+`clouds/gcp/extract/` と `clouds/gcp/display/` にある。`clouds/gcp/test/fixtures/` に実際の terraform plan（`plan.json`、`deep/plan.json`。google プロバイダ 6 系、ダミーのトークンで取得）を置いた。実際の GCP には接続していない。
 
-評価器を変えずに、AWS と同じ考え方の 6 件を指摘する（`model/neutrality.test.mjs`）。読み解きの確認は `model/extract/gcp/deep.test.mjs`。
+評価器を変えずに、AWS と同じ考え方の 6 件を指摘する（`model/evaluate/test/neutrality.test.mjs`）。読み解きの確認は `clouds/gcp/test/deep.test.mjs`。
 
 | 正本 | AWS | GCP | 読み方 |
 |---|---|---|---|
@@ -128,15 +128,15 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 **場所:** ゾーンはリージョンに丸める。マルチリージョンは `ASIA` のように大文字のまま 1 つの枠にする。VPC、サービスアカウント、Pub/Sub などのグローバルな種類は `global` の枠に置く。VPC の中のリソースは自分のリージョンの値を持つが、図では VPC の枠に入る。リソースがすべて VPC の枠に入るリージョンは枠にしない。アカウントの枠に相当するのは `project`（リソースの属性 → provider の順に読む）。
 
-**種類:** `test/fixtures/coverage/gcp.txt` の 267 種類は、`extract/gcp/services.mjs` でノード 168、部品、除外 9 のどれかに入る（`coverage.test.mjs`）。実在は `terraform providers schema -json`（google / google-beta の 6.50 と 8.9）で確かめた。除外は、どちらの版にもリソースとして無い種類で、データソースだけのものと種類の呼び名だけのもの。
+**種類:** `clouds/gcp/test/coverage/gcp.txt` の 267 種類は、`clouds/gcp/extract/types/services.mjs` でノード 168、部品、除外 9 のどれかに入る（`coverage.test.mjs`）。実在は `terraform providers schema -json`（google / google-beta の 6.50 と 8.9）で確かめた。除外は、どちらの版にもリソースとして無い種類で、データソースだけのものと種類の呼び名だけのもの。
 
-**アイコン:** `viewer/public/icons/gcp-*.svg` は Google Cloud 公式の配布物（`scripts/icons/gcp.mjs`、`viewer/public/icons/NOTICE.md`）。
+**アイコン:** `clouds/gcp/icons/<名前>/gcp-<名前>.svg` は Google Cloud 公式の配布物（`clouds/gcp/scripts/icons.mjs`、`viewer/icons/NOTICE.md`）。
 
 ## Cloudflare
 
-`extract/cloudflare/` と `derive/cloudflare/` にある。cloudflare/cloudflare プロバイダ 5 系の種類名だけを読む（4 系の `cloudflare_record` などは未対応）。実例は `test/fixtures/real/cloudflare-tunnel-gcp/`（Cloudflare のドキュメントの Tunnel と GCP の VM の例）。
+`clouds/cloudflare/extract/` と `clouds/cloudflare/display/` にある。cloudflare/cloudflare プロバイダ 5 系の種類名だけを読む（4 系の `cloudflare_record` などは未対応）。実例は `test/fixtures/real/cloudflare-tunnel-gcp/`（Cloudflare のドキュメントの Tunnel と GCP の VM の例）。
 
-評価器を変えずに、Workers と Zero Trust の構成に同じ考え方の指摘を出す（`test/extract/cloudflare/`）。
+評価器を変えずに、Workers と Zero Trust の構成に同じ考え方の指摘を出す（`clouds/cloudflare/test/`）。
 
 | 正本 | AWS | Cloudflare | 読み方 |
 |---|---|---|---|
@@ -168,11 +168,11 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 
 **場所:** リージョンは持たず、すべて「グローバル」の枠に置く。アカウントの枠は `account_id`（`account.id`）、無ければ参照したゾーンのアカウント、plan に 1 つしか無ければそれ。機密の変数で渡した `account_id` は読まない。
 
-**読み込んだリソース:** `data` のゾーン・KV・D1・R2・Queue・Worker はノードにする（別の場所で作ったものを指すことが多く、線の端になる）。同じアカウントで、同じ名前か ID の作るもの（`managed`）が入力にあればそちらに、無ければ先に読んだ同じ `data` にまとめる。まとめなかった `data` は、名前・ID で探す宛先の候補にもなる。比べる属性は `extract/cloudflare/catalog.mjs` の `READ_IDENTITIES`。
+**読み込んだリソース:** `data` のゾーン・KV・D1・R2・Queue・Worker はノードにする（別の場所で作ったものを指すことが多く、線の端になる）。同じアカウントで、同じ名前か ID の作るもの（`managed`）が入力にあればそちらに、無ければ先に読んだ同じ `data` にまとめる。まとめなかった `data` は、名前・ID で探す宛先の候補にもなる。比べる属性は `clouds/cloudflare/extract/types/catalog.mjs` の `READ_IDENTITIES`。
 
 **名前の解決:** バインディングやルートに書いた名前・ID は、同じスタックの中を先に探す。見つからなければ、同じアカウント（どちらかのアカウントが読めないときを含む）のほかのスタックを探し、見つけたものは `basis: 'inferred'`（`value-in-attribute`）にする。Cloudflare のバケット・キュー・Worker・ゾーンの名前はアカウントの中で一意なので、「名前の文字列はスタックの中でだけ解決する」の例外にしている。どこにも無い宛先は、合成したノード（`outsideInput`）にして、線を失わない。ID で探す宛先（KV、D1、Hyperdrive）の合成したノードは、バインディングの名前で呼ぶ。ルートのパターンとカスタムドメインのホスト名は、入力の中のゾーンのうち、名前が後ろに一致する最も長いものに結ぶ。ゾーンが読めず（ID が未確定か無い）、入力にも合うゾーンが無ければ、ホスト名で呼ぶゾーンを合成して `basis: 'inferred'` で結ぶ。ゾーンの ID を直書きしたものは、その ID のゾーンを合成する。Pages の `deployment_configs`（本番とプレビュー）のバインディングも、Worker と同じに名前・ID で探す。
 
-**Wrangler:** `extract/iac/wrangler/` が設定を中間形の v5 の種類にする。Worker（`cloudflare_workers_script`、バインディングは v5 の形）、workers.dev（`cloudflare_workers_script_subdomain`）、ルート（`cloudflare_workers_route`、`custom_domain = true` なら `cloudflare_workers_custom_domain`）、Cron、キューの消費者、`script_name` の無い Workflow。ゾーンは `zone_name` か `zone_id` を `data "cloudflare_zone"` にする。仕様は https://developers.cloudflare.com/workers/wrangler/configuration/ 。
+**Wrangler:** `iac/wrangler/` が設定を中間形の v5 の種類にする。Worker（`cloudflare_workers_script`、バインディングは v5 の形）、workers.dev（`cloudflare_workers_script_subdomain`）、ルート（`cloudflare_workers_route`、`custom_domain = true` なら `cloudflare_workers_custom_domain`）、Cron、キューの消費者、`script_name` の無い Workflow。ゾーンは `zone_name` か `zone_id` を `data "cloudflare_zone"` にする。仕様は https://developers.cloudflare.com/workers/wrangler/configuration/ 。
 
 | 設定 | 読み方 |
 |---|---|
@@ -183,15 +183,15 @@ IaC（Terraform など）とクラウド（AWS など）を増やしても、増
 | `pages_build_output_dir` | Pages の設定。`cloudflare_pages_project` の `deployment_configs` にする。本番は `[env.production]`、プレビューは `[env.preview]`、無ければ上の設定。環境でバインディングを 1 つでも書けば、上のバインディングは受け継がない |
 | `vars` | 平文の値は図の名前に出さない |
 
-Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=wrangler.toml` のようにスタックを分ける。実例は `test/fixtures/real/cloudflare-templates/`（Cloudflare の Workers のテンプレート。plan は無く、ディレクトリをそのまま渡す）と `test/fixtures/real/habitat/`（Terraform がカスタムドメイン・ルート・D1 を持ち、Worker は Wrangler で出す公開リポジトリ）。実例や見本のディレクトリに `terraform/` と `workers/` があれば、テストはそれぞれを別のスタックとして渡す。plan に無いゾーンを ID だけで指すときは、同じゾーン ID のホスト名に共通する末尾でゾーンを名付ける。Pages の Durable Objects のバインディングは `script_name` が必須で、その名前の Worker の読み込み（`data "cloudflare_workers_script"`）に結ぶ。同じ名前の Worker が入力にあればそちらにまとめる。
+Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=wrangler.toml` のようにスタックを分ける。実例は `test/fixtures/real/cloudflare-templates/`（Cloudflare の Workers のテンプレート。plan は無く、ディレクトリをそのまま渡す）と `test/fixtures/real/habitat/`（Terraform がカスタムドメイン・ルート・D1 を持ち、Worker は Wrangler で出す公開リポジトリ）。実例や見本のディレクトリに `iac/terraform/` と `workers/` があれば、テストはそれぞれを別のスタックとして渡す。plan に無いゾーンを ID だけで指すときは、同じゾーン ID のホスト名に共通する末尾でゾーンを名付ける。Pages の Durable Objects のバインディングは `script_name` が必須で、その名前の Worker の読み込み（`data "cloudflare_workers_script"`）に結ぶ。同じ名前の Worker が入力にあればそちらにまとめる。
 
-**ほかを指す属性:** AWS・Azure・GCP も同じ表を持つ（`<クラウド>-references.txt` と `.json`）。Cloudflare の `cloudflare-references.txt` は、プロバイダのスキーマのうち、ほかのリソースを指す形の名前（`*_id`、`*_name` など）の属性の一覧（`node scripts/reference-candidates.mjs cloudflare <スキーマ>` で作る）。`test/extract/references/<クラウド>.test.mjs` が、それぞれに参照を入れた plan を入口に渡し、線になるか、汎用の「参照」の線だけか、詳細に付くだけか、何もしないかを確かめる。線にならない属性は `cloudflare-references.json` に理由とともに書き、`未対応` が線にすべきで、まだしていないものの一覧になる。理由は検査が中身を確かめ、確かめられない理由（「詳細」）は置かない。`ノードでない` は自分か指す先がノードでないこと、`所属` は指す先が置き場所（network、subnet）かノードでないこと、`組` と `先を指定` は表の 3 つめに書いた相手や先を入れた plan で、その属性が関係を変えることを確かめる。名前から指す先を推せない（属性の名前の語幹で終わる種類が無い）ときは、`ノードでない` と `所属` も 3 つめに `先` を書かないと落ち、リソースでないもの（AZ、アカウント ID）は `先: null` と書く。線になる属性は、関係の種類・ラベル・指す先の種類を `<クラウド>-reference-lines.txt` に記録し、規則が別の種類に当たり始めると差分で分かる（`node scripts/reference-lines.mjs <クラウド>` で書き直す）。名前の文字列で照合する関係（ホスト名など）はこの検査の外で、構成の見本で確かめる。
+**ほかを指す属性:** AWS・Azure・GCP も同じ表を持つ（`<クラウド>-references.txt` と `.json`）。Cloudflare の `cloudflare-references.txt` は、プロバイダのスキーマのうち、ほかのリソースを指す形の名前（`*_id`、`*_name` など）の属性の一覧（`node scripts/references/reference-candidates.mjs cloudflare <スキーマ>` で作る）。`clouds/<クラウド>/test/` の `references.test.mjs` が、それぞれに参照を入れた plan を入口に渡し、線になるか、汎用の「参照」の線だけか、詳細に付くだけか、何もしないかを確かめる。線にならない属性は `cloudflare-references.json` に理由とともに書き、`未対応` が線にすべきで、まだしていないものの一覧になる。理由は検査が中身を確かめ、確かめられない理由（「詳細」）は置かない。`ノードでない` は自分か指す先がノードでないこと、`所属` は指す先が置き場所（network、subnet）かノードでないこと、`組` と `先を指定` は表の 3 つめに書いた相手や先を入れた plan で、その属性が関係を変えることを確かめる。名前から指す先を推せない（属性の名前の語幹で終わる種類が無い）ときは、`ノードでない` と `所属` も 3 つめに `先` を書かないと落ち、リソースでないもの（AZ、アカウント ID）は `先: null` と書く。線になる属性は、関係の種類・ラベル・指す先の種類を `<クラウド>-reference-lines.txt` に記録し、規則が別の種類に当たり始めると差分で分かる（`node scripts/references/reference-lines.mjs <クラウド>` で書き直す）。名前の文字列で照合する関係（ホスト名など）はこの検査の外で、構成の見本で確かめる。
 
-**種類:** `test/fixtures/coverage/cloudflare.txt` の 292 種類は、`extract/cloudflare/services.mjs` でノード 74、部品 218 のどれかに入る（`test/extract/cloudflare/coverage.test.mjs`）。一覧と機密の属性の表は `scripts/cloudflare-provider-tables.mjs` が `terraform providers schema -json` から作る。
+**種類:** `clouds/cloudflare/test/coverage/cloudflare.txt` の 292 種類は、`clouds/cloudflare/extract/types/services.mjs` でノード 74、部品 218 のどれかに入る（`clouds/cloudflare/test/coverage.test.mjs`）。一覧と機密の属性の表は `clouds/cloudflare/scripts/provider-tables.mjs` が `terraform providers schema -json` から作る。
 
 ## Azure での確認
 
-`extract/azure/` と `derive/azure/` を製品に入れた。`test/fixtures/azure/` に実際の terraform plan（`main.tf`、azurerm 5.12）を置き、評価器と表示器の共通部分を変えずに 7 件を正しく指摘し、図が描けた（`extract/azure/azure.test.mjs`）。実際の Azure には接続していない。トークンは `fake-msi.mjs` が返し、外への HTTPS を塞いで plan を取る。
+`clouds/azure/extract/` と `clouds/azure/display/` を製品に入れた。`clouds/azure/test/fixtures/` に実際の terraform plan（`main.tf`、azurerm 5.12）を置き、評価器と表示器の共通部分を変えずに 7 件を正しく指摘し、図が描けた（`clouds/azure/test/azure.test.mjs`）。実際の Azure には接続していない。トークンは `fake-msi.mjs` が返し、外への HTTPS を塞いで plan を取る（`HTTPS_PROXY=http://127.0.0.1:9 terraform plan -refresh=false`）。
 
 | 正本 | AWS | Azure（plan で確認） | 結果 |
 |---|---|---|---|
@@ -204,9 +204,9 @@ Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=w
 | `route-table`、`route` | サブネットごとの表 | 既定の経路は plan に現れない | 使わない。無ければ `Subnet` と表示する |
 | `role: internet-gateway` | IGW | リソースが無い | 使わない。線は `Internet` から直接引く |
 
-**種類の扱い:** `test/fixtures/coverage/azure.txt` の 263 種類は、ノード・部品に加えて、どの版のプロバイダにも無い 12 種類を `EXCLUDED` に理由付きで置く（確かめた版は azurerm 2.99 / 3.117 / 4.70 / 5.12）。リソースグループは部品で、枠にしない。権限の範囲を解決するときだけ読む。
+**種類の扱い:** `clouds/azure/test/coverage/azure.txt` の 263 種類は、ノード・部品に加えて、どの版のプロバイダにも無い 12 種類を `EXCLUDED` に理由付きで置く（確かめた版は azurerm 2.99 / 3.117 / 4.70 / 5.12）。リソースグループは部品で、枠にしない。権限の範囲を解決するときだけ読む。
 
-**azapi:** `azapi_resource`（Azure の検証済みモジュールの書き方）は、`extract/azure/azapi.mjs` が同じ実体の azurerm の種類に読み替える。`type` の ARM の種類は `arm-types.mjs` の表、`body` は ARM の入口と同じ `attributesOf`、`parent_id` は親か `scope` の属性になる。式は `body` の全体で 1 つなので、読めない値はどれも `body` の全体の参照を持つ。確認は `test/fixtures/review/fix6-azure/azapi/` の実 plan（azapi 2.13）。表に無い種類（テレメトリの `Microsoft.Resources/deployments` など）は未対応の件数に残る。
+**azapi:** `azapi_resource`（Azure の検証済みモジュールの書き方）は、`clouds/azure/extract/arm/azapi.mjs` が同じ実体の azurerm の種類に読み替える。`type` の ARM の種類は `arm-types.mjs` の表、`body` は ARM の入口と同じ `attributesOf`、`parent_id` は親か `scope` の属性になる。式は `body` の全体で 1 つなので、読めない値はどれも `body` の全体の参照を持つ。確認は `clouds/azure/test/fixtures/fix6-azure/azapi/` の実 plan（azapi 2.13）。表に無い種類（テレメトリの `Microsoft.Resources/deployments` など）は未対応の件数に残る。
 
 **未対応:**
 
@@ -221,19 +221,19 @@ Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=w
 
 | 場所 | 持つもの |
 |---|---|
-| `extract/iac/` | IaC ごとの入口。ファイルやディレクトリの判別と中間形への変換 |
-| `extract/terraform/` | Terraform のソースの読み取り（JSON 構文を含む） |
-| `extract/plan.mjs` | 中間形の索引と問い合わせ |
-| `extract/scopes.mjs` | 参照をモジュールをたどってブロックまで解決する |
-| `extract/instances.mjs` | ブロックへの参照をインスタンスに絞る。キー名などで決めたものは推定として残す |
-| `extract/sensitive.mjs` | sensitive の値を見つけ、判定が読む形と画面に出す形に分ける |
-| `extract/<クラウド>/` | 種類の表と、クラウドの解釈（`cloud.mjs` が入口） |
-| `extract/clouds.mjs` | 種類の頭でクラウドを選ぶ |
-| `extract/links.mjs` | 読み方を個別に持たない種類の、既定の読み方 |
+| `iac/` | IaC ごとの入口。ファイルやディレクトリの判別と中間形への変換 |
+| `iac/terraform/` | Terraform のソースの読み取り（JSON 構文を含む） |
+| `model/extract/plan/plan.mjs` | 中間形の索引と問い合わせ |
+| `model/extract/plan/scopes.mjs` | 参照をモジュールをたどってブロックまで解決する |
+| `model/extract/plan/instances.mjs` | ブロックへの参照をインスタンスに絞る。キー名などで決めたものは推定として残す |
+| `model/extract/secrets/sensitive.mjs` | sensitive の値を見つけ、判定が読む形と画面に出す形に分ける |
+| `clouds/<クラウド>/extract/` | 種類の表と、クラウドの解釈（`cloud.mjs` が入口） |
+| `model/extract/clouds.mjs` | 種類の頭でクラウドを選ぶ |
+| `model/extract/relations/links.mjs` | 読み方を個別に持たない種類の、既定の読み方 |
 
 ## 入口: ARM と Bicep
 
-`extract/iac/arm/` が ARM テンプレートの JSON を中間形にする。`$schema` が `deploymentTemplate.json` で終わるものを読む（リソースグループ、サブスクリプション、管理グループ、テナント）。
+`iac/arm/` が ARM テンプレートの JSON を中間形にする。`$schema` が `deploymentTemplate.json` で終わるものを読む（リソースグループ、サブスクリプション、管理グループ、テナント）。
 
 `.bicep` は `bicep build main.bicep --outfile main.json` の出力を読む。`.bicep` を渡すと手順を示すエラーにする。子プロセスを実行しないのは、plan を読むのと同じ形にそろえ、CLI とレジストリの module の解決を入口の依存にしないため。
 
@@ -281,7 +281,7 @@ Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=w
 - 表に無い種類: `arm_` を付けて残し、`meta.unsupported` の `arm` の件数に出す
 - `dependsOn`: 順番の指定なので配線にしない
 
-**確認:** `test/fixtures/arm/` の `.bicep` を CLI 0.48.1 で build した実出力を置いた。`main.json` と `modular/main.json` は `test/fixtures/azure/main.tf` と同じ構成で、Terraform の plan と指摘・公開の状態・実体が一致する（`extract/iac/arm/arm.test.mjs`）。`paas.json` は既定値と PaaS の読み方を確かめる。実際の Azure にはデプロイしていない。
+**確認:** `iac/arm/test/fixtures/` の `.bicep` を CLI 0.48.1 で build した実出力を置いた。`main.json` と `modular/main.json` は `clouds/azure/test/fixtures/main.tf` と同じ構成で、Terraform の plan と指摘・公開の状態・実体が一致する（`iac/arm/test/arm.test.mjs`）。`paas.json` は既定値と PaaS の読み方を確かめる。実際の Azure にはデプロイしていない。
 
 **Terraform との差:** Bicep の `storage.name` は build で文字列になり、ARM に参照が残らない。`dependsOn` は読まないので、`app_settings` に名前で書いた線 1 本が出ない。
 
@@ -295,7 +295,7 @@ Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=w
 
 ## 中間形
 
-抽出器の内側の形は `terraform show -json` の部分集合にそろえる。`type` は Terraform の種類名を共通の語彙として使い、属性名も Terraform にそろえる。Terraform 以外の入口は `extract/iac/intermediate.mjs` で組み立てて渡す。こうすると、同じ実体が IaC によらず同じ事実になる。
+抽出器の内側の形は `terraform show -json` の部分集合にそろえる。`type` は Terraform の種類名を共通の語彙として使い、属性名も Terraform にそろえる。Terraform 以外の入口は `iac/intermediate.mjs` で組み立てて渡す。こうすると、同じ実体が IaC によらず同じ事実になる。
 
 複数のスタックは `mergeStacks` がモジュールとして 1 つにまとめ、リソースに `stack` を付ける。スタックをまたぐ参照は、次の順で解決する。
 
@@ -311,7 +311,7 @@ OpenTofu、Terragrunt、CDK for Terraform の出力は、どれも `terraform sh
 | 入口 | 手順 | 読み方 | 確かめた版 |
 |---|---|---|---|
 | OpenTofu | `tofu plan -out=plan.out`、`tofu show -json plan.out` | Terraform と同じ。`meta.generatedFrom` は `tofu show -json` | 1.13.2 |
-| Terragrunt | `terragrunt run --all --non-interactive --out-dir . --json-out-dir . -- plan`。入力は親のディレクトリ | `extract/iac/terragrunt.mjs`。`terragrunt.hcl` のあるディレクトリをユニットとして読む | 1.2.1 |
+| Terragrunt | `terragrunt run --all --non-interactive --out-dir . --json-out-dir . -- plan`。入力は親のディレクトリ | `iac/terragrunt/terragrunt.mjs`。`terragrunt.hcl` のあるディレクトリをユニットとして読む | 1.2.1 |
 | CDK for Terraform | `cdktf synth`、`cdktf.out/stacks/<名前>` で `terraform plan`、`terraform show -json` | Terraform と同じ。ソースは `cdk.tf.json` | 0.21.0 |
 
 **OpenTofu の判別:** plan の形は同じで、`terraform_version` に OpenTofu の版が入る。区別できるのはプロバイダの取得元（`registry.opentofu.org`）だけ。プロバイダの無い plan や、`registry.terraform.io` を明示した plan は Terraform として記録する。事実はどちらでも同じ。
@@ -327,11 +327,11 @@ OpenTofu、Terragrunt、CDK for Terraform の出力は、どれも `terraform sh
 
 `include` で親から受け取る `dependency` と `inputs`、`inputs = merge(...)` は読まない。適用済みなら ID の一致で解決する。
 
-**JSON 構文のソース:** `*.tf.json` と `cdk.tf.json` は `extract/terraform/json-syntax.mjs` が HCL の形にしてから、`.tf` と同じ読み方をする。plan で未確定のポリシーはソースの式から読むので、読めないと結果が変わる。コード片は HCL の形で、行番号は JSON のファイルのもの。属性とブロックは区別しない。CDK for Terraform のスタックをまたぐ参照は `terraform_remote_state` で、確かめていない。
+**JSON 構文のソース:** `*.tf.json` と `cdk.tf.json` は `iac/terraform/json-syntax.mjs` が HCL の形にしてから、`.tf` と同じ読み方をする。plan で未確定のポリシーはソースの式から読むので、読めないと結果が変わる。コード片は HCL の形で、行番号は JSON のファイルのもの。属性とブロックは区別しない。CDK for Terraform のスタックをまたぐ参照は `terraform_remote_state` で、確かめていない。
 
 ## 入口: Pulumi
 
-`extract/iac/pulumi/` が `pulumi stack export` と `pulumi preview --json`（`--show-sames` を推奨）を中間形にする。
+`iac/pulumi/` が `pulumi stack export` と `pulumi preview --json`（`--show-sames` を推奨）を中間形にする。
 
 | Pulumi | 中間形 |
 |---|---|
@@ -348,9 +348,9 @@ OpenTofu、Terragrunt、CDK for Terraform の出力は、どれも `terraform sh
 
 アドレスは `<種類>.<論理名>`。使えない文字は `_` に置き換え、表示には元の名前を使う。
 
-表（`extract/iac/pulumi/tables/`）は `scripts/pulumi-tables.mjs` が、プロバイダの `get-mapping`、`get-schema`、`bridge-metadata.json` から生成する（いずれも Apache-2.0）。pulumi-aws 7.52.1、pulumi-gcp 10.2.0、pulumi-azure 6.40.2。
+表（`iac/pulumi/tables/`）は `iac/pulumi/scripts/tables.mjs` が、プロバイダの `get-mapping`、`get-schema`、`bridge-metadata.json` から生成する（いずれも Apache-2.0）。pulumi-aws 7.52.1、pulumi-gcp 10.2.0、pulumi-azure 6.40.2。
 
-`test/fixtures/pulumi/` は実際の出力。`base` は `style/base` と同じ構成で、Terraform と同じ指摘と公開の状態になることをテストで固定している。適用前の preview は、ポリシーの値が未確定で読めるソースも無いので、ソースを読まない Terraform の plan と同じ結果になる。
+`iac/pulumi/test/fixtures/` は実際の出力。`base` は `style/base` と同じ構成で、Terraform と同じ指摘と公開の状態になることをテストで固定している。適用前の preview は、ポリシーの値が未確定で読めるソースも無いので、ソースを読まない Terraform の plan と同じ結果になる。
 
 Pulumi が古い名前を残すために作った `<種類>_legacy`（`BucketAclV2` など）は Terraform に無いので、生成のときに本来の種類にそろえる。
 
@@ -358,11 +358,11 @@ Pulumi が古い名前を残すために作った `<種類>_legacy`（`BucketAcl
 
 ## 入口
 
-入力の判別は `extract/iac/load.mjs`。入口は中間形だけを作り、クラウドの解釈は `extract/<クラウド>/` のものをそのまま使う。
+入力の判別は `iac/load.mjs`。入口は中間形だけを作り、クラウドの解釈は `clouds/<クラウド>/extract/` のものをそのまま使う。
 
 | 入力 | 入口 | 読むもの |
 |---|---|---|
-| `terraform show -json` の出力 | `iac/terraform.mjs` | plan と `.tf` のソース |
+| `terraform show -json` の出力 | `iac/terraform/terraform.mjs` | plan と `.tf` のソース |
 | CloudFormation のテンプレート（JSON / YAML） | `iac/cloudformation/` | テンプレート |
 | SAM のテンプレート | 同上 | `sam.mjs` が展開後の種類にしてから読む |
 | `cdk.out` のディレクトリか `manifest.json` | 同上 | `manifest.json` の全スタック（ステージを含む） |
@@ -392,27 +392,27 @@ Pulumi が古い名前を残すために作った `<種類>_legacy`（`BucketAcl
 
 `--stack` で別々に読んだスタックの間では `Fn::ImportValue` が解決しない。ディレクトリか `cdk.out` を渡す。
 
-CloudFormation と Terraform の比較は `model/extract/iac/cloudformation/cloudformation.test.mjs` で固定している。`test/fixtures/cloudformation/` のうち、`services/plan.json` は実際の terraform plan、`*.expanded.json` は aws-sam-translator の出力、`cdk*.out/` は実際の `cdk synth` の出力、`serverless/` は実際の `serverless package` の出力。ほかの YAML は手書き。
+CloudFormation と Terraform の比較は `iac/cloudformation/test/cloudformation.test.mjs` で固定している。`iac/cloudformation/test/fixtures/` のうち、`services/plan.json` は実際の terraform plan、`*.expanded.json` は aws-sam-translator の出力、`cdk*.out/` は実際の `cdk synth` の出力、`serverless/` は実際の `serverless package` の出力。ほかの YAML は手書き。
 
 ## 種類の扱い
 
 | 区分 | 意味 | 置き場所 |
 |---|---|---|
-| ノード（個別の読み方あり） | 配線と権限を個別に読む | `extract/<クラウド>/catalog.mjs` |
-| ノード（既定の読み方） | 書かれた参照から、置き場所と線を読む | `extract/<クラウド>/services.mjs` の `SERVICE_NODES` |
+| ノード（個別の読み方あり） | 配線と権限を個別に読む | `clouds/<クラウド>/extract/types/catalog.mjs` |
+| ノード（既定の読み方） | 書かれた参照から、置き場所と線を読む | `clouds/<クラウド>/extract/types/services.mjs` の `SERVICE_NODES` |
 | 部品 | 本体の設定の一部。ノードにせず、関連リソースに出す | 同 `PART_TYPES` |
 
 既定の読み方の線はラベルが `参照` で、向きは参照元 → 参照先。実行時のリクエストの向きとは限らない。読み方が分かっている配線は `CONNECTIONS` に書く。
 
 分け方は「単独でサービスの実体として語れるか」だけで決める。association、attachment、rule、policy、stage、method、version、subscription のように本体があって初めて意味を持つものは部品。ロググループも書き込む処理の付属物として部品にする。
 
-`test/fixtures/coverage/` は Terravision の `docs/node-types.md` の種類の一覧。すべての種類がノードか部品に入るか、`aws-exclusions.json` の別名か理由付きの除外に入ることをテストで確かめる（`extract/aws/coverage.test.mjs`）。別名はアイコン用の仮の名前と実在の種類の対応、除外は枠やプロバイダに無い種類。 GCP は、リソースとして存在しない種類を `EXCLUDED` に理由付きで置く。
+`clouds/<クラウド>/test/coverage/` は Terravision の `docs/node-types.md` の種類の一覧。すべての種類がノードか部品に入るか、`aws-exclusions.json` の別名か理由付きの除外に入ることをテストで確かめる（`clouds/aws/test/types/coverage.test.mjs`）。別名はアイコン用の仮の名前と実在の種類の対応、除外は枠やプロバイダに無い種類。 GCP は、リソースとして存在しない種類を `EXCLUDED` に理由付きで置く。
 
 ### 配線の表
 
 `CONNECTIONS` の `from` と `to` は `type` のリソースの属性。`a.b.c` は入れ子のブロックをたどり、その道筋の参照だけを読む（属性の値を丸ごと式で書いたところから先は、その式の参照のすべて）。`'self'` はそのリソース自身、`'a>b'` は `a` が指すリソースの `b` の属性、`'*'` はそのリソースの参照のすべて。部品の先の本体につなぐときに使う。表に書いた組には参照の線を引かない。
 
-`ATTRIBUTE_FLOWS`（AWS・Azure・GCP の `services.mjs`）は、属性の名前と指す先の種類で決まる名前付きの線。行は 2 通りある。`attribute` の無い行は指す先の種類（`targets`）だけで名前を決め、属性の名前がその種類の名前の最後の 2 語以上を含むとき（`kms_key_id` → `aws_kms_key`、`target_logically_air_gapped_backup_vault_arn` → `aws_backup_vault`）に引く。1 語だけの一致（`group_name`、`key_name`、`host_name`）は別の種類を指すことが多いので引かない。属性の名前が種類を名指ししないもの（`destination_arn` はログ出力、`secret_arn` はシークレット、`elb_name` はターゲット）は `attribute` の行に書き、こちらが先に効く。`attribute` の無い行は、同じ種類どうしの参照には引かない。表の行はスキーマの候補（`test/fixtures/coverage/<クラウド>-references.txt`）と照らし、どの属性にも当たらない行と、指す先の種類の行だけで同じ線になる `attribute` の行は lint で落ちる（`scripts/lint/flow-rows.mjs`）。誤った線が出たら、条件を足さずに、行を消すか `CONNECTIONS` の明示の行にする。属性の名前から先が決まらない参照は、名前の無い線のままにする。入れ子のブロックの中も読み、`inbound` の行は向きを逆にする。`CONNECTIONS` に書いた組と同じ組には引かない。属性の名前が自分の種類を指すもの（`google_bigquery_dataset` の一番上の `dataset_id` など）は自分の名前なので、名前の規則では読まない。台帳でも、一番上の属性で名前が自分の種類を指すものは `参照の線` にできず、`自分の名前` にする（`test/support/references.mjs`）。入れ子のブロックの `role` / `role_arn` の IAM ロールは runs-as になる。Azure も入れ子の `*identity_id` のユーザー割り当て ID を runs-as にする。OpenSearch と Elasticsearch のドメインの `master_user_arn` に書いた IAM ロールやユーザーは、ドメインへの権限（grant、操作は `master_user`）になる。
+`ATTRIBUTE_FLOWS`（AWS・Azure・GCP の `services.mjs`）は、属性の名前と指す先の種類で決まる名前付きの線。行は 2 通りある。`attribute` の無い行は指す先の種類（`targets`）だけで名前を決め、属性の名前がその種類の名前の最後の 2 語以上を含むとき（`kms_key_id` → `aws_kms_key`、`target_logically_air_gapped_backup_vault_arn` → `aws_backup_vault`）に引く。1 語だけの一致（`group_name`、`key_name`、`host_name`）は別の種類を指すことが多いので引かない。属性の名前が種類を名指ししないもの（`destination_arn` はログ出力、`secret_arn` はシークレット、`elb_name` はターゲット）は `attribute` の行に書き、こちらが先に効く。`attribute` の無い行は、同じ種類どうしの参照には引かない。表の行はスキーマの候補（`clouds/<クラウド>/test/coverage/<クラウド>-references.txt`）と照らし、どの属性にも当たらない行と、指す先の種類の行だけで同じ線になる `attribute` の行は lint で落ちる（`scripts/lint/flow-rows.mjs`）。誤った線が出たら、条件を足さずに、行を消すか `CONNECTIONS` の明示の行にする。属性の名前から先が決まらない参照は、名前の無い線のままにする。入れ子のブロックの中も読み、`inbound` の行は向きを逆にする。`CONNECTIONS` に書いた組と同じ組には引かない。属性の名前が自分の種類を指すもの（`google_bigquery_dataset` の一番上の `dataset_id` など）は自分の名前なので、名前の規則では読まない。台帳でも、一番上の属性で名前が自分の種類を指すものは `参照の線` にできず、`自分の名前` にする（`test/support/references.mjs`）。入れ子のブロックの `role` / `role_arn` の IAM ロールは runs-as になる。Azure も入れ子の `*identity_id` のユーザー割り当て ID を runs-as にする。OpenSearch と Elasticsearch のドメインの `master_user_arn` に書いた IAM ロールやユーザーは、ドメインへの権限（grant、操作は `master_user`）になる。
 
 ほかを指す属性のうち線にしないものは、自分か指す先が図のノードでないもの（ロググループ、セキュリティグループのルール、API の部品、Front Door の部品など）で、`<クラウド>-references.json` に `ノードでない` と書く。
 

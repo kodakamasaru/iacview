@@ -76,10 +76,10 @@ module "fn_product_detail" {
   source      = "./modules/fn"
   name        = "${local.name}-product-detail"
   description = "商品詳細。閲覧イベントをクリックストリームに送る"
-  env         = { PRODUCTS_TABLE = aws_dynamodb_table.products.name, CLICKSTREAM = aws_kinesis_stream.clickstream.name }
+  env         = { PRODUCTS_TABLE = aws_dynamodb_table.products.name, CLICKSTREAM = module.analytics.clickstream.name }
   statements = [
     { actions = ["dynamodb:GetItem"], resources = [aws_dynamodb_table.products.arn] },
-    { actions = ["kinesis:PutRecord"], resources = [aws_kinesis_stream.clickstream.arn] },
+    { actions = ["kinesis:PutRecord"], resources = [module.analytics.clickstream.arn] },
   ]
   invokers = { api = local.api_invoker }
 }

@@ -1,0 +1,13 @@
+name: rules
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  rules:
+    uses: kodakamasaru/ai-code-rules/.github/workflows/rules.yml@cc9a1f9278405ce549a8c08b712a2ab556eb0221

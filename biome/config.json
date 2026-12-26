@@ -1,0 +1,266 @@
+{
+  "$schema": "../node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": [
+      "model/**/*.mjs",
+      "clouds/**/*.mjs",
+      "iac/**/*.mjs",
+      "viewer/src/**/*.js",
+      "viewer/test/**/*.mjs",
+      "viewer/vite.config.js",
+      "test/**/*.mjs",
+      "scripts/**/*.mjs",
+      "!**/fixtures/**",
+      "!!.claude"
+    ]
+  },
+  "formatter": {
+    "enabled": false
+  },
+  "assist": {
+    "enabled": false
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "none",
+      "correctness": {
+        "noUnusedVariables": "error",
+        "noUnusedImports": "error"
+      }
+    }
+  },
+  "plugins": [
+    "./no-judgement-in-display.grit",
+    "./no-cloud-vocabulary.grit",
+    "./no-dynamic-import.grit",
+    "./no-sentence-in-text.grit",
+    "./no-html-string-in-viewer.grit"
+  ],
+  "overrides": [
+    {
+      "includes": [
+        "model/extract/**",
+        "clouds/*/extract/**",
+        "iac/**",
+        "!**/*.test.*"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/facts/**"
+                    ],
+                    "message": "抽出器は正本の問い合わせを使わない（正本を作る側）"
+                  },
+                  {
+                    "group": [
+                      "**/evaluate/**"
+                    ],
+                    "message": "抽出器は評価器を知らない"
+                  },
+                  {
+                    "group": [
+                      "**/derive/**"
+                    ],
+                    "message": "抽出器は表示器を知らない"
+                  },
+                  {
+                    "group": [
+                      "**/display/**"
+                    ],
+                    "message": "抽出器は表示器を知らない"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "model/facts/**",
+        "!**/*.test.*"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/extract/**"
+                    ],
+                    "message": "正本の問い合わせは抽出器を知らない"
+                  },
+                  {
+                    "group": [
+                      "**/evaluate/**"
+                    ],
+                    "message": "正本の問い合わせは評価器を知らない"
+                  },
+                  {
+                    "group": [
+                      "**/derive/**"
+                    ],
+                    "message": "正本の問い合わせは表示器を知らない"
+                  },
+                  {
+                    "group": [
+                      "**/clouds/**"
+                    ],
+                    "message": "正本の問い合わせはクラウドを知らない"
+                  },
+                  {
+                    "group": [
+                      "**/iac/**"
+                    ],
+                    "message": "正本の問い合わせは IaC を知らない"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "model/evaluate/**",
+        "!**/*.test.*"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/extract/**"
+                    ],
+                    "message": "評価器は正本だけを読む（plan を読まない）"
+                  },
+                  {
+                    "group": [
+                      "**/derive/**"
+                    ],
+                    "message": "評価器は図の形を知らない"
+                  },
+                  {
+                    "group": [
+                      "**/clouds/**"
+                    ],
+                    "message": "評価器はクラウドを知らない"
+                  },
+                  {
+                    "group": [
+                      "**/iac/**"
+                    ],
+                    "message": "評価器は IaC を知らない"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "model/derive/**",
+        "clouds/*/display/**",
+        "!**/*.test.*"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/extract/**"
+                    ],
+                    "message": "表示器は plan を読まない（正本だけを読む）"
+                  },
+                  {
+                    "group": [
+                      "**/evaluate/**"
+                    ],
+                    "message": "表示器は判定しない。findings を受け取って描くだけ"
+                  },
+                  {
+                    "group": [
+                      "**/iac/**"
+                    ],
+                    "message": "表示器は IaC を知らない（正本だけを読む）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "viewer/src/**",
+        "!**/*.test.*"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/extract/**"
+                    ],
+                    "message": "ビューアはモデルだけを読む"
+                  },
+                  {
+                    "group": [
+                      "**/evaluate/**"
+                    ],
+                    "message": "ビューアは判定しない"
+                  },
+                  {
+                    "group": [
+                      "**/derive/**"
+                    ],
+                    "message": "ビューアはモデルだけを読む"
+                  },
+                  {
+                    "group": [
+                      "**/clouds/**"
+                    ],
+                    "message": "ビューアはモデルだけを読む"
+                  },
+                  {
+                    "group": [
+                      "**/iac/**"
+                    ],
+                    "message": "ビューアはモデルだけを読む"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

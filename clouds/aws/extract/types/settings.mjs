@@ -1,0 +1,309 @@
+import { blocksOf, refsOf, refsOfType, referencing, valueAt, UNKNOWN, resourcesOfType } from '../../../../model/extract/plan/plan.mjs';
+import { stripIndex } from '../../../../model/extract/plan/address.mjs';
+import { attributeText } from '../../../../iac/terraform/source.mjs';
+import { PENDING, settingRows, shown } from '../../../../model/extract/settings.mjs';
+import { withManagedTwins } from '../twins.mjs';
+
+const rows = settingRows;
+
+function seconds(sec) {
+  if (sec === UNKNOWN || sec == null) return sec;
+  if (sec >= 86400 && sec % 86400 === 0) return `${sec / 86400}日`;
+  if (sec >= 3600 && sec % 3600 === 0) return `${sec / 3600}時間`;
+  return `${sec}秒`;
+}
+
+function nameOf(index, address) {
+  const r = index.get(address);
+  return r?.values.name ?? r?.values.bucket ?? r?.values.tags?.Name ?? r?.name ?? address;
+}
+
+function codeOf(sources, address) {
+  return (sources[address] ?? sources[stripIndex(address)])?.code ?? '';
+}
+
+function envFromSource(code) {
+  const re = /name\s*=\s*"([^"]+)"\s*,?\s*(value|valueFrom)\s*=\s*([\w.\["\]-]+)/g;
+  return [...code.matchAll(re)].map(([, name, kind, ref]) => ({ name, ref, secret: kind === 'valueFrom' }));
+}
+
+const envText = (e) => `${e.name} = ${e.ref}`;
+
+function firstMatch(code, re) {
+  return code.match(re)?.[1];
+}
+
+function vpc(r) {
+  return { summary: r.values.cidr_block, settings: rows([['CIDR', valueAt(r, 'cidr_block')], ['DNS ホスト名', valueAt(r, 'enable_dns_hostnames')], ['DNS 解決', valueAt(r, 'enable_dns_support')]]) };
+}
+
+function natGateway(r, ctx) {
+  const subnet = refsOfType(r.expressions.subnet_id, ctx.index, 'aws_subnet')[0];
+  const sv = ctx.index.get(subnet)?.values ?? {};
+  const allNat = resourcesOfType(ctx.index, 'aws_nat_gateway');
+  return {
+    summary: `${sv.availability_zone ?? ''}${allNat.length === 1 ? '（単一 AZ）' : ''}`,
+    settings: rows([
+      ['配置サブネット', sv.tags?.Name],
+      ['AZ', sv.availability_zone],
+      ['接続タイプ', valueAt(r, 'connectivity_type')],
+      ['冗長性', allNat.length === 1 ? '単一 AZ' : `${allNat.length} 個`],
+    ]),
+  };
+}
+
+const endpointText = (l) => `${shown(valueAt(l, 'protocol'))}:${shown(valueAt(l, 'port'))}`;
+
+function listenerText(l, index) {
+  const action = blocksOf(l.values.default_action)[0] ?? {};
+  const tg = blocksOf(l.expressions.default_action).flatMap((a) => refsOf(a.target_group_arn, index))[0];
+  if (action.type === 'redirect') {
+    const rd = action.redirect?.[0] ?? {};
+    return `${endpointText(l)} → リダイレクト ${shown(rd.protocol)}:${shown(rd.port)} (${shown(rd.status_code?.replace('HTTP_', ''))})`;
+  }
+  return `${endpointText(l)} → ${tg ? nameOf(index, tg) : shown(action.type)}`;
+}
+
+function loadBalancer(r, ctx) {
+  const listeners = referencing(ctx.index, r.address, 'aws_lb_listener');
+  const https = listeners.find((l) => l.values.protocol === 'HTTPS');
+  const internal = valueAt(r, 'internal');
+  const scheme = internal === UNKNOWN ? PENDING : internal ? 'internal' : 'internet-facing';
+  return {
+    summary: summaryOf([scheme, listeners.map(endpointText).join(', ')]),
+    settings: rows([
+      ['スキーム', scheme],
+      ...listeners.map((l) => ['リスナー', listenerText(l, ctx.index)]),
+      ['TLS ポリシー', https?.values.ssl_policy],
+      ['アイドルタイムアウト', valueAt(r, 'idle_timeout'), '秒'],
+      ['不正なヘッダーを破棄', valueAt(r, 'drop_invalid_header_fields')],
+      ['削除保護', valueAt(r, 'enable_deletion_protection')],
+    ]),
+  };
+}
+
+function healthCheckText(tg) {
+  const hc = tg?.values.health_check?.[0];
+  return hc ? `${hc.protocol} ${hc.path} → ${hc.matcher}（${hc.interval}秒ごと、${hc.unhealthy_threshold}回失敗で除外）` : null;
+}
+
+function summaryOf(parts) {
+  return parts.filter((p) => p != null && p !== '' && !/\b(null|undefined)\b/.test(String(p))).join(' · ');
+}
+
+function ecsLaunchLabel(v) {
+  if (v.launch_type === 'FARGATE') return 'Fargate';
+  return v.launch_type || blocksOf(v.capacity_provider_strategy).map((c) => c.capacity_provider).filter(Boolean).join(' + ') || null;
+}
+
+function ecsService(r, ctx) {
+  const { index, sources } = ctx;
+  const td = index.get(withManagedTwins(refsOfType(r.expressions.task_definition, index, 'aws_ecs_task_definition'), index)[0]);
+  const tdv = td?.values ?? {};
+  const code = td ? codeOf(sources, td.address) : '';
+  const env = envFromSource(code);
+  const tg = index.get(blocksOf(r.expressions.load_balancer).flatMap((b) => refsOf(b.target_group_arn, index))[0]);
+  const vcpu = tdv.cpu ? Number(tdv.cpu) / 1024 : null;
+  const memGb = tdv.memory ? Number(tdv.memory) / 1024 : null;
+  const arch = tdv.runtime_platform?.[0]?.cpu_architecture;
+  const cb = r.values.deployment_circuit_breaker?.[0];
+  return {
+    summary: summaryOf([ecsLaunchLabel(r.values), vcpu != null && memGb != null ? `${vcpu} vCPU / ${memGb} GB` : null, r.values.desired_count != null ? `×${r.values.desired_count}` : null]),
+    settings: rows([
+      ['起動タイプ', ecsLaunchLabel(r.values) && `${ecsLaunchLabel(r.values)}${r.values.platform_version ? ` (${r.values.platform_version})` : ''}`],
+      ['タスク数', valueAt(r, 'desired_count')],
+      ['CPU / メモリ', vcpu != null ? `${vcpu} vCPU / ${memGb} GB${arch ? `（${arch}）` : ''}` : null],
+      ['イメージ', firstMatch(code, /(?<![\w-])image\s*=\s*"([^"]+)"/) ?? UNKNOWN],
+      ['コンテナポート', firstMatch(code, /containerPort\s*=\s*(\d+)/)],
+      ['環境変数', env.filter((e) => !e.secret).map(envText)],
+      ['シークレット', env.filter((e) => e.secret).map(envText)],
+      ['ヘルスチェック', healthCheckText(tg)],
+      ['猶予期間', valueAt(r, 'health_check_grace_period_seconds'), '秒'],
+      ['パブリック IP', r.values.network_configuration?.[0]?.assign_public_ip],
+      ['デプロイ失敗時', cb?.enable ? (cb.rollback ? '自動ロールバック' : '停止') : null],
+      ['ECS Exec', valueAt(r, 'enable_execute_command')],
+    ]),
+  };
+}
+
+function lambdaFunction(r, ctx) {
+  const v = r.values;
+  const esm = referencing(ctx.index, r.address, 'aws_lambda_event_source_mapping')[0];
+  const envPairs = Object.entries(v.environment?.[0]?.variables ?? {}).map(([name, value]) => `${name} = ${value}`);
+  const envFallback = [...attributeText(codeOf(ctx.sources, r.address), 'variables').matchAll(/^\s*([\w-]+)\s*=/gm)].map((m) => m[1]).filter((name) => name !== 'variables');
+  const arch = v.architectures?.[0];
+  return {
+    summary: summaryOf([v.runtime ?? (v.package_type === 'Image' ? 'コンテナイメージ' : null), arch ?? 'x86_64', v.memory_size != null && v.timeout != null ? `${v.memory_size}MB / ${v.timeout}秒` : null]),
+    settings: rows([
+      ['ランタイム', valueAt(r, 'runtime')],
+      ['アーキテクチャ', arch],
+      ['メモリ', valueAt(r, 'memory_size'), ' MB'],
+      ['タイムアウト', valueAt(r, 'timeout'), '秒'],
+      ['X-Ray', v.tracing_config?.[0]?.mode === 'Active' ? '有効' : null],
+      ['環境変数', envPairs.length ? envPairs : envFallback],
+      ['トリガー', esm ? [esm.values.batch_size != null && `バッチ ${esm.values.batch_size}件`, `最大 ${esm.values.maximum_batching_window_in_seconds ?? 0}秒待ち`].filter(Boolean).join(' / ') : null],
+      ['同時実行の上限', esm?.values.scaling_config?.[0]?.maximum_concurrency],
+      ['部分失敗の報告', esm?.values.function_response_types?.includes('ReportBatchItemFailures') ? '有効' : null],
+    ]),
+  };
+}
+
+function dbInstance(r) {
+  const v = r.values;
+  const allocated = shown(valueAt(r, 'allocated_storage'));
+  const storage = v.max_allocated_storage ? `${allocated}〜${v.max_allocated_storage} GB` : `${allocated} GB`;
+  const engine = `${shown(valueAt(r, 'engine'))} ${v.engine_version ?? ''}`.trim();
+  return {
+    summary: summaryOf([engine, shown(valueAt(r, 'instance_class')), v.multi_az ? 'Multi-AZ' : null]),
+    settings: rows([
+      ['エンジン', engine],
+      ['インスタンスクラス', valueAt(r, 'instance_class')],
+      ['ストレージ', `${v.storage_type ?? ''} ${storage}`.trim()],
+      ['Multi-AZ', valueAt(r, 'multi_az')],
+      ['暗号化', valueAt(r, 'storage_encrypted')],
+      ['バックアップ保持', valueAt(r, 'backup_retention_period'), '日'],
+      ['削除保護', valueAt(r, 'deletion_protection')],
+      ['Performance Insights', valueAt(r, 'performance_insights_enabled')],
+      ['マスターパスワード', v.manage_master_user_password ? 'Secrets Manager で管理' : null],
+      ['エンドポイント', valueAt(r, 'address')],
+    ]),
+  };
+}
+
+function dynamoTable(r) {
+  const v = r.values;
+  const keys = [v.hash_key && `PK: ${v.hash_key}`, v.range_key && `SK: ${v.range_key}`].filter(Boolean).join(' / ');
+  return {
+    summary: `${v.billing_mode === 'PAY_PER_REQUEST' ? 'オンデマンド' : 'プロビジョンド'} · ${keys}`,
+    settings: rows([
+      ['キャパシティ', v.billing_mode === 'PAY_PER_REQUEST' ? 'オンデマンド' : `プロビジョンド（R ${shown(valueAt(r, 'read_capacity'))} / W ${shown(valueAt(r, 'write_capacity'))}）`],
+      ['キー', keys],
+      ['PITR', v.point_in_time_recovery?.[0]?.enabled],
+      ['暗号化', v.server_side_encryption?.[0]?.enabled ? 'KMS' : 'AWS 所有キー'],
+      ['削除保護', valueAt(r, 'deletion_protection_enabled')],
+    ]),
+  };
+}
+
+function s3Bucket(r, ctx) {
+  const { index } = ctx;
+  const versioning = referencing(index, r.address, 'aws_s3_bucket_versioning')[0]?.values.versioning_configuration?.[0]?.status;
+  const sse = referencing(index, r.address, 'aws_s3_bucket_server_side_encryption_configuration')[0]?.values.rule?.[0]?.apply_server_side_encryption_by_default?.[0]?.sse_algorithm;
+  const pab = referencing(index, r.address, 'aws_s3_bucket_public_access_block')[0]?.values;
+  const allBlocked = pab && ['block_public_acls', 'block_public_policy', 'ignore_public_acls', 'restrict_public_buckets'].every((k) => pab[k]);
+  const lifecycle = referencing(index, r.address, 'aws_s3_bucket_lifecycle_configuration')[0]?.values.rule ?? [];
+  const notify = referencing(index, r.address, 'aws_s3_bucket_notification')[0]?.values;
+  const sseLabel = { 'aws:kms': 'SSE-KMS', AES256: 'SSE-S3' }[sse] ?? sse ?? 'SSE-S3（既定）';
+  return {
+    summary: [sseLabel, versioning === 'Enabled' ? 'バージョニング' : null, allBlocked ? '公開ブロック' : '公開ブロックなし'].filter(Boolean).join(' · '),
+    settings: rows([
+      ['暗号化', sseLabel],
+      ['バージョニング', versioning === 'Enabled' ? '有効' : '無効'],
+      ['パブリックアクセス', allBlocked ? 'すべてブロック' : 'ブロックなし'],
+      ['ライフサイクル', lifecycle.map((l) => l.id)],
+      ['イベント通知', blocksOf(notify?.queue).map((q) => `${(q.events ?? []).join(', ')}${q.filter_prefix ? `（${q.filter_prefix}）` : ''} → SQS`)],
+    ]),
+  };
+}
+
+function sqsQueue(r, ctx) {
+  const v = r.values;
+  const dlq = refsOfType(r.expressions.redrive_policy, ctx.index, 'aws_sqs_queue')[0];
+  const maxReceive = firstMatch(codeOf(ctx.sources, r.address), /maxReceiveCount\s*=\s*(\d+)/);
+  const isDlqOf = resourcesOfType(ctx.index, 'aws_sqs_queue').find((q) => refsOf(q.expressions.redrive_policy, ctx.index).includes(r.address));
+  return {
+    summary: [`可視性 ${shown(seconds(valueAt(r, 'visibility_timeout_seconds')))}`, `保持 ${shown(seconds(valueAt(r, 'message_retention_seconds')))}`, dlq ? 'DLQ あり' : isDlqOf ? 'DLQ' : null].filter(Boolean).join(' · '),
+    settings: rows([
+      ['種類', v.fifo_queue ? 'FIFO' : '標準'],
+      ['可視性タイムアウト', seconds(valueAt(r, 'visibility_timeout_seconds'))],
+      ['メッセージ保持', seconds(valueAt(r, 'message_retention_seconds'))],
+      ['ロングポーリング', v.receive_wait_time_seconds ? `${v.receive_wait_time_seconds}秒` : '無効'],
+      ['暗号化', v.sqs_managed_sse_enabled ? 'SQS マネージド SSE' : v.kms_master_key_id ? 'KMS' : null],
+      ['DLQ', dlq ? `${nameOf(ctx.index, dlq)}${maxReceive ? `（${maxReceive}回失敗で移動）` : ''}` : null],
+      ['用途', isDlqOf ? `${nameOf(ctx.index, isDlqOf.address)} の DLQ` : null],
+    ]),
+  };
+}
+
+function apiAuth(r, ctx, { routeType, apiAttr, authAttr, authorizerType }) {
+  const owned = (type) => resourcesOfType(ctx.index, type).filter((x) => refsOf(x.expressions[apiAttr], ctx.index).includes(r.address));
+  const counts = Map.groupBy(owned(routeType).map((x) => valueAt(x, authAttr)), (auth) => (auth === UNKNOWN ? PENDING : auth === 'NONE' || auth == null ? 'なし' : auth));
+  const summary = [...counts.entries()].map(([auth, list]) => `${auth} ${list.length}`).join(' / ');
+  return rows([
+    ['ルートの認証', summary],
+    ['オーソライザー', owned(authorizerType).map((a) => a.values.name).filter(Boolean)],
+  ]);
+}
+
+function httpApi(r, ctx) {
+  return { summary: '', settings: apiAuth(r, ctx, { routeType: 'aws_apigatewayv2_route', apiAttr: 'api_id', authAttr: 'authorization_type', authorizerType: 'aws_apigatewayv2_authorizer' }) };
+}
+
+function restApi(r, ctx) {
+  return { summary: '', settings: apiAuth(r, ctx, { routeType: 'aws_api_gateway_method', apiAttr: 'rest_api_id', authAttr: 'authorization', authorizerType: 'aws_api_gateway_authorizer' }) };
+}
+
+function cloudFront(r, ctx) {
+  const controls = refsOfType(r.expressions.origin, ctx.index, 'aws_cloudfront_origin_access_control').map((a) => nameOf(ctx.index, a));
+  return { summary: '', settings: rows([['オリジンのアクセス制御', controls]]) };
+}
+
+function secret(r, ctx) {
+  const rotation = referencing(ctx.index, r.address, 'aws_secretsmanager_secret_rotation')[0];
+  return {
+    summary: rotation ? 'ローテーションあり' : 'ローテーションなし',
+    settings: rows([
+      ['ローテーション', rotation ? `${rotation.values.rotation_rules?.[0]?.automatically_after_days}日ごと` : '未設定'],
+      ['削除までの猶予', valueAt(r, 'recovery_window_in_days'), '日'],
+    ]),
+  };
+}
+
+function attachedPolicyName(attachment, index) {
+  const arn = attachment.values.policy_arn;
+  if (typeof arn === 'string' && arn) return arn;
+  const policy = refsOfType(attachment.expressions.policy_arn, index, 'aws_iam_policy')[0];
+  return policy ? (index.get(policy).values.name ?? policy) : null;
+}
+
+function iamRole(r, ctx) {
+  const policies = referencing(ctx.index, r.address, 'aws_iam_role_policy');
+  const attachments = referencing(ctx.index, r.address, 'aws_iam_role_policy_attachment');
+  return {
+    summary: `trust: ${(ctx.trustedBy ?? []).map((t) => t.replace('.amazonaws.com', '')).join(', ')}`,
+    settings: rows([
+      ['信頼する相手', ctx.trustedBy ?? []],
+      ['インラインポリシー', policies.length ? `${policies.length} 件` : null],
+      ['マネージドポリシー', attachments.map((a) => attachedPolicyName(a, ctx.index)).filter(Boolean)],
+      ['外部の対象', ctx.external ?? []],
+      ['最大セッション', seconds(valueAt(r, 'max_session_duration'))],
+    ]),
+  };
+}
+
+const EXTRACTORS = Object.freeze({
+  aws_vpc: vpc,
+  aws_nat_gateway: natGateway,
+  aws_lb: loadBalancer,
+  aws_ecs_service: ecsService,
+  aws_lambda_function: lambdaFunction,
+  aws_db_instance: dbInstance,
+  aws_dynamodb_table: dynamoTable,
+  aws_s3_bucket: s3Bucket,
+  aws_sqs_queue: sqsQueue,
+  aws_apigatewayv2_api: httpApi,
+  aws_api_gateway_rest_api: restApi,
+  aws_cloudfront_distribution: cloudFront,
+  aws_secretsmanager_secret: secret,
+  aws_iam_role: iamRole,
+});
+
+export function settingsOf(resource, ctx) {
+  const extract = EXTRACTORS[resource.type];
+  if (!extract) return { summary: '', settings: [] };
+  try {
+    return extract(resource, ctx);
+  } catch (err) {
+    return { summary: '', settings: [{ label: '設定の取得に失敗', value: err.message, pending: true }] };
+  }
+}

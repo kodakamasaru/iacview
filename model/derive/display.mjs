@@ -1,8 +1,8 @@
-import { awsDisplay } from './aws/display.mjs';
-import { azureDisplay } from './azure/display.mjs';
-import { cloudflareDisplay } from './cloudflare/display.mjs';
-import { datadogDisplay } from './datadog/display.mjs';
-import { gcpDisplay } from './gcp/display.mjs';
+import { awsDisplay } from '../../clouds/aws/display/display.mjs';
+import { azureDisplay } from '../../clouds/azure/display/display.mjs';
+import { cloudflareDisplay } from '../../clouds/cloudflare/display/display.mjs';
+import { datadogDisplay } from '../../clouds/datadog/display/display.mjs';
+import { gcpDisplay } from '../../clouds/gcp/display/display.mjs';
 
 const CLOUD_DISPLAYS = Object.freeze([awsDisplay, gcpDisplay, azureDisplay, cloudflareDisplay, datadogDisplay]);
 
