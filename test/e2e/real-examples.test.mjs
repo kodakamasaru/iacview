@@ -2,9 +2,9 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { closeBrowser, openFile, press, settled } from '../support/viewer.mjs';
+import { closeBrowser, openFile, press, settled } from '../support/screens/viewer.mjs';
 import { secretsOf } from '../support/plan-secrets.mjs';
-import { FULL, REAL, drawHtml, inputsOf } from '../support/cli.mjs';
+import { FULL, REAL, drawHtml, inputsOf } from '../support/screens/cli.mjs';
 
 after(closeBrowser);
 

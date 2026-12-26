@@ -1,8 +1,8 @@
 language js
 
 or { JsStringLiteralExpression(), JsTemplateExpression() } as $hit where {
-  $filename <: r".*/(?:model|viewer/src)/.*",
-  $filename <: not r".*\.test\..*",
+  $filename <: r".*/(?:model|clouds/[^/]+/(?:extract|display)|iac|viewer/src)/.*",
+  $filename <: not r".*(?:\.test\.|/iac/[^/]+/scripts/).*",
   or {
     $hit <: r"(?s).*(?:です|ます|ません|ました|ください|ている|ていた|でしょう|できる|なぜ|。).*",
     $hit <: r"(?s).*[ぁ-ん][るくすつむう](?:['`（）、 ]).*",

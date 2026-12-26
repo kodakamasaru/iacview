@@ -1,19 +1,19 @@
 import { lookup } from '../facts/lookup.mjs';
 import { endpointValue, INTERNET_ID } from '../schema.mjs';
-import { buildDataView, framedDataView } from './dataflow.mjs';
-import { buildDeployView } from './deploy.mjs';
+import { buildDataView, framedDataView } from './views/dataflow.mjs';
+import { buildDeployView } from './views/deploy.mjs';
 import { INDEX_SECTIONS, mainDisplay, managedPurposesOf, policyUrlOf, typeLabel, withDisplay } from './display.mjs';
 import { commonPrefix } from './edges.mjs';
-import { resourceFrames } from './frames.mjs';
-import { baselinePurposes } from './grants.mjs';
-import { accountId, isRegionId, isTierId } from './ids.mjs';
-import { indexFacets } from './indexFacets.mjs';
-import { buildNetworkView } from './network.mjs';
-import { accountNode, disambiguate, regionNode, resourceNode, syntheticNode, withEgress, withNotes } from './nodes.mjs';
-import { buildPermissionView } from './permission.mjs';
-import { permissionTable } from './permissionTable.mjs';
-import { buildUnifiedView } from './unified.mjs';
-import { unresolvedReferences } from './unresolved.mjs';
+import { resourceFrames } from './nodes/frames.mjs';
+import { baselinePurposes } from './views/permission/grants.mjs';
+import { accountId, isRegionId, isTierId } from './nodes/ids.mjs';
+import { indexFacets } from './views/indexFacets.mjs';
+import { buildNetworkView } from './views/network.mjs';
+import { accountNode, disambiguate, regionNode, resourceNode, syntheticNode, withEgress, withNotes } from './nodes/nodes.mjs';
+import { buildPermissionView } from './views/permission/permission.mjs';
+import { permissionTable } from './views/permission/permissionTable.mjs';
+import { buildUnifiedView } from './views/unified.mjs';
+import { unresolvedReferences } from './nodes/unresolved.mjs';
 
 const EMPTY_REASON = Object.freeze({
   network: 'ネットワーク内のリソースなし',

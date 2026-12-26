@@ -1,4 +1,4 @@
-import { findingCounts } from './graph.js';
+import { findingCounts } from './graph/graph.js';
 import { h } from './dom.js';
 
 export function findingMarks(ids, findings) {

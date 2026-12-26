@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { namesTypeByTail } from '../../model/extract/links.mjs';
+import { namesTypeByTail } from '../../model/extract/relations/links.mjs';
 
 const ROOT = process.cwd();
 const CLOUDS = ['aws', 'azure', 'gcp'];
-const COVERAGE = 'test/fixtures/coverage';
 
 const linesOf = (path) => readFileSync(resolve(ROOT, path), 'utf8').trim().split('\n').filter(Boolean);
 
@@ -39,7 +38,7 @@ async function problemsOf(cloud, servicesPath, candidatesPath, typesPath) {
 }
 
 const given = process.argv.slice(2);
-const checks = given.length === 3 ? [['given', ...given]] : CLOUDS.map((cloud) => [cloud, join('model/extract', cloud, 'services.mjs'), join(COVERAGE, `${cloud}-references.txt`), join(COVERAGE, `${cloud}.txt`)]);
+const checks = given.length === 3 ? [['given', ...given]] : CLOUDS.map((cloud) => [cloud, `clouds/${cloud}/extract/types/services.mjs`, `clouds/${cloud}/test/coverage/${cloud}-references.txt`, `clouds/${cloud}/test/coverage/${cloud}.txt`]);
 const found = (await Promise.all(checks.map((args) => problemsOf(...args)))).flat();
 for (const line of found) console.error(line);
 if (found.length) {

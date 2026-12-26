@@ -73,7 +73,7 @@ jobs:
       - name: PR にテストの結果をコメントする（push しなおしたら書き換える）
         if: hashFiles('e2e-report/test-report.md') != ''
         run: >-
-          node scripts/ci-report.mjs comment
+          node scripts/report/ci-report.mjs comment
           --pr "${{ github.event.pull_request.number }}"
           --report e2e-report/test-report.md
           --sha "${{ github.event.pull_request.head.sha }}"
@@ -94,6 +94,6 @@ jobs:
         with:
           persist-credentials: false
       - name: 開いている PR の無い古いレポートを消す
-        run: node scripts/ci-report.mjs prune --run-id "${{ github.run_id }}"
+        run: node scripts/report/ci-report.mjs prune --run-id "${{ github.run_id }}"
         env:
           GITHUB_TOKEN: ${{ github.token }}

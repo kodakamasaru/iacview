@@ -1,9 +1,9 @@
-import { awsCloud } from './aws/cloud.mjs';
-import { azureCloud } from './azure/cloud.mjs';
-import { cloudflareCloud } from './cloudflare/cloud.mjs';
-import { datadogCloud } from './datadog/cloud.mjs';
-import { gcpCloud } from './gcp/cloud.mjs';
-import { isToolType } from './iac/tools.mjs';
+import { awsCloud } from '../../clouds/aws/extract/cloud.mjs';
+import { azureCloud } from '../../clouds/azure/extract/cloud.mjs';
+import { cloudflareCloud } from '../../clouds/cloudflare/extract/cloud.mjs';
+import { datadogCloud } from '../../clouds/datadog/extract/cloud.mjs';
+import { gcpCloud } from '../../clouds/gcp/extract/cloud.mjs';
+import { isToolType } from '../../iac/tools.mjs';
 
 const REQUIRED = 'required';
 const OPTIONAL = 'optional';

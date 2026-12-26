@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { evaluate } from '../model/evaluate/evaluate.mjs';
-import { factsOfPath } from './support/input.mjs';
+import { factsOfPath } from './support/inputs/input.mjs';
 
 const DIR = fileURLToPath(new URL('./fixtures/style/', import.meta.url));
 

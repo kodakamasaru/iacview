@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { FACTS_SCHEMA } from '../model/schema.mjs';
 import { deriveModel } from '../model/derive/model.mjs';
-import { factsOfPath } from './support/input.mjs';
+import { factsOfPath } from './support/inputs/input.mjs';
 
 const ROOT = new URL('../', import.meta.url).pathname;
 const BASES = new Set(['declared', 'resolved', 'inferred']);

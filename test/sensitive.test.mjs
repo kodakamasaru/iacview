@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { extractFacts } from '../model/extract/facts.mjs';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mergeStacks } from '../model/extract/iac/load.mjs';
+import { mergeStacks } from '../iac/load.mjs';
 import { evaluate } from '../model/evaluate/evaluate.mjs';
 import { deriveModel } from '../model/derive/model.mjs';
 import { renderHtml, ICONS_SLOT, MODEL_SLOT } from '../model/derive/html.mjs';
-import { factsOf, factsOfPath } from './support/input.mjs';
-import { refs } from './support/model.mjs';
+import { factsOf, factsOfPath } from './support/inputs/input.mjs';
+import { refs } from './support/inputs/model.mjs';
 
 const configValue = (facts, address, key) => facts.configs[address].config.find((entry) => entry.key === key)?.value;
 const addressOfType = (facts, type) => facts.resources.find((r) => r.type === type).id;

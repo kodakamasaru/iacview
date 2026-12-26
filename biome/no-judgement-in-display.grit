@@ -2,11 +2,11 @@ language js
 
 or {
   or { JsStringLiteralExpression(), JsTemplateExpression() } as $hit where {
-    $filename <: r".*/(?:model/derive|viewer/src)/.*",
+    $filename <: r".*/(?:model/derive|clouds/[^/]+/display|viewer/src)/.*",
     $hit <: r"(?s).*(?:⚠|危険|publicly_accessible|AdministratorAccess|cat-warning).*"
   },
   or { JsPropertyObjectMember(), JsShorthandPropertyObjectMember(), JsStaticMemberAssignment(), JsComputedMemberAssignment() } as $hit where {
-    $filename <: r".*/(?:model/derive|model/extract|model/facts|viewer/src)/.*",
+    $filename <: r".*/(?:model/derive|model/extract|model/facts|clouds/[^/]+/(?:extract|display)|iac|viewer/src)/.*",
     or {
       $hit <: r"(?s)(?:[^:]*[.\[]\s*)?['\"`]?severity['\"`]?\s*\]?\s*(?::.*)?",
       $hit <: r"(?s)\s*\[?\s*['\"`]?category['\"`]?\s*\]?\s*:\s*.warning.*"
@@ -14,5 +14,5 @@ or {
   }
 } where {
   $filename <: not r".*\.test\..*",
-  register_diagnostic(span=$hit, message="判定は評価器（model/evaluate）に置く。表示器は findings を描くだけ（CLAUDE.md の構成を参照）")
+  register_diagnostic(span=$hit, message="判定は評価器（model/evaluate）に置く。表示器は findings を描くだけ（.claude/CLAUDE.md の構成を参照）")
 }

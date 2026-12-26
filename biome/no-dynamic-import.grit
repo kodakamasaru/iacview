@@ -1,7 +1,7 @@
 language js
 
 or { JsImportCallExpression() as $hit, `createRequire($_)` as $hit, `require($_)` as $hit } where {
-  $filename <: r".*/(?:model|viewer/src)/.*",
-  $filename <: not r".*\.test\..*",
+  $filename <: r".*/(?:model|clouds/[^/]+/(?:extract|display)|iac|viewer/src)/.*",
+  $filename <: not r".*(?:\.test\.|/iac/[^/]+/scripts/).*",
     register_diagnostic(span=$hit, message="層の境界を検査できないので、動的 import と require は使わない")
 }

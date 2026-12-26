@@ -34,7 +34,7 @@ if (values.image) {
 const report = values.report && relative(ROOT, resolve(values.report));
 if (report?.startsWith('..')) throw new Error(`--report はリポジトリの中に書く: ${values.report}`);
 const written = ['dist', GOLDEN_DIR, report].filter(Boolean).join(' ');
-const steps = ['pnpm install --frozen-lockfile --ignore-scripts', 'pnpm exec vite build --logLevel error', `node scripts/test.mjs ${report ? `--report ${report} ` : ''}${SCREENS}`].join(' && ');
+const steps = ['pnpm install --frozen-lockfile --ignore-scripts', 'pnpm exec vite build --config viewer/vite.config.js --logLevel error', `node scripts/test.mjs ${report ? `--report ${report} ` : ''}${SCREENS}`].join(' && ');
 const inside = `${steps}; status=$?; chown -R ${process.getuid()}:${process.getgid()} ${written} 2>/dev/null; exit $status`;
 const docker = [
   'run',

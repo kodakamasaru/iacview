@@ -1,21 +1,21 @@
 import cytoscape from 'cytoscape';
 import elk from 'cytoscape-elk';
-import { projectView, visibleOwner, orderByOrigin, rangeOf, selectableOn, withinRange } from './graph.js';
-import { cyStyle, readTokens, legendSwatch, layerSwatch, diffSwatch } from './cyStyle.js';
+import { projectView, visibleOwner, orderByOrigin, rangeOf, selectableOn, withinRange } from './graph/graph.js';
+import { cyStyle, readTokens, legendSwatch, layerSwatch, diffSwatch } from './graph/cyStyle.js';
 import { renderPanel } from './panel.js';
-import { withRemovedHiddenFromViews } from './diff.js';
-import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, CERTAINTY_LEGEND, DIFF_LEGEND } from './views.js';
+import { withRemovedHiddenFromViews } from './views/diff.js';
+import { VIEWS, VIEW_NAMES, LAYERS, LAYER_NAMES, CERTAINTY_LEGEND, DIFF_LEGEND } from './views/views.js';
 import { h } from './dom.js';
 import { embedded, parsedData } from './embedded.js';
-import { parseHash, writeHash } from './hash.js';
-import { createIndexPage } from './indexPage.js';
-import { NOT_SELECTED, axisOfNode, createPermissionPage, isPermissionPage, permissionItem as itemOf, permissionRows } from './permissionPage.js';
-import { axisGroups, permissionGraph, realNodeId } from './permissionTable.js';
-import { createOverlay } from './overlay.js';
-import { gridLayout } from './gridLayout.js';
-import { fitViewport, centerViewport } from './viewport.js';
-import { edgeCurves } from './edgeRouting.js';
-import { GROUP_PADDING, GROUP_MIN_WIDTH, GROUP_MIN_HEIGHT } from './cyStyle.js';
+import { parseHash, writeHash } from './views/hash.js';
+import { createIndexPage } from './index/indexPage.js';
+import { NOT_SELECTED, axisOfNode, createPermissionPage, isPermissionPage, permissionItem as itemOf, permissionRows } from './permission/permissionPage.js';
+import { axisGroups, permissionGraph, realNodeId } from './permission/permissionTable.js';
+import { createOverlay } from './graph/overlay.js';
+import { gridLayout } from './graph/gridLayout.js';
+import { fitViewport, centerViewport } from './graph/viewport.js';
+import { edgeCurves } from './graph/edgeRouting.js';
+import { GROUP_PADDING, GROUP_MIN_WIDTH, GROUP_MIN_HEIGHT } from './graph/cyStyle.js';
 
 cytoscape.use(elk);
 

@@ -3,18 +3,17 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { REAL, drawHtml, ruleIds } from '../support/cli.mjs';
-import { toPlan } from '../../model/extract/iac/intermediate.mjs';
-import { READABLE_ZOOM, RECORD_AREAS, goldens } from '../support/golden.mjs';
-import { planDocument } from '../support/input.mjs';
-import { clickNode, closeBrowser, hashOf, openFile, press, settled } from '../support/viewer.mjs';
+import { REAL, drawHtml, ruleIds } from '../support/screens/cli.mjs';
+import { toPlan } from '../../iac/intermediate.mjs';
+import { READABLE_ZOOM, RECORD_AREAS, goldens } from '../support/screens/golden.mjs';
+import { planDocument } from '../support/inputs/input.mjs';
+import { clickNode, closeBrowser, hashOf, openFile, press, settled } from '../support/screens/viewer.mjs';
 
 after(closeBrowser);
 
 const { screens, record, unusedGoldens, missing } = goldens(import.meta.url);
 const CLOUDS = ['aws', 'gcp', 'azure', 'cloudflare'];
 const ICONS = new URL('../../viewer/public/icons/', import.meta.url);
-const COVERAGE = new URL('../fixtures/coverage/', import.meta.url);
 
 const ECS_FULLSTACK = 'ecs-fullstack/Infrastructure';
 const PUBLIC_LB = 'svc:tier:module.networking.aws_vpc.aws_vpc:internet-gateway:aws_lb.application';
@@ -167,7 +166,7 @@ const go = async (page, hash) => {
 };
 
 function allTypesPlan(cloud) {
-  const types = readFileSync(new URL(`${cloud}.txt`, COVERAGE), 'utf8').trim().split('\n');
+  const types = readFileSync(new URL(`../../clouds/${cloud}/test/coverage/${cloud}.txt`, import.meta.url), 'utf8').trim().split('\n');
   const out = mkdtempSync(join(tmpdir(), `iacview-catalog-${cloud}-`));
   const variants = JSON.parse(readFileSync(new URL('../fixtures/catalog/variants.json', import.meta.url), 'utf8'))[cloud];
   const resources = [...types.map((type) => ({ type, name: type.slice(type.indexOf('_') + 1), values: {} })), ...variants];

@@ -1,6 +1,6 @@
-import { shownOf } from './plan.mjs';
-import { escapeRegExp } from './values.mjs';
-import { ID_ARROW } from './relation.mjs';
+import { shownOf } from './plan/plan.mjs';
+import { escapeRegExp } from './plan/values.mjs';
+import { ID_ARROW } from './relations/relation.mjs';
 
 const HIDDEN_KEYS = new Set(['tags_all', 'revoke_rules_on_delete', 'apply_immediately', 'timeouts', 'triggers', 'filename', 'source_code_hash', 'json', 'minified_json']);
 const HIDDEN_PREFIX = /^(force_|skip_|wait_for_|track_)/;

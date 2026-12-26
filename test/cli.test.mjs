@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { ICONS_SLOT, MODEL_SLOT } from '../model/derive/html.mjs';
 import { FACTS_SCHEMA } from '../model/schema.mjs';
 
-const MODEL_DIR = fileURLToPath(new URL('../model/', import.meta.url));
+const REPOSITORY = fileURLToPath(new URL('../', import.meta.url));
 const PLAN = {
   format_version: '1.2',
   configuration: { root_module: { resources: [{ address: 'aws_s3_bucket.b', type: 'aws_s3_bucket', name: 'b', mode: 'managed', expressions: {} }] } },
@@ -26,7 +26,7 @@ before(() => {
   cwd = join(root, 'work');
   mkdirSync(join(root, 'dist'), { recursive: true });
   mkdirSync(cwd);
-  cpSync(MODEL_DIR, join(root, 'model'), { recursive: true, filter: (src) => basename(src) !== 'fixtures' });
+  for (const box of ['clouds', 'iac', 'model']) cpSync(join(REPOSITORY, box), join(root, box), { recursive: true, filter: (src) => basename(src) !== 'test' });
   writeFileSync(join(root, 'package.json'), '{"version":"9.9.9","type":"module"}');
   symlinkSync(fileURLToPath(new URL('../node_modules/', import.meta.url)), join(root, 'node_modules'));
   writeFileSync(join(root, 'dist/index.html'), `<!doctype html><head></head><body>${MODEL_SLOT}${ICONS_SLOT}</body>`);

@@ -1,6 +1,6 @@
 import { h } from './dom.js';
-import { LAYERS, VIEWS, VIEW_NAMES } from './views.js';
-import { runsAsNeighbors, connectionRows, connectionView, edgeSummary, edgesBetween, ownersOf, viewsContaining } from './graph.js';
+import { LAYERS, VIEWS, VIEW_NAMES } from './views/views.js';
+import { runsAsNeighbors, connectionRows, connectionView, edgeSummary, edgesBetween, ownersOf, viewsContaining } from './graph/graph.js';
 import { iconOf } from './icons.js';
 
 function section(title, ...children) {

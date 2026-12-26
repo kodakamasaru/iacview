@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { evaluate } from '../model/evaluate/evaluate.mjs';
 import { deriveDiffModel } from '../model/derive/diff.mjs';
 import { ANY_TARGET, INTERNET_ID, VALUE_ENDPOINTS } from '../model/schema.mjs';
-import { factsOf, factsOfPath, modelOf } from './support/input.mjs';
+import { factsOf, factsOfPath, modelOf } from './support/inputs/input.mjs';
 
 const FIXTURES = new URL('./fixtures/', import.meta.url).pathname;
 const BASES = new Set(['declared', 'resolved', 'inferred']);

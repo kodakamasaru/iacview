@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ensureViewerBuilt } from './viewer-build.mjs';
 
-const PATTERNS = ['test/**/*.test.mjs', 'scripts/*.test.mjs'];
-const REPORTER = new URL('./test-report.mjs', import.meta.url).pathname;
-const BUILDER = new URL('./report.mjs', import.meta.url).pathname;
+const PATTERNS = ['{clouds,iac,model,scripts,test,viewer}/**/*.test.mjs'];
+const REPORTER = new URL('./report/test-report.mjs', import.meta.url).pathname;
+const BUILDER = new URL('./report/report.mjs', import.meta.url).pathname;
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { report: { type: 'string' }, sha: { type: 'string' } } });
 const patterns = positionals.length ? positionals : PATTERNS;
