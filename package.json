@@ -2,7 +2,7 @@
   "name": "@kodakamasaru/iacview",
   "version": "0.1.1",
   "type": "module",
-  "description": "See your infrastructure as design. Turn a Terraform plan (or CloudFormation, ARM, Pulumi) into an interactive architecture diagram in a single HTML file",
+  "description": "See your infrastructure as design. Turn Terraform, CloudFormation, CDK, ARM, Bicep, Pulumi or Wrangler code into an interactive architecture diagram of AWS, Azure, Google Cloud or Cloudflare, in a single HTML file",
   "keywords": [
     "terraform",
     "architecture-diagram",

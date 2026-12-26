@@ -1,54 +1,34 @@
 # iacview
 
-English: [README.md](README.md)
+## これは何か
 
-_See your infrastructure as design._
+**AWS・Azure・Google Cloud・Cloudflare** のインフラのコードを、触って見られる構成図にする。コードが何を作るのか、つまりインターネットから届く物、処理の流れ、だれが何をできるかを、目で見て確かめるため。
 
-IaC から、視点を切り替えられる構成図を 1 つの HTML にします。必要なのは Node.js 22 以降だけです。
+| コード | 図にできるクラウド | 渡す物 |
+| --- | --- | --- |
+| Terraform・OpenTofu | AWS・Azure・Google Cloud・Cloudflare | plan の JSON |
+| Terragrunt | AWS・Azure・Google Cloud・Cloudflare | フォルダ（unit ごとに plan の JSON） |
+| Pulumi（`*-native` は除く） | AWS・Azure・Google Cloud | `pulumi stack export` の出力 |
+| CloudFormation・SAM・AWS CDK | AWS | テンプレート、または `cdk.out` |
+| ARM・Bicep | Azure | テンプレートの JSON（`bicep build` の出力） |
+| Wrangler | Cloudflare | `wrangler.toml` か `wrangler.jsonc` |
 
-```sh
-terraform show -json plan.out > plan.json
-npx @kodakamasaru/iacview plan.json   # iacview.html を出す
-```
+出てくるのは HTML 1 つで、ダブルクリックで開ける。ネットワークには何も送らない。図の上の「問題」の印は目安で、印が無くても、問題が無いとは限らない。
 
-出した HTML はサーバーなしで、ダブルクリックで開けます。実行時も表示時もネットワークには出ません。
-
-```
-iacview <input|-> [dir] [-o path] [--force] [--before <input>[:<dir>]] [--config path]
-iacview --stack <name>=<file>[:<dir>]... [-o path] [--force] [--config path]
-```
-
-- 入力は plan の JSON のほか、CloudFormation、ARM、Pulumi、Terragrunt、Wrangler を中身から判別する
-- `-` で標準入力から読む
-- `tf-dir` は任意。`locals` や `dynamic` の式は plan に入らないので、渡さないときは plan の値に書かれた ID や ARN から線を引く。値が未確定で決められない線は破線の推定にするか、読めなかった件数を標準エラーに出す。正確な図には plan を取ったディレクトリを渡す。渡すとコード片が HTML に入る
-- 既存のファイルは上書きしない。上書きは `--force`
-- `--before` に前の時点の入力（main の plan など）を渡すと、追加・削除・変更を色分けした差分の図になる。問題の指摘は後の時点のもの
-
-## 渡す前に
-
-IaC が機密と示した値（Terraform の sensitive、CloudFormation の NoEcho、ARM の secureString、Pulumi の secret）を伏せます。同じ文字列が 1 語として別の場所に現れたら、そこも伏せます。
-
-次のものは HTML に残ります。
-
-- 印の無い値。環境変数に直書きしたパスワードも含みます。機密は sensitive などの印を付けてください
-- 機密の値と同じ文字列が、名前の一部として現れるとき（`shop-prod-db` の `prod`）と、アドレスの中にあるとき
-- 3 文字未満の値、sensitive な map のキー、数値の値が別の場所に現れたとき。その属性の場所では伏せます
-- CloudFormation の直書き。NoEcho か、AWS プロバイダのスキーマで機密の属性だけを伏せます
-- ARN、アカウント ID、ホスト名、環境変数の値。`tf-dir` を渡したときのコード片
-
-## 判定について
-
-図の上の「問題」の印は、IaC から読める事実をもとにした目安です。読めない値は「未評価」として分けて示しますが、問題が無いことを保証するものではありません。
-
-## ライセンス
-
-本体のコードは MIT License（`LICENSE`）です。同梱するアイコン・データファイル・ライブラリは、それぞれの条件に従います（`THIRD_PARTY_NOTICES.md`、`dist/THIRD_PARTY_NOTICES.txt`）。
-
-## 開発
+## 使い方
 
 ```sh
-pnpm install
-pnpm run check   # lint、テスト、ビルド
+# Node.js 22 以降が要る
+terraform plan -out=plan.out && terraform show -json plan.out > plan.json
+npx @kodakamasaru/iacview plan.json .   # iacview.html を出す。「.」はコードの場所（省ける）
+npx @kodakamasaru/iacview template.yaml # Terraform 以外は、上の表の「渡す物」を渡す
+npx @kodakamasaru/iacview --help        # 別の plan との比較、複数のスタックなど
 ```
 
-`iacview model <plan.json>` はモデルの JSON を標準出力に出します。ほかに `extract`、`evaluate`、`derive`、`diff` があります。
+**HTML を人に渡す前に**：コードが機密と示した値（Terraform の `sensitive` など）は伏せる。ほかは読める形で残る：印の無いパスワード、長い名前やアドレスの一部になった機密の値、ARN、アカウント ID、ホスト名、フォルダを渡した時のコード片。
+
+## 詳しくは
+
+- [English README](README.md)
+- [判定を変える・無視する `iacview.json`（命令を打つフォルダに置く）に書ける事](model/evaluate/config.mjs)
+- [ライセンス](LICENSE)
