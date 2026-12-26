@@ -90,10 +90,10 @@ module "fn_analytics_ingest" {
   source      = "./modules/fn"
   name        = "${local.name}-analytics-ingest"
   description = "注文イベントを分析基盤に送る"
-  env         = { DELIVERY_STREAM = aws_kinesis_firehose_delivery_stream.orders.name }
+  env         = { DELIVERY_STREAM = module.analytics.orders.name }
   statements = [
     { actions = local.consume, resources = [aws_sqs_queue.consumer["analytics"].arn] },
-    { actions = ["firehose:PutRecord", "firehose:PutRecordBatch"], resources = [aws_kinesis_firehose_delivery_stream.orders.arn] },
+    { actions = ["firehose:PutRecord", "firehose:PutRecordBatch"], resources = [module.analytics.orders.arn] },
   ]
 }
 
@@ -239,9 +239,9 @@ module "fn_daily_report" {
   source      = "./modules/fn"
   name        = "${local.name}-daily-report"
   description = "前日の売上を集計して Athena に投げ、結果を S3 に置く"
-  env         = { WORKGROUP = aws_athena_workgroup.bi.name, REPORT_BUCKET = aws_s3_bucket.this["athena_results"].bucket }
+  env         = { WORKGROUP = module.analytics.workgroup.name, REPORT_BUCKET = aws_s3_bucket.this["athena_results"].bucket }
   statements = [
-    { actions = ["athena:StartQueryExecution", "athena:GetQueryResults"], resources = [aws_athena_workgroup.bi.arn] },
+    { actions = ["athena:StartQueryExecution", "athena:GetQueryResults"], resources = [module.analytics.workgroup.arn] },
     { actions = ["s3:GetObject", "s3:PutObject"], resources = ["${aws_s3_bucket.this["athena_results"].arn}/*"] },
     { actions = ["s3:GetObject"], resources = ["${aws_s3_bucket.this["lake_curated"].arn}/*"] },
   ]

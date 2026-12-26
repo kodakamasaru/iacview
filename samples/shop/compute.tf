@@ -54,7 +54,7 @@ resource "aws_iam_role_policy" "web" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
-      { Effect = "Allow", Action = ["kinesis:PutRecord", "kinesis:PutRecords"], Resource = aws_kinesis_stream.clickstream.arn },
+      { Effect = "Allow", Action = ["kinesis:PutRecord", "kinesis:PutRecords"], Resource = module.analytics.clickstream.arn },
       { Effect = "Allow", Action = ["s3:PutObject"], Resource = "${aws_s3_bucket.this["uploads"].arn}/*" },
     ]
   })
@@ -99,7 +99,7 @@ resource "aws_iam_role_policy" "export" {
 locals {
   # コンテナごとの環境変数（接続先）
   app_env = {
-    web     = { REDIS_HOST = aws_elasticache_replication_group.sessions.primary_endpoint_address, CLICKSTREAM = aws_kinesis_stream.clickstream.name, CATALOG_URL = "http://catalog.${local.name}.internal:8080" }
+    web     = { REDIS_HOST = aws_elasticache_replication_group.sessions.primary_endpoint_address, CLICKSTREAM = module.analytics.clickstream.name, CATALOG_URL = "http://catalog.${local.name}.internal:8080" }
     admin   = { DB_HOST = aws_db_proxy.orders.endpoint, EVENT_BUS = aws_cloudwatch_event_bus.shop.name, IMAGES_BUCKET = aws_s3_bucket.this["images"].bucket }
     catalog = { DB_HOST = aws_db_proxy.orders.endpoint, PRODUCTS_TABLE = aws_dynamodb_table.products.name, SEARCH_ENDPOINT = aws_opensearch_domain.products.endpoint }
     export  = { DB_HOST = aws_db_proxy.orders.endpoint, LAKE_BUCKET = aws_s3_bucket.this["lake_raw"].bucket }
@@ -218,4 +218,18 @@ resource "aws_scheduler_schedule" "nightly_export" {
       }
     }
   }
+}
+
+# ---------- CI/CD ----------
+
+module "cicd" {
+  source                = "./modules/cicd"
+  name                  = local.name
+  apps                  = local.apps
+  repositories          = aws_ecr_repository.app
+  artifacts             = aws_s3_bucket.this["artifacts"]
+  source_connection_arn = "arn:aws:codestar-connections:${local.region}:${local.account_id}:connection/shop-github"
+  cluster_name          = aws_ecs_cluster.main.name
+  service_names         = { web = aws_ecs_service.web.name, admin = aws_ecs_service.admin.name, catalog = aws_ecs_service.catalog.name }
+  deployed_role_arns    = concat([aws_iam_role.ecs_execution.arn], [for r in aws_iam_role.task : r.arn])
 }
