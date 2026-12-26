@@ -191,7 +191,7 @@ Terraform と組み合わせるときは `--stack tf=plan.json --stack workers=w
 
 ## Azure での確認
 
-`clouds/azure/extract/` と `clouds/azure/display/` を製品に入れた。`test/fixtures/azure/` に実際の terraform plan（`main.tf`、azurerm 5.12）を置き、評価器と表示器の共通部分を変えずに 7 件を正しく指摘し、図が描けた（`clouds/azure/test/azure.test.mjs`）。実際の Azure には接続していない。トークンは `fake-msi.mjs` が返し、外への HTTPS を塞いで plan を取る。
+`clouds/azure/extract/` と `clouds/azure/display/` を製品に入れた。`test/fixtures/azure/` に実際の terraform plan（`main.tf`、azurerm 5.12）を置き、評価器と表示器の共通部分を変えずに 7 件を正しく指摘し、図が描けた（`clouds/azure/test/azure.test.mjs`）。実際の Azure には接続していない。トークンは `fake-msi.mjs` が返し、外への HTTPS を塞いで plan を取る（`HTTPS_PROXY=http://127.0.0.1:9 terraform plan -refresh=false`）。
 
 | 正本 | AWS | Azure（plan で確認） | 結果 |
 |---|---|---|---|

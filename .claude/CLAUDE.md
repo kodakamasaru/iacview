@@ -41,7 +41,9 @@ IaC → 抽出器 → 正本 → 評価器 → 表示器
 
 同じ失敗を文章の注意書きで防がない。lint、テスト、型、API の形に入れる。新しい失敗を見つけたら、まず検査にできないかを考える。
 
-- コメントは書かない。外部の制約は出典の URL だけを書く。コメントが要ると感じたら、名前と構造を疑う（共通リポジトリ [ai-code-rules](https://github.com/kodakamasaru/ai-code-rules) の `no-comments`。見ない場所だけを `package.json` の lint に `--exclude` で書く）。コメントを消すだけの編集には Claude Code のフックが、コメントが要った理由を問い、実装を直すように返す（`scripts/hooks/comment-only-removal.mjs`）
+- コメントは書かない。外部の制約は出典の URL だけを書く。コメントが要ると感じたら、名前と構造を疑う（共通リポジトリ [ai-code-rules](https://github.com/kodakamasaru/ai-code-rules) の `no-comments`）。コメントを消すだけの編集には Claude Code のフックが、コメントが要った理由を問い、実装を直すように返す（`scripts/hooks/comment-only-removal.mjs`）
+- 1 つのフォルダに横に並べるファイルは 8 個まで。9 個目を置きたくなったら、足す物の単位でフォルダを分ける（同じ共通リポジトリの `no-crowded-folders`）
+- 共通の決まりは `.github/workflows/rules.yml` が、版を固定した ai-code-rules を呼んで PR で確かめる
 - テストは入口に入力を渡して出力を確かめる。実装の内部を import しない（`scripts/lint/test-entrances.mjs`）。テストは、確かめる物のフォルダの `test/` に置き、全体を通すものだけを根元の `test/` に置く。ビューアは `viewer/test/` の E2E で、描画された座標で確かめる
 - 入口から届かないコードは残さない。どこからも読まれない export と変数は lint で落ちる（`scripts/lint/unused-exports.mjs`、biome の `noUnusedVariables`）。テストのためだけの表は本体に置かず、`test/fixtures/` に置く
 - プロバイダのスキーマでほかのリソースを指す属性は、線になるか、線にしない理由を `clouds/<クラウド>/test/coverage/<クラウド>-references.json` に書く（`clouds/<クラウド>/test/` の `references.test.mjs`）。`未対応` はまだ線にしていないものの一覧。理由はテストが中身を確かめ、線になる属性は `<クラウド>-reference-lines.txt` に指す先の種類まで記録する

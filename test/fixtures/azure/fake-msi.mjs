@@ -1,7 +1,3 @@
-// plan を取るときだけ使う、マネージド ID のエンドポイントの代役。
-// azurerm は起動時にトークンの中身を読むので、ダミーの JWT を返して Azure AD へ接続せずに済ませる。
-//   node test/fixtures/azure/fake-msi.mjs &
-//   HTTPS_PROXY=http://127.0.0.1:9 terraform plan -refresh=false -out=plan.out   外への HTTPS は失敗する
 import { createServer } from 'node:http';
 
 const ZERO = '00000000-0000-0000-0000-000000000000';

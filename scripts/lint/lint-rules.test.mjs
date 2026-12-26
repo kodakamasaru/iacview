@@ -7,7 +7,6 @@ import { dirname, join, resolve } from 'node:path';
 
 const ROOT = resolve(new URL('../..', import.meta.url).pathname);
 const BIOME = join(ROOT, 'node_modules/.bin/biome');
-const NO_COMMENTS = join(ROOT, 'node_modules/.bin/no-comments');
 const TEST_ENTRANCES = join(ROOT, 'scripts/lint/test-entrances.mjs');
 const UNUSED_EXPORTS = join(ROOT, 'scripts/lint/unused-exports.mjs');
 
@@ -17,7 +16,7 @@ function lint(path, code) {
     cpSync(join(ROOT, 'biome'), join(dir, 'biome'), { recursive: true });
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), code);
-    const results = [...(/\.m?js$/.test(path) ? [spawnSync(BIOME, ['lint', '--config-path=biome/config.json', path], { cwd: dir, encoding: 'utf8' })] : []), spawnSync(NO_COMMENTS, [path], { cwd: dir, encoding: 'utf8' }), ...(/(?:^|\/)test\//.test(path) || path.includes('.test.') ? [spawnSync(process.execPath, [TEST_ENTRANCES, path], { cwd: dir, encoding: 'utf8' })] : [])];
+    const results = [...(/\.m?js$/.test(path) ? [spawnSync(BIOME, ['lint', '--config-path=biome/config.json', path], { cwd: dir, encoding: 'utf8' })] : []), ...(/(?:^|\/)test\//.test(path) || path.includes('.test.') ? [spawnSync(process.execPath, [TEST_ENTRANCES, path], { cwd: dir, encoding: 'utf8' })] : [])];
     return { failed: results.some((res) => res.status !== 0), output: results.map((res) => `${res.stdout}${res.stderr}`).join('') };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -61,18 +60,12 @@ const VIOLATIONS = [
   ['括弧の中が文', 'model/extract/x.mjs', "export const m = 'NAT（AZ 障害時は外向き通信が止まる）';\n"],
   ['文言が疑問', 'viewer/src/x.js', "export const m = 'なぜつながるか';\n"],
   ['文言に句点', 'viewer/src/x.js', "export const m = '許可なし。';\n"],
-  ['行コメント', 'model/extract/x.mjs', '// なぜこうするかを書く\nexport const a = 1;\n'],
-  ['URL に言い訳を添えたコメント', 'model/x.mjs', '// https://example.com/spec の制約なので回避する\nexport const a = 1;\n'],
-  ['行末のコメント', 'viewer/src/x.js', 'export const a = 1; // 一時的な回避\n'],
-  ['JSDoc', 'model/derive/x.mjs', '/** 説明 */\nexport const a = 1;\n'],
-  ['テストのコメント', 'test/x.test.mjs', '// 前提\nexport const a = 1;\n'],
   ['クラウドのテストが抽出器の内部を読む', 'clouds/aws/test/x.test.mjs', "import { roleOf } from '../extract/types/catalog.mjs';\nexport const a = roleOf;\n"],
   ['テストが抽出器の内部を読む', 'test/x.test.mjs', "import { indexPlan } from '../model/extract/plan.mjs';\n"],
   ['テストが表示器の内部を読む', 'test/derive/x.test.mjs', "import { unified } from '../../model/derive/unified.mjs';\n"],
   ['テストがビューアのモジュールを読む', 'test/viewer/x.test.mjs', "import { gridLayout } from '../../viewer/src/gridLayout.js';\n"],
   ['テストが内部を再輸出で読む', 'test/x.test.mjs', "export { indexPlan } from '../model/extract/plan.mjs';\n"],
   ['テストが内部を動的 import で読む', 'test/x.test.mjs', "await import('../model/extract/plan.mjs');\n"],
-  ['CSS のコメント', 'viewer/src/x.css', '/* 余白 */\n.a { margin: 0; }\n'],
   ['使わない変数', 'model/extract/x.mjs', "const unused = 1;\nexport const a = 2;\n"],
   ['使わない import', 'model/derive/x.mjs', "import { lookup } from '../facts/lookup.mjs';\nexport const a = 1;\n"],
   ['文言が長い説明', 'viewer/src/x.js', "export const m = 'plan で未確定 → ソースの名前・ARN から呼び出し先を推定';\n"],
@@ -89,18 +82,17 @@ const VIOLATIONS = [
   ['ビューアで要素の属性に srcdoc を渡す', 'viewer/src/x.js', "export const f = (h, v) => h('iframe', { srcdoc: v });\n"],
   ['require で層をまたぐ', 'model/derive/x.mjs', "import { createRequire } from 'node:module';\nconst load = createRequire(import.meta.url);\nexport const x = load('../extract/plan.mjs');\n"],
   ['評価器にクラウドごとの置き場所を作る', 'model/evaluate/aws/x.mjs', "export const type = 'aws_lb';\n"],
-  ['scripts のコメント', 'scripts/x.mjs', '// 説明\nexport const a = 1;\n'],
   ['scripts の使わない変数', 'scripts/x.mjs', 'const unused = 1;\nexport const a = 2;\n'],
   ['テストの補助が内部を読む', 'test/support/x.mjs', "export { indexPlan } from '../../model/extract/plan.mjs';\n"],
   ['テストが内部を require で読む', 'test/x.test.mjs', "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);\nexport const p = require('../model/extract/plan.mjs');\n"],
 ];
 
 const UNPROCESSED = /No files were processed/;
-const cleanCodeFor = (path) => (path.endsWith('.css') ? '.a { margin: 0; }\n' : 'export const a = 1;\n');
+const CLEAN_CODE = 'export const a = 1;\n';
 
 for (const [name, path, code] of VIOLATIONS) {
   test(`lint が止める: ${name}`, () => {
-    const clean = lint(path, cleanCodeFor(path));
+    const clean = lint(path, CLEAN_CODE);
     assert.equal(clean.failed, false, `${path} は違反が無くても lint を通らない: ${clean.output}`);
     assert.doesNotMatch(clean.output, UNPROCESSED);
     assert.ok(lint(path, code).failed, `${path} が lint を通った`);
@@ -109,7 +101,7 @@ for (const [name, path, code] of VIOLATIONS) {
 
 for (const path of ['model/extract/x.test.mjs', 'clouds/aws/extract/x.test.mjs', 'iac/arm/x.test.mjs']) {
   test(`lint が止める: テストを実装の隣に置く（${path}）`, () => {
-    assert.match(lint(path, cleanCodeFor(path)).output, /実装の隣に置かない/);
+    assert.match(lint(path, CLEAN_CODE).output, /実装の隣に置かない/);
   });
 }
 
@@ -126,10 +118,7 @@ const ALLOWED = [
   ['件数の前の「ほか」', 'viewer/src/x.js', 'export const m = (n) => `ほか ${n} 件`;\n'],
   ['英語の属性名は長さに数えない', 'model/extract/x.mjs', "export const m = 'Firehose の processing_configuration_of_the_stream';\n"],
   ['長い名詞', 'model/extract/x.mjs', "export const m = 'ロググループのサブスクリプションフィルター';\n"],
-  ['出典の URL だけのコメント', 'model/extract/x.mjs', '// https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html\nexport const a = 1;\n'],
   ['テストが入口と補助を読む', 'test/x.test.mjs', "import { extractFacts } from '../model/extract/facts.mjs';\nimport { evaluate } from '../model/evaluate/evaluate.mjs';\nimport { factsOf } from './support/input.mjs';\nexport const all = [extractFacts, evaluate, factsOf];\n"],
-  ['shebang', 'model/x.mjs', '#!/usr/bin/env node\nexport const a = 1;\n'],
-  ['文字列の中の //', 'model/x.mjs', "export const a = 'https://example.com // x';\n"],
   ['ビューアで文字列を textContent に入れる', 'viewer/src/x.js', 'export const f = (el, v) => {\n  el.textContent = v;\n};\n'],
 ];
 
