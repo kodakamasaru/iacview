@@ -8,7 +8,7 @@ See your infrastructure as design: iacview turns **AWS, Azure, Google Cloud and 
 | --- | --- | --- |
 | Terraform, OpenTofu | AWS, Azure, Google Cloud, Cloudflare | the plan as JSON |
 | Terragrunt | AWS, Azure, Google Cloud, Cloudflare | the directory, with a plan JSON per unit |
-| Pulumi | AWS, Azure, Google Cloud | the output of `pulumi stack export` |
+| Pulumi (except `*-native` providers) | AWS, Azure, Google Cloud | output of `pulumi stack export` |
 | CloudFormation, SAM, AWS CDK | AWS | the template, or `cdk.out` |
 | ARM, Bicep | Azure | the JSON template (`bicep build`) |
 | Wrangler | Cloudflare | `wrangler.toml` or `wrangler.jsonc` |

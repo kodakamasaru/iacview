@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Terraform・OpenTofu | AWS・Azure・Google Cloud・Cloudflare | plan の JSON |
 | Terragrunt | AWS・Azure・Google Cloud・Cloudflare | フォルダ（unit ごとに plan の JSON） |
-| Pulumi | AWS・Azure・Google Cloud | `pulumi stack export` の出力 |
+| Pulumi（`azure-native` など `*-native` は除く） | AWS・Azure・Google Cloud | `pulumi stack export` の出力 |
 | CloudFormation・SAM・AWS CDK | AWS | テンプレート、または `cdk.out` |
 | ARM・Bicep | Azure | テンプレートの JSON（`bicep build` の出力） |
 | Wrangler | Cloudflare | `wrangler.toml` か `wrangler.jsonc` |
