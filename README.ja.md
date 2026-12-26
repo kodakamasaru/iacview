@@ -2,20 +2,26 @@
 
 ## これは何か
 
-Terraform の plan（または CloudFormation・ARM・Pulumi・Wrangler のファイル）を、触って見られる構成図にする。コードが何を作るのか、つまりインターネットから届く物、処理の流れ、だれが何をできるかを、目で見て確かめるため。
+**AWS・Azure・Google Cloud・Cloudflare** のインフラのコードを、触って見られる構成図にする。コードが何を作るのか、つまりインターネットから届く物、処理の流れ、だれが何をできるかを、目で見て確かめるため。
 
-出てくるのは HTML 1 つで、ダブルクリックで開ける。ネットワークには何も送らない。
+| コード | 図にできるクラウド | 渡す物 |
+| --- | --- | --- |
+| Terraform・OpenTofu | AWS・Azure・Google Cloud・Cloudflare | plan の JSON |
+| Terragrunt | AWS・Azure・Google Cloud・Cloudflare | フォルダ（unit ごとに plan の JSON） |
+| Pulumi（`azure-native` など `*-native` は除く） | AWS・Azure・Google Cloud | `pulumi stack export` の出力 |
+| CloudFormation・SAM・AWS CDK | AWS | テンプレート、または `cdk.out` |
+| ARM・Bicep | Azure | テンプレートの JSON（`bicep build` の出力） |
+| Wrangler | Cloudflare | `wrangler.toml` か `wrangler.jsonc` |
 
-図の上の「問題」の印は目安で、印が無くても、問題が無いとは限らない。
+出てくるのは HTML 1 つで、ダブルクリックで開ける。ネットワークには何も送らない。図の上の「問題」の印は目安で、印が無くても、問題が無いとは限らない。
 
 ## 使い方
 
-Node.js 22 以降で動く。
-
 ```sh
-terraform plan -out=plan.out
-terraform show -json plan.out > plan.json
-npx @kodakamasaru/iacview plan.json .   # iacview.html を出す。「.」は Terraform のフォルダ（無くてもよい）
+# Node.js 22 以降が要る
+terraform plan -out=plan.out && terraform show -json plan.out > plan.json
+npx @kodakamasaru/iacview plan.json .   # iacview.html を出す。「.」はコードの場所（省ける）
+npx @kodakamasaru/iacview template.yaml # Terraform 以外は、上の表の「渡す物」を渡す
 npx @kodakamasaru/iacview --help        # 別の plan との比較、複数のスタックなど
 ```
 
@@ -24,5 +30,5 @@ npx @kodakamasaru/iacview --help        # 別の plan との比較、複数の�
 ## 詳しくは
 
 - [English README](README.md)
-- [判定を変える・無視する `iacview.json` に書ける事](model/evaluate/config.mjs)
+- [判定を変える・無視する `iacview.json`（命令を打つフォルダに置く）に書ける事](model/evaluate/config.mjs)
 - [ライセンス](LICENSE)
